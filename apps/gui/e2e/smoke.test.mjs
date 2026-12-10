@@ -86,29 +86,35 @@ test('GUI ponta a ponta', async (t) => {
     await page.setViewportSize({ width: 1600, height: 900 });
   });
 
-  await t.test('5. tema: interface e diagrama são independentes', async () => {
+  await t.test('5. tema: o diagrama acompanha a interface até ser escolhido', async () => {
     const appTheme = () => page.evaluate(() => document.documentElement.dataset.theme);
     const frameTheme = () => frame().locator('html').getAttribute('data-theme');
     // o iframe não tem a origem do host (contentDocument é null): espera pelo próprio documento do diagrama
     const frameIs = (x) => frame().locator(`html[data-theme="${x}"]`).waitFor({ state: 'attached' });
+    const other = (x) => (x === 'dark' ? 'light' : 'dark');
+    assert.equal(await page.evaluate(() => localStorage.getItem('archlens-theme')), null, 'sem escolha do diagrama');
     const app0 = await appTheme();
-    const diag0 = await frameTheme();
-    // barra do topo: só a interface muda
+    assert.equal(await frameTheme(), app0);
+    // (1) sem escolha própria: a interface arrasta o diagrama
     await page.getByRole('button', { name: 'Alternar tema', exact: true }).click();
-    const app1 = await appTheme();
-    assert.notEqual(app1, app0);
-    assert.equal(await frameTheme(), diag0);
-    // botão da barra do diagrama: só o diagrama muda
-    await page.getByRole('button', { name: /Tema do diagrama/ }).click();
-    const diag1 = diag0 === 'dark' ? 'light' : 'dark';
-    await frameIs(diag1);
+    const app1 = other(app0);
     assert.equal(await appTheme(), app1);
-    // T dentro do iframe: o diagrama volta, a interface fica
+    await frameIs(app1);
+    // (2) botão do canto: só o diagrama muda
+    await page.getByRole('button', { name: /Tema do diagrama/ }).click();
+    const diag2 = other(app1);
+    await frameIs(diag2);
+    assert.equal(await appTheme(), app1);
+    // (3) agora independente: a interface muda, o diagrama fica
+    await page.getByRole('button', { name: 'Alternar tema', exact: true }).click();
+    assert.equal(await appTheme(), app0);
+    assert.equal(await frameTheme(), diag2);
+    // (4) T dentro do iframe: o diagrama alterna, a interface fica
     await frame().locator('[data-node="tele.api"]').focus();
     await page.keyboard.press('t');
-    await frameIs(diag0);
-    assert.equal(await appTheme(), app1);
-    assert.equal(await page.getByRole('button', { name: /Tema do diagrama/ }).getAttribute('aria-label'), `Tema do diagrama: ${diag0 === 'dark' ? 'escuro' : 'claro'}`);
+    await frameIs(other(diag2));
+    assert.equal(await appTheme(), app0);
+    assert.equal(await page.getByRole('button', { name: /Tema do diagrama/ }).getAttribute('aria-label'), `Tema do diagrama: ${other(diag2) === 'dark' ? 'escuro' : 'claro'}`);
   });
 
   await t.test('6. ação que falha mostra o erro e a trilha não muda', async () => {

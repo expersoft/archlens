@@ -18,9 +18,9 @@ export interface DiagramProps {
   onEvent: (e: BridgeEvent) => void;
   /** Antes de Apresentar (tela cheia esconde as laterais): false não apresenta. */
   canPresent?: () => boolean;
-  /** Botão Agrupar/Desagrupar tudo da barra. Ausente esconde o botão. */
   /** Trilha de navegação, à esquerda da barra. */
   trail?: ReactNode;
+  /** Botão Agrupar/Desagrupar tudo da barra. Ausente esconde o botão. */
   nest?: { label: string; onToggle: () => void; disabled?: boolean; hint?: string };
 }
 
