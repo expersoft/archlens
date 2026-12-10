@@ -92,6 +92,7 @@ test('diagrama isolado: nada de uso se perde', async (t) => {
   p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   const frame = () => p.frameLocator('iframe[title="Diagrama"]');
   const bar = () => p.getByRole('toolbar', { name: 'Ferramentas do diagrama' });
+  const corner = () => p.getByRole('toolbar', { name: 'Controles do diagrama' });
   const themeIs = (x) => frame().locator(`html[data-theme="${x}"]`).waitFor({ state: 'attached' });
   const open = async () => { await p.goto(srv.url); await frame().locator('[data-node="tele"]').waitFor(); };
   t.after(() => ctx.close());
@@ -115,7 +116,7 @@ test('diagrama isolado: nada de uso se perde', async (t) => {
     await frame().locator('[data-node="tele"]').click();
     const mark = await p.frames().find((f) => f !== p.mainFrame()).evaluate(() => { window.__p07 = 1; return window.__p07; });
     assert.equal(mark, 1);
-    await bar().getByRole('button', { name: 'Alternar tema do diagrama' }).click();
+    await corner().getByRole('button', { name: /Tema do diagrama/ }).click();
     await themeIs('light');
     assert.equal(await p.frames().find((f) => f !== p.mainFrame()).evaluate(() => window.__p07), 1, 'o documento do diagrama é o mesmo');
     assert.equal(await p.evaluate(() => localStorage.getItem('archlens-theme')), 'light');
@@ -139,7 +140,7 @@ test('diagrama isolado: nada de uso se perde', async (t) => {
   });
 
   await t.test('Exportar SVG baixa um SVG com o desenho', async () => {
-    const [d] = await Promise.all([p.waitForEvent('download'), bar().getByRole('button', { name: 'Exportar SVG' }).click()]);
+    const [d] = await Promise.all([p.waitForEvent('download'), (async () => { await bar().getByRole('button', { name: 'Exportar', exact: true }).click(); await p.getByRole('menuitem', { name: 'Exportar SVG' }).click(); })()]);
     assert.match(d.suggestedFilename(), /\.svg$/);
     const svg = readFileSync(await d.path(), 'utf8');
     assert.match(svg, /^<svg[\s\S]*data-node="tele\.api"[\s\S]*<\/svg>$/);
@@ -147,7 +148,7 @@ test('diagrama isolado: nada de uso se perde', async (t) => {
   });
 
   await t.test('Exportar PNG baixa uma imagem PNG de verdade', async () => {
-    const [d] = await Promise.all([p.waitForEvent('download'), bar().getByRole('button', { name: 'Exportar PNG' }).click()]);
+    const [d] = await Promise.all([p.waitForEvent('download'), (async () => { await bar().getByRole('button', { name: 'Exportar', exact: true }).click(); await p.getByRole('menuitem', { name: 'Exportar PNG' }).click(); })()]);
     assert.match(d.suggestedFilename(), /\.png$/);
     const png = readFileSync(await d.path());
     assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -161,7 +162,7 @@ test('diagrama isolado: nada de uso se perde', async (t) => {
       await b.click();
       await p.waitForFunction(([n, v]) => [...document.querySelectorAll('.toolbar button')].find((x) => x.textContent === n)?.getAttribute('aria-pressed') !== v, [name, before]);
     }
-    await bar().getByRole('button', { name: 'Ajustar' }).click();
+    await corner().getByRole('button', { name: 'Ajustar' }).click();
     await bar().getByRole('button', { name: 'Animar' }).click();
   });
 

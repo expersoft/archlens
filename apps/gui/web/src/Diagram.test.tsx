@@ -70,15 +70,46 @@ it('os botões de alternância voltam a desligado a cada nova visão (ready)', (
   expect(screen.getByRole('button', { name: 'Rótulos' }).getAttribute('aria-pressed')).toBe('false');
 });
 
-it('botão de tema do diagrama alterna só o tema do diagrama', async () => {
+it('tema do diagrama no canto: o botão mostra o tema atual e alterna só o tema do diagrama', async () => {
   const onTheme = vi.fn();
   const { rerender } = render(<Diagram view={view} theme="light" onThemeChange={onTheme} onEvent={() => {}} />);
-  const b = screen.getByRole('button', { name: 'Alternar tema do diagrama' });
+  const corner = screen.getByRole('toolbar', { name: 'Controles do diagrama' });
+  expect(within(corner).getByRole('button', { name: 'Ajustar' })).toBeTruthy();
+  const b = within(corner).getByRole('button', { name: 'Tema do diagrama: claro' });
   expect(b.querySelector('[data-icon="moon"]')).not.toBeNull();
   await userEvent.click(b);
   expect(onTheme).toHaveBeenCalledWith('dark');
   rerender(<Diagram view={view} theme="dark" onThemeChange={onTheme} onEvent={() => {}} />);
-  expect(screen.getByRole('button', { name: 'Alternar tema do diagrama' }).querySelector('[data-icon="sun"]')).not.toBeNull();
+  expect(within(corner).getByRole('button', { name: 'Tema do diagrama: escuro' }).querySelector('[data-icon="sun"]')).not.toBeNull();
+});
+
+it('alternâncias num grupo', () => {
+  render(<Diagram view={view} theme="light" onEvent={() => {}} />);
+  const g = screen.getByRole('group', { name: 'Mostrar no diagrama' });
+  for (const n of ['Fluxo', 'Rótulos', 'Legenda', 'Matriz']) expect(within(g).getByRole('button', { name: n }).getAttribute('aria-pressed')).toBe('false');
+  expect(within(g).queryByRole('button', { name: 'Animar' })).toBeNull();
+});
+
+it('exportar é menu: SVG manda o act e fecha; Esc fecha', async () => {
+  const { container } = render(<Diagram view={view} theme="light" onEvent={() => {}} />);
+  const pm = vi.spyOn(container.querySelector('iframe')!.contentWindow!, 'postMessage');
+  expect(screen.queryByRole('menu')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Exportar' }));
+  expect(screen.getByRole('menuitem', { name: 'Exportar PNG' })).toBeTruthy();
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Exportar SVG' }));
+  expect(pm).toHaveBeenCalledWith({ source: 'archlens-host', type: 'act', act: 'svg' }, '*');
+  expect(screen.queryByRole('menu')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Exportar' }));
+  expect(screen.getByRole('menu')).toBeTruthy();
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('trilha na barra', () => {
+  render(<Diagram view={view} theme="light" onEvent={() => {}} trail={<nav aria-label="Trilha">x</nav>} />);
+  const bar = screen.getByRole('toolbar', { name: 'Ferramentas do diagrama' });
+  expect(within(bar).getByRole('navigation', { name: 'Trilha' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Apresentar' }).classList.contains('primary')).toBe(true);
 });
 
 it('o diagrama não mostra mais a faixa de avisos', () => {

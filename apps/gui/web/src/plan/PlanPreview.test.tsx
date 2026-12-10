@@ -55,10 +55,10 @@ describe('PlanPreview', () => {
   it('o diagrama sem escolha própria acompanha o uiTheme recebido', async () => {
     const u = userEvent.setup();
     const { rerender } = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} />);
-    await screen.findByLabelText('Alternar tema do diagrama');
+    await screen.findByLabelText(/Tema do diagrama/);
     rerender(<PlanPreview uiTheme="dark" base="b" draft={withDelta} previews={[]} />);
     // com o tema do diagrama em escuro, alternar grava o claro
-    await u.click(screen.getByLabelText('Alternar tema do diagrama'));
+    await u.click(screen.getByLabelText(/Tema do diagrama/));
     expect(localStorage.getItem('archlens-theme')).toBe('light');
   });
 
@@ -128,7 +128,7 @@ describe('PlanPreview', () => {
       window.dispatchEvent(new MessageEvent('message', { data: { source: 'archlens', type: 'state', flowing: false, labels: true, legend: false, matrix: false }, source: frame.contentWindow, origin: 'null' }));
       expect(labels.getAttribute('aria-pressed')).toBe('true');
     });
-    await u.click(screen.getByRole('button', { name: 'Alternar tema do diagrama' }));
+    await u.click(screen.getByRole('button', { name: /Tema do diagrama/  }));
     expect(labels.getAttribute('aria-pressed')).toBe('true');
     expect(frames(container)).toEqual(['<p>com-delta</p>']);
   });

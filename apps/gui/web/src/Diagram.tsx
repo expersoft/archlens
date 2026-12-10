@@ -1,9 +1,9 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, type ReactNode, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { parseMessage, send, withTheme, type Act, type BridgeEvent } from './bridge';
 import type { ViewResult } from './api';
 import { AlertBadge, type AlertAction } from './AlertBadge';
 import type { Theme } from './theme';
-import { MoonIcon, SunIcon } from './icons';
+import { ChevronDownIcon, MoonIcon, PlayIcon, SunIcon } from './icons';
 
 export interface DiagramProps {
   view: Pick<ViewResult, 'html'> & { alertInfo?: ViewResult['alertInfo'] };
@@ -19,25 +19,50 @@ export interface DiagramProps {
   /** Antes de Apresentar (tela cheia esconde as laterais): false não apresenta. */
   canPresent?: () => boolean;
   /** Botão Agrupar/Desagrupar tudo da barra. Ausente esconde o botão. */
+  /** Trilha de navegação, à esquerda da barra. */
+  trail?: ReactNode;
   nest?: { label: string; onToggle: () => void; disabled?: boolean; hint?: string };
 }
 
 type Flags = { flowing: boolean; labels: boolean; legend: boolean; matrix: boolean };
 const OFF: Flags = { flowing: false, labels: false, legend: false, matrix: false };
 
-const BUTTONS: { act: Act; label: string; flag?: keyof Flags }[] = [
-  { act: 'play', label: 'Animar' },
+const TOGGLES: { act: Act; label: string; flag: keyof Flags }[] = [
   { act: 'flow', label: 'Fluxo', flag: 'flowing' },
   { act: 'labels', label: 'Rótulos', flag: 'labels' },
   { act: 'legend', label: 'Legenda', flag: 'legend' },
   { act: 'matrix', label: 'Matriz', flag: 'matrix' },
-  { act: 'fit', label: 'Ajustar' },
-  { act: 'svg', label: 'Exportar SVG' },
-  { act: 'png', label: 'Exportar PNG' },
-  { act: 'present', label: 'Apresentar' },
 ];
 
-export const Diagram = forwardRef<HTMLIFrameElement, DiagramProps>(function Diagram({ view, theme, onThemeChange, onEvent, busy = false, alertActions = [], canPresent, nest }, ref) {
+/** Menu Exportar: fecha com Esc, clique fora e blur da janela (mesmo padrão de AlertBadge). */
+function ExportMenu({ onAct }: { onAct: (a: Act) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) close(); };
+    window.addEventListener('keydown', key);
+    window.addEventListener('blur', close);
+    document.addEventListener('mousedown', down);
+    return () => { window.removeEventListener('keydown', key); window.removeEventListener('blur', close); document.removeEventListener('mousedown', down); };
+  }, [open]);
+  const pick = (a: Act) => { setOpen(false); onAct(a); };
+  return (
+    <span className="export-menu" ref={box}>
+      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>Exportar <ChevronDownIcon size={14} /></button>
+      {open && (
+        <div className="menu-pop" role="menu" aria-label="Exportar">
+          <button type="button" role="menuitem" onClick={() => pick('svg')}>Exportar SVG</button>
+          <button type="button" role="menuitem" onClick={() => pick('png')}>Exportar PNG</button>
+        </div>
+      )}
+    </span>
+  );
+}
+
+export const Diagram = forwardRef<HTMLIFrameElement, DiagramProps>(function Diagram({ view, theme, onThemeChange, onEvent, busy = false, alertActions = [], canPresent, nest, trail }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
   useImperativeHandle(ref, () => frame.current as HTMLIFrameElement);
   const [flags, setFlags] = useState<Flags>(OFF);
@@ -88,23 +113,24 @@ export const Diagram = forwardRef<HTMLIFrameElement, DiagramProps>(function Diag
   return (
     <div className="diagram" aria-busy={busy || undefined}>
       <div className="toolbar" role="toolbar" aria-label="Ferramentas do diagrama">
-        {BUTTONS.map((b) => (
-          <button
-            key={b.act}
-            type="button"
-            aria-pressed={b.flag ? flags[b.flag] : undefined}
-            className={b.flag && flags[b.flag] ? 'on' : ''}
-            onClick={() => act(b.act)}
-          >
-            {b.label}
-          </button>
-        ))}
+        <div className="bar-trail">{trail}</div>
+        <div className="seg" role="group" aria-label="Mostrar no diagrama">
+          {TOGGLES.map((b) => (
+            <button key={b.act} type="button" aria-pressed={flags[b.flag]} className={flags[b.flag] ? 'on' : ''} onClick={() => act(b.act)}>{b.label}</button>
+          ))}
+        </div>
+        <button type="button" onClick={() => act('play')}><PlayIcon size={14} /> Animar</button>
         {nest && <button type="button" className="nest" disabled={nest.disabled} title={nest.disabled ? nest.hint : undefined} onClick={nest.onToggle}>{nest.label}</button>}
         <AlertBadge alerts={view.alertInfo ?? []} actions={[...alertActions, { id: 'present', label: 'Apresentar com zoom', run: () => act('present') }]} />
+        <ExportMenu onAct={act} />
+        <button type="button" className="primary" onClick={() => act('present')}>Apresentar</button>
+      </div>
+      <div className="corner" role="toolbar" aria-label="Controles do diagrama">
+        <button type="button" onClick={() => act('fit')}>Ajustar</button>
         {onThemeChange && (
           <button
             type="button"
-            aria-label="Alternar tema do diagrama"
+            aria-label={`Tema do diagrama: ${theme === 'dark' ? 'escuro' : 'claro'}`}
             title="Tema do diagrama, independente do tema da interface (T no diagrama)"
             onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')}
           >

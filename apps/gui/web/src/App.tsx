@@ -643,17 +643,18 @@ export function App() {
       {planEnabled && base && planOpened && <div className="plan-host" hidden={!planning}><PlanView key={base} uiTheme={theme} base={base} active={planning} onNav={setPlanNav} onBusy={onPlanBusy} reload={planReload} focusNode={planFocus?.base === base ? planFocus : undefined} onUnsaved={onPlanUnsaved} externalLock={browseWriting === base} canBuild={info?.plan?.enabled ? info.plan.build !== false : true} onApplied={() => { void loadBase(base); }} /></div>}
       {planning ? null : view ? (
         <>
-          <nav className="trail" aria-label="Trilha">
-            {trail.map((s, i) => (
-              <span key={i}>
-                {i > 0 && ' › '}
-                {i === trail.length - 1
-                  ? <b>{s.view.title}</b>
-                  : <button type="button" onClick={() => goStep(i)}>{s.view.title}</button>}
-              </span>
-            ))}
-          </nav>
-          <Diagram ref={frame} view={view} theme={diagramTheme} onThemeChange={setDiagramTheme} onEvent={onEvent} busy={loading} alertActions={alertActs} canPresent={leaveBrowseEdit} nest={nest && !planning ? { label: allLabel(nest), onToggle: onNestAll, disabled: loading, hint: LOADING_VIEW } : undefined} />
+          <Diagram ref={frame} trail={(
+            <nav className="trail" aria-label="Trilha">
+              {trail.map((s, i) => (
+                <span key={i}>
+                  {i > 0 && ' › '}
+                  {i === trail.length - 1
+                    ? <b>{s.view.title}</b>
+                    : <button type="button" onClick={() => goStep(i)}>{s.view.title}</button>}
+                </span>
+              ))}
+            </nav>
+          )} view={view} theme={diagramTheme} onThemeChange={setDiagramTheme} onEvent={onEvent} busy={loading} alertActions={alertActs} canPresent={leaveBrowseEdit} nest={nest && !planning ? { label: allLabel(nest), onToggle: onNestAll, disabled: loading, hint: LOADING_VIEW } : undefined} />
         </>
       ) : <div className="empty">{shownStatus}</div>}
       {menu && <ContextMenu at={menu.at} title={menu.title} items={menu.items} onPick={(a) => openAction(a, menu.id, 'Menu')} onClose={closeMenu} nest={nest} nodeId={menu.id} onNest={onNestOne} />}

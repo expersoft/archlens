@@ -99,7 +99,7 @@ test('GUI ponta a ponta', async (t) => {
     assert.notEqual(app1, app0);
     assert.equal(await frameTheme(), diag0);
     // botão da barra do diagrama: só o diagrama muda
-    await page.getByRole('button', { name: 'Alternar tema do diagrama' }).click();
+    await page.getByRole('button', { name: /Tema do diagrama/ }).click();
     const diag1 = diag0 === 'dark' ? 'light' : 'dark';
     await frameIs(diag1);
     assert.equal(await appTheme(), app1);
@@ -108,7 +108,7 @@ test('GUI ponta a ponta', async (t) => {
     await page.keyboard.press('t');
     await frameIs(diag0);
     assert.equal(await appTheme(), app1);
-    assert.equal(await page.getByRole('button', { name: 'Alternar tema do diagrama' }).textContent(), diag0 === 'dark' ? '☀' : '☾');
+    assert.equal(await page.getByRole('button', { name: /Tema do diagrama/ }).getAttribute('aria-label'), `Tema do diagrama: ${diag0 === 'dark' ? 'escuro' : 'claro'}`);
   });
 
   await t.test('6. ação que falha mostra o erro e a trilha não muda', async () => {

@@ -1,5 +1,6 @@
 :root{--bg:#F3F4F2;--panel:#FFFFFF;--line:#DDE0E3;--muted:#5F6670;--ink:#22262B;--sel:#E8A33D;--sel-soft:#FBF1DF;--sel-ink:#5C3D06;--seg:#E9EBEC;--line-strong:#80878F;--sel-line:#B26F00;--accent:var(--sel);--warn-bg:var(--sel-soft);--warn:var(--sel-ink);color-scheme:light}
 :root[data-theme="dark"]{--bg:#16191D;--panel:#1E2227;--line:#353B42;--muted:#9AA1AB;--ink:#E8EAED;--sel:#E8A33D;--sel-soft:#33270F;--sel-ink:#F2D49A;--seg:#2A2F35;--line-strong:#737A83;--sel-line:#E8A33D;--accent:var(--sel);--warn-bg:var(--sel-soft);--warn:var(--sel-ink);color-scheme:dark}
+:root{--bar-h:48px}
 /* cores de camada: iguais às de scripts/lib/render.mjs (layer-colors.test.ts confere) */
 :root{--biz:#fff5a8;--biz-s:#a89a2c;--app:#b6eef6;--app-s:#338fa0;--tech:#cbe8b9;--tech-s:#558f42;--mot:#dcd6ff;--mot-s:#6f62c9;--str:#f6dcaa;--str-s:#ae8330;--impl:#ffdfe3;--impl-s:#b85f6c;--oth:#ffffff;--oth-s:#8f8f8f}
 :root[data-theme="dark"]{--biz:#5a5220;--biz-s:#d7c44e;--app:#17454e;--app-s:#56c3d6;--tech:#28481f;--tech-s:#86c96c;--mot:#353061;--mot-s:#a79cf0;--str:#5a4520;--str-s:#e0b25a;--impl:#5a2a31;--impl-s:#ee97a3;--oth:#232b36;--oth-s:#8f98a6}
@@ -36,7 +37,19 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .center{flex:1 1 0;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .diagram{position:relative;flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .diagram .busy{position:absolute;inset:0;background:var(--bg);opacity:.45;pointer-events:auto;cursor:progress;z-index:2;transition:opacity .15s}
-.diagram>.toolbar{position:relative;z-index:3}
+.diagram>.toolbar{position:relative;z-index:3;height:var(--bar-h);flex:none;flex-wrap:nowrap;align-items:center;padding:0 10px}
+.bar-trail{flex:1 1 0;min-width:0;overflow:hidden}
+.bar-trail .trail{border:0;background:transparent;padding:0}
+.toolbar .seg button{border:0;background:transparent;border-radius:4px;padding:4px 10px;font-size:13px}
+.toolbar .seg button.on{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-strong)}
+.toolbar .primary{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+.toolbar button svg{vertical-align:-2px}
+.export-menu{position:relative;display:inline-block}
+.menu-pop{position:absolute;z-index:20;top:calc(100% + 6px);right:0;min-width:160px;display:flex;flex-direction:column;gap:2px;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 32px rgba(34,38,43,.14)}
+.toolbar .menu-pop button{border:0;background:transparent;text-align:left;padding:6px 10px}
+.toolbar .menu-pop button:hover{background:var(--seg)}
+.corner{position:absolute;left:12px;bottom:12px;z-index:3;display:flex;gap:2px;padding:2px;border:1px solid var(--line-strong);border-radius:6px;background:var(--seg)}
+.corner button{border:0;background:transparent;color:var(--ink);border-radius:4px;padding:4px 10px;cursor:pointer;font:inherit;font-size:13px;display:inline-flex;align-items:center}
 .toolbar{display:flex;gap:6px;flex-wrap:wrap;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--panel)}
 .toolbar button{border:1px solid var(--line-strong);background:var(--bg);color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit;font-size:13px}
 .toolbar button:disabled{opacity:.5;cursor:default}
@@ -152,7 +165,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .plan-chat{border-top:0;margin-top:0}
 .plan-chat .askbox textarea{max-height:50vh;overflow-y:auto;flex:1;min-width:0}
 .plan-chat .compose{display:flex;gap:6px;align-items:flex-end}
-.primary,.plan-chat .send,.doc-win-act button.primary{background:var(--ink);border-color:var(--ink);color:var(--panel);font-weight:700}
+.primary,.plan-chat .send,.doc-win-act button.primary{background:var(--ink);border:1px solid var(--ink);color:var(--panel);font-weight:700}
 .plan-chat .send{flex:none;width:34px;height:34px;display:grid;place-items:center;border:1px solid var(--ink);border-radius:6px;cursor:pointer}
 .plan-chat .send:disabled{background:var(--bg);border-color:var(--line);color:var(--muted);cursor:default}
 .plan-chat .attach .clear{margin-left:auto;display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--muted);padding:2px 8px;cursor:pointer;font:inherit;font-size:12px}
