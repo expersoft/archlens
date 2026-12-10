@@ -204,8 +204,11 @@ quando é preciso traduzir texto em spec.
     interface fica na barra da página.
   - **Herança dos temas:** enquanto o diagrama não tiver tema escolhido, ele acompanha a interface; depois de
     escolhido (botão do canto ou tecla T no diagrama), os dois são independentes.
-  - O **Explorador** agrupa os elementos por notação (C4 e ArchiMate), com níveis e camadas.
-  - Abaixo de 1100 px a lateral esquerda fecha sozinha.
+  - O **Explorador** agrupa as visões por notação (C4 e ArchiMate), com níveis e camadas.
+  - Abaixo de 1100 px a lateral esquerda fecha sozinha. O cartão fixado só vira coluna se sobrarem pelo menos 760 px
+    de diagrama ao lado; senão flutua, sem mudar a escolha guardada.
+  - **Fontes:** Atkinson Hyperlegible Next e Mono, servidas pela própria GUI (pacotes `@fontsource`); a licença OFL
+    das duas vai junto no build, em `fonts/OFL.txt` (de `apps/gui/web/public/fonts/`).
 - **Recolher as laterais** como no VS Code ou no draw.io: uma ou as duas, por um clique no ícone ou por atalho. O modo
   "Apresentar" esconde as duas. O estado das laterais fica salvo no navegador *(decisão do agente)*.
 

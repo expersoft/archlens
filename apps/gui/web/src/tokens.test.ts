@@ -51,12 +51,37 @@ describe('tokens da identidade', () => {
       for (const bg of [t.panel, t.bg, t['sel-soft']]) expect(contrast(t['sel-line'], bg)).toBeGreaterThanOrEqual(3);
     }
   });
+  it('indicadores de estado em traço usam --sel-line (o --sel, 2:1, fica para preenchimentos)', () => {
+    const thin = [...css.matchAll(/(?:border[a-z-]*|box-shadow|outline[a-z-]*)\s*:[^;}]*var\(--(?:sel|accent)\)/g)].map((m) => m[0]);
+    expect(thin).toEqual([]);
+  });
+  it('item ativo em lista: fundo --sel-soft e barra de 3 px em --sel-line', () => {
+    const rule = (sel: string) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\>]/g, '\\$&')}\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+    for (const sel of ['.explorer .views button.on', '.history button.on', '.tree>li>div.sel']) {
+      expect(rule(sel), sel).toContain('background:var(--sel-soft)');
+      expect(rule(sel), sel).toContain('box-shadow:inset 3px 0 0 var(--sel-line)');
+    }
+    expect(rule('.screen-conflict')).toContain('var(--sel-line)');
+    expect(rule('.plan-chat .turn .acts button.on')).toMatch(/var\(--line-strong\)/);
+  });
+  it('sem enfeite âmbar no hover', () => {
+    expect(css).not.toMatch(/:hover[^{]*\{[^}]*var\(--(?:sel|accent)\)/);
+  });
+  it('sem regras mortas', () => {
+    for (const dead of ['.top .nest', '.dp .kind', '.ph{']) expect(css).not.toContain(dead);
+  });
   it('sem caixa alta', () => {
     expect(css).not.toMatch(/text-transform:\s*uppercase/);
   });
   it('foco visível', () => {
     expect(css).toContain(':focus-visible{outline:2px solid var(--sel-line);outline-offset:2px}');
     expect(css).not.toMatch(/outline:\s*(0|none)/);
+  });
+  it('a licença OFL das duas famílias acompanha as fontes no build', () => {
+    const ofl = readFileSync(`${dir}/../public/fonts/OFL.txt`, 'utf8');
+    expect(ofl).toContain('SIL OPEN FONT LICENSE Version 1.1');
+    expect(ofl).toContain('Atkinson Hyperlegible Next Project Authors');
+    expect(ofl).toContain('Atkinson Hyperlegible Mono Project Authors');
   });
   it('fonte', () => {
     const body = /(?:^|\n)body\{([^}]*)\}/.exec(css)?.[1] ?? '';

@@ -104,8 +104,8 @@ barra de 3 px do item ativo usam `--sel-line`. `--sel` fica para preenchimentos 
 - **Atkinson Hyperlegible Next** (400, 500, 700) para toda a interface, e **Atkinson Hyperlegible Mono** (400) para
   ids da base e código. As duas têm licença OFL.
 - **Servidas pela própria GUI.** O `.woff2` entra no build do Vite (por exemplo, pelos pacotes `@fontsource` das duas
-  famílias, importados em `main.tsx`), saindo da mesma origem. A licença acompanha. Pilha de reserva:
-  `system-ui, sans-serif` e `ui-monospace, monospace`.
+  famílias, importados em `main.tsx`), saindo da mesma origem. A licença acompanha (`web/public/fonts/OFL.txt`,
+  copiado para o build). Pilha de reserva: `system-ui, sans-serif` e `ui-monospace, monospace`.
 - **Tamanho base continua 14 px.** Escala: 19 (título do cartão), 14 (corpo), 13,5 (listas e títulos de seção), 12,5
   (secundário), 11,5 (rótulo pequeno e chip). Números em contagens com `font-variant-numeric: tabular-nums`.
 - **Sem caixa alta.** Os rótulos de seção hoje em caixa alta espaçada (`.ph`, `.tag`, `.dp h3`, `.np-toggle`,
@@ -221,7 +221,10 @@ construtor do documento*). O progresso de carga (barra fina e "Carregando…" co
 ### Largura
 
 As laterais reagem ao redimensionamento: abaixo de 1100 px, a lateral esquerda fecha e o cartão fixado volta a
-flutuar (sem mudar a escolha guardada); acima, voltam ao que estava. Hoje `narrow()` (`Shell.tsx:45`) só é lido na
+flutuar (sem mudar a escolha guardada); acima, voltam ao que estava. O cartão fixado também flutua quando o diagrama ao lado dele
+ficaria com menos de 760 px (janela menos o trilho, a lateral esquerda aberta e os 360 px do cartão): abaixo disso a
+barra do diagrama não cabe numa linha. Flutuando por largura e sem seleção, o cartão some, como qualquer cartão
+flutuante (*decisão da revisão final*). Hoje `narrow()` (`Shell.tsx:45`) só é lido na
 montagem.
 
 ### Planejar
