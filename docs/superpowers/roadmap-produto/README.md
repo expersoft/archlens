@@ -11,7 +11,7 @@
 - **Revisão de 2026-11-14 (segunda rodada):** cinco requisitos novos avaliados em `79d14f2` (seção 2.6) e a decisão
   de abrir uma **linha v1.0.0** numa branch paralela, com `develop-v2` mantendo as versões 0.x (seção 3)
 
-Este documento traz a análise e a ordem. Cada plano (`P00`…`P18`) é um arquivo próprio nesta pasta, escrito para ser
+Este documento traz a análise e a ordem. Cada plano (`P00`…`P19`) é um arquivo próprio nesta pasta, escrito para ser
 entregue a outro modelo como **entrada de um ciclo de SDD separado** (brainstorm → spec → plano → execução). Eles são
 briefs, não planos de implementação: dizem o problema, a evidência, o escopo, os critérios de aceite e as decisões que
 o ciclo precisa fechar.
@@ -269,21 +269,26 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
 | [P16](P16-primario-e-replicas.md) | v1 | Conector primário com réplicas sincronizadas | P04, P12, P17 | G |
 | [P17](P17-api-remota-e-clientes.md) | v1 | API v1, conector remoto, servidor MCP, CLI e GUI como clientes | P02, P04, P06 | G |
 | [P18](P18-saas-multi-tenant.md) | depois da 1.0 | Tenants, SSO corporativo, isolamento, cobrança | todos | G |
+| [P19](P19-identidade-visual-da-gui.md) | v0 (corte 1, a confirmar) e v1 (corte 2) | Identidade visual da GUI: moldura neutra, âmbar como lente, diagrama com mais espaço | P07; P03 no corte 2 | M |
 
 **Ordem sugerida.**
 
 1. **Fase 0, em `develop-v2`:** P01, depois P07 e a parte de medição do P05, com o release automatizado do P14.
    *Andamento (2026-11-18):* P01 feito (PR #40), P07 feito (spec `specs/2026-11-16-hardening-da-gui-design.md`) e P14
    feito (spec `specs/2026-11-18-release-e-documentacao-design.md`). Falta a medição do P05.
+   *Proposta (2026-12-10):* o corte 1 do P19 (moldura da GUI) entra aqui, antes do P00, para a v1 herdá-lo sem custo
+   de forward-merge. É exceção à regra "v0 só recebe correção" e depende do dono; se recusada, o corte 1 vai para a
+   v1 em paralelo com o P02.
 2. **Abertura da v1:** P00 (branch, forward-merge, política).
-3. **Fase 1, fundação da v1:** P02 → P04 → P03.
+3. **Fase 1, fundação da v1:** P02 → P04 → P03, com o corte 2 do P19 (lente no diagrama) logo depois do P03.
 4. **Fase 2, servidor central:** P06 → P17 → P08, com P09 em seguida.
 5. **Fase 3, funcional:** P10 (visões), P11, P15, P12 → P16, P13.
 6. **1.0.0** quando as fases 1 a 3 estiverem estáveis (critério no P00).
 7. **Fase 4:** P18.
 
 **Conflitos a evitar:** P02 ao mesmo tempo que P03, P10 ou P11 nos mesmos arquivos; P09 e P15 antes de P06 fechar o
-modelo de capacidades; P16 antes de existir um primário real (P12); P13 antes de a API v1 (P17) estar estável.
+modelo de capacidades; P16 antes de existir um primário real (P12); P13 antes de a API v1 (P17) estar estável; P09 e
+P15 antes do corte 1 do P19 (as telas novas seriam refeitas); o corte 2 do P19 antes do P03 (mesmo `render.mjs`).
 
 ## 5. Como usar os planos
 
