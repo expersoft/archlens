@@ -9,9 +9,14 @@ vi.mock('./plan/PlanPreview', async () => {
   const change = (id: string, name: string) => ({ sign: '+', kind: 'element', id, name, type: 'Application Component', fields: [], origin: 'chat' });
   const result = { views: [], skipped: [], summary: '+2', report: null, changes: [change('a', 'Cashback'), change('b', 'Fidelidade')], questions: [] };
   return {
-    PlanPreview: ({ draft, onLoaded, onSelect }: { draft: unknown; onLoaded?: (r: unknown) => void; onSelect?: (id: string) => void }) => {
+    PlanPreview: ({ draft, onLoaded, onSelect, theme, onThemeChange }: { draft: unknown; onLoaded?: (r: unknown) => void; onSelect?: (id: string) => void; theme?: string; onThemeChange?: (t: 'light' | 'dark') => void }) => {
       useEffect(() => { onLoaded?.(draft ? result : null); }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
-      return <div><button type="button" onClick={() => onSelect?.('a')}>prévia a</button><button type="button" onClick={() => onSelect?.('b')}>prévia b</button></div>;
+      return (
+        <div>
+          <button type="button" onClick={() => onSelect?.('a')}>prévia a</button><button type="button" onClick={() => onSelect?.('b')}>prévia b</button>
+          <button type="button" onClick={() => onThemeChange?.(theme === 'dark' ? 'light' : 'dark')}>{`tema da prévia: ${theme}`}</button>
+        </div>
+      );
     },
   };
 });
@@ -47,6 +52,28 @@ describe('App, modo Planejar', () => {
     expect(screen.queryByRole('navigation', { name: 'Trilha' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Navegar' }));
     expect(await screen.findByRole('navigation', { name: 'Trilha' })).toBeTruthy();
+  });
+});
+
+describe('App, tema do diagrama nos dois modos', () => {
+  it('escolhido na prévia do Planejar, vale no Navegar e deixa de acompanhar a interface', async () => {
+    vi.mocked(api.getInfo).mockResolvedValue({ ask, plan: { enabled: true, maxRounds: 8, timeoutMs: 1000 } });
+    localStorage.setItem('archlens-gui-theme', 'dark');
+    localStorage.setItem('archlens-gui-draft:b', JSON.stringify({ 'archlens-draft': 1, base: { id: 'b', version: 'v' }, delta: { x: 1 }, plan: null, note: 'x' }));
+    const u = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('navigation', { name: 'Trilha' });
+    expect(screen.getByRole('button', { name: 'Tema do diagrama: escuro' })).toBeTruthy();
+    await u.click(await screen.findByRole('button', { name: 'Planejar' }));
+    await u.click(await screen.findByRole('button', { name: 'tema da prévia: dark' }));
+    expect(screen.getByRole('button', { name: 'tema da prévia: light' })).toBeTruthy();
+    await u.click(screen.getByRole('button', { name: 'Navegar' }));
+    expect(await screen.findByRole('button', { name: 'Tema do diagrama: claro' })).toBeTruthy();
+    // a interface muda, o diagrama fica na escolha
+    await u.click(screen.getByRole('button', { name: 'Tema da interface: escuro' }));
+    await u.click(screen.getByRole('button', { name: 'Tema da interface: claro' }));
+    expect(screen.getByRole('button', { name: 'Tema do diagrama: claro' })).toBeTruthy();
+    expect(localStorage.getItem('archlens-theme')).toBe('light');
   });
 });
 

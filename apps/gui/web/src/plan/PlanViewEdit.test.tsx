@@ -37,7 +37,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const openEditor = async () => {
-  render(<PlanView uiTheme="light" base="b" />);
+  render(<PlanView theme="light" base="b" />);
   fireEvent.click(screen.getByText('selecionar a'));
   await screen.findByRole('heading', { name: 'Cashback' });
   fireEvent.click(screen.getByRole('button', { name: /Editar documentação/ }));
@@ -46,7 +46,7 @@ const openEditor = async () => {
 
 describe('PlanView com o editor do nó', () => {
   it('durante a prévia, Editar do painel Nó fica em pausa com a dica', async () => {
-    render(<PlanView uiTheme="light" base="b" />);
+    render(<PlanView theme="light" base="b" />);
     fireEvent.click(screen.getByText('selecionar a'));
     await screen.findByRole('heading', { name: 'Cashback' });
     fireEvent.click(screen.getByText('prévia carregando'));
@@ -127,7 +127,7 @@ describe('PlanView com o editor do nó', () => {
       const next = applyEdit(d, e, {});
       return { draft: next, opsHash: 'h', screenConflicts: screenConflicts(next.delta, next.edits, next.kept) } as never;
     });
-    render(<PlanView uiTheme="light" base="b" />);
+    render(<PlanView theme="light" base="b" />);
     await screen.findByRole('dialog', { name: /O chat quer mudar/ });
     fireEvent.click(screen.getByText('selecionar a'));
     await screen.findByRole('heading', { name: 'Cashback' });
@@ -160,7 +160,7 @@ describe('PlanView falando com o App', () => {
     let events!: (e: api.PlanEvent) => void;
     let ended!: () => void;
     vi.mocked(api.planTurn).mockImplementation((_b, _r, onEvent) => { events = onEvent; return new Promise((r) => { ended = () => r(undefined as never); }); });
-    render(<PlanView uiTheme="light" base="b" onBusy={onBusy} />);
+    render(<PlanView theme="light" base="b" onBusy={onBusy} />);
     await waitFor(() => expect(api.planOpen).toHaveBeenCalled());
     expect(onBusy).toHaveBeenLastCalledWith(false);
     fireEvent.click(screen.getByText('selecionar a'));
@@ -180,14 +180,14 @@ describe('PlanView falando com o App', () => {
   });
 
   it('reload adota o rascunho salvo por fora', async () => {
-    const { rerender } = render(<PlanView uiTheme="light" base="b" reload={0} />);
+    const { rerender } = render(<PlanView theme="light" base="b" reload={0} />);
     await waitFor(() => expect(api.planOpen).toHaveBeenCalledTimes(1));
     // o Navegar grava o rascunho e a conversa por fora
     const outside = { ...draft, note: 'de fora', edits: { a: { properties: { dono: 'outro' } } } };
     const replanned = { ...outside, plan: { state: 'final' } };
     save('b', outside, [{ id: 7, role: 'assistant', text: 'conversa salva' }]);
     vi.mocked(api.planOpen).mockResolvedValue({ draft: replanned, screenConflicts: [] } as never);
-    rerender(<PlanView uiTheme="light" base="b" reload={1} />);
+    rerender(<PlanView theme="light" base="b" reload={1} />);
     await waitFor(() => expect(api.planOpen).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.planOpen).mock.calls[1][1]).toEqual(outside);
     expect(await screen.findByText('conversa salva')).toBeTruthy();
@@ -205,7 +205,7 @@ describe('PlanView falando com o App', () => {
     let events!: (e: api.PlanEvent) => void;
     let ended!: () => void;
     vi.mocked(api.planTurn).mockImplementation((_b, _r, onEvent) => { events = onEvent; return new Promise((r) => { ended = () => r(undefined as never); }); });
-    const { rerender } = render(<PlanView uiTheme="light" base="b" reload={0} />);
+    const { rerender } = render(<PlanView theme="light" base="b" reload={0} />);
     await waitFor(() => expect(api.planOpen).toHaveBeenCalledTimes(1));
     fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'adicione X' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
@@ -213,7 +213,7 @@ describe('PlanView falando com o App', () => {
     // o rascunho que o reload traz é o salvo quando ele chega, não o que a rodada grava ao terminar
     const outside = { ...draft, note: 'de fora' };
     save('b', outside, load('b')?.chat ?? []);
-    rerender(<PlanView uiTheme="light" base="b" reload={1} />);
+    rerender(<PlanView theme="light" base="b" reload={1} />);
     await new Promise((r) => setTimeout(r, 20));
     expect(api.planOpen).toHaveBeenCalledTimes(1);
     events({ type: 'result', draft: { ...draft, note: 'da rodada' }, reply: { kind: 'text', text: 'feito' }, previews: [] } as never);
@@ -224,9 +224,9 @@ describe('PlanView falando com o App', () => {
   });
 
   it('focusNode abre a aba Nó no nó', async () => {
-    const { rerender } = render(<PlanView uiTheme="light" base="b" />);
+    const { rerender } = render(<PlanView theme="light" base="b" />);
     await waitFor(() => expect(api.planOpen).toHaveBeenCalled());
-    rerender(<PlanView uiTheme="light" base="b" focusNode={{ id: 'a', n: 1 }} />);
+    rerender(<PlanView theme="light" base="b" focusNode={{ id: 'a', n: 1 }} />);
     await screen.findByRole('heading', { name: 'Cashback' });
     expect(screen.getByRole('tab', { name: /Nó/ }).getAttribute('aria-selected')).toBe('true');
     expect(vi.mocked(api.planElement).mock.calls.at(-1)?.[2]).toBe('a');
@@ -234,12 +234,12 @@ describe('PlanView falando com o App', () => {
 
   it('focusNode com a edição não confirmada pergunta antes de trocar', async () => {
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    const { rerender } = render(<PlanView uiTheme="light" base="b" />);
+    const { rerender } = render(<PlanView theme="light" base="b" />);
     fireEvent.click(screen.getByText('selecionar a'));
     await screen.findByRole('heading', { name: 'Cashback' });
     fireEvent.click(screen.getByRole('button', { name: /Editar documentação/ }));
     fireEvent.change(screen.getByLabelText('Documentação'), { target: { value: 'novo texto' } });
-    rerender(<PlanView uiTheme="light" base="b" focusNode={{ id: 'p', n: 1 }} />);
+    rerender(<PlanView theme="light" base="b" focusNode={{ id: 'p', n: 1 }} />);
     expect(ask).toHaveBeenCalledWith('Descartar a edição não confirmada?');
     expect((screen.getByLabelText('Documentação') as HTMLTextAreaElement).value).toBe('novo texto');
   });
@@ -250,7 +250,7 @@ describe('PlanView falando com o App: aplicar, conversa e rascunho só em memór
     const onBusy = vi.fn();
     let finish!: (r: api.PlanApplyResult) => void;
     vi.mocked(api.planApplyStream).mockImplementation((_b, _d, _c, on) => new Promise((done) => { finish = (r) => { on({ type: 'result', ...r }); done(); }; }));
-    const { rerender } = render(<PlanView uiTheme="light" base="b" reload={0} onBusy={onBusy} />);
+    const { rerender } = render(<PlanView theme="light" base="b" reload={0} onBusy={onBusy} />);
     await waitFor(() => expect(api.planOpen).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByText('prévia final'));
     fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
@@ -261,7 +261,7 @@ describe('PlanView falando com o App: aplicar, conversa e rascunho só em memór
     const replanned = { ...outside, plan: { state: 'final' } };
     save('b', outside, []);
     vi.mocked(api.planOpen).mockResolvedValue({ draft: replanned, screenConflicts: [] } as never);
-    rerender(<PlanView uiTheme="light" base="b" reload={1} onBusy={onBusy} />);
+    rerender(<PlanView theme="light" base="b" reload={1} onBusy={onBusy} />);
     await new Promise((r) => setTimeout(r, 20));
     expect(api.planOpen).toHaveBeenCalledTimes(1);
     finish({ entry: { summary: 's', added: [], changed: [], removed: [] }, doc: 'ARCHITECTURE.md', build: null, preserved: [], notesDraftNeeded: false } as never);
@@ -273,11 +273,11 @@ describe('PlanView falando com o App: aplicar, conversa e rascunho só em memór
 
   it('reload mantém as mensagens da conversa que estavam só em memória', async () => {
     vi.mocked(api.planOpen).mockResolvedValue({ draft, warning: 'aviso só em memória' } as never);
-    const { rerender } = render(<PlanView uiTheme="light" base="b" reload={0} />);
+    const { rerender } = render(<PlanView theme="light" base="b" reload={0} />);
     await screen.findByText('aviso só em memória');
     save('b', { ...draft, note: 'de fora' }, [{ id: 7, role: 'assistant', text: 'conversa salva' }]);
     vi.mocked(api.planOpen).mockResolvedValue({ draft: { ...draft, note: 'de fora' } } as never);
-    rerender(<PlanView uiTheme="light" base="b" reload={1} />);
+    rerender(<PlanView theme="light" base="b" reload={1} />);
     await screen.findByText('conversa salva');
     await waitFor(() => expect(api.planOpen).toHaveBeenCalledTimes(2));
     expect(screen.getByText('aviso só em memória')).toBeTruthy();
@@ -288,7 +288,7 @@ describe('PlanView falando com o App: aplicar, conversa e rascunho só em memór
   it('desmontar ocupado avisa que não está mais ocupado', async () => {
     const onBusy = vi.fn();
     vi.mocked(api.planEdit).mockImplementation(() => new Promise(() => {}));
-    const { unmount } = render(<PlanView uiTheme="light" base="b" onBusy={onBusy} />);
+    const { unmount } = render(<PlanView theme="light" base="b" onBusy={onBusy} />);
     fireEvent.click(screen.getByText('selecionar a'));
     await screen.findByRole('heading', { name: 'Cashback' });
     fireEvent.click(screen.getByRole('button', { name: /Editar documentação/ }));
@@ -304,12 +304,12 @@ describe('PlanView falando com o App: aplicar, conversa e rascunho só em memór
     const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('cheio'); });
     const kept = { ...draft, note: 'só em memória' };
     vi.mocked(api.planOpen).mockResolvedValue({ draft: kept } as never);
-    const { rerender } = render(<PlanView uiTheme="light" base="b" reload={0} onUnsaved={onUnsaved} />);
+    const { rerender } = render(<PlanView theme="light" base="b" reload={0} onUnsaved={onUnsaved} />);
     await screen.findByText('o rascunho não cabe no navegador; baixe-o para não perder o trabalho');
     await waitFor(() => expect(onUnsaved).toHaveBeenLastCalledWith(true));
     setItem.mockRestore();
     save('b', { ...draft, note: 'de fora' }, []);
-    rerender(<PlanView uiTheme="light" base="b" reload={1} onUnsaved={onUnsaved} />);
+    rerender(<PlanView theme="light" base="b" reload={1} onUnsaved={onUnsaved} />);
     await new Promise((r) => setTimeout(r, 20));
     expect(api.planOpen).toHaveBeenCalledTimes(1);
     expect(screen.getByText('o rascunho não cabe no navegador; baixe-o para não perder o trabalho')).toBeTruthy();
@@ -327,7 +327,7 @@ describe('PlanView com uma gravação do Navegar em andamento', () => {
     vi.mocked(api.planTurn).mockResolvedValue(undefined as never);
     const item = { n: 1, key: 'k1', question: 'Mesmo elemento?', options: ['merge', 'new'], recommendation: 'merge', reason: '' };
     save('b', draft, [{ id: 1, role: 'assistant', text: 'Mesmo elemento?', item }]);
-    const { rerender } = render(<PlanView uiTheme="light" base="b" externalLock onBusy={onBusy} />);
+    const { rerender } = render(<PlanView theme="light" base="b" externalLock onBusy={onBusy} />);
     await waitFor(() => expect(api.planOpen).toHaveBeenCalled());
     fireEvent.click(screen.getByText('prévia final'));
     fireEvent.change(screen.getByLabelText('Mensagem'), { target: { value: 'adicione X' } });
@@ -348,18 +348,18 @@ describe('PlanView com uma gravação do Navegar em andamento', () => {
     expect(edit.title).toBe('Aguarde a gravação terminar');
     // o App não vê o próprio Navegar como ocupação do Planejar
     expect(onBusy).not.toHaveBeenCalledWith('save');
-    rerender(<PlanView uiTheme="light" base="b" externalLock={false} onBusy={onBusy} />);
+    rerender(<PlanView theme="light" base="b" externalLock={false} onBusy={onBusy} />);
     await waitFor(() => expect((screen.getByRole('button', { name: 'Enviar' }) as HTMLButtonElement).disabled).toBe(false));
     expect((screen.getByRole('button', { name: /Editar documentação/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('reload com a conversa salva cortada mantém a ordem das mensagens', async () => {
     save('b', draft, [{ id: 1, role: 'user', text: 'um' }, { id: 2, role: 'assistant', text: 'dois' }, { id: 3, role: 'user', text: 'três' }]);
-    const { rerender } = render(<PlanView uiTheme="light" base="b" reload={0} />);
+    const { rerender } = render(<PlanView theme="light" base="b" reload={0} />);
     await waitFor(() => expect(api.planOpen).toHaveBeenCalledTimes(1));
     // o Navegar gravou com a conversa cortada para caber: só a mais nova ficou
     save('b', { ...draft, note: 'de fora' }, [{ id: 3, role: 'user', text: 'três' }]);
-    rerender(<PlanView uiTheme="light" base="b" reload={1} />);
+    rerender(<PlanView theme="light" base="b" reload={1} />);
     await waitFor(() => expect(api.planOpen).toHaveBeenCalledTimes(2));
     const texts = ['um', 'dois', 'três'].map((t) => screen.getByText(t));
     expect(texts[0].compareDocumentPosition(texts[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

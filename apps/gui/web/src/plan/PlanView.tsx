@@ -87,8 +87,9 @@ function download(base: string, draft: Draft) {
 
 /** The Planejar screen: conversation on the left, preview on the right. */
 export interface PlanViewProps {
-  /** Tema da interface, repassado à prévia. */
-  uiTheme: Theme;
+  /** Tema do diagrama (estado do App), repassado à prévia. */
+  theme: Theme;
+  onThemeChange?: (t: Theme) => void;
   base: string;
   /** The server can run Chromium (info.plan.build). */
   canBuild?: boolean;
@@ -119,7 +120,7 @@ export interface PlanViewProps {
   externalLock?: boolean;
 }
 
-export function PlanView({ base, canBuild = true, onApplied, active = true, onNav, onBusy, reload, focusNode, onUnsaved, externalLock = false, uiTheme }: PlanViewProps) {
+export function PlanView({ base, canBuild = true, onApplied, active = true, onNav, onBusy, reload, focusNode, onUnsaved, externalLock = false, theme, onThemeChange }: PlanViewProps) {
   const [saved] = useState(() => load(base));
   const [draft, setDraft] = useState<Draft | null>(saved?.draft ?? null);
   const [chat, setChat] = useState<ChatMsg[]>(saved?.chat ?? []);
@@ -567,7 +568,7 @@ export function PlanView({ base, canBuild = true, onApplied, active = true, onNa
                 busy={applying || writingAny} error={applyError} onConfirm={() => void apply()} onCancel={() => setApplyOpen(false)}
                 onReplan={replannable ? () => void replan() : undefined} onClose={closeApply} />
             )}
-            <PlanPreview uiTheme={uiTheme} base={base} draft={draft} previews={previews} onLoaded={(r, failed) => { setShown(r); if (r) { setListed(r); setConflicts(r.screenConflicts ?? []); } setPreviewFailed(!!failed); }}
+            <PlanPreview theme={theme} onThemeChange={onThemeChange} base={base} draft={draft} previews={previews} onLoaded={(r, failed) => { setShown(r); if (r) { setListed(r); setConflicts(r.screenConflicts ?? []); } setPreviewFailed(!!failed); }}
               onNavigate={navigated} onUnnavigate={unnavigated} onNav={onNav} onLoading={setPreviewLoading} onSelect={(id) => { if (!leaveEdit()) return; setSelected(id); if (id) { setTab('node'); setPanel(true); } }} focus={focus} />
           </div>
         )}
