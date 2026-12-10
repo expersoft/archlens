@@ -25,7 +25,8 @@ import { confirmBrowseEdit, UNSAVED, useBrowseNode } from './browseEdit';
 import { TRIMMED } from './plan/draftStore';
 import { allLabel, oneLabel, toggleAll, toggleOne } from './nesting';
 import { useDelayed } from './useDelayed';
-import { EditIcon } from './icons';
+import { CloseIcon, EditIcon, PinIcon } from './icons';
+import { useCardPinned } from './card';
 
 const totalMs = (v: ViewResult) => v.ms.resolve + v.ms.layout + v.ms.render;
 /** `items` null: as ações ainda estão chegando (o menu já abre com "Carregando…"). */
@@ -46,6 +47,7 @@ export function App() {
   const [hits, setHits] = useState<FindHit[]>([]);
   const [chatRequest, setChatRequest] = useState(0);
   const [rightRequest, setRightRequest] = useState(0);
+  const [cardPinned, setCardPinned] = useCardPinned();
   const [info, setInfo] = useState<Info | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -244,6 +246,13 @@ export function App() {
 
   const inView = (id: string) => !!(stateRef.current.step?.view.data as ViewData | null)?.nodes?.[id];
   const selectInView = (id: string) => { if (!leaveBrowseEdit()) return; setSelected(id); send(frame.current, { type: 'select', id }); };
+  /** O × do cartão: limpa a seleção (um editor sujo pergunta antes) e tira o destaque no diagrama. */
+  const clearSelection = () => {
+    if (!leaveBrowseEdit()) return;
+    setSelected(null);
+    setBrowseNotice(null);
+    send(frame.current, { type: 'select', id: null });
+  };
   const expandTicket = useRef(0);
   const nullEcho = useRef(false); // a select(null) sent to the page, whose answer is still to come
 
@@ -585,6 +594,7 @@ export function App() {
       onSearch={base && !planning ? onSearch : undefined}
       chatRequest={chatRequest}
       rightRequest={rightRequest}
+      card={{ pinned: cardPinned, selection: selected, notice: browseNotice?.base === base }}
       leftContent={{
         chat: (
           <>
@@ -619,7 +629,6 @@ export function App() {
       }}
       rightContent={(
         <>
-          <div className="ph">Detalhes</div>
           {browseNotice?.base === base && <p className={browseNotice.warn ? 'warn' : 'muted'} role="status">{browseNotice.text}</p>}
           {browseEditable && removed && <p className="warn node-removed" role="status">Este nó é removido pelo rascunho.</p>}
           {browseEditable && bn.error && <p className="warn" role="status">Rascunho do Planejar: {bn.error}</p>}
@@ -631,6 +640,13 @@ export function App() {
             actions={browseActions}
             editing={mine}
             viewNode={selected ? viewData?.nodes?.[selected] ?? null : null}
+            inView={!!selected && !!viewData?.nodes?.[selected]}
+            headerActions={(
+              <>
+                <button type="button" className="icon" aria-label={cardPinned ? 'Soltar o cartão' : 'Fixar o cartão ao lado'} title={cardPinned ? 'Soltar o cartão' : 'Fixar o cartão ao lado'} aria-pressed={cardPinned} onClick={() => setCardPinned(!cardPinned)}><PinIcon /></button>
+                {(selected || browseNotice?.base === base) && <button type="button" className="icon" aria-label="Fechar o cartão" title="Fechar o cartão (Esc no diagrama)" onClick={clearSelection}><CloseIcon /></button>}
+              </>
+            )}
             viewEdges={viewData?.edges ?? []}
             nodeId={selected}
             onPick={pickElement}

@@ -1,15 +1,22 @@
-import { ArchlensMark, ChatIcon, InfoIcon, MoonIcon, SunIcon, ViewsIcon } from './icons';
+import { ArchlensMark, ChatIcon, MoonIcon, SunIcon, ViewsIcon } from './icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { BaseInfo, Info } from './api';
 import { useStoredState } from './store';
 import { isGuiShortcut } from './shortcuts';
 import { useTheme, type Theme } from './theme';
+import { NARROW_PX } from './card';
 
 export type LeftTab = 'chat' | 'tree' | null;
 
 export interface ShellProps {
   leftContent: { chat: ReactNode; tree: ReactNode };
+  /** Conteúdo do cartão do elemento. */
   rightContent: ReactNode;
+  /**
+   * O cartão aparece quando não foi escondido (atalho) e está fixado ou há seleção. Fixado e com largura de sobra, é a
+   * coluna à direita; senão flutua sobre o diagrama. Uma seleção nova mostra o cartão escondido.
+   */
+  card: { pinned: boolean; selection: string | null; /** Um aviso no cartão: mostra-o mesmo sem seleção. */ notice?: boolean };
   children: ReactNode;
   presenting?: boolean;
   status?: ReactNode;
@@ -32,22 +39,27 @@ export interface ShellProps {
   onSearch?: (q: string) => void;
   /** Cada incremento abre a aba Conversa (ex.: lista de resultados da busca). */
   chatRequest?: number;
-  /** Cada incremento abre a lateral direita (ex.: cartão do elemento achado por uma pergunta). */
+  /** Cada incremento mostra o cartão do elemento (ex.: o achado por uma pergunta). */
   rightRequest?: number;
   /** Navegar | Planejar: o seletor só aparece com planEnabled; no modo plan só o centro é mostrado. */
   mode?: 'browse' | 'plan';
   planEnabled?: boolean;
   onMode?: (m: 'browse' | 'plan') => void;
-  /** Antes de esconder a lateral direita (botão ou atalho): false a mantém (um editor sujo ou gravando nela). */
+  /** Antes de esconder o cartão pelo atalho: false o mantém (um editor sujo ou gravando nele). */
   canHideRight?: () => boolean;
 }
 
-const narrow = () => typeof window !== 'undefined' && window.innerWidth < 1100;
+const narrow = () => typeof window !== 'undefined' && window.innerWidth < NARROW_PX;
 
 export function Shell(p: ShellProps) {
-  const [left, setLeft] = useStoredState<LeftTab>('archlens-left', narrow() ? null : 'chat');
+  const [storedLeft, setLeft] = useStoredState<LeftTab>('archlens-left', 'chat');
   const [lastLeft, setLastLeft] = useStoredState<'chat' | 'tree'>('archlens-left-last', 'chat');
-  const [right, setRight] = useStoredState<boolean>('archlens-right', !narrow());
+  const [right, setRight] = useStoredState<boolean>('archlens-right', true);
+  // Janela estreita: a lateral esquerda fecha sem mudar o valor guardado (alargar a traz de volta) até alguém abri-la.
+  const [isNarrow, setNarrow] = useState(narrow);
+  const [leftHidden, setLeftHidden] = useState(isNarrow);
+  const left = leftHidden ? null : storedLeft;
+  const narrowRef = useRef(isNarrow);
   const [ownTheme, setOwnTheme] = useTheme();
   const theme = p.theme ?? ownTheme;
   const setTheme = p.onThemeChange ?? setOwnTheme;
@@ -58,6 +70,8 @@ export function Shell(p: ShellProps) {
   const logoSrc = p.brand ? (theme === 'dark' && p.brand.logoDark ? p.brand.logoDark : p.brand.logo) : null;
   const [logoFailed, setLogoFailed] = useState<string | null>(null);
   const showLogo = !!logoSrc && logoFailed !== logoSrc;
+  const leftRef = useRef(left);
+  leftRef.current = left;
   const rightRef = useRef(right);
   rightRef.current = right;
   const canHideRef = useRef(p.canHideRight);
@@ -71,15 +85,28 @@ export function Shell(p: ShellProps) {
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
 
-  // largura estreita na montagem: as duas começam fechadas (sobrepõe o valor guardado)
   useEffect(() => {
-    if (narrow()) { setLeft(null); setRight(false); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const on = () => {
+      const n = narrow();
+      if (n === narrowRef.current) return;
+      narrowRef.current = n;
+      setNarrow(n);
+      setLeftHidden(n);
+    };
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
   }, []);
 
+  /** Abre a lateral esquerda numa aba (ou a fecha com null), desfazendo o fechamento pela largura. */
+  const openLeft = (tab: LeftTab) => { setLeftHidden(false); setLeft(tab); };
+  const openLeftRef = useRef(openLeft);
+  openLeftRef.current = openLeft;
+
   useEffect(() => { if (left) setLastLeft(left); }, [left, setLastLeft]);
-  useEffect(() => { if (p.chatRequest) setLeft('chat'); }, [p.chatRequest, setLeft]);
+  useEffect(() => { if (p.chatRequest) openLeftRef.current('chat'); }, [p.chatRequest]);
   useEffect(() => { if (p.rightRequest) setRight(true); }, [p.rightRequest, setRight]);
+  const selection = p.card.selection;
+  useEffect(() => { if (selection !== null) setRight(true); }, [selection, setRight]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -88,13 +115,18 @@ export function Shell(p: ShellProps) {
       if (e.code !== 'KeyB' || planning) return; // Planejar has its own panel and shortcut
       e.preventDefault();
       if (e.altKey || e.shiftKey) toggleRightRef.current();
-      else setLeft((l) => (l ? null : lastLeft));
+      else openLeftRef.current(leftRef.current ? null : lastLeft);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lastLeft, setLeft, setRight, planning]);
+  }, [lastLeft, planning]);
 
-  const toggleLeft = (tab: 'chat' | 'tree') => setLeft((l) => (l === tab ? null : tab));
+  const toggleLeft = (tab: 'chat' | 'tree') => openLeft(left === tab ? null : tab);
+  const showCard = !presenting && !planning && right && (p.card.pinned || selection !== null || !!p.card.notice);
+  const cardMode = p.card.pinned && !isNarrow ? 'pinned' : 'floating';
+  const cardEl = showCard && (
+    <aside className={cardMode === 'pinned' ? 'side r card' : 'side r card float'} data-testid="side-right" data-mode={cardMode} aria-label="Cartão do elemento">{p.rightContent}</aside>
+  );
 
   return (
     <div className="app" data-presenting={presenting || undefined}>
@@ -155,15 +187,8 @@ export function Shell(p: ShellProps) {
         {!presenting && !planning && left && (
           <aside className="side" data-testid="side-left">{left === 'chat' ? p.leftContent.chat : p.leftContent.tree}</aside>
         )}
-        <main className="center">{p.children}</main>
-        {!presenting && !planning && right && (
-          <aside className="side r" data-testid="side-right">{p.rightContent}</aside>
-        )}
-        {!presenting && !planning && (
-          <nav className="rail r" aria-label="Painel direito">
-            <button aria-label="Detalhes" title="Detalhes (Ctrl+Alt+B ou Ctrl+Shift+B)" className={right ? 'on' : ''} onClick={toggleRight}><InfoIcon /></button>
-          </nav>
-        )}
+        <main className="center">{p.children}{cardMode === 'floating' && cardEl}</main>
+        {cardMode === 'pinned' && cardEl}
       </div>
     </div>
   );

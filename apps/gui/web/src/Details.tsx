@@ -8,6 +8,13 @@ export interface DetailsProps {
   card: Card | null;
   /** O nó na visão atual, ou null quando o elemento não está nela. */
   viewNode: ViewNode | null;
+  /**
+   * O elemento está na visão aberta: com false, o cartão diz "Não aparece nesta visão" no lugar das seções da visão.
+   * Sem ele (o painel do nó no Planejar, que não tem visão aberta), nem as seções da visão nem o aviso.
+   */
+  inView?: boolean;
+  /** Botões no cabeçalho colorido (o App põe o alfinete e o ×). */
+  headerActions?: ReactNode;
   viewEdges: ViewEdge[];
   nodeId: string | null;
   onPick: (id: string) => void;
@@ -49,8 +56,18 @@ function Capped({ items, empty }: { items: ReactNode[]; empty?: string }) {
   );
 }
 
-export function Details({ card, viewNode, viewEdges, nodeId, onPick, onSelectInView, onGlossary, base, docsEnabled, layer, slots, actions, editing }: DetailsProps) {
-  if (!nodeId) return <div className="dp muted">Selecione um elemento no diagrama ou no Explorador.</div>;
+export const INVITE = 'Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.';
+
+export function Details({ card, viewNode: shownNode, inView, headerActions, viewEdges, nodeId, onPick, onSelectInView, onGlossary, base, docsEnabled, layer, slots, actions, editing }: DetailsProps) {
+  if (!nodeId) {
+    return (
+      <div className="dp">
+        {headerActions && <header className="np-head np-head-empty"><div className="np-head-row"><span className="np-sp" /><div className="np-head-actions">{headerActions}</div></div></header>}
+        <p className="muted np-invite">{INVITE}</p>
+      </div>
+    );
+  }
+  const viewNode = inView ? shownNode : null;
   const e = card?.element;
   const rels = viewNode ? viewEdges.filter((x) => x.from === nodeId || x.to === nodeId) : [];
   const relList = (dir: 'out' | 'in', groups: Record<string, RelRef[]> | undefined) =>
@@ -78,12 +95,12 @@ export function Details({ card, viewNode, viewEdges, nodeId, onPick, onSelectInV
 
   return (
     <div className="dp">
-      <header className="np-head" style={{ background: `var(--${lv})`, borderBottom: `3px solid var(--${lv}-s)` }}>
-        <h2>{viewNode?.name ?? e?.name ?? nodeId}</h2>
-        <div className="np-chips">
-          {c4 && <span className="np-chip">{c4}</span>}
-          {typeLabel && <span className="np-chip">ArchiMate {typeLabel}</span>}
+      <header className="np-head" style={{ background: `var(--${lv})`, borderBottom: `1.5px solid var(--${lv}-s)` }}>
+        <div className="np-head-row">
+          <h2>{viewNode?.name ?? e?.name ?? nodeId}</h2>
+          {headerActions && <div className="np-head-actions">{headerActions}</div>}
         </div>
+        {(c4 || typeLabel) && <div className="np-type">{[c4, typeLabel && `ArchiMate ${typeLabel}`].filter(Boolean).join(' · ')}</div>}
         {description && <p>{description}</p>}
       </header>
       <div className="np-cards" key={nodeId}>
@@ -101,6 +118,7 @@ export function Details({ card, viewNode, viewEdges, nodeId, onPick, onSelectInV
             {slots?.doc ?? <DocTab base={base!} id={nodeId} max title={`Documentação · ${viewNode?.name ?? e?.name ?? nodeId}`} layer={layer ?? viewNode?.layer ?? e?.layer} labels={[c4, typeLabel && `ArchiMate ${typeLabel}`].filter((x): x is string => !!x)} />}
           </NodeCard>
         )}
+        {inView === false && <p className="muted np-out">Não aparece nesta visão</p>}
         {viewNode && (
           <NodeCard id="in-view" title="Nesta visão">
             <dl>

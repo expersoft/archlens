@@ -122,6 +122,9 @@ test('cargas de XSS na GUI: nada executa na página nem no diagrama', async (t) 
     for (const id of ids) {
       const node = frame().locator(`[data-node="${id}"]`).first();
       if (!(await node.count())) continue;
+      // o cartão flutua sobre o diagrama: fechado, não cobre o nó do próximo clique
+      const close = page.getByRole('button', { name: 'Fechar o cartão' });
+      if (await close.count()) await close.click();
       await node.hover({ force: true });
       await node.click({ force: true });
       await page.locator('[data-testid="side-right"] h2').first().waitFor();
