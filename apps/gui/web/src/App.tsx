@@ -572,7 +572,7 @@ export function App() {
   const latePlan = useDelayed(!!planWait);
   const progress = planning ? (latePlan && planWait ? { label: planWait.label, onCancel: planWait.cancel } : null)
     : lateLoading ? { label: hist.pendingLabel ?? 'visão', onCancel: cancelLoad } : null;
-  const shownStatus = hist.error ?? notice ?? (view && catalog ? `${catalog.name} · ${view.title}` : status);
+  const shownStatus = hist.error ?? notice ?? (view && catalog ? '' : status);
 
   return (
     <Shell
@@ -593,13 +593,13 @@ export function App() {
       onMode={onMode}
       canHideRight={leaveBrowseEdit}
       onSearch={base && !planning ? onSearch : undefined}
+      askEnabled={info?.ask.enabled === true}
       chatRequest={chatRequest}
       rightRequest={rightRequest}
       card={{ pinned: cardPinned, selection: selected, notice: browseNotice?.base === base }}
       leftContent={{
         chat: (
           <>
-            <div className="ph">Conversa e histórico</div>
             {hits.length > 0 && (
               <ul className="hits" aria-label="Resultados da busca">
                 {hits.map((h) => (

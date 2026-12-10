@@ -37,6 +37,8 @@ export interface ShellProps {
   onBase?: (id: string) => void;
   /** Enter no campo de busca, com texto não vazio. */
   onSearch?: (q: string) => void;
+  /** Há modelo de linguagem: a busca também aceita perguntas (decide o placeholder). */
+  askEnabled?: boolean;
   /** Cada incremento abre a aba Conversa (ex.: lista de resultados da busca). */
   chatRequest?: number;
   /** Cada incremento mostra o cartão do elemento (ex.: o achado por uma pergunta). */
@@ -152,7 +154,7 @@ export function Shell(p: ShellProps) {
           <input
             ref={search}
             type="search"
-            placeholder="Buscar elemento ou perguntar… (Ctrl+K)"
+            placeholder={p.askEnabled ? 'Buscar elemento ou perguntar… (Ctrl+K)' : 'Buscar elemento pelo nome (Ctrl+K)'}
             aria-label="Buscar"
             disabled={!p.onSearch}
             onKeyDown={(e) => {

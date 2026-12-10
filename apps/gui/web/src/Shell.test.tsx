@@ -7,8 +7,8 @@ function setWidth(w: number) {
   Object.defineProperty(window, 'innerWidth', { value: w, configurable: true, writable: true });
 }
 type CardState = { pinned: boolean; selection: string | null; notice?: boolean };
-const Wrapped = (p: { presenting?: boolean; card?: CardState; canHideRight?: () => boolean }) => (
-  <Shell leftContent={{ chat: <p>conversa</p>, tree: <p>explorador</p> }} rightContent={<p>detalhes</p>} card={p.card ?? { pinned: false, selection: 'x' }} presenting={p.presenting} canHideRight={p.canHideRight}>
+const Wrapped = (p: { presenting?: boolean; card?: CardState; canHideRight?: () => boolean; askEnabled?: boolean }) => (
+  <Shell leftContent={{ chat: <p>conversa</p>, tree: <p>explorador</p> }} rightContent={<p>detalhes</p>} card={p.card ?? { pinned: false, selection: 'x' }} presenting={p.presenting} canHideRight={p.canHideRight} askEnabled={p.askEnabled}>
     <p>centro</p>
   </Shell>
 );
@@ -17,6 +17,16 @@ function resize(w: number) {
 }
 
 describe('Shell', () => {
+  it('placeholder com LLM', () => {
+    render(<Wrapped askEnabled />);
+    expect(screen.getByLabelText('Buscar').getAttribute('placeholder')).toBe('Buscar elemento ou perguntar… (Ctrl+K)');
+  });
+
+  it('placeholder sem LLM', () => {
+    render(<Wrapped askEnabled={false} />);
+    expect(screen.getByLabelText('Buscar').getAttribute('placeholder')).toBe('Buscar elemento pelo nome (Ctrl+K)');
+  });
+
   it('Ctrl+B fecha e abre a esquerda; Ctrl+Alt+B a direita', async () => {
     setWidth(1600);
     const u = userEvent.setup();

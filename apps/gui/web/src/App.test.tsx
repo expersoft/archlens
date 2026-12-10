@@ -169,6 +169,17 @@ describe('App', () => {
     expect(trail()).toBe('Inicial');
   });
 
+  it('status sem repetição: com visão aberta e sem erro, o status fica vazio', async () => {
+    await boot();
+    expect(document.querySelector('.status')!.textContent).toBe('');
+  });
+
+  it('o painel esquerdo não repete o título "Conversa e histórico"', async () => {
+    await boot();
+    await userEvent.click(screen.getByRole('button', { name: 'Conversa e histórico' }));
+    expect(screen.queryByText('Conversa e histórico')).toBeNull();
+  });
+
   it('(h) busca: nada, um e vários resultados', async () => {
     await boot();
     getActions.mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
@@ -385,7 +396,7 @@ describe('App: espera por visão', () => {
       flip.mockReturnValue(new Promise(() => {}));
       fireEvent.click(screen.getByRole('button', { name: 'C4' }));
       expect(screen.queryByRole('progressbar')).toBeNull();
-      expect(document.querySelector('.status')!.textContent).toBe('Base · Inicial');
+      expect(document.querySelector('.status')!.textContent).toBe('');
       act(() => { vi.advanceTimersByTime(299); });
       expect(screen.queryByRole('progressbar')).toBeNull();
       act(() => { vi.advanceTimersByTime(1); });
