@@ -62,7 +62,7 @@ describe('Details', () => {
     unmount();
     const { container } = render(<Details {...props} card={card} viewNode={null} inView={false} viewEdges={edges} />);
     const type = container.querySelector('header .np-type')!;
-    expect(type.textContent).toBe('Container · ArchiMate Application Component');
+    expect(type.textContent).toBe('Componente de aplicação, contêiner no C4');
     expect(container.querySelector('.np-chip')).toBeNull();
     expect(screen.queryByText(/application-component/)).toBeNull();
   });
@@ -185,6 +185,12 @@ describe('Details', () => {
   it('sem nodeId mostra o convite', () => {
     render(<Details {...props} nodeId={null} card={null} viewNode={null} inView={false} viewEdges={[]} />);
     expect(screen.getByText('Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.')).toBeTruthy();
+  });
+
+  it('invite={false} sem nodeId não mostra o convite', () => {
+    render(<Details {...props} nodeId={null} card={null} viewNode={null} inView={false} viewEdges={[]} invite={false} headerActions={<button type="button">Fechar o cartão</button>} />);
+    expect(screen.queryByText('Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Fechar o cartão' })).toBeTruthy();
   });
 
   it('headerActions aparecem dentro do header', () => {

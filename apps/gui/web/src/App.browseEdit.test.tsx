@@ -434,6 +434,22 @@ describe('App, editar o nó no Navegar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fechar o cartão' }));
     expect(screen.queryByTestId('side-right')).toBeNull();
     expect(sent.mock.calls.map(([m]) => m)).toContainEqual(expect.objectContaining({ type: 'select', id: null }));
+    expect(document.activeElement).toBe(document.querySelector('iframe[title="Diagrama"]'));
+  });
+
+  it('fixar com o editor sujo não perde o texto nem o foco', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await selectA();
+    await editDono('novo');
+    const pin = screen.getByRole('button', { name: 'Fixar o cartão ao lado' });
+    pin.focus();
+    fireEvent.click(pin);
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
+    expect((screen.getByLabelText('Valor de dono') as HTMLInputElement).value).toBe('novo');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Soltar o cartão' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Soltar o cartão' }));
+    expect((screen.getByLabelText('Valor de dono') as HTMLInputElement).value).toBe('novo');
+    expect(ask).not.toHaveBeenCalled();
   });
 
   it('alfinete lembra', async () => {
@@ -582,6 +598,8 @@ describe('App, editar o nó no Navegar', () => {
     await waitFor(() => expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova'));
     await act(async () => { finish({ draft: edited, opsHash: 'h', screenConflicts: [] }); });
     expect(await screen.findByText('A edição foi guardada no rascunho de B')).toBeTruthy();
+    expect(screen.getByTestId('side-right')).toBeTruthy(); // o aviso sozinho, sem o convite embaixo
+    expect(screen.queryByText('Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.')).toBeNull();
     expect(load('b')?.draft).toEqual(edited);
     expect(load('c')).toBeNull();
     expect(screen.queryByTestId('plan-view')).toBeNull();

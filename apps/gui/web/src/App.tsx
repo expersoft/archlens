@@ -252,6 +252,7 @@ export function App() {
     setSelected(null);
     setBrowseNotice(null);
     send(frame.current, { type: 'select', id: null });
+    frame.current?.focus(); // the × goes away with the card: the keyboard stays on the diagram, not on the page
   };
   const expandTicket = useRef(0);
   const nullEcho = useRef(false); // a select(null) sent to the page, whose answer is still to come
@@ -641,6 +642,7 @@ export function App() {
             editing={mine}
             viewNode={selected ? viewData?.nodes?.[selected] ?? null : null}
             inView={!!selected && !!viewData?.nodes?.[selected]}
+            invite={!(browseNotice?.base === base)}
             headerActions={(
               <>
                 <button type="button" className="icon" aria-label={cardPinned ? 'Soltar o cartão' : 'Fixar o cartão ao lado'} title={cardPinned ? 'Soltar o cartão' : 'Fixar o cartão ao lado'} aria-pressed={cardPinned} onClick={() => setCardPinned(!cardPinned)}><PinIcon /></button>

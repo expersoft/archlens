@@ -187,8 +187,9 @@ export function Shell(p: ShellProps) {
         {!presenting && !planning && left && (
           <aside className="side" data-testid="side-left">{left === 'chat' ? p.leftContent.chat : p.leftContent.tree}</aside>
         )}
-        <main className="center">{p.children}{cardMode === 'floating' && cardEl}</main>
-        {cardMode === 'pinned' && cardEl}
+        <main className="center">{p.children}</main>
+        {/* one place in the tree for both modes: pinning or crossing NARROW_PX never remounts the card (an editor in it keeps its text) */}
+        {cardEl}
       </div>
     </div>
   );

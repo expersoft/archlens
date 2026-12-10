@@ -6,7 +6,7 @@ import { Shell } from './Shell';
 function setWidth(w: number) {
   Object.defineProperty(window, 'innerWidth', { value: w, configurable: true, writable: true });
 }
-type CardState = { pinned: boolean; selection: string | null };
+type CardState = { pinned: boolean; selection: string | null; notice?: boolean };
 const Wrapped = (p: { presenting?: boolean; card?: CardState; canHideRight?: () => boolean }) => (
   <Shell leftContent={{ chat: <p>conversa</p>, tree: <p>explorador</p> }} rightContent={<p>detalhes</p>} card={p.card ?? { pinned: false, selection: 'x' }} presenting={p.presenting} canHideRight={p.canHideRight}>
     <p>centro</p>
@@ -53,7 +53,7 @@ describe('Shell', () => {
     const { rerender } = render(<Wrapped card={{ pinned: false, selection: 'x' }} />);
     const card = screen.getByTestId('side-right');
     expect(card.dataset.mode).toBe('floating');
-    expect(card.closest('main.center')).toBeTruthy();
+    expect(card.classList.contains('float')).toBe(true);
     rerender(<Wrapped card={{ pinned: false, selection: null }} />);
     expect(screen.queryByTestId('side-right')).toBeNull();
   });
@@ -63,7 +63,7 @@ describe('Shell', () => {
     render(<Wrapped card={{ pinned: true, selection: null }} />);
     const card = screen.getByTestId('side-right');
     expect(card.dataset.mode).toBe('pinned');
-    expect(card.closest('main.center')).toBeNull();
+    expect(card.classList.contains('float')).toBe(false);
   });
 
   it('atalho esconde sem depender da seleção', async () => {
@@ -104,6 +104,31 @@ describe('Shell', () => {
     expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
     expect(screen.getByTestId('side-left')).toBeTruthy();
     expect(localStorage.getItem('archlens-card-pinned')).toBe('true');
+  });
+
+  it('fixar, soltar e cruzar a largura não remontam o cartão (o texto digitado fica)', () => {
+    setWidth(1600);
+    const W = (q: { pinned: boolean }) => (
+      <Shell leftContent={{ chat: null, tree: null }} rightContent={<input aria-label="campo" />} card={{ pinned: q.pinned, selection: 'x' }}><p>centro</p></Shell>
+    );
+    const { rerender } = render(<W pinned={false} />);
+    const field = screen.getByLabelText('campo') as HTMLInputElement;
+    fireEvent.change(field, { target: { value: 'digitado' } });
+    rerender(<W pinned />);
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
+    expect(screen.getByLabelText('campo')).toBe(field);
+    resize(1000);
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
+    resize(1400);
+    rerender(<W pinned={false} />);
+    expect(screen.getByLabelText('campo')).toBe(field);
+    expect(field.value).toBe('digitado');
+  });
+
+  it('aviso sem seleção mostra o cartão', () => {
+    setWidth(1600);
+    render(<Wrapped card={{ pinned: false, selection: null, notice: true }} />);
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
   });
 
   it('janela estreita com a esquerda fechada: ao alargar continua fechada', async () => {

@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import type { Card, RelRef, ViewEdge, ViewNode } from './api';
 import { DocTab } from './DocTab';
-import { LAYER_VAR, layerLabel } from './labels';
+import { LAYER_VAR, layerLabel, typeLine } from './labels';
 import { NodeCard } from './NodeCard';
 
 export interface DetailsProps {
@@ -15,6 +15,8 @@ export interface DetailsProps {
   inView?: boolean;
   /** Botões no cabeçalho colorido (o App põe o alfinete e o ×). */
   headerActions?: ReactNode;
+  /** Sem seleção, mostra o convite (padrão); false quando o cartão só está aberto para um aviso. */
+  invite?: boolean;
   viewEdges: ViewEdge[];
   nodeId: string | null;
   onPick: (id: string) => void;
@@ -58,12 +60,12 @@ function Capped({ items, empty }: { items: ReactNode[]; empty?: string }) {
 
 export const INVITE = 'Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.';
 
-export function Details({ card, viewNode: shownNode, inView, headerActions, viewEdges, nodeId, onPick, onSelectInView, onGlossary, base, docsEnabled, layer, slots, actions, editing }: DetailsProps) {
+export function Details({ card, viewNode: shownNode, inView, headerActions, invite = true, viewEdges, nodeId, onPick, onSelectInView, onGlossary, base, docsEnabled, layer, slots, actions, editing }: DetailsProps) {
   if (!nodeId) {
     return (
       <div className="dp">
         {headerActions && <header className="np-head np-head-empty"><div className="np-head-row"><span className="np-sp" /><div className="np-head-actions">{headerActions}</div></div></header>}
-        <p className="muted np-invite">{INVITE}</p>
+        {invite && <p className="muted np-invite">{INVITE}</p>}
       </div>
     );
   }
@@ -100,7 +102,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, view
           <h2>{viewNode?.name ?? e?.name ?? nodeId}</h2>
           {headerActions && <div className="np-head-actions">{headerActions}</div>}
         </div>
-        {(c4 || typeLabel) && <div className="np-type">{[c4, typeLabel && `ArchiMate ${typeLabel}`].filter(Boolean).join(' · ')}</div>}
+        {(c4 || typeLabel) && <div className="np-type">{typeLine({ typeLabel, c4Label: c4 })}</div>}
         {description && <p>{description}</p>}
       </header>
       <div className="np-cards" key={nodeId}>

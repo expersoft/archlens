@@ -25,7 +25,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 @keyframes progress-slide{from{left:-30%}to{left:100%}}
 @media (prefers-reduced-motion:reduce){.top .progress::before{animation:none;left:0;width:100%;opacity:.6}}
 .status{font-size:12px;color:var(--muted);flex:0 1 260px;min-width:0;margin-left:auto;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.main{display:flex;min-height:0;min-width:0;overflow:hidden}
+.main{position:relative;display:flex;min-height:0;min-width:0;overflow:hidden}
 .rail{flex:0 0 44px;width:44px;border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;align-items:center;padding-top:6px;gap:4px}
 .rail button{width:34px;height:34px;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer;font-size:17px}
 .rail button.on{color:var(--ink);background:var(--bg);box-shadow:inset 2px 0 0 var(--sel-line)}
@@ -33,12 +33,13 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .rail.r button.on{box-shadow:inset -2px 0 0 var(--sel-line)}
 .side{flex:0 0 300px;width:300px;min-width:0;overflow:hidden;border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
 .side.r{border-right:0;border-left:1px solid var(--line);flex-basis:340px;width:340px}
-/* cartão do elemento: fixado é a coluna da direita; flutuante fica sobre o diagrama, abaixo da barra, longe do canto */
+/* cartão do elemento: fixado é a coluna da direita; flutuante fica sobre o diagrama, abaixo da barra, longe do canto.
+   z-index 2: acima do diagrama e do véu de espera, abaixo da barra do diagrama (3), cujos menus o cobrem */
 .side.card{flex-basis:360px;width:360px}
-.side.card.float{position:absolute;z-index:4;top:calc(var(--bar-h) + 16px);right:16px;max-width:calc(100% - 32px);max-height:calc(100% - var(--bar-h) - 32px);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(34,38,43,.14)}
+.side.card.float{position:absolute;z-index:2;top:calc(var(--bar-h) + 16px);right:16px;max-width:calc(100% - 32px);max-height:calc(100% - var(--bar-h) - 32px);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(34,38,43,.14)}
 .side.card>.dp{padding-top:0}
 .ph{padding:12px;color:var(--ink);font-size:13.5px;font-weight:700}
-.center{position:relative;flex:1 1 0;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.center{flex:1 1 0;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .diagram{position:relative;flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .diagram .busy{position:absolute;inset:0;background:var(--bg);opacity:.45;pointer-events:auto;cursor:progress;z-index:2;transition:opacity .15s}
 .diagram>.toolbar{position:relative;z-index:3;height:var(--bar-h);flex:none;flex-wrap:nowrap;align-items:center;padding:0 10px}
