@@ -37,7 +37,7 @@ const screenProps = (d: Draft | null, id: string) =>
 
 export function App() {
   const [theme, setTheme] = useTheme();
-  const [diagramTheme, setDiagramTheme] = useDiagramTheme();
+  const [diagramTheme, setDiagramTheme] = useDiagramTheme(theme);
   const [hist, dispatch] = useReducer(reducer, initialHistory);
   const [bases, setBases] = useState<BaseInfo[]>([]);
   const [base, setBase] = useState<string | null>(null);

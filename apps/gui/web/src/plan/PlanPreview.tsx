@@ -3,7 +3,7 @@ import { getView, planActions, planFlip, planPreview, type Action, type Draft, t
 import { Diagram } from '../Diagram';
 import { ContextMenu } from '../ContextMenu';
 import { send, type BridgeEvent } from '../bridge';
-import { useDiagramTheme } from '../theme';
+import { useDiagramTheme, useTheme } from '../theme';
 import { useStoredState } from '../store';
 import { Markdown } from './Markdown';
 import { hasChanges } from './draftStore';
@@ -69,7 +69,7 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
   loadingCb.current = onLoading;
   const unnavigateCb = useRef(onUnnavigate);
   unnavigateCb.current = onUnnavigate;
-  const [theme, setTheme] = useDiagramTheme();
+  const [theme, setTheme] = useDiagramTheme(useTheme()[0]);
   const [tab, setTab] = useState<Tab>('diagram');
   const [raw, setRaw] = useStoredState<boolean>('archlens-plan-report-raw', false);
   const [mode, setMode] = useState<Mode>('delta');
