@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AlertInfo } from './api';
+import { WarnIcon } from './icons';
 
 export interface AlertAction {
   id: 'nest' | 'focus' | 'layer' | 'present';
@@ -14,7 +15,7 @@ export interface AlertBadgeProps { alerts: AlertInfo[]; actions: AlertAction[] }
 const explain = (a: Pick<AlertInfo, 'nodes' | 'minFontPx'>) =>
   `Com ${a.nodes ?? '?'} elementos, o texto fica ${a.minFontPx != null ? `com cerca de ${a.minFontPx}px` : 'pequeno'} quando a visão inteira cabe na tela.`;
 
-/** Selo `⚠ N` da barra do diagrama: abre o painel dos avisos da visão, com as ações que se aplicam. */
+/** Selo de aviso com a contagem (N) da barra do diagrama: abre o painel dos avisos da visão, com as ações que se aplicam. */
 export function AlertBadge({ alerts, actions }: AlertBadgeProps) {
   const [open, setOpen] = useState(false);
   const [layers, setLayers] = useState(false);
@@ -44,7 +45,7 @@ export function AlertBadge({ alerts, actions }: AlertBadgeProps) {
 
   return (
     <span className="alert-badge" ref={box}>
-      <button type="button" className="alert-btn" aria-label={`Avisos da visão (${count})`} aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>⚠ {count}</button>
+      <button type="button" className="alert-btn" aria-label={`Avisos da visão (${count})`} aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}><WarnIcon size={14} /> {count}</button>
       {open && (
         <div className="alert-panel" role="dialog" aria-label="Avisos da visão">
           {big && <section className="alert-item"><h4>Visão grande para uma tela</h4><p>{explain(big)}</p></section>}

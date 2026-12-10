@@ -163,11 +163,11 @@ describe('Details', () => {
   it('slots trocam o conteúdo de Propriedades e Documentação; actions vão ao título', () => {
     render(<Details {...props} card={card} viewNode={null} viewEdges={edges} base="b" docsEnabled
       slots={{ properties: <div>editor de props</div>, doc: <div>editor de doc</div> }}
-      actions={{ doc: <button type="button">✎ Editar</button> }} />);
+      actions={{ doc: <button type="button">Editar</button> }} />);
     expect(screen.getByText('editor de props')).toBeTruthy();
     expect(screen.getByText('editor de doc')).toBeTruthy();
     expect(getDoc).not.toHaveBeenCalled();
     const docCard = screen.getByText('editor de doc').closest('.np-card') as HTMLElement;
-    expect(within(docCard).getByRole('button', { name: '✎ Editar' })).toBeTruthy();
+    expect(within(docCard).getByRole('button', { name: 'Editar' })).toBeTruthy();
   });
 });

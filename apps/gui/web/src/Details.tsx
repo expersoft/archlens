@@ -21,7 +21,7 @@ export interface DetailsProps {
   layer?: string;
   /** O Planejar troca o conteúdo dos cartões Propriedades e Documentação pelos editores. */
   slots?: { properties?: ReactNode; doc?: ReactNode };
-  /** Botões na barra de título dos cartões editáveis (o Planejar põe "✎ Editar"). */
+  /** Botões na barra de título dos cartões editáveis (o Planejar põe "Editar"). */
   actions?: { properties?: ReactNode; doc?: ReactNode };
   /** O cartão com um editor aberto: fica aberto e não recolhe (o texto não confirmado não some). */
   editing?: 'properties' | 'doc' | null;

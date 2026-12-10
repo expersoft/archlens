@@ -74,11 +74,11 @@ it('botão de tema do diagrama alterna só o tema do diagrama', async () => {
   const onTheme = vi.fn();
   const { rerender } = render(<Diagram view={view} theme="light" onThemeChange={onTheme} onEvent={() => {}} />);
   const b = screen.getByRole('button', { name: 'Alternar tema do diagrama' });
-  expect(b.textContent).toBe('☾');
+  expect(b.querySelector('[data-icon="moon"]')).not.toBeNull();
   await userEvent.click(b);
   expect(onTheme).toHaveBeenCalledWith('dark');
   rerender(<Diagram view={view} theme="dark" onThemeChange={onTheme} onEvent={() => {}} />);
-  expect(screen.getByRole('button', { name: 'Alternar tema do diagrama' }).textContent).toBe('☀');
+  expect(screen.getByRole('button', { name: 'Alternar tema do diagrama' }).querySelector('[data-icon="sun"]')).not.toBeNull();
 });
 
 it('o diagrama não mostra mais a faixa de avisos', () => {

@@ -6,7 +6,7 @@ import { tocOf } from './markdown-toc';
 const DOC = '# Responsabilidades\ntexto\n## Integrações\n### Pagamentos\nchama';
 
 describe('DocWindow', () => {
-  it('abre em Lado a lado, com sumário; ☰ oculta o sumário', () => {
+  it('abre em Lado a lado, com sumário; Sumário oculta o sumário', () => {
     render(<DocWindow title="Documentação · API" text={DOC} editable onClose={() => {}} />);
     expect(screen.getByRole('dialog').getAttribute('aria-modal')).toBe('true');
     expect(screen.getByRole('tab', { name: 'Lado a lado' }).getAttribute('aria-selected')).toBe('true');

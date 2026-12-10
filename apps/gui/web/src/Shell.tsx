@@ -1,4 +1,4 @@
-import { ArchlensMark } from './icons';
+import { ArchlensMark, ChatIcon, InfoIcon, MoonIcon, SunIcon, ViewsIcon } from './icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { BaseInfo, Info } from './api';
 import { useStoredState } from './store';
@@ -141,15 +141,15 @@ export function Shell(p: ShellProps) {
             </>
           ) : <span className="status">{p.status}</span>}
           <button className="icon" aria-label="Alternar tema" title="Tema da interface (o diagrama tem o seu, na barra do diagrama)" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-            {theme === 'dark' ? '☀' : '☾'}
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
           </button>
         </header>
       )}
       <div className="main">
         {!presenting && !planning && (
           <nav className="rail" aria-label="Painel esquerdo">
-            <button aria-label="Conversa e histórico" title="Conversa e histórico (Ctrl+B)" className={left === 'chat' ? 'on' : ''} onClick={() => toggleLeft('chat')}>💬</button>
-            <button aria-label="Explorador" title="Explorador (Ctrl+B)" className={left === 'tree' ? 'on' : ''} onClick={() => toggleLeft('tree')}>🗂</button>
+            <button aria-label="Conversa e histórico" title="Conversa e histórico (Ctrl+B)" className={left === 'chat' ? 'on' : ''} onClick={() => toggleLeft('chat')}><ChatIcon /></button>
+            <button aria-label="Explorador" title="Explorador (Ctrl+B)" className={left === 'tree' ? 'on' : ''} onClick={() => toggleLeft('tree')}><ViewsIcon /></button>
           </nav>
         )}
         {!presenting && !planning && left && (
@@ -161,7 +161,7 @@ export function Shell(p: ShellProps) {
         )}
         {!presenting && !planning && (
           <nav className="rail r" aria-label="Painel direito">
-            <button aria-label="Detalhes" title="Detalhes (Ctrl+Alt+B ou Ctrl+Shift+B)" className={right ? 'on' : ''} onClick={toggleRight}>ⓘ</button>
+            <button aria-label="Detalhes" title="Detalhes (Ctrl+Alt+B ou Ctrl+Shift+B)" className={right ? 'on' : ''} onClick={toggleRight}><InfoIcon /></button>
           </nav>
         )}
       </div>

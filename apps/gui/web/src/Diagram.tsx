@@ -3,6 +3,7 @@ import { parseMessage, send, withTheme, type Act, type BridgeEvent } from './bri
 import type { ViewResult } from './api';
 import { AlertBadge, type AlertAction } from './AlertBadge';
 import type { Theme } from './theme';
+import { MoonIcon, SunIcon } from './icons';
 
 export interface DiagramProps {
   view: Pick<ViewResult, 'html'> & { alertInfo?: ViewResult['alertInfo'] };
@@ -107,7 +108,7 @@ export const Diagram = forwardRef<HTMLIFrameElement, DiagramProps>(function Diag
             title="Tema do diagrama, independente do tema da interface (T no diagrama)"
             onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')}
           >
-            {theme === 'dark' ? '☀' : '☾'}
+            {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
           </button>
         )}
       </div>

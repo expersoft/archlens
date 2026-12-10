@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Catalog, ElementEntry, ViewSpec } from './api';
 import { LAYERS, typeHint } from './labels';
+import { ChevronDownIcon, ChevronRightIcon } from './icons';
 
 export interface ExplorerProps {
   catalog: Catalog;
@@ -20,7 +21,7 @@ export function Explorer({ catalog, selected, onOpenView, onPick }: ExplorerProp
   const row = (e: ElementEntry, toggle: boolean) => (
     <div className={selected === e.id ? 'sel' : ''} data-id={e.id} onClick={() => onPick(e.id)}>
       <span className="tg" onClick={(ev) => { if (!toggle) return; ev.stopPropagation(); setOpen((o) => ({ ...o, [e.id]: !o[e.id] })); }}>
-        {toggle && kids[e.id] ? (open[e.id] ? '▾' : '▸') : ''}
+        {toggle && kids[e.id] ? (open[e.id] ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />) : ''}
       </span>
       {e.name}<span className="t">{typeHint(e)}</span>
     </div>
@@ -35,7 +36,7 @@ export function Explorer({ catalog, selected, onOpenView, onPick }: ExplorerProp
   const saved = catalog.views.filter((v) => v.saved);
   const suggested = catalog.views.filter((v) => !v.saved);
   const viewBtn = (v: Catalog['views'][number]) => (
-    <li key={v.key}><button type="button" onClick={() => onOpenView(v.spec, v.title)}>{v.saved ? '★ ' : ''}{v.title}</button></li>
+    <li key={v.key}><button type="button" onClick={() => onOpenView(v.spec, v.title)}>{v.title}</button></li>
   );
 
   const known = new Set(LAYERS.map(([l]) => l));

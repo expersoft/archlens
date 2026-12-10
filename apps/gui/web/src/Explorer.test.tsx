@@ -15,20 +15,20 @@ const catalog: Catalog = {
 };
 
 describe('Explorer', () => {
-  it('lista visões salvas (★) e sugeridas, abre a visão', async () => {
+  it('lista visões salvas  e sugeridas, abre a visão', async () => {
     const onOpenView = vi.fn();
     render(<Explorer catalog={catalog} selected={null} onOpenView={onOpenView} onPick={() => {}} />);
-    await userEvent.click(screen.getByText('★ Paisagem'));
+    await userEvent.click(screen.getByText('Paisagem'));
     expect(onOpenView).toHaveBeenCalledWith({ level: 'landscape' }, 'Paisagem');
     expect(screen.getByText('Sugerida')).toBeTruthy();
   });
 
   it('árvore por camada, filhos recolhidos até expandir; filtro acha em qualquer nível', async () => {
     const onPick = vi.fn();
-    render(<Explorer catalog={catalog} selected={null} onOpenView={() => {}} onPick={onPick} />);
+    const { container } = render(<Explorer catalog={catalog} selected={null} onOpenView={() => {}} onPick={onPick} />);
     expect(screen.getByText('Aplicação')).toBeTruthy();
     expect(screen.queryByText('Container X')).toBeNull();
-    await userEvent.click(screen.getByText('▸'));
+    await userEvent.click(container.querySelector('[data-icon="chevron-right"]')!);
     await userEvent.click(screen.getByText('Container X'));
     expect(onPick).toHaveBeenCalledWith('a.x');
     await userEvent.type(screen.getByLabelText('Filtrar elementos'), 'servid');

@@ -1,22 +1,43 @@
-export function InfoIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg data-icon="info" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" focusable="false">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 11v6" />
-      <circle cx="12" cy="7.5" r="1.2" fill="currentColor" />
-    </svg>
-  );
+import type { ReactNode } from 'react';
+
+type IconProps = { size?: number };
+
+function make(name: string, body: ReactNode, defaultSize = 18) {
+  return function Icon({ size = defaultSize }: IconProps) {
+    return (
+      <svg data-icon={name} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        {body}
+      </svg>
+    );
+  };
 }
 
-// Lente sobre as três camadas ArchiMate (negócio, aplicação, tecnologia).
-export function ArchlensMark({ size = 20 }: { size?: number }) {
+export const InfoIcon = make('info', <><circle cx="12" cy="12" r="9" /><path d="M12 11v6" /><circle cx="12" cy="7.5" r="1.2" fill="currentColor" /></>);
+export const ChatIcon = make('chat', <path d="M4 5h16v11H9l-5 4z" />);
+export const ViewsIcon = make('views', <><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 12l9 5 9-5" /><path d="M3 16l9 5 9-5" /></>);
+export const HistoryIcon = make('history', <><path d="M4 12a8 8 0 1 0 2.5-5.8" /><path d="M4 4v4h4" /><path d="M12 8v4l3 2" /></>);
+export const SunIcon = make('sun', <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5" /></>);
+export const MoonIcon = make('moon', <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />);
+export const CloseIcon = make('close', <path d="M6 6l12 12M18 6L6 18" />);
+export const PinIcon = make('pin', <><path d="M9 3h6l-1 6 3 3H7l3-3z" /><path d="M12 12v9" /></>);
+export const ChevronDownIcon = make('chevron-down', <path d="M6 9l6 6 6-6" />);
+export const ChevronRightIcon = make('chevron-right', <path d="M9 6l6 6-6 6" />);
+export const PlayIcon = make('play', <path d="M8 5l11 7-11 7z" />);
+export const WarnIcon = make('warn', <><path d="M12 3l10 18H2z" /><path d="M12 10v5" /><circle cx="12" cy="18" r="0.8" fill="currentColor" /></>);
+export const EditIcon = make('edit', <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></>);
+export const UndoIcon = make('undo', <><path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></>);
+export const CheckIcon = make('check', <path d="M5 12.5l4.5 4.5L19 7" />);
+export const LinkIcon = make('link', <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>);
+export const QuoteIcon = make('quote', <><path d="M5 18V11a5 5 0 0 1 5-5" /><path d="M5 12h5v6H5z" /><path d="M14 18V11a5 5 0 0 1 5-5" /><path d="M14 12h5v6h-5z" /></>);
+export const TableIcon = make('table', <><rect x="3" y="4" width="18" height="16" rx="1" /><path d="M3 10h18M3 15h18M9 4v16" /></>);
+export const ListIcon = make('list', <path d="M4 7h16M4 12h16M4 17h16" />);
+
+// Anel com um ponto âmbar: a lente (anel) sobre o elemento escolhido (ponto, cor de seleção).
+export function ArchlensMark({ size = 22 }: IconProps) {
   return (
-    <svg data-mark="archlens" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      <circle cx="13" cy="13" r="10" fill="none" stroke="var(--accent)" strokeWidth="3" />
-      <rect x="7" y="8" width="12" height="2.8" rx="1" fill="var(--biz-s)" />
-      <rect x="7" y="11.8" width="12" height="2.8" rx="1" fill="var(--app-s)" />
-      <rect x="7" y="15.6" width="12" height="2.8" rx="1" fill="var(--tech-s)" />
-      <path d="M20.5 20.5l7 7" stroke="var(--accent)" strokeWidth="3.4" strokeLinecap="round" />
+    <svg data-mark="archlens" width={size} height={size} viewBox="0 0 22 22" aria-hidden="true" focusable="false">
+      <circle cx="11" cy="11" r="9" fill="none" stroke="currentColor" strokeWidth={2} />
+      <circle cx="13.5" cy="8.5" r="3.6" fill="var(--sel)" />
     </svg>
   );
 }

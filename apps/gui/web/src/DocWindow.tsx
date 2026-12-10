@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { LAYER_VAR } from './labels';
 import { applyFormat, tocOf, type FormatKind } from './markdown-toc';
 import { Markdown } from './plan/Markdown';
+import { CloseIcon, LinkIcon, ListIcon, QuoteIcon, TableIcon } from './icons';
 
 export interface DocWindowProps {
   title: string;
@@ -23,10 +24,10 @@ export interface DocWindowProps {
 
 type Mode = 'write' | 'split' | 'preview';
 const MODES: [Mode, string][] = [['write', 'Escrever'], ['split', 'Lado a lado'], ['preview', 'Prévia']];
-const TOOLS: [FormatKind, string, string][] = [
+const TOOLS: [FormatKind, string, string | typeof QuoteIcon][] = [
   ['h', 'Título', 'H'], ['b', 'Negrito', 'B'], ['i', 'Itálico', 'I'],
-  ['ul', 'Lista', '•'], ['ol', 'Lista numerada', '1.'], ['quote', 'Citação', '❝'],
-  ['code', 'Código', '</>'], ['link', 'Link', '🔗'], ['table', 'Tabela', '⊞'],
+  ['ul', 'Lista', '•'], ['ol', 'Lista numerada', '1.'], ['quote', 'Citação', QuoteIcon],
+  ['code', 'Código', '</>'], ['link', 'Link', LinkIcon], ['table', 'Tabela', TableIcon],
 ];
 const FOCUSABLE = 'button:not([disabled]),textarea:not([disabled]),[href],input:not([disabled]),[tabindex]:not([tabindex="-1"])';
 const DISCARD = 'Descartar a edição não confirmada?';
@@ -132,15 +133,15 @@ export function DocWindow({ title, layer, labels, text, editable, original, busy
           {lv && <span className="doc-win-sw" style={{ background: `var(--${lv})`, borderColor: `var(--${lv}-s)` }} />}
           <b>{title}</b>
           {!!labels?.length && <span className="doc-win-m">{labels.join(' · ')}</span>}
-          <button type="button" className="doc-win-x" aria-label="Fechar" onClick={() => onClose(value)}>✕</button>
+          <button type="button" className="doc-win-x" aria-label="Fechar" onClick={() => onClose(value)}><CloseIcon size={16} /></button>
         </div>
         <div className="doc-win-tb">
-          <button type="button" aria-label="Sumário" aria-pressed={toc} className={toc ? 'on' : ''} onClick={() => setToc((v) => !v)}>☰</button>
+          <button type="button" aria-label="Sumário" aria-pressed={toc} className={toc ? 'on' : ''} onClick={() => setToc((v) => !v)}><ListIcon size={16} /></button>
           {editable && (
             <>
               <span className="doc-win-sep" />
               {TOOLS.map(([k, label, glyph]) => (
-                <button key={k} type="button" aria-label={label} title={label} disabled={!showEditor || busy} onClick={() => format(k)}>{glyph}</button>
+                <button key={k} type="button" aria-label={label} title={label} disabled={!showEditor || busy} onClick={() => format(k)}>{typeof glyph === 'string' ? glyph : glyph({ size: 16 })}</button>
               ))}
               <div role="tablist" className="doc-win-seg">
                 {MODES.map(([m, label]) => (

@@ -85,7 +85,7 @@ describe('ApplyDialog', () => {
     expect(screen.queryByRole('button', { name: 'Cancelar' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Fechar' })).toBeNull();
     expect(stepOf('Gravando a base').getAttribute('aria-busy')).toBe('true');
-    expect(stepOf('Conferindo o plano com a base atual').textContent).toContain('✓');
+    expect(stepOf('Conferindo o plano com a base atual').querySelector('[data-icon="check"]')).not.toBeNull();
     expect(stepOf('Gerando o ARCHITECTURE.md').getAttribute('aria-busy')).toBeNull();
   });
 
@@ -218,7 +218,7 @@ describe('Aplicar na PlanView', () => {
     expect(step('Conferindo o plano com a base atual').getAttribute('aria-busy')).toBe('true');
     expect(within(dlg).queryAllByRole('button')).toEqual([]);
     act(() => { on({ type: 'step', step: 'check', state: 'done' }); on({ type: 'step', step: 'write', state: 'start' }); });
-    expect(step('Conferindo o plano com a base atual').textContent).toContain('✓');
+    expect(step('Conferindo o plano com a base atual').querySelector('[data-icon="check"]')).not.toBeNull();
     expect(step('Gravando a base').getAttribute('aria-busy')).toBe('true');
     act(() => { on({ type: 'step', step: 'write', state: 'done', detail: 'commit a1b2c3d' }); on({ type: 'step', step: 'doc', state: 'start' }); });
     expect(within(step('Gravando a base')).getByText('commit a1b2c3d')).toBeTruthy();
@@ -226,7 +226,7 @@ describe('Aplicar na PlanView', () => {
     expect(within(step('Regerando as visões salvas')).getByText('5 de 12')).toBeTruthy();
     act(() => { on({ type: 'step', step: 'views', state: 'done' }); on({ type: 'result', ...applied() }); end(); });
     expect(await within(dlg).findByText('A seguir: o chat propõe as notas de interpretação')).toBeTruthy();
-    expect(step('Regerando as visões salvas').textContent).toContain('✓');
+    expect(step('Regerando as visões salvas').querySelector('[data-icon="check"]')).not.toBeNull();
     expect(planTurn).not.toHaveBeenCalled();
   });
 

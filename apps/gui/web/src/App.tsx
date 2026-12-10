@@ -25,6 +25,7 @@ import { confirmBrowseEdit, UNSAVED, useBrowseNode } from './browseEdit';
 import { TRIMMED } from './plan/draftStore';
 import { allLabel, oneLabel, toggleAll, toggleOne } from './nesting';
 import { useDelayed } from './useDelayed';
+import { EditIcon } from './icons';
 
 const totalMs = (v: ViewResult) => v.ms.resolve + v.ms.layout + v.ms.render;
 /** `items` null: as ações ainda estão chegando (o menu já abre com "Carregando…"). */
@@ -512,7 +513,7 @@ export function App() {
   const canProps = !removed && !bn.loading && !!shownCard;
   const canDoc = !removed && !bn.loading && !!bn.node;
   const editBtn = (kind: 'properties' | 'doc', label: string, ok: boolean) => (ok && !mine
-    ? <button type="button" className="linkish" aria-label={`Editar ${label}`} disabled={!!editLock} title={editLock ?? undefined} onClick={() => openBrowse(kind)}>✎ Editar</button>
+    ? <button type="button" className="linkish" aria-label={`Editar ${label}`} disabled={!!editLock} title={editLock ?? undefined} onClick={() => openBrowse(kind)}><EditIcon size={14} /> Editar</button>
     : undefined);
   const setBrowseDirty = useCallback((d: boolean) => { browseDirty.current = d; }, []);
   const browseSlots = !browseEditable ? undefined : {
