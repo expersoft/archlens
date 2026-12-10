@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, planApplyStream, planEdit, planNotes, planOpen, planTurn, type AppliedRound, type ApplyEvent, type ApplyStepId, type Draft, type PlanApplyResult, type PlanEvent, type PlanPreviewResult, type PlanRequest, type RepoAttach, type ScreenConflict, type ViewSpec } from '../api';
 import { ApplyDialog, type ApplyDialogProps, type ApplyStepView } from './ApplyDialog';
+import type { Theme } from '../theme';
 import { PlanPreview, type PreviewNav } from './PlanPreview';
 import { DeltaPanel } from './DeltaPanel';
 import { NodePanel } from './NodePanel';
@@ -86,6 +87,8 @@ function download(base: string, draft: Draft) {
 
 /** The Planejar screen: conversation on the left, preview on the right. */
 export interface PlanViewProps {
+  /** Tema da interface, repassado à prévia. */
+  uiTheme: Theme;
   base: string;
   /** The server can run Chromium (info.plan.build). */
   canBuild?: boolean;
@@ -116,7 +119,7 @@ export interface PlanViewProps {
   externalLock?: boolean;
 }
 
-export function PlanView({ base, canBuild = true, onApplied, active = true, onNav, onBusy, reload, focusNode, onUnsaved, externalLock = false }: PlanViewProps) {
+export function PlanView({ base, canBuild = true, onApplied, active = true, onNav, onBusy, reload, focusNode, onUnsaved, externalLock = false, uiTheme }: PlanViewProps) {
   const [saved] = useState(() => load(base));
   const [draft, setDraft] = useState<Draft | null>(saved?.draft ?? null);
   const [chat, setChat] = useState<ChatMsg[]>(saved?.chat ?? []);
@@ -564,7 +567,7 @@ export function PlanView({ base, canBuild = true, onApplied, active = true, onNa
                 busy={applying || writingAny} error={applyError} onConfirm={() => void apply()} onCancel={() => setApplyOpen(false)}
                 onReplan={replannable ? () => void replan() : undefined} onClose={closeApply} />
             )}
-            <PlanPreview base={base} draft={draft} previews={previews} onLoaded={(r, failed) => { setShown(r); if (r) { setListed(r); setConflicts(r.screenConflicts ?? []); } setPreviewFailed(!!failed); }}
+            <PlanPreview uiTheme={uiTheme} base={base} draft={draft} previews={previews} onLoaded={(r, failed) => { setShown(r); if (r) { setListed(r); setConflicts(r.screenConflicts ?? []); } setPreviewFailed(!!failed); }}
               onNavigate={navigated} onUnnavigate={unnavigated} onNav={onNav} onLoading={setPreviewLoading} onSelect={(id) => { if (!leaveEdit()) return; setSelected(id); if (id) { setTab('node'); setPanel(true); } }} focus={focus} />
           </div>
         )}

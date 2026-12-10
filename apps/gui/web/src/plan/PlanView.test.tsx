@@ -25,7 +25,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('PlanView', () => {
   it('o painel Delta abre e fecha pelo botão e por Ctrl+Shift+B / Ctrl+Alt+B', async () => {
     const u = userEvent.setup();
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     expect(screen.getByTestId('delta-panel')).toBeTruthy();
     await u.click(screen.getByRole('button', { name: 'Delta' }));
     expect(screen.queryByTestId('delta-panel')).toBeNull();
@@ -37,7 +37,7 @@ describe('PlanView', () => {
 
   it('fora da tela (Navegar) o atalho do painel não age', async () => {
     const u = userEvent.setup();
-    render(<PlanView base="b" active={false} />);
+    render(<PlanView uiTheme="light" base="b" active={false} />);
     await u.keyboard('{Control>}{Shift>}b{/Shift}{/Control}');
     expect(screen.getByTestId('delta-panel')).toBeTruthy();
   });
@@ -46,7 +46,7 @@ describe('PlanView', () => {
     const u = userEvent.setup();
     const usage = { input: 1200, output: 34, cacheRead: 0 };
     respond(result({ kind: 'text', text: 'montei o delta' }), { type: 'done', metrics: { total: 1, usage } });
-    const { unmount } = render(<PlanView base="rodape" />);
+    const { unmount } = render(<PlanView uiTheme="light" base="rodape" />);
     await say(u, 'adicione Pagamentos');
     expect(await screen.findByText(/1\.234 tokens \(entrada 1\.200, saída 34\)/)).toBeTruthy();
     respond({ type: 'error', error: 'provedor caiu', draft: draft(1), previews: [] }, { type: 'done', metrics: { total: 1, usage: { input: 7, output: 2, cacheRead: 0 } } });
@@ -54,14 +54,14 @@ describe('PlanView', () => {
     expect(await screen.findByText(/9 tokens/)).toBeTruthy();
     unmount();
     planOpen.mockResolvedValue({ draft: draft(1) } as Awaited<ReturnType<typeof api.planOpen>>);
-    render(<PlanView base="rodape" />);
+    render(<PlanView uiTheme="light" base="rodape" />);
     expect(await screen.findByText(/1\.234 tokens/)).toBeTruthy();
   });
 
   it('Limpar apaga a conversa e o histórico do agente, mas o rascunho continua', async () => {
     const u = userEvent.setup();
     respond(result({ kind: 'text', text: 'montei o delta' }), done);
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     await say(u, 'adicione Pagamentos');
     expect(await screen.findByText('montei o delta')).toBeTruthy();
     await u.click(screen.getByRole('button', { name: 'Limpar conversa' }));
@@ -75,7 +75,7 @@ describe('PlanView', () => {
   it('decisão vira botões com as opções e clicar envia answer { key, resolution }', async () => {
     const u = userEvent.setup();
     respond(result({ kind: 'decision', item: { n: 1, key: 'k1', question: 'Mesmo elemento?', options: ['merge', 'new'], recommendation: 'merge', reason: 'nomes iguais' } }), done);
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     await say(u, 'adicione Pagamentos');
     expect(await screen.findByText('Mesmo elemento?')).toBeTruthy();
     expect(screen.getByText(/nomes iguais/)).toBeTruthy();
@@ -95,7 +95,7 @@ describe('PlanView', () => {
   it('rascunho salvo a cada resultado', async () => {
     const u = userEvent.setup();
     respond(result({ kind: 'text', text: 'ok' }, draft(3)), done);
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     await say(u, 'oi');
     await screen.findByText('ok');
     expect(JSON.parse(localStorage.getItem('archlens-gui-draft:b')!)).toEqual(draft(3));
@@ -105,7 +105,7 @@ describe('PlanView', () => {
   it('erro mantém o rascunho devolvido', async () => {
     const u = userEvent.setup();
     respond({ type: 'error', error: 'LLM fora do ar', draft: draft(4), previews: [] }, done);
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     await say(u, 'oi');
     expect(await screen.findByText('LLM fora do ar')).toBeTruthy();
     expect(JSON.parse(localStorage.getItem('archlens-gui-draft:b')!)).toEqual(draft(4));
@@ -115,7 +115,7 @@ describe('PlanView', () => {
     localStorage.setItem('archlens-gui-draft:b', JSON.stringify(draft(5)));
     localStorage.setItem('archlens-gui-chat:b', JSON.stringify([{ id: 1, role: 'user', text: 'antes' }]));
     planOpen.mockResolvedValue({ draft: draft(6), warning: 'a base mudou desde este rascunho' });
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     expect(screen.getByText('antes')).toBeTruthy();
     expect(await screen.findByText('a base mudou desde este rascunho')).toBeTruthy();
     expect(planOpen).toHaveBeenCalledWith('b', draft(5));
@@ -130,7 +130,7 @@ describe('PlanView', () => {
       return real.call(this, k, v);
     });
     respond(result({ kind: 'text', text: 'ok' }, draft(7)), done);
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     await say(u, 'oi');
     await screen.findByText('ok');
     expect(JSON.parse(localStorage.getItem('archlens-gui-draft:b')!)).toEqual(draft(7));
@@ -151,7 +151,7 @@ describe('PlanView', () => {
     URL.revokeObjectURL = vi.fn();
     const names: string[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     await say(u, 'oi');
     await screen.findByText('ok');
     await u.click(screen.getByRole('button', { name: 'Salvar rascunho' }));
@@ -164,7 +164,7 @@ describe('PlanView', () => {
     const u = userEvent.setup();
     respond(result({ kind: 'text', text: 'ok' }, draft(10)), done);
     planOpen.mockRejectedValue(new api.ApiError('este rascunho é da base "outra"', 'E_DRAFT', 400));
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     await say(u, 'oi');
     await screen.findByText('ok');
     const file = new File([JSON.stringify({ ...draft(0), base: { id: 'outra', version: 'v' } })], 'd.json', { type: 'application/json' });
@@ -177,7 +177,7 @@ describe('PlanView', () => {
     const u = userEvent.setup();
     const signals: AbortSignal[] = [];
     planTurn.mockImplementation((_b, _body, _on, signal) => { signals.push(signal); return new Promise(() => {}); });
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     await say(u, 'primeira');
     expect(box().disabled).toBe(false);
     await say(u, 'segunda');
@@ -189,7 +189,7 @@ describe('PlanView', () => {
   });
 
   it('o painel da prévia é um espaço reservado', () => {
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     expect(screen.getByTestId('plan-preview')).toBeTruthy();
   });
 });
@@ -200,7 +200,7 @@ describe('PlanView, correções', () => {
     respond(result({ kind: 'text', text: 'ok' }, draft(10)), done);
     planOpen.mockResolvedValue({ draft: draft(11) });
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     await say(u, 'oi');
     await screen.findByText('ok');
     const file = () => new File([JSON.stringify(draft(0))], 'd.json', { type: 'application/json' });
@@ -222,7 +222,7 @@ describe('PlanView, correções', () => {
       return real.call(this, k, v);
     });
     respond(result({ kind: 'text', text: 'ok' }, draft(7)), done);
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     await say(u, 'oi');
     expect(await screen.findByText('a conversa antiga foi cortada para caber no navegador; o rascunho está inteiro')).toBeTruthy();
   });
@@ -232,7 +232,7 @@ describe('PlanView, correções', () => {
     const signals: AbortSignal[] = [];
     respond(result({ kind: 'text', text: 'ok' }, draft(12)), done);
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     const discard = () => screen.getByRole('button', { name: 'Descartar rascunho' }) as HTMLButtonElement;
     expect(discard().disabled).toBe(true);
     await say(u, 'oi');
@@ -263,7 +263,7 @@ describe('PlanView, correções', () => {
     localStorage.setItem('archlens-gui-chat:b', JSON.stringify([{ id: 1, role: 'user', text: 'antes' }]));
     planOpen.mockRejectedValue(new api.ApiError('o delta do rascunho é inválido: x', 'E_GUI_DRAFT', 400));
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    render(<PlanView base="b" />);
+    render(<PlanView uiTheme="light" base="b" />);
     expect(await screen.findByText(/o delta do rascunho é inválido: x.*Descartar rascunho/)).toBeTruthy();
     await u.click(screen.getByRole('button', { name: 'Descartar rascunho' }));
     expect(localStorage.getItem('archlens-gui-draft:b')).toBeNull();

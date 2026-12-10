@@ -3,7 +3,7 @@ import { getView, planActions, planFlip, planPreview, type Action, type Draft, t
 import { Diagram } from '../Diagram';
 import { ContextMenu } from '../ContextMenu';
 import { send, type BridgeEvent } from '../bridge';
-import { useDiagramTheme, useTheme } from '../theme';
+import { useDiagramTheme, type Theme } from '../theme';
 import { useStoredState } from '../store';
 import { Markdown } from './Markdown';
 import { hasChanges } from './draftStore';
@@ -44,6 +44,8 @@ type Have = { base: string; draft: Draft; askedKey: string; notation: Notation |
 export interface PreviewNav { notation: Notation | null; flip: (n: Notation) => void; loading: { label: string; cancel?: () => void } | null }
 
 export interface PlanPreviewProps {
+  /** Tema da interface: o do diagrama o acompanha enquanto não houver escolha. */
+  uiTheme: Theme;
   base: string;
   draft: Draft | null;
   previews: ViewSpec[];
@@ -62,14 +64,14 @@ export interface PlanPreviewProps {
 }
 
 /** The right pane of Planejar: the draft drawn with the delta, and the plan report. Navigation runs over the preview. */
-export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnnavigate, onNav, onLoading, onSelect, focus }: PlanPreviewProps) {
+export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnnavigate, onNav, onLoading, onSelect, focus, uiTheme }: PlanPreviewProps) {
   const loadedCb = useRef(onLoaded);
   loadedCb.current = onLoaded;
   const loadingCb = useRef(onLoading);
   loadingCb.current = onLoading;
   const unnavigateCb = useRef(onUnnavigate);
   unnavigateCb.current = onUnnavigate;
-  const [theme, setTheme] = useDiagramTheme(useTheme()[0]);
+  const [theme, setTheme] = useDiagramTheme(uiTheme);
   const [tab, setTab] = useState<Tab>('diagram');
   const [raw, setRaw] = useStoredState<boolean>('archlens-plan-report-raw', false);
   const [mode, setMode] = useState<Mode>('delta');

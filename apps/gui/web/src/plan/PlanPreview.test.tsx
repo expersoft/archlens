@@ -45,16 +45,26 @@ beforeEach(() => {
 
 describe('PlanPreview', () => {
   it('rascunho vazio mostra "Nada planejado ainda" e não chama o servidor', () => {
-    render(<PlanPreview base="b" draft={null} previews={[]} />);
+    render(<PlanPreview uiTheme="light" base="b" draft={null} previews={[]} />);
     expect(screen.getByText('Nada planejado ainda')).toBeTruthy();
-    render(<PlanPreview base="b" draft={{ 'archlens-draft': 1, delta: null, plan: null }} previews={[]} />);
+    render(<PlanPreview uiTheme="light" base="b" draft={{ 'archlens-draft': 1, delta: null, plan: null }} previews={[]} />);
     expect(screen.getAllByText('Nada planejado ainda')).toHaveLength(2);
     expect(planPreview).not.toHaveBeenCalled();
   });
 
+  it('o diagrama sem escolha própria acompanha o uiTheme recebido', async () => {
+    const u = userEvent.setup();
+    const { rerender } = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} />);
+    await screen.findByLabelText('Alternar tema do diagrama');
+    rerender(<PlanPreview uiTheme="dark" base="b" draft={withDelta} previews={[]} />);
+    // com o tema do diagrama em escuro, alternar grava o claro
+    await u.click(screen.getByLabelText('Alternar tema do diagrama'));
+    expect(localStorage.getItem('archlens-theme')).toBe('light');
+  });
+
   it('abas Diagrama | Plano (o delta vai para a lateral); Plano mostra o relatório', async () => {
     const u = userEvent.setup();
-    const { container } = render(<PlanPreview base="b" draft={withDelta} previews={[]} />);
+    const { container } = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} />);
     expect((await screen.findAllByRole('tab')).map((t) => t.textContent)).toEqual(['Diagrama', 'Plano']);
     await waitFor(() => expect(frames(container)).toEqual(['<p>com-delta</p>']));
     await u.click(screen.getByRole('tab', { name: 'Plano' }));
@@ -63,7 +73,7 @@ describe('PlanPreview', () => {
 
   it('alternador Base atual | Com o delta | Lado a lado troca o que o iframe mostra', async () => {
     const u = userEvent.setup();
-    const { container } = render(<PlanPreview base="b" draft={withDelta} previews={[]} />);
+    const { container } = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} />);
     await waitFor(() => expect(frames(container)).toEqual(['<p>com-delta</p>']));
     await u.click(screen.getByRole('button', { name: 'Base atual' }));
     await waitFor(() => expect(frames(container)).toEqual(['<p>base-atual</p>']));
@@ -77,7 +87,7 @@ describe('PlanPreview', () => {
   it('visão sem equivalente na base mostra uma nota', async () => {
     const u = userEvent.setup();
     getView.mockRejectedValue(new Error('vazia'));
-    render(<PlanPreview base="b" draft={withDelta} previews={[]} />);
+    render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} />);
     await u.click(await screen.findByRole('button', { name: 'Base atual' }));
     expect(await screen.findByText(/não existe na base atual/)).toBeTruthy();
   });
@@ -88,7 +98,7 @@ describe('PlanPreview', () => {
     planPreview.mockImplementation(async (_b, _d, specs) => (specs
       ? result({ views: [{ key: 'pedida', title: 'Impacto no checkout', html: '<p>pedida</p>', kind: 'asked', spec: asked }] })
       : result()));
-    const { container } = render(<PlanPreview base="b" draft={withDelta} previews={[asked]} />);
+    const { container } = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[asked]} />);
     const pick = await screen.findByRole('combobox', { name: 'Visão da prévia' });
     await screen.findByRole('option', { name: 'Impacto no checkout' });
     expect(planPreview).toHaveBeenCalledWith('b', withDelta, [asked]);
@@ -102,14 +112,14 @@ describe('PlanPreview', () => {
   it('uma visão pedida inválida avisa e não esconde o resto da prévia', async () => {
     const bad = { key: 'ruim', notation: 'c4', level: 'container', scope: 'nao-existe' };
     planPreview.mockImplementation(async (_b, _d, specs) => { if (specs) throw new Error('escopo inexistente'); return result(); });
-    const { container } = render(<PlanPreview base="b" draft={withDelta} previews={[bad]} />);
+    const { container } = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[bad]} />);
     expect(await screen.findByText(/não puderam ser desenhadas: escopo inexistente/)).toBeTruthy();
     expect(frames(container)).toEqual(['<p>com-delta</p>']);
   });
 
   it('re-renderizar com o mesmo html (tema) mantém um botão ligado', async () => {
     const u = userEvent.setup();
-    const { container } = render(<PlanPreview base="b" draft={withDelta} previews={[]} />);
+    const { container } = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} />);
     await waitFor(() => expect(frames(container)).toHaveLength(1));
     const labels = screen.getByRole('button', { name: 'Rótulos' });
     // The frame reports its state; retried until the host has attached its listener to the loaded frame.
@@ -130,7 +140,7 @@ describe('PlanPreview', () => {
     planPreview.mockImplementation(async (_b, _d, specs, notation) => (specs
       ? result({ views: [{ key: 'nav-1', title: 'Contexto', html: '<p>nav</p>', kind: 'asked', spec: specs[0] }] })
       : notation === 'archimate' ? result({ views: [{ key: 'delta', title: 'O que muda', html: '<p>am</p>', kind: 'change', spec: am }] }) : result()));
-    const { container, rerender } = render(<PlanPreview base="b" draft={withDelta} previews={[]} onNav={(n) => { nav = n; }} onNavigate={onNavigate} />);
+    const { container, rerender } = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} onNav={(n) => { nav = n; }} onNavigate={onNavigate} />);
     await waitFor(() => expect(nav?.notation).toBe('c4'));
     act(() => nav!.flip('archimate'));
     await waitFor(() => expect(frames(container)).toEqual(['<p>am</p>']));
@@ -139,7 +149,7 @@ describe('PlanPreview', () => {
     expect(onNavigate).not.toHaveBeenCalled();
     // a view that is not the change view: the server flips it over the preview
     const ctxSpec = { key: 'nav-1', notation: 'c4', level: 'context', scope: 'x', title: 'Contexto' };
-    rerender(<PlanPreview base="b" draft={withDelta} previews={[ctxSpec]} onNav={(n) => { nav = n; }} onNavigate={onNavigate} />);
+    rerender(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[ctxSpec]} onNav={(n) => { nav = n; }} onNavigate={onNavigate} />);
     await screen.findByRole('option', { name: 'Contexto' });
     await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Visão da prévia' }), 'Contexto');
     const flipped = { key: 'nav-2', notation: 'archimate', anchor: 'x', title: 'Em volta de X' };
@@ -154,7 +164,7 @@ describe('PlanPreview', () => {
     const onNavigate = vi.fn();
     const go = { key: 'nav-9', notation: 'c4', level: 'container', scope: 'a', title: 'Containers de Novo' };
     planActions.mockResolvedValue({ actions: [{ label: 'Abrir containers', spec: go, primary: true }] });
-    const { container } = render(<PlanPreview base="b" draft={withDelta} previews={[]} onNavigate={onNavigate} />);
+    const { container } = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} onNavigate={onNavigate} />);
     await waitFor(() => expect(frames(container)).toHaveLength(1));
     await fromFrame(container, { type: 'context', id: 'a', x: 10, y: 10 }, () => expect(screen.getByRole('menu')).toBeTruthy());
     expect(planActions).toHaveBeenCalledWith('b', withDelta, 'a', spec); // manda a visão mostrada
@@ -168,7 +178,7 @@ describe('PlanPreview', () => {
 
   it('seleção no diagrama vai para o host', async () => {
     const onSelect = vi.fn<(id: string | null) => void>();
-    const { container } = render(<PlanPreview base="b" draft={withDelta} previews={[]} onSelect={onSelect} />);
+    const { container } = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} onSelect={onSelect} />);
     await waitFor(() => expect(frames(container)).toHaveLength(1));
     await fromFrame(container, { type: 'select', id: 'b' }, () => expect(onSelect).toHaveBeenCalledWith('b'));
   });
@@ -177,7 +187,7 @@ describe('PlanPreview', () => {
     const u = userEvent.setup();
     const views = ['O que muda', 'Salva A', 'Salva B'].map((title, i) => ({ key: `k${i}`, title, html: `<p>${i}</p>`, kind: (i ? 'saved' : 'change') as 'saved' | 'change', spec: { key: `k${i}` } }));
     planPreview.mockResolvedValue(result({ views }));
-    const { container } = render(<PlanPreview base="b" draft={withDelta} previews={[]} />);
+    const { container } = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} />);
     const prev = await screen.findByRole('button', { name: 'Visão anterior' }) as HTMLButtonElement;
     const next = screen.getByRole('button', { name: 'Próxima visão' }) as HTMLButtonElement;
     const pick = screen.getByRole('combobox', { name: 'Visão da prévia' }) as HTMLSelectElement;
@@ -194,7 +204,7 @@ describe('PlanPreview', () => {
   it('Plano: Preview renderiza o markdown (sem HTML cru) e Raw mostra o texto', async () => {
     const u = userEvent.setup();
     planPreview.mockResolvedValue(result({ report: '# Plano: teste\n\n- item **forte**\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1))' }));
-    const { container } = render(<PlanPreview base="b" draft={withDelta} previews={[]} />);
+    const { container } = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} />);
     await u.click(await screen.findByRole('tab', { name: 'Plano' }));
     expect(screen.getByRole('heading', { name: 'Plano: teste' })).toBeTruthy();
     expect(container.querySelector('.md strong')?.textContent).toBe('forte');
@@ -213,7 +223,7 @@ describe('PlanPreview', () => {
     act(() => { window.dispatchEvent(new MessageEvent('message', { data: { source: 'archlens', ...data }, source: c.querySelector('iframe')!.contentWindow, origin: 'null' })); });
   const mountSelected = async (onSelect: Mock<(id: string | null) => void>) => {
     planPreview.mockResolvedValue(html1);
-    const r = render(<PlanPreview base="b" draft={withDelta} previews={[]} onSelect={onSelect} />);
+    const r = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} onSelect={onSelect} />);
     await waitFor(() => expect(frames(r.container)).toEqual(['<p>v1</p>']));
     await fromFrame(r.container, { type: 'select', id: 'b' }, () => expect(onSelect).toHaveBeenCalledWith('b'));
     onSelect.mockClear();
@@ -231,7 +241,7 @@ describe('PlanPreview', () => {
     const onSelect = vi.fn<(id: string | null) => void>();
     const { container, rerender } = await mountSelected(onSelect);
     planPreview.mockResolvedValue(html2);
-    rerender(<PlanPreview base="b" draft={{ ...withDelta, note: 'outro' } as never} previews={[]} onSelect={onSelect} />);
+    rerender(<PlanPreview uiTheme="light" base="b" draft={{ ...withDelta, note: 'outro' } as never} previews={[]} onSelect={onSelect} />);
     await waitFor(() => expect(frames(container)).toEqual(['<p>v2</p>']));
     emit(container, { type: 'select', id: null });
     expect(onSelect).not.toHaveBeenCalledWith(null);
@@ -244,19 +254,19 @@ describe('PlanPreview', () => {
   it('escolher um nó que a visão não desenha não manda nada ao quadro', async () => {
     const onSelect = vi.fn<(id: string | null) => void>();
     planPreview.mockResolvedValue(html1);
-    const { container, rerender } = render(<PlanPreview base="b" draft={withDelta} previews={[]} onSelect={onSelect} focus={null} />);
+    const { container, rerender } = render(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} onSelect={onSelect} focus={null} />);
     await waitFor(() => expect(frames(container)).toEqual(['<p>v1</p>']));
     const post = vi.spyOn(container.querySelector('iframe')!.contentWindow!, 'postMessage');
-    rerender(<PlanPreview base="b" draft={withDelta} previews={[]} onSelect={onSelect} focus={{ id: 'fora', n: 1 }} />);
+    rerender(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} onSelect={onSelect} focus={{ id: 'fora', n: 1 }} />);
     expect(post).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'select' }), '*');
-    rerender(<PlanPreview base="b" draft={withDelta} previews={[]} onSelect={onSelect} focus={{ id: 'b', n: 2 }} />);
+    rerender(<PlanPreview uiTheme="light" base="b" draft={withDelta} previews={[]} onSelect={onSelect} focus={{ id: 'b', n: 2 }} />);
     expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: 'select', id: 'b', focus: true }), '*');
   });
 
   /** Like PlanView: a view navigated from the diagram joins the asked ones, and the preview is asked again. */
   function Host({ onNav, onSelect, draft = withDelta }: { onNav: (n: PreviewNav) => void; onSelect?: (id: string | null) => void; draft?: api.Draft }) {
     const [previews, setPreviews] = useState<api.ViewSpec[]>([]);
-    return <PlanPreview base="b" draft={draft} previews={previews} onNav={onNav} onSelect={onSelect} onNavigate={(sp) => setPreviews((p) => [...p, sp])}
+    return <PlanPreview uiTheme="light" base="b" draft={draft} previews={previews} onNav={onNav} onSelect={onSelect} onNavigate={(sp) => setPreviews((p) => [...p, sp])}
       onUnnavigate={(sp) => setPreviews((p) => p.filter((x) => x !== sp))} />;
   }
   const later = <T,>() => { let done!: (v: T) => void; const p = new Promise<T>((r) => { done = r; }); return { p, done }; };
