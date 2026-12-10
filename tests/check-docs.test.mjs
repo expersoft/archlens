@@ -47,3 +47,28 @@ test('checkDocs aponta link, âncora e comando quebrados, e aceita o resto', () 
 test('README.md cabe em 8 KB (o resto mora no guia, em docs/GUI.md e no CONTRIBUTING.md)', () => {
   assert.ok(statSync(new URL('../README.md', import.meta.url)).size <= 8192);
 });
+
+test('linksOf confere o destino de um badge (imagem dentro do link) e aceita parênteses no destino', () => {
+  const md = '[![logo](docs/img/logo.png)](docs/GUIA.md#secao) e [v1](notas(1).md)\n';
+  assert.deepEqual(linksOf(md), [
+    { target: 'docs/GUIA.md#secao', line: 1 },
+    { target: 'docs/img/logo.png', line: 1 },
+    { target: 'notas(1).md', line: 1 },
+  ]);
+});
+
+test('bloco de código só fecha com a mesma marca, sem info string e de tamanho igual ou maior (CommonMark)', () => {
+  const md = ['````markdown', '```bash', '[exemplo](nao.md)', '```', '````', '[real](sim.md)', '~~~', '```', '[dentro](nem.md)', '~~~', '[fora](tambem.md)'].join('\n');
+  assert.deepEqual(linksOf(md).map(l => l.target), ['sim.md', 'tambem.md']);
+});
+
+test('checkDocs recusa link relativo que sai do repositório, mesmo que o arquivo exista', () => {
+  const parent = mkdtempSync(join(tmpdir(), 'archlens-docs-fora-'));
+  const root = join(parent, 'repo');
+  mkdirSync(join(root, 'docs'), { recursive: true });
+  writeFileSync(join(parent, 'irmao.md'), '# Irmão\n');
+  writeFileSync(join(root, 'docs', 'a.md'), '[fora](../../irmao.md)\n');
+  assert.deepEqual(checkDocs({ root, files: ['docs/a.md'], commands: [] }), [
+    'docs/a.md:1: link para ../../irmao.md, que sai do repositório',
+  ]);
+});

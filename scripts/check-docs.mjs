@@ -14,7 +14,9 @@ const EXCLUDED = [
   'tests/fixtures/', // bases, gbrain pages and repositories used as test input
 ];
 
-const FENCE = /^\s*(```|~~~)/;
+// A fence opens with 3+ backticks or tildes; it closes only with the same character, at least as long, and nothing
+// after it (CommonMark). A "```bash" inside a "````" block is content, not a close.
+const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 
 /** The lines of a markdown text, each with whether it is inside a fenced code block and that block's language. */
 function scan(markdown) {
@@ -22,8 +24,16 @@ function scan(markdown) {
   let fence = null;
   for (const [i, line] of markdown.split('\n').entries()) {
     const m = FENCE.exec(line);
-    if (m && !fence) { fence = { mark: m[1], lang: line.trim().slice(3).trim().split(/\s/)[0].toLowerCase() }; out.push({ line, n: i + 1, code: true, fenceLine: true }); continue; }
-    if (m && fence && line.trim().startsWith(fence.mark)) { fence = null; out.push({ line, n: i + 1, code: true, fenceLine: true }); continue; }
+    if (m && !fence) {
+      fence = { char: m[1][0], len: m[1].length, lang: m[2].trim().split(/\s/)[0].toLowerCase() };
+      out.push({ line, n: i + 1, code: true, fenceLine: true });
+      continue;
+    }
+    if (m && fence && m[1][0] === fence.char && m[1].length >= fence.len && !m[2].trim()) {
+      fence = null;
+      out.push({ line, n: i + 1, code: true, fenceLine: true });
+      continue;
+    }
     out.push({ line, n: i + 1, code: !!fence, lang: fence?.lang });
   }
   return out;
@@ -60,13 +70,19 @@ export function anchorsOf(markdown) {
   return out;
 }
 
+// A destination may hold balanced parentheses, as in notas(1).md (CommonMark).
+const DEST = String.raw`(<[^>]+>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\s*\)`;
+const IMAGE = new RegExp(String.raw`!\[[^\]]*\]\(\s*` + DEST, 'g');
+// A link's text may hold an image (a badge: [![alt](img.svg)](target)); the image is caught by IMAGE, the target here.
+const LINK = new RegExp(String.raw`(?<!!)\[(?:[^\[\]]|!\[[^\]]*\]\((?:[^()]|\([^()]*\))*\))*\]\(\s*` + DEST, 'g');
+
 /** The link targets of a markdown text outside code, decoded, with their line: inline links, images and definitions. */
 export function linksOf(markdown) {
   const out = [];
   for (const { line, n, code } of scan(markdown)) {
     if (code) continue;
     const text = noInlineCode(line);
-    const targets = [...text.matchAll(/!?\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\s*\)/g)].map(m => m[1]);
+    const targets = [...text.matchAll(IMAGE), ...text.matchAll(LINK)].sort((a, b) => a.index - b.index).map(m => m[1]);
     const def = /^\s{0,3}\[[^\]]+\]:\s+(<[^>]+>|\S+)/.exec(text);
     if (def) targets.push(def[1]);
     for (const t of targets) {
@@ -106,6 +122,7 @@ export function checkDocs({ root, files, commands }) {
       const [pathPart, anchor] = target.split('#');
       const path = pathPart.split('?')[0];
       const dest = path ? normalize(path.startsWith('/') ? path.slice(1) : join(dirname(file), path)) : file;
+      if (path && /^\.\.(?:[\\/]|$)/.test(dest)) { problems.push(`${file}:${line}: link para ${path}, que sai do repositório`); continue; }
       if (path && !existsSync(join(root, dest))) { problems.push(`${file}:${line}: link para ${path}, que não existe`); continue; }
       if (anchor === undefined || !anchor) continue;
       if (!dest.endsWith('.md') || statSync(join(root, dest)).isDirectory()) continue;

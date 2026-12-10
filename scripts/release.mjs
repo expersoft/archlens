@@ -76,8 +76,11 @@ export function closeChangelog(text, { version, previous, date }) {
 }
 
 /**
- * Prepares the version in `root`. Every refusal comes before any file changes. `exec(cmd, args)` runs a command in
- * `root` and returns its stdout. Returns `{ version, previous, notes }`.
+ * Prepares the version in `root`. The refusals about the input and the repository (type, preid, dirty tree, tags, empty
+ * changelog) come before any file changes. Two failures come after `npm version` has rewritten package.json,
+ * package-lock.json and the plugin manifests: npm writing another version (E_RELEASE_VERSION) and `npm run ask`
+ * failing; then the tree is left half done, CHANGELOG.md untouched, and `git checkout -- .` undoes it.
+ * `exec(cmd, args)` runs a command in `root` and returns its stdout. Returns `{ version, previous, notes }`.
  */
 export function prepareRelease({ root, type, preid = 'alpha', date, exec }) {
   if (!TYPES.includes(type)) throw releaseError('E_RELEASE_TYPE', `tipo de versão desconhecido: ${type} (use ${TYPES.join(', ')})`);
