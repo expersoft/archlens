@@ -98,7 +98,7 @@ test('GUI ponta a ponta', async (t) => {
     const app0 = await appTheme();
     assert.equal(await frameTheme(), app0);
     // (1) sem escolha própria: a interface arrasta o diagrama
-    await page.getByRole('button', { name: 'Alternar tema', exact: true }).click();
+    await page.getByRole('button', { name: /^Tema da interface/ }).click();
     const app1 = other(app0);
     assert.equal(await appTheme(), app1);
     await frameIs(app1);
@@ -108,7 +108,7 @@ test('GUI ponta a ponta', async (t) => {
     await frameIs(diag2);
     assert.equal(await appTheme(), app1);
     // (3) agora independente: a interface muda, o diagrama fica
-    await page.getByRole('button', { name: 'Alternar tema', exact: true }).click();
+    await page.getByRole('button', { name: /^Tema da interface/ }).click();
     assert.equal(await appTheme(), app0);
     assert.equal(await frameTheme(), diag2);
     // (4) T dentro do iframe: o diagrama alterna, a interface fica
@@ -185,20 +185,86 @@ test('GUI ponta a ponta', async (t) => {
     await page.keyboard.press('Escape');
   });
 
-  await t.test('12. foco visível: Tab até um botão da barra mostra o anel', async () => {
+  await t.test('12. foco visível: Tab pelas barras mostra o anel inteiro, também nos grupos segmentados', async () => {
     await page.evaluate(() => document.activeElement?.blur());
-    let ok = false;
-    for (let i = 0; i < 40 && !ok; i++) {
+    const seen = { toolbar: false, topSeg: false, toolbarSeg: false };
+    const clipped = [];
+    for (let i = 0; i < 60; i++) {
       await page.keyboard.press('Tab');
-      ok = await page.evaluate(() => {
+      const r = await page.evaluate(() => {
         const a = document.activeElement;
-        return !!a?.closest('[role="toolbar"]') && a.tagName === 'BUTTON' && (() => { const c = getComputedStyle(a); return c.outlineStyle === 'solid' && c.outlineWidth === '2px'; })();
+        if (a?.tagName !== 'BUTTON' || !(a.closest('[role="toolbar"]') || a.closest('.top'))) return null;
+        const c = getComputedStyle(a);
+        const ring = c.outlineStyle === 'solid' && c.outlineWidth === '2px';
+        // a caixa do anel (borda + offset + largura) tem de caber em todo ancestral que recorta (overflow ≠ visible)
+        const grow = Number.parseFloat(c.outlineOffset) + Number.parseFloat(c.outlineWidth);
+        const b = a.getBoundingClientRect();
+        const box = { l: b.left - grow, t: b.top - grow, r: b.right + grow, b: b.bottom + grow };
+        let cut = null;
+        for (let p = a.parentElement; p && p !== document.body; p = p.parentElement) {
+          const s = getComputedStyle(p);
+          if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+          const q = p.getBoundingClientRect();
+          if (box.l < q.left - 0.5 || box.t < q.top - 0.5 || box.r > q.right + 0.5 || box.b > q.bottom + 0.5) { cut = p.className || p.tagName; break; }
+        }
+        return { name: a.textContent.trim() || a.getAttribute('aria-label'), ring, cut, seg: !!a.closest('.seg'), top: !!a.closest('.top'), toolbar: !!a.closest('[role="toolbar"]') };
       });
+      if (!r) continue;
+      assert.ok(r.ring, `sem anel em ${r.name}`);
+      if (r.cut) clipped.push(`${r.name} (recortado por ${r.cut})`);
+      if (r.toolbar) seen.toolbar = true;
+      if (r.seg && r.top) seen.topSeg = true;
+      if (r.seg && r.toolbar) seen.toolbarSeg = true;
     }
-    assert.ok(ok, 'nenhum botão da barra recebeu anel de foco por Tab');
+    assert.deepEqual(seen, { toolbar: true, topSeg: true, toolbarSeg: true });
+    assert.deepEqual(clipped, []);
   });
 
-  await t.test('13. nenhuma requisição a outra origem (conferida por último, com todas as anteriores)', async () => {
+  await t.test('13. a 1280 × 800 e a 1480 × 800, cartão fixado e lateral aberta: a barra cabe e a visão aberta aparece', async () => {
+    const card = page.locator('[data-testid="side-right"]');
+    await frame().locator('.node').first().click();
+    await card.waitFor();
+    if (!(await page.locator('[data-testid="side-left"]').count())) await page.getByRole('button', { name: 'Conversa e histórico' }).click();
+    await page.getByRole('button', { name: 'Fixar o cartão ao lado' }).click();
+    try {
+      for (const [w, mode] of [[1280, 'floating'], [1480, 'pinned']]) {
+        await page.setViewportSize({ width: w, height: 800 });
+        await page.locator('[data-testid="side-left"]').waitFor();
+        await page.waitForFunction((m) => document.querySelector('[data-testid="side-right"]')?.dataset.mode === m, mode);
+        const r = await page.evaluate(() => {
+          const bar = document.querySelector('[role="toolbar"][aria-label="Ferramentas do diagrama"]');
+          const tb = bar.getBoundingClientRect();
+          const bad = [];
+          for (const el of bar.querySelectorAll(':scope > button, :scope > span > button, .seg button')) {
+            const b = el.getBoundingClientRect();
+            const name = el.getAttribute('aria-label') ?? el.textContent.trim();
+            if (b.width < 1 || b.left < tb.left || b.right > tb.right || b.top < tb.top || b.bottom > tb.bottom) bad.push(`${name} fora da barra`);
+            if (b.height > 34) bad.push(`${name} quebrou a linha (${b.height}px)`);
+          }
+          const nav = bar.querySelector('nav[aria-label="Trilha"]').getBoundingClientRect();
+          const cur = bar.querySelector('nav[aria-label="Trilha"] b').getBoundingClientRect();
+          const shown = Math.min(cur.right, nav.right) - Math.max(cur.left, nav.left);
+          return { bad, shown, curWidth: cur.width, endInside: cur.right <= nav.right + 1 };
+        });
+        assert.deepEqual(r.bad, [], `largura ${w}`);
+        assert.ok(r.endInside && r.shown >= Math.min(r.curWidth, 80), `visão aberta à vista a ${w} (${r.shown}px de ${r.curWidth})`);
+        // o painel de avisos abre para dentro do diagrama (o selo fica perto da borda direita)
+        await page.getByRole('button', { name: /Avisos da visão/ }).click();
+        const inside = await page.evaluate(() => {
+          const p = document.querySelector('.alert-panel').getBoundingClientRect();
+          const d = document.querySelector('.diagram').getBoundingClientRect();
+          return p.left >= d.left && p.right <= d.right;
+        });
+        assert.ok(inside, `painel de avisos dentro do diagrama a ${w}`);
+        await page.keyboard.press('Escape');
+      }
+    } finally {
+      await page.setViewportSize({ width: 1600, height: 900 });
+      await page.getByRole('button', { name: 'Soltar o cartão' }).click();
+    }
+  });
+
+  await t.test('14. nenhuma requisição a outra origem (conferida por último, com todas as anteriores)', async () => {
     const base = new URL(srv.url).origin;
     const fora = requests.filter((u) => {
       const x = new URL(u);

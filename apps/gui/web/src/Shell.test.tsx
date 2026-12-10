@@ -53,9 +53,11 @@ describe('Shell', () => {
 
   it('com innerWidth 1000 na montagem, a esquerda começa fechada e o cartão fixado flutua', () => {
     setWidth(1000);
-    render(<Wrapped card={{ pinned: true, selection: null }} />);
+    const { rerender } = render(<Wrapped card={{ pinned: true, selection: 'x' }} />);
     expect(screen.queryByTestId('side-left')).toBeNull();
     expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
+    rerender(<Wrapped card={{ pinned: true, selection: null }} />);
+    expect(screen.queryByTestId('side-right')).toBeNull();
   });
 
   it('flutua por padrão', () => {
@@ -103,17 +105,50 @@ describe('Shell', () => {
   it('janela estreita', () => {
     setWidth(1600);
     localStorage.setItem('archlens-card-pinned', 'true');
-    render(<Wrapped card={{ pinned: true, selection: null }} />);
+    const { rerender } = render(<Wrapped card={{ pinned: true, selection: 'x' }} />);
     expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
     expect(screen.getByTestId('side-left')).toBeTruthy();
     resize(1000);
     expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
     expect(screen.queryByTestId('side-left')).toBeNull();
     expect(localStorage.getItem('archlens-card-pinned')).toBe('true');
-    resize(1400);
+    // fixado na escolha, mas flutuando pela largura: sem seleção nem aviso, o convite não fica sobre o diagrama
+    rerender(<Wrapped card={{ pinned: true, selection: null }} />);
+    expect(screen.queryByTestId('side-right')).toBeNull();
+    rerender(<Wrapped card={{ pinned: true, selection: null, notice: true }} />);
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
+    rerender(<Wrapped card={{ pinned: true, selection: null }} />);
+    resize(1600);
     expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
     expect(screen.getByTestId('side-left')).toBeTruthy();
     expect(localStorage.getItem('archlens-card-pinned')).toBe('true');
+  });
+
+  it('fixado só fica fixado com 760 px de diagrama ao lado; senão flutua', async () => {
+    const u = userEvent.setup();
+    // trilho 44 + lateral 300 + cartão 360 + 760 de diagrama = 1464
+    setWidth(1463);
+    render(<Wrapped card={{ pinned: true, selection: 'x' }} />);
+    expect(screen.getByTestId('side-left')).toBeTruthy();
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
+    resize(1464);
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
+    resize(1280);
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
+    // fechar a lateral esquerda devolve espaço: 1280 - 44 - 360 = 876
+    await u.click(screen.getByRole('button', { name: 'Conversa e histórico' }));
+    expect(screen.queryByTestId('side-left')).toBeNull();
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
+    // sem lateral, o limite é 1164
+    resize(1163);
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
+  });
+
+  it('fixado mas flutuando pela largura: o convite sozinho não aparece', () => {
+    setWidth(1280);
+    render(<Wrapped card={{ pinned: true, selection: null }} />);
+    expect(screen.getByTestId('side-left')).toBeTruthy();
+    expect(screen.queryByTestId('side-right')).toBeNull();
   });
 
   it('fixar, soltar e cruzar a largura não remontam o cartão (o texto digitado fica)', () => {
@@ -129,7 +164,8 @@ describe('Shell', () => {
     expect(screen.getByLabelText('campo')).toBe(field);
     resize(1000);
     expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
-    resize(1400);
+    resize(1600);
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
     rerender(<W pinned={false} />);
     expect(screen.getByLabelText('campo')).toBe(field);
     expect(field.value).toBe('digitado');
@@ -206,11 +242,14 @@ describe('Shell', () => {
     render(<Wrapped />);
     const before = document.documentElement.dataset.theme;
     expect(before === 'light' || before === 'dark').toBe(true);
-    await u.click(screen.getByRole('button', { name: /tema/i }));
+    const btn = screen.getByRole('button', { name: `Tema da interface: ${before === 'dark' ? 'escuro' : 'claro'}` });
+    expect(btn.getAttribute('title')).not.toMatch(/barra do diagrama/);
+    await u.click(btn);
     const after = document.documentElement.dataset.theme;
     expect(after).toBe(before === 'light' ? 'dark' : 'light');
     expect(localStorage.getItem('archlens-gui-theme')).toBe(after);
     expect(localStorage.getItem('archlens-theme')).toBeNull();
+    expect(screen.getByRole('button', { name: `Tema da interface: ${after === 'dark' ? 'escuro' : 'claro'}` })).toBeTruthy();
   });
 });
 

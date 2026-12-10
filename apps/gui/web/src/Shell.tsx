@@ -4,7 +4,7 @@ import type { BaseInfo, Info } from './api';
 import { useStoredState } from './store';
 import { isGuiShortcut } from './shortcuts';
 import { useTheme, type Theme } from './theme';
-import { NARROW_PX } from './card';
+import { NARROW_PX, pinFits } from './card';
 
 export type LeftTab = 'chat' | 'tree' | null;
 
@@ -13,8 +13,9 @@ export interface ShellProps {
   /** Conteúdo do cartão do elemento. */
   rightContent: ReactNode;
   /**
-   * O cartão aparece quando não foi escondido (atalho) e está fixado ou há seleção. Fixado e com largura de sobra, é a
-   * coluna à direita; senão flutua sobre o diagrama. Uma seleção nova mostra o cartão escondido.
+   * O cartão aparece quando não foi escondido (atalho) e está fixado de fato (com largura de sobra, `pinFits`) ou há
+   * seleção ou aviso. Fixado de fato, é a coluna à direita; senão flutua sobre o diagrama. Uma seleção nova mostra o
+   * cartão escondido.
    */
   card: { pinned: boolean; selection: string | null; /** Um aviso no cartão: mostra-o mesmo sem seleção. */ notice?: boolean };
   children: ReactNode;
@@ -51,17 +52,18 @@ export interface ShellProps {
   canHideRight?: () => boolean;
 }
 
-const narrow = () => typeof window !== 'undefined' && window.innerWidth < NARROW_PX;
+const width = () => (typeof window !== 'undefined' ? window.innerWidth : 1600);
+const narrow = () => width() < NARROW_PX;
 
 export function Shell(p: ShellProps) {
   const [storedLeft, setLeft] = useStoredState<LeftTab>('archlens-left', 'chat');
   const [lastLeft, setLastLeft] = useStoredState<'chat' | 'tree'>('archlens-left-last', 'chat');
   const [right, setRight] = useStoredState<boolean>('archlens-right', true);
   // Janela estreita: a lateral esquerda fecha sem mudar o valor guardado (alargar a traz de volta) até alguém abri-la.
-  const [isNarrow, setNarrow] = useState(narrow);
-  const [leftHidden, setLeftHidden] = useState(isNarrow);
+  const [winWidth, setWinWidth] = useState(width);
+  const [leftHidden, setLeftHidden] = useState(narrow);
   const left = leftHidden ? null : storedLeft;
-  const narrowRef = useRef(isNarrow);
+  const narrowRef = useRef(leftHidden);
   const [ownTheme, setOwnTheme] = useTheme();
   const theme = p.theme ?? ownTheme;
   const setTheme = p.onThemeChange ?? setOwnTheme;
@@ -89,10 +91,10 @@ export function Shell(p: ShellProps) {
 
   useEffect(() => {
     const on = () => {
+      setWinWidth(width());
       const n = narrow();
       if (n === narrowRef.current) return;
       narrowRef.current = n;
-      setNarrow(n);
       setLeftHidden(n);
     };
     window.addEventListener('resize', on);
@@ -124,8 +126,10 @@ export function Shell(p: ShellProps) {
   }, [lastLeft, planning]);
 
   const toggleLeft = (tab: 'chat' | 'tree') => openLeft(left === tab ? null : tab);
-  const showCard = !presenting && !planning && right && (p.card.pinned || selection !== null || !!p.card.notice);
-  const cardMode = p.card.pinned && !isNarrow ? 'pinned' : 'floating';
+  // Fixado só vale como coluna quando sobra diagrama ao lado (pinFits); senão o cartão flutua e, sem seleção nem
+  // aviso, some como qualquer cartão flutuante (o convite não fica sobre o diagrama).
+  const cardMode = p.card.pinned && pinFits(winWidth, !!left) ? 'pinned' : 'floating';
+  const showCard = !presenting && !planning && right && (cardMode === 'pinned' || selection !== null || !!p.card.notice);
   const cardEl = showCard && (
     <aside className={cardMode === 'pinned' ? 'side r card' : 'side r card float'} data-testid="side-right" data-mode={cardMode} aria-label="Cartão do elemento">{p.rightContent}</aside>
   );
@@ -174,7 +178,7 @@ export function Shell(p: ShellProps) {
               <div className="progress" role="progressbar" aria-label="Carregando" />
             </>
           ) : <span className="status">{p.status}</span>}
-          <button className="icon" aria-label="Alternar tema" title="Tema da interface (o diagrama tem o seu, na barra do diagrama)" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+          <button className="icon" aria-label={`Tema da interface: ${theme === 'dark' ? 'escuro' : 'claro'}`} title="Tema da interface (o diagrama tem o seu, no canto do diagrama)" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
             {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
           </button>
         </header>
@@ -190,7 +194,7 @@ export function Shell(p: ShellProps) {
           <aside className="side" data-testid="side-left">{left === 'chat' ? p.leftContent.chat : p.leftContent.tree}</aside>
         )}
         <main className="center">{p.children}</main>
-        {/* one place in the tree for both modes: pinning or crossing NARROW_PX never remounts the card (an editor in it keeps its text) */}
+        {/* one place in the tree for both modes: pinning or crossing the pin width never remounts the card (an editor in it keeps its text) */}
         {cardEl}
       </div>
     </div>

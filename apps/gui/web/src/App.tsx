@@ -664,14 +664,16 @@ export function App() {
         <>
           <Diagram ref={frame} trail={(
             <nav className="trail" aria-label="Trilha">
-              {trail.map((s, i) => (
-                <span key={i}>
-                  {i > 0 && ' › '}
-                  {i === trail.length - 1
-                    ? <b>{s.view.title}</b>
-                    : <button type="button" onClick={() => goStep(i)}>{s.view.title}</button>}
-                </span>
-              ))}
+              <span className="trail-in">
+                {trail.map((s, i) => (
+                  <span key={i}>
+                    {i > 0 && ' › '}
+                    {i === trail.length - 1
+                      ? <b>{s.view.title}</b>
+                      : <button type="button" onClick={() => goStep(i)}>{s.view.title}</button>}
+                  </span>
+                ))}
+              </span>
             </nav>
           )} view={view} theme={diagramTheme} onThemeChange={setDiagramTheme} onEvent={onEvent} busy={loading} alertActions={alertActs} canPresent={leaveBrowseEdit} nest={nest && !planning ? { label: allLabel(nest), onToggle: onNestAll, disabled: loading, hint: LOADING_VIEW } : undefined} />
         </>

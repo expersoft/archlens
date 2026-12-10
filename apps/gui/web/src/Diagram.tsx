@@ -99,6 +99,20 @@ export const Diagram = forwardRef<HTMLIFrameElement, DiagramProps>(function Diag
     return () => window.removeEventListener('message', onMsg);
   }, []);
 
+  // O foco de teclado rola a trilha até a visão anterior focada; quando ele sai da trilha, ela volta a mostrar o fim
+  // (a visão aberta).
+  const trailBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = trailBox.current;
+    if (!box) return;
+    const out = (e: FocusEvent) => {
+      if (box.contains(e.relatedTarget as Node | null)) return;
+      for (const n of box.querySelectorAll('nav')) n.scrollLeft = 0;
+    };
+    box.addEventListener('focusout', out);
+    return () => box.removeEventListener('focusout', out);
+  }, []);
+
   const act = useCallback((a: Act) => {
     if (a === 'present') {
       if (canPresentRef.current && !canPresentRef.current()) return;
@@ -113,13 +127,13 @@ export const Diagram = forwardRef<HTMLIFrameElement, DiagramProps>(function Diag
   return (
     <div className="diagram" aria-busy={busy || undefined}>
       <div className="toolbar" role="toolbar" aria-label="Ferramentas do diagrama">
-        <div className="bar-trail">{trail}</div>
+        <div className="bar-trail" ref={trailBox}>{trail}</div>
         <div className="seg" role="group" aria-label="Mostrar no diagrama">
           {TOGGLES.map((b) => (
             <button key={b.act} type="button" aria-pressed={flags[b.flag]} className={flags[b.flag] ? 'on' : ''} onClick={() => act(b.act)}>{b.label}</button>
           ))}
         </div>
-        <button type="button" onClick={() => act('play')}><PlayIcon size={14} /> Animar</button>
+        <button type="button" className="play" title="Animar" onClick={() => act('play')}><PlayIcon size={14} /><span className="lbl"> Animar</span></button>
         {nest && <button type="button" className="nest" disabled={nest.disabled} title={nest.disabled ? nest.hint : undefined} onClick={nest.onToggle}>{nest.label}</button>}
         <AlertBadge alerts={view.alertInfo ?? []} actions={[...alertActions, { id: 'present', label: 'Apresentar com zoom', run: () => act('present') }]} />
         <ExportMenu onAct={act} />
