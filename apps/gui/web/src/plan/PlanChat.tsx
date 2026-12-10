@@ -3,6 +3,7 @@ import type { ChatMsg } from './draftStore';
 import { NotesReview } from './NotesReview';
 import { CallFooter } from '../CallFooter';
 import type { RepoAttach } from '../api';
+import { CloseIcon, PlusIcon, SendIcon, TrashIcon } from '../icons';
 
 /** The chip of a repository: url@ref, else url@commit (short). */
 // The server's rule (cleanRepoUrl): any http(s) userinfo and ssh user:pass are credentials; a bare ssh user is not.
@@ -107,16 +108,16 @@ export function PlanChat({ chat, onSend, onAnswer, onNotes, notice, repo, onClea
       <div className="askbox">
         <div className="attach">
           <button type="button" aria-label="Anexar repositório" title={repo ? 'um repositório por rascunho: aplique ou descarte o atual' : 'Anexar um repositório por URL git'}
-            disabled={!!repo || !!attach} onClick={() => setForm(form ? null : { url: '', ref: '' })}>＋ Repositório</button>
+            disabled={!!repo || !!attach} onClick={() => setForm(form ? null : { url: '', ref: '' })}><PlusIcon size={14} /> Repositório</button>
           {repo && <span className="chip" title="repositório do rascunho">{repoLabel(repo)}</span>}
           {onClear && (
             <button type="button" className="clear" aria-label="Limpar conversa" title="Limpar a conversa (o rascunho do delta continua)" disabled={!chat.length} onClick={onClear}>
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 9h6.6l.7-9M6.7 7v4.5M9.3 7v4.5" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              <TrashIcon size={14} />
               Limpar
             </button>
           )}
           {!repo && attach && (
-            <span className="chip">{repoLabel(attach)} <button type="button" className="link" aria-label="Remover anexo" onClick={() => setAttach(null)}>×</button></span>
+            <span className="chip">{repoLabel(attach)} <button type="button" className="link" aria-label="Remover anexo" onClick={() => setAttach(null)}><CloseIcon size={12} /></button></span>
           )}
         </div>
         {form && !repo && (
@@ -140,7 +141,7 @@ export function PlanChat({ chat, onSend, onAnswer, onNotes, notice, repo, onClea
             onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } }}
           />
           <button type="button" className="send" aria-label="Enviar" title={locked ? lockedText ?? LOCKED : 'Enviar (Ctrl+Enter)'} disabled={locked || (!text.trim() && !attach)} onClick={submit}>
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 2.5 14 8 2 13.5l1.6-5.5L2 2.5Z M3.6 8H9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round" /></svg>
+            <SendIcon size={16} />
           </button>
         </div>
         <span className="hint">Ctrl+Enter envia · /limpar limpa a conversa · escrever durante uma rodada a cancela</span>

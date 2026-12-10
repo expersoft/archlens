@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PropValue } from '../api';
+import { CloseIcon } from '../icons';
 
 /** O texto digitado de volta num valor: o tipo da propriedade original manda (lista, número, booleano); senão texto. */
 export function parsePropValue(text: string, original: PropValue | undefined): PropValue {
@@ -76,7 +77,7 @@ export function PropsEditor({ base, value, onConfirm, onCancel, busy, onDirty }:
             <input className="np-v" aria-label={`Valor de ${r.key.trim()}`} value={r.text} disabled={r.removed} readOnly={busy}
               onChange={(e) => patch(r.rid, { text: e.target.value })} />
             <button type="button" className="np-x" aria-label={`Remover ${r.key.trim()}`} title="Remover" disabled={busy}
-              onClick={() => (r.fresh ? setRows((rs) => rs.filter((x) => x.rid !== r.rid)) : patch(r.rid, { removed: !r.removed }))}>×</button>
+              onClick={() => (r.fresh ? setRows((rs) => rs.filter((x) => x.rid !== r.rid)) : patch(r.rid, { removed: !r.removed }))}><CloseIcon size={14} /></button>
           </div>
         ))}
       </div>

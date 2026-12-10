@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { LAYER_VAR } from './labels';
 import { applyFormat, tocOf, type FormatKind } from './markdown-toc';
 import { Markdown } from './plan/Markdown';
-import { CloseIcon, LinkIcon, ListIcon, QuoteIcon, TableIcon } from './icons';
+import { BulletListIcon, CloseIcon, LinkIcon, ListIcon, QuoteIcon, TableIcon } from './icons';
 
 export interface DocWindowProps {
   title: string;
@@ -26,7 +26,7 @@ type Mode = 'write' | 'split' | 'preview';
 const MODES: [Mode, string][] = [['write', 'Escrever'], ['split', 'Lado a lado'], ['preview', 'Prévia']];
 const TOOLS: [FormatKind, string, string | typeof QuoteIcon][] = [
   ['h', 'Título', 'H'], ['b', 'Negrito', 'B'], ['i', 'Itálico', 'I'],
-  ['ul', 'Lista', '•'], ['ol', 'Lista numerada', '1.'], ['quote', 'Citação', QuoteIcon],
+  ['ul', 'Lista', BulletListIcon], ['ol', 'Lista numerada', '1.'], ['quote', 'Citação', QuoteIcon],
   ['code', 'Código', '</>'], ['link', 'Link', LinkIcon], ['table', 'Tabela', TableIcon],
 ];
 const FOCUSABLE = 'button:not([disabled]),textarea:not([disabled]),[href],input:not([disabled]),[tabindex]:not([tabindex="-1"])';

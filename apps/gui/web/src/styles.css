@@ -95,6 +95,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .menu .mi{position:relative;display:flex;justify-content:space-between;gap:12px;padding:5px 8px;border-radius:4px;cursor:pointer}
 .menu .mi:hover,.menu .mi:focus{background:var(--bg)}
 .menu .mi.off{color:var(--muted);cursor:default}
+.menu .mi .arrow{display:inline-flex;align-items:center;color:var(--muted)}
 .menu.sub{position:absolute;left:100%;top:-5px}
 .muted{color:var(--muted)}
 .side>.dp,.side>.explorer{overflow:auto;min-height:0}
@@ -172,7 +173,8 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .askbox .hint{font-size:11px;color:var(--muted)}
 .askbox .attach{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .askbox .attach .chip{overflow-wrap:anywhere}
-.askbox .attach .link{border:0;background:none;padding:0 2px;cursor:pointer;color:var(--muted)}
+.askbox .attach .link{display:inline-flex;align-items:center;vertical-align:-1px;border:0;background:none;padding:0 2px;cursor:pointer;color:var(--muted)}
+.askbox .attach>button svg{vertical-align:-2px}
 .askbox .attach-form{display:flex;gap:6px;flex-wrap:wrap}
 .askbox .attach-form input{font:inherit;flex:1 1 140px;min-width:0;padding:4px 6px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg);color:var(--ink)}
 .plan{flex:1;display:flex;min-height:0;min-width:0}
@@ -336,7 +338,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .np-row.np-mod{background:var(--warn-bg)}
 .np-row.np-add{background:color-mix(in srgb,#2a8a3e 18%,var(--panel))}
 .np-row.np-del{text-decoration:line-through;color:var(--muted)}
-.np-x{border:0;background:none;color:var(--muted);cursor:pointer;font-size:16px;line-height:1}
+.np-x{display:inline-flex;align-items:center;border:0;background:none;color:var(--muted);cursor:pointer;padding:2px}
 .np-edit-actions{display:flex;justify-content:flex-end;gap:6px}
 .np-doc-tabs{display:flex;align-items:center;gap:4px}
 .np-doc-tabs button.on{font-weight:600}

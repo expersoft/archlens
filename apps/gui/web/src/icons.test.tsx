@@ -7,6 +7,7 @@ const NAMES: [keyof typeof icons, string][] = [
   ['CloseIcon', 'close'], ['PinIcon', 'pin'], ['ChevronDownIcon', 'chevron-down'], ['ChevronRightIcon', 'chevron-right'],
   ['PlayIcon', 'play'], ['WarnIcon', 'warn'], ['EditIcon', 'edit'], ['UndoIcon', 'undo'], ['CheckIcon', 'check'],
   ['LinkIcon', 'link'], ['QuoteIcon', 'quote'], ['TableIcon', 'table'], ['ListIcon', 'list'], ['InfoIcon', 'info'],
+  ['BulletListIcon', 'bullet-list'], ['PlusIcon', 'plus'], ['TrashIcon', 'trash'], ['SendIcon', 'send'],
 ];
 
 describe('ícones', () => {
@@ -35,10 +36,17 @@ describe('ícones', () => {
 
   it('sem glifo como ícone', () => {
     const files = import.meta.glob(['./*.tsx', './plan/*.tsx', '!./**/*.test.tsx'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
-    const forbidden = ['💬', '🗂', 'ⓘ', '☀', '☾', '⚠', '▾', '▸', '★', '✎', '↶', '✓', '✕', '🔗', '⊞', '❝', '☰'];
+    // '×' e '•' também: comentários citam o × do cartão; por isso o código é lido sem comentários
+    const forbidden = ['💬', '🗂', 'ⓘ', '☀', '☾', '⚠', '▾', '▸', '★', '✎', '↶', '✓', '✕', '🔗', '⊞', '❝', '☰', '×', '•', '＋'];
+    const code = (src: string) => src.replace(/\{?\/\*[\s\S]*?\*\/\}?/g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
     const hits: string[] = [];
     expect(Object.keys(files).length).toBeGreaterThan(10);
-    for (const [f, src] of Object.entries(files)) for (const g of forbidden) if (src.includes(g)) hits.push(`${f}: ${g}`);
+    for (const [f, src] of Object.entries(files)) for (const g of forbidden) if (code(src).includes(g)) hits.push(`${f}: ${g}`);
     expect(hits).toEqual([]);
+    // '›' é o separador da trilha (texto); como seta de submenu, é ícone
+    expect(code(files['./ContextMenu.tsx'])).not.toContain('›');
+    // nenhum SVG desenhado fora de icons.tsx (os esquemas de layout do Split são desenhos, não ícones)
+    const inline = Object.entries(files).filter(([f, src]) => !['./icons.tsx', './plan/Split.tsx'].includes(f) && code(src).includes('<svg')).map(([f]) => f);
+    expect(inline).toEqual([]);
   });
 });

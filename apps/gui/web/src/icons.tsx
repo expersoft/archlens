@@ -31,6 +31,11 @@ export const LinkIcon = make('link', <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0
 export const QuoteIcon = make('quote', <><path d="M5 18V11a5 5 0 0 1 5-5" /><path d="M5 12h5v6H5z" /><path d="M14 18V11a5 5 0 0 1 5-5" /><path d="M14 12h5v6h-5z" /></>);
 export const TableIcon = make('table', <><rect x="3" y="4" width="18" height="16" rx="1" /><path d="M3 10h18M3 15h18M9 4v16" /></>);
 export const ListIcon = make('list', <path d="M4 7h16M4 12h16M4 17h16" />);
+// Lista com marcadores (ferramenta de formatação); ListIcon, sem marcadores, é o Sumário.
+export const BulletListIcon = make('bullet-list', <><path d="M10 7h10M10 12h10M10 17h10" /><circle cx="5" cy="7" r="1.2" fill="currentColor" /><circle cx="5" cy="12" r="1.2" fill="currentColor" /><circle cx="5" cy="17" r="1.2" fill="currentColor" /></>);
+export const PlusIcon = make('plus', <path d="M12 5v14M5 12h14" />);
+export const TrashIcon = make('trash', <><path d="M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13" /><path d="M10 11v6M14 11v6" /></>);
+export const SendIcon = make('send', <><path d="M3 4l18 8-18 8 2.4-8z" /><path d="M5.4 12H13" /></>);
 
 // Anel com um ponto âmbar: a lente (anel) sobre o elemento escolhido (ponto, cor de seleção).
 export function ArchlensMark({ size = 22 }: IconProps) {
