@@ -153,22 +153,24 @@ test('GUI ponta a ponta', async (t) => {
     assert.deepEqual(problems, []);
   });
 
-  await t.test('10. nenhuma requisição a outra origem', async () => {
-    const fora = requests.filter((u) => !/^(data|blob|about):/.test(u) && !u.startsWith(srv.url));
-    assert.deepEqual(fora, []);
-  });
-
-  await t.test('11. a 1440 px, com a lateral esquerda e o cartão flutuante, o diagrama ocupa pelo menos 75%', async () => {
+  await t.test('10. a 1440 px, com a lateral esquerda e o cartão flutuante, o diagrama ocupa pelo menos 75%', async () => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await frame().locator('[data-node="tele.api"]').click();
-    const card = page.locator('[data-testid="side-right"]');
-    await card.waitFor();
-    assert.equal(await card.getAttribute('data-mode'), 'floating');
-    const w = (await page.locator('iframe[title="Diagrama"]').boundingBox()).width;
-    assert.ok(w >= 0.75 * 1440, `iframe com ${w}px`);
+    try {
+      const left = page.locator('[data-testid="side-left"]');
+      await left.waitFor({ state: 'visible' });
+      assert.ok((await left.boundingBox()).width > 0, 'lateral esquerda aberta');
+      await frame().locator('[data-node="tele.api"]').click();
+      const card = page.locator('[data-testid="side-right"]');
+      await card.waitFor();
+      assert.equal(await card.getAttribute('data-mode'), 'floating');
+      const w = (await page.locator('iframe[title="Diagrama"]').boundingBox()).width;
+      assert.ok(w >= 0.75 * 1440, `iframe com ${w}px`);
+    } finally {
+      await page.setViewportSize({ width: 1600, height: 900 });
+    }
   });
 
-  await t.test('12. o cartão flutuante não cobre os menus da barra (Exportar)', async () => {
+  await t.test('11. o cartão flutuante não cobre os menus da barra (Exportar)', async () => {
     const card = page.locator('[data-testid="side-right"]');
     await card.waitFor();
     await page.getByRole('button', { name: 'Exportar', exact: true }).click();
@@ -183,17 +185,25 @@ test('GUI ponta a ponta', async (t) => {
     await page.keyboard.press('Escape');
   });
 
-  await t.test('13. foco visível: Tab até um botão da barra mostra o anel', async () => {
-    await page.locator('body').click({ position: { x: 2, y: 2 } }).catch(() => {});
+  await t.test('12. foco visível: Tab até um botão da barra mostra o anel', async () => {
     await page.evaluate(() => document.activeElement?.blur());
     let ok = false;
     for (let i = 0; i < 40 && !ok; i++) {
       await page.keyboard.press('Tab');
       ok = await page.evaluate(() => {
         const a = document.activeElement;
-        return !!a?.closest('[role="toolbar"]') && a.tagName === 'BUTTON' && getComputedStyle(a).outlineStyle === 'solid';
+        return !!a?.closest('[role="toolbar"]') && a.tagName === 'BUTTON' && (() => { const c = getComputedStyle(a); return c.outlineStyle === 'solid' && c.outlineWidth === '2px'; })();
       });
     }
     assert.ok(ok, 'nenhum botão da barra recebeu anel de foco por Tab');
+  });
+
+  await t.test('13. nenhuma requisição a outra origem (conferida por último, com todas as anteriores)', async () => {
+    const base = new URL(srv.url).origin;
+    const fora = requests.filter((u) => {
+      const x = new URL(u);
+      return !['data:', 'blob:', 'about:'].includes(x.protocol) && x.origin !== base;
+    });
+    assert.deepEqual(fora, []);
   });
 });
