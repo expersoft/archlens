@@ -35,6 +35,28 @@ describe('Explorer', () => {
     expect(active[0].textContent).toContain('Negócio');
   });
 
+  it('no grupo C4, a descida de nível manda: Panorama sugerido vem antes de Contexto e Containers salvos', () => {
+    const cat: Catalog = {
+      ...catalog,
+      views: [
+        { key: 'c', title: 'Contexto — Loja', spec: { level: 'context' }, saved: true },
+        { key: 'k', title: 'Containers — Loja', spec: { level: 'container' }, saved: true },
+        { key: 'd', title: 'Dinâmica — Compra', spec: { level: 'dynamic' }, saved: true },
+        { key: 'b', title: 'Negócio', spec: { notation: 'archimate', viewpoint: 'business' }, saved: false },
+        { key: 'a', title: 'Aplicação', spec: { notation: 'archimate', viewpoint: 'application' }, saved: true },
+        { key: 'p', title: 'Panorama', spec: { level: 'landscape' }, saved: false },
+        { key: 'x', title: 'Containers — Pagamentos', spec: { level: 'container' }, saved: false },
+      ],
+    };
+    const { container } = render(<Explorer catalog={cat} selected={null} onOpenView={() => {}} onPick={() => {}} />);
+    const [c4, am] = [...container.querySelectorAll('ul.views')];
+    const rows = (ul: Element) => [...ul.querySelectorAll(':scope > li')].map((li) => `${li.getAttribute('data-depth')} ${li.querySelector('.vt > span')!.textContent}${li.querySelector('.vsug') ? ' (sugerida)' : ''}`);
+    // ordem do catálogo, ordenada (estável) pela profundidade
+    expect(rows(c4)).toEqual(['0 Dinâmica', '0 Panorama (sugerida)', '1 Contexto', '2 Containers', '2 Containers (sugerida)']);
+    // ArchiMate: salvas antes das sugeridas, como antes
+    expect(rows(am)).toEqual(['0 Aplicação', '0 Negócio (sugerida)']);
+  });
+
   it('sem visões ArchiMate, o grupo não aparece', () => {
     render(<Explorer catalog={catalog} selected={null} onOpenView={() => {}} onPick={() => {}} />);
     expect(screen.queryByText('ArchiMate')).toBeNull();

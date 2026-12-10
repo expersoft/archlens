@@ -54,10 +54,14 @@ export function Explorer({ catalog, selected, activeTitle, onOpenView, onPick }:
     </li>
   );
   const groups = groupViews(catalog.views);
+  // C4: a ordem do catálogo, ordenada (estável) pela profundidade, para o recuo descer do Panorama mesmo quando ele é
+  // sugerido; ArchiMate: salvas antes das sugeridas.
+  const c4Order = (rows: ViewRow[]) => [...rows].sort((a, b) => a.depth - b.depth);
+  const savedFirst = (rows: ViewRow[]) => [...rows.filter((r) => r.entry.saved), ...rows.filter((r) => !r.entry.saved)];
   const group = (label: string, rows: ViewRow[]) => rows.length > 0 && (
     <>
       <div className="tag">{label}</div>
-      <ul className="views">{[...rows.filter((r) => r.entry.saved), ...rows.filter((r) => !r.entry.saved)].map(viewRow)}</ul>
+      <ul className="views">{rows.map(viewRow)}</ul>
     </>
   );
 
@@ -66,8 +70,8 @@ export function Explorer({ catalog, selected, activeTitle, onOpenView, onPick }:
   const roots = kids.__root ?? [];
   return (
     <div className="explorer">
-      {!f && group('C4', groups.c4)}
-      {!f && group('ArchiMate', groups.archimate)}
+      {!f && group('C4', c4Order(groups.c4))}
+      {!f && group('ArchiMate', savedFirst(groups.archimate))}
       <input type="search" className="xfilter" aria-label="Filtrar elementos" placeholder="Filtrar…" value={filter} onChange={(ev) => setFilter(ev.target.value)} />
       <div className="xtree">
         {f ? (
