@@ -98,4 +98,7 @@ bun e de rede) é opcional.
 
 **Configuração do repositório que o fluxo precisa.** "Allow GitHub Actions to create and approve pull requests" ligado em
 Settings → Actions → General. Se as checagens do CI não aparecerem no PR aberto pelo workflow, crie um token próprio
-(segredo `RELEASE_TOKEN`) e use-o no push e no `gh pr create` do `release.yml`.
+(segredo `RELEASE_TOKEN`) e use-o no push e no `gh pr create` do `release.yml`. Se o workflow abrir o PR mas não conseguir disparar o CI, ele
+termina com um aviso no resumo do job; rode o CI à mão na branch do release (`gh workflow run ci.yml --ref
+chore/release-<versão>` ou Actions → CI → Run workflow). Rodar "Preparar versão" de novo não resolve: ele recusa a branch
+que já existe.

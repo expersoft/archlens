@@ -58,3 +58,9 @@ test('tag.yml se recupera de falha parcial: decide pelo release, não pela tag, 
   assert.match(run, /if \[ -z "\$\(git tag -l "v\$versao"\)" \]/, 'a tag só é criada se faltar');
   assert.match(run, /::warning::[^\n]*CHANGELOG/, 'sem a seção no changelog, o job avisa no resumo');
 });
+
+test('release.yml: falha ao disparar o CI não derruba o job depois do PR aberto; avisa com o comando manual', () => {
+  const step = steps(load('release.yml')).find(s => (s.run ?? '').includes('gh workflow run ci.yml'));
+  assert.match(step.run, /if ! gh workflow run ci\.yml/, 'o disparo do CI fica dentro de um if');
+  assert.match(step.run, /::warning::[^\n]*gh workflow run ci\.yml --ref/, 'o aviso traz o comando para rodar à mão');
+});

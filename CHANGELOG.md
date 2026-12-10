@@ -89,6 +89,11 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 - **gbrain (modo git) com git 2.56 ou mais novo:** o `apply` voltou a deixar intactas as branches de acompanhamento
   do clone do usuário (`origin/<branch>`). A partir do git 2.56, um push pela URL também move a branch de
   acompanhamento do remote que usa aquela URL; o conector agora a devolve ao valor anterior logo depois do push.
+- **`check-docs`:** confere o destino de badges (`[![img](...)](destino)`), aceita parênteses no destino
+  (`notas(1).md`), só fecha um bloco de código com a mesma cerca, sem texto e de tamanho igual ou maior (CommonMark), e
+  recusa link relativo que sai do repositório.
+- **Workflow "Preparar versão":** se o PR da versão abrir e o CI não for disparado, o job termina com um aviso e o
+  comando para rodar o CI à mão, em vez de ficar vermelho sem caminho de retomada.
 
 ## [0.6.0] — 2026-11-03
 

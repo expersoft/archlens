@@ -101,8 +101,13 @@ jobs:
           gh pr create --base "$BRANCH" --head "chore/release-$VERSAO" --title "chore(release): versão $VERSAO" --body-file "$RUNNER_TEMP/corpo.md"
       # Um PR aberto pelo GITHUB_TOKEN não dispara workflows; workflow_dispatch é a exceção do GitHub. O CI roda no
       # commit do PR e aparece nele. Se não aparecer, o plano B é um token próprio (ver CONTRIBUTING.md).
+      # A essa altura o PR já existe e rodar o workflow de novo recusa a branch: uma falha aqui vira aviso com o comando
+      # para disparar o CI à mão, não um job vermelho sem saída.
       - name: CI no PR do release
         env:
           VERSAO: ${{ steps.versao.outputs.versao }}
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run ci.yml --ref "chore/release-$VERSAO"
+        run: |
+          if ! gh workflow run ci.yml --ref "chore/release-$VERSAO"; then
+            echo "::warning::o PR da versão $VERSAO foi aberto, mas o CI não foi disparado: rode gh workflow run ci.yml --ref chore/release-$VERSAO (ou Actions → CI → Run workflow nessa branch)"
+          fi
