@@ -70,14 +70,14 @@ continuam, com valores novos; `--accent` deixa de ser azul.
 | Lente clara (fundo de ativo e de aviso) | `--sel-soft` (novo) | `#FBF1DF` | `#33270F` |
 | Texto sobre lente clara | `--sel-ink` (novo) | `#5C3D06` | `#F2D49A` |
 | Fundo de grupo segmentado | `--seg` (novo) | `#E9EBEC` | `#2A2F35` |
-| Borda de controle | `--line-strong` (novo) | `#80878F` | `#6E757E` |
+| Borda de controle | `--line-strong` (novo) | `#80878F` | `#737A83` |
 | Lente em traço fino | `--sel-line` (novo) | `#B26F00` | `#E8A33D` |
 
 *Decisão do construtor do documento (revisão):* `--line` (cerca de 1,3:1) fica para divisões e bordas de painel, que
 não são controles. Bordas de botão, campo e grupo segmentado usam `--line-strong` (pelo menos 3:1 sobre `--panel` e
 `--bg`). O âmbar `#E8A33D` não passa de 3:1 sobre o claro como traço fino, então anel de foco, sublinhado de aba e a
 barra de 3 px do item ativo usam `--sel-line`. `--sel` fica para preenchimentos e halos. Razões medidas: `--line-strong` 3,63 sobre
-`--panel`, 3,29 sobre `--bg` e 3,04 sobre `--seg` no claro, 3,43 sobre `--panel` no escuro; `--sel-line` 4,06 sobre
+`--panel`, 3,29 sobre `--bg` e 3,04 sobre `--seg` no claro, 3,69 sobre `--panel`, 4,06 sobre `--bg` e 3,11 sobre `--seg` no escuro; `--sel-line` 4,06 sobre
 `--panel`, 3,68 sobre `--bg` e 3,63 sobre `--sel-soft` no claro, 7,41 no escuro; `--muted` 5,26 a 6,14 e
 `--sel-ink` acima de 8 nos dois temas.
 

@@ -9,6 +9,7 @@ import { startServer, DIST_DIR } from '../server/index.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 let INICIAL; // título da visão inicial (landscape), lido da própria tela
 let srv, browser, page, skip;
+const requests = []; // toda requisição da página (e do iframe), para provar que não há outra origem
 const problems = []; // erros de página e de console (fora o 400 que o teste 6 provoca)
 
 before(async () => {
@@ -30,6 +31,7 @@ before(async () => {
     window.__csp = [];
     addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
   });
+  page.on('request', (r) => requests.push(r.url()));
   page.on('pageerror', (e) => problems.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error' && !/status of 400/.test(m.text())) problems.push(m.text()); });
 });
@@ -149,5 +151,49 @@ test('GUI ponta a ponta', async (t) => {
     assert.deepEqual(await page.evaluate(() => window.__csp), []);
     assert.deepEqual(await page.frames().find((f) => f !== page.mainFrame()).evaluate(() => window.__csp), []);
     assert.deepEqual(problems, []);
+  });
+
+  await t.test('10. nenhuma requisição a outra origem', async () => {
+    const fora = requests.filter((u) => !/^(data|blob|about):/.test(u) && !u.startsWith(srv.url));
+    assert.deepEqual(fora, []);
+  });
+
+  await t.test('11. a 1440 px, com a lateral esquerda e o cartão flutuante, o diagrama ocupa pelo menos 75%', async () => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await frame().locator('[data-node="tele.api"]').click();
+    const card = page.locator('[data-testid="side-right"]');
+    await card.waitFor();
+    assert.equal(await card.getAttribute('data-mode'), 'floating');
+    const w = (await page.locator('iframe[title="Diagrama"]').boundingBox()).width;
+    assert.ok(w >= 0.75 * 1440, `iframe com ${w}px`);
+  });
+
+  await t.test('12. o cartão flutuante não cobre os menus da barra (Exportar)', async () => {
+    const card = page.locator('[data-testid="side-right"]');
+    await card.waitFor();
+    await page.getByRole('button', { name: 'Exportar', exact: true }).click();
+    const item = page.getByRole('menuitem', { name: 'Exportar SVG' });
+    await item.waitFor();
+    const topo = await item.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return hit === el || el.contains(hit);
+    });
+    assert.ok(topo, 'o item do menu fica por cima do cartão');
+    await page.keyboard.press('Escape');
+  });
+
+  await t.test('13. foco visível: Tab até um botão da barra mostra o anel', async () => {
+    await page.locator('body').click({ position: { x: 2, y: 2 } }).catch(() => {});
+    await page.evaluate(() => document.activeElement?.blur());
+    let ok = false;
+    for (let i = 0; i < 40 && !ok; i++) {
+      await page.keyboard.press('Tab');
+      ok = await page.evaluate(() => {
+        const a = document.activeElement;
+        return !!a?.closest('[role="toolbar"]') && a.tagName === 'BUTTON' && getComputedStyle(a).outlineStyle === 'solid';
+      });
+    }
+    assert.ok(ok, 'nenhum botão da barra recebeu anel de foco por Tab');
   });
 });

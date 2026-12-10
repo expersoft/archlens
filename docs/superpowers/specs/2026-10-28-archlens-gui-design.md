@@ -5,6 +5,9 @@
 - **Status:** desenhado com o usuário em conversa (brainstorming), com esboços de tela no navegador e uma rodada de
   perguntas de um revisor (identidade no modo equipe e várias bases respondidas pelo usuário). As decisões marcadas
   *(decisão do agente)* podem ser revistas na leitura
+- **Atualização (2026-12-10):** a identidade visual e a interação do cartão, da barra e do tema mudaram no
+  [corte 1 da identidade visual](2026-12-10-identidade-visual-da-gui-corte-1-design.md); onde este documento divergir
+  na seção "Front", vale aquele.
 - **Depende de:** [plan, apply e query](2026-10-18-plan-apply-query-design.md) (e.3): a semântica das visões que a GUI
   reproduz; [conectores](2026-10-17-store-connectors-design.md) e [conector gbrain](2026-10-18-gbrain-connector-design.md)
   (e.2, e.4.1): de onde a base é lida; [archlens-ask](2026-10-25-archlens-ask-design.md): o conjunto de perguntas de
@@ -193,6 +196,16 @@ quando é preciso traduzir texto em spec.
     atual. Se não estiver, abre o contexto dele *(decisão do agente)*.
 - **Lateral direita, recolhível:** os detalhes do nó selecionado (tipo, perfil C4, tecnologia, descrição, dependências,
   dependentes, fontes), a partir do cartão do elemento.
+- **Atualização do corte 1 (identidade visual):**
+  - O cartão do elemento **flutua** sobre o diagrama, abaixo da barra, e um alfinete o **fixa** ao lado (a lateral
+    direita fixa de antes). A escolha é lembrada. O cartão traz o tipo em português, em uma linha abaixo do nome
+    (por exemplo "Componente de aplicação, sistema de software no C4").
+  - A **barra** do diagrama é agrupada. O **controle do canto** reúne Ajustar e o tema do diagrama; o tema da
+    interface fica na barra da página.
+  - **Herança dos temas:** enquanto o diagrama não tiver tema escolhido, ele acompanha a interface; depois de
+    escolhido (botão do canto ou tecla T no diagrama), os dois são independentes.
+  - O **Explorador** agrupa os elementos por notação (C4 e ArchiMate), com níveis e camadas.
+  - Abaixo de 1100 px a lateral esquerda fecha sozinha.
 - **Recolher as laterais** como no VS Code ou no draw.io: uma ou as duas, por um clique no ícone ou por atalho. O modo
   "Apresentar" esconde as duas. O estado das laterais fica salvo no navegador *(decisão do agente)*.
 
