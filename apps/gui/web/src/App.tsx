@@ -623,6 +623,7 @@ export function App() {
           <Explorer
             catalog={catalog}
             selected={selected}
+            activeTitle={view?.title}
             onOpenView={(spec, title) => { if (base) void run(reserve(title), base, spec, 'Explorador', title); }}
             onPick={pickElement}
           />

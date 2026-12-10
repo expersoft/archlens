@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import type { Catalog, ElementEntry, ViewSpec } from './api';
+import { groupViews, type ViewRow } from './viewGroups';
 import { LAYERS, typeHint } from './labels';
 import { ChevronDownIcon, ChevronRightIcon } from './icons';
 
 export interface ExplorerProps {
   catalog: Catalog;
   selected: string | null;
+  /** Título da visão aberta (marca a linha ativa). */
+  activeTitle?: string;
   onOpenView: (spec: ViewSpec, title: string) => void;
   onPick: (id: string) => void;
 }
 
-export function Explorer({ catalog, selected, onOpenView, onPick }: ExplorerProps) {
+export function Explorer({ catalog, selected, activeTitle, onOpenView, onPick }: ExplorerProps) {
   const [filter, setFilter] = useState('');
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const f = filter.trim().toLowerCase();
@@ -33,10 +36,29 @@ export function Explorer({ catalog, selected, onOpenView, onPick }: ExplorerProp
     </li>
   );
 
-  const saved = catalog.views.filter((v) => v.saved);
-  const suggested = catalog.views.filter((v) => !v.saved);
-  const viewBtn = (v: Catalog['views'][number]) => (
-    <li key={v.key}><button type="button" onClick={() => onOpenView(v.spec, v.title)}>{v.title}</button></li>
+  const viewRow = (r: ViewRow) => (
+    <li key={r.key} data-depth={r.depth} style={{ paddingLeft: r.depth * 16 }} className={r.depth ? 'vdepth' : undefined}>
+      <button
+        type="button"
+        className={r.entry.title === activeTitle ? 'on' : undefined}
+        aria-current={r.entry.title === activeTitle ? 'page' : undefined}
+        onClick={() => onOpenView(r.entry.spec, r.entry.title)}
+      >
+        {r.layerVar && <span className="vsq" style={{ background: `var(--${r.layerVar})`, borderColor: `var(--${r.layerVar}-s)` }} aria-hidden="true" />}
+        <span className="vt">
+          <span>{r.title}</span>
+          {r.subtitle && <span className="vsub">{r.subtitle}</span>}
+        </span>
+        {!r.entry.saved && <span className="vsug">Sugerida</span>}
+      </button>
+    </li>
+  );
+  const groups = groupViews(catalog.views);
+  const group = (label: string, rows: ViewRow[]) => rows.length > 0 && (
+    <>
+      <div className="tag">{label}</div>
+      <ul className="views">{[...rows.filter((r) => r.entry.saved), ...rows.filter((r) => !r.entry.saved)].map(viewRow)}</ul>
+    </>
   );
 
   const known = new Set(LAYERS.map(([l]) => l));
@@ -44,9 +66,8 @@ export function Explorer({ catalog, selected, onOpenView, onPick }: ExplorerProp
   const roots = kids.__root ?? [];
   return (
     <div className="explorer">
-      <div className="ph">Explorador</div>
-      {!f && saved.length > 0 && <><div className="tag">Visões salvas</div><ul className="views">{saved.map(viewBtn)}</ul></>}
-      {!f && suggested.length > 0 && <><div className="tag">Visões sugeridas</div><ul className="views">{suggested.map(viewBtn)}</ul></>}
+      {!f && group('C4', groups.c4)}
+      {!f && group('ArchiMate', groups.archimate)}
       <input type="search" className="xfilter" aria-label="Filtrar elementos" placeholder="Filtrar…" value={filter} onChange={(ev) => setFilter(ev.target.value)} />
       <div className="xtree">
         {f ? (

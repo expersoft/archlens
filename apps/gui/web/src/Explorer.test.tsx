@@ -6,7 +6,7 @@ import type { Catalog } from './api';
 
 const catalog: Catalog = {
   id: 'b', name: 'B',
-  views: [{ key: 's', title: 'Paisagem', spec: { level: 'landscape' }, saved: true }, { key: 'g', title: 'Sugerida', spec: { level: 'context' }, saved: false }],
+  views: [{ key: 's', title: 'Paisagem', spec: { level: 'landscape' }, saved: true }, { key: 'g', title: 'Contexto — Loja', spec: { level: 'context' }, saved: false }],
   elements: [
     { id: 'a', name: 'Sistema A', type: 'application-component', layer: 'application', kind: 'softwareSystem', typeLabel: 'Application Component', c4Label: 'Software System' },
     { id: 'a.x', name: 'Container X', type: 'application-component', layer: 'application', parent: 'a' },
@@ -20,7 +20,24 @@ describe('Explorer', () => {
     render(<Explorer catalog={catalog} selected={null} onOpenView={onOpenView} onPick={() => {}} />);
     await userEvent.click(screen.getByText('Paisagem'));
     expect(onOpenView).toHaveBeenCalledWith({ level: 'landscape' }, 'Paisagem');
+    expect(screen.getByText('Contexto')).toBeTruthy();
     expect(screen.getByText('Sugerida')).toBeTruthy();
+  });
+
+  it('agrupa por notação, só os grupos com visões, e marca a visão aberta', () => {
+    const cat: Catalog = { ...catalog, views: [...catalog.views, { key: 'b', title: 'Negócio', spec: { notation: 'archimate', viewpoint: 'business' }, saved: true }] };
+    const { container } = render(<Explorer catalog={cat} selected={null} activeTitle="Negócio" onOpenView={() => {}} onPick={() => {}} />);
+    expect(screen.getByText('C4')).toBeTruthy();
+    expect(screen.getByText('ArchiMate')).toBeTruthy();
+    expect(screen.queryByText('Explorador')).toBeNull();
+    const active = container.querySelectorAll('[aria-current="page"]');
+    expect(active).toHaveLength(1);
+    expect(active[0].textContent).toContain('Negócio');
+  });
+
+  it('sem visões ArchiMate, o grupo não aparece', () => {
+    render(<Explorer catalog={catalog} selected={null} onOpenView={() => {}} onPick={() => {}} />);
+    expect(screen.queryByText('ArchiMate')).toBeNull();
   });
 
   it('árvore por camada, filhos recolhidos até expandir; filtro acha em qualquer nível', async () => {
