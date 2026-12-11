@@ -21,6 +21,8 @@ estourar o orçamento. Decisão do dono: dividir assim.
 A faixa tem nome de negócio e é definida por sistemas. O gerador traduz sistemas em elementos e relações com um
 perfil fixo.
 
+Cada faixa é medida nos dois conectores, `json` e `markdown` (veja abaixo).
+
 | Faixa | Sistemas | Elementos (estimativa) | Relações (estimativa) |
 |---|---|---|---|
 | `pequena` | 50 | ~700 | ~900 |
@@ -48,8 +50,10 @@ normal. A base sintética precisa ter essa forma, não só esse volume.
 - **Determinismo:** a geração usa uma semente fixa. A mesma faixa com a mesma semente gera a mesma base, byte a byte,
   para os resultados serem comparáveis entre commits.
 - **Validade:** a base gerada passa em `archlens validate` sem erro.
-- **Conector:** `json`, o padrão e o dos exemplos. Sem git na base gerada. (Escolha minha; markdown fica para o ciclo
-  2 se a medição sugerir.)
+- **Conectores: `json` e `markdown`** (decisão do dono). A mesma base, gerada com a mesma semente, é gravada nos dois
+  conectores, e todo gesto é medido nos dois. O `json` é o padrão de hoje e o dos exemplos; o `markdown` (um arquivo
+  por elemento) é o caminho para bases grandes, porque o `json` num arquivo só tende a ficar em desuso quando a base
+  cresce. O relatório põe os dois lado a lado. Sem git na base gerada; gbrain fica fora deste ciclo.
 - **Visões salvas:** a base leva as visões que um time teria guardado, porque aplicar uma edição regenera todas elas:
   a paisagem inteira, por unidade uma paisagem recortada e uma ArchiMate `application`, uma intersecção e três visões
   de contexto. (Escolha minha.)
@@ -106,8 +110,9 @@ orçamentos e marca o resultado como "só servidor".
 
 - **`npm run bench`** gera as bases, roda os dois níveis e grava um arquivo JSON de resultado (commit, data, máquina,
   versão do Node, e para cada faixa e gesto: mediana, p95, número de repetições, orçamento e se passou). Também
-  imprime uma tabela legível com o que estourou o orçamento.
-- Opções para rodar só uma faixa ou só um nível, e para gravar a base gerada num diretório escolhido (para inspecionar
+  imprime uma tabela legível com o que estourou o orçamento. Cada linha do resultado diz a faixa, o conector e o
+  gesto.
+- Opções para rodar só uma faixa, só um conector ou só um nível, e para gravar a base gerada num diretório escolhido (para inspecionar
   ou abrir na GUI com `archlens serve`).
 - Os resultados locais ficam fora do git. O **primeiro relatório** (os números deste ciclo, na máquina do dono, nas
   três faixas) é versionado em `docs/` como entrada do ciclo 2.
@@ -118,7 +123,7 @@ As máquinas do GitHub Actions têm velocidade variável, então o CI não confe
 **regressão relativa**:
 
 - num PR para `develop-v2` (o job filtra pela branch de destino), ele roda o nível 1 nas faixas `pequena` e `media`
-  duas vezes no mesmo runner: uma no commit-base do PR e outra no commit do PR. Comparar no mesmo runner tira a
+  e nos dois conectores, duas vezes no mesmo runner: uma no commit-base do PR e outra no commit do PR. Comparar no mesmo runner tira a
   diferença entre máquinas;
 - o benchmark do PR roda também contra o commit-base: ele recebe a raiz do repositório a medir, e o job faz o
   checkout do commit-base noutra pasta, com as dependências instaladas lá. Assim o commit-base não precisa já ter o
@@ -139,8 +144,9 @@ O job é novo e separado da suíte; ele não deixa a suíte mais lenta.
 
 ## Critérios de aceite
 
-- `npm run bench` gera as três faixas com semente fixa, e cada base passa em `archlens validate`.
-- O resultado tem, para cada faixa, todos os gestos da tabela, a CLI e o teste de concorrência da faixa `grande`.
+- `npm run bench` gera as três faixas com semente fixa, nos conectores `json` e `markdown`; as duas gravações da
+  mesma faixa têm o mesmo modelo, e cada base passa em `archlens validate`.
+- O resultado tem, para cada faixa e cada conector, todos os gestos da tabela, a CLI e o teste de concorrência da faixa `grande`.
 - O primeiro relatório, com os números das três faixas e a lista do que estourou, está versionado e citado na seção
   de andamento do roadmap.
 - A comparação de resultados tem teste próprio com resultados fabricados (piora acima e abaixo de 25%, gesto abaixo
