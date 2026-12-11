@@ -10,23 +10,33 @@ import { medir } from './medir.mjs';
 const executar = promisify(execFile);
 const DEZ_MINUTOS = 600000;
 
-/** Roda um comando da CLI de `raiz`; falha com a saída de erro do comando. */
-async function cli(raiz, args) {
+/** Os gestos da CLI, na ordem em que são medidos. */
+export const GESTOS_CLI = ['cli-validate', 'cli-resolve', 'cli-render', 'cli-build', 'cli-plan', 'cli-apply'];
+
+/**
+ * Roda um comando da CLI de `raiz`, morto ao passar de `limiteMs`; falha com a saída de erro do comando. `aceitas` são
+ * as saídas diferentes de 0 que não são falha (o build sai com 3 quando a conferência visual acha avisos, mas gravou tudo).
+ */
+async function rodarCli(raiz, args, limiteMs, aceitas = []) {
   try {
-    await executar(process.execPath, [join(raiz, 'scripts/archlens.mjs'), ...args], { timeout: DEZ_MINUTOS, maxBuffer: 64 * 1024 * 1024 });
+    await executar(process.execPath, [join(raiz, 'scripts/archlens.mjs'), ...args], { timeout: limiteMs, maxBuffer: 64 * 1024 * 1024 });
   } catch (e) {
+    if (!e.killed && aceitas.includes(e.code)) return;
     const detalhe = (e.stderr || e.stdout || e.message || '').toString().trim().split('\n').slice(-3).join(' | ');
-    throw new Error(`archlens ${args[0]}: ${e.code === 'ETIMEDOUT' || e.killed ? 'passou de 10 min' : `saída ${e.code}`} ${detalhe}`.trim());
+    throw new Error(`archlens ${args[0]}: ${e.code === 'ETIMEDOUT' || e.killed ? `passou de ${limiteMs} ms` : `saída ${e.code}`} ${detalhe}`.trim());
   }
 }
 
 /**
- * Mede os gestos da CLI, nesta ordem: cli-validate, cli-resolve, cli-render, cli-build, cli-plan, cli-apply.
- * `visao` é a visão salva de cli-resolve e cli-render. O delta é o `delta.json` ao lado da pasta da base; o apply
- * roda sobre uma cópia da base por rodada (feita fora do tempo) com o plano gerado por cli-plan.
+ * Mede os gestos da CLI na ordem de `GESTOS_CLI`; `gestos` restringe a medição a alguns deles.
+ * `visao` é a visão salva de cli-resolve e cli-render. Cada comando é morto ao passar de `limiteMs`. O delta é o
+ * `delta.json` ao lado da pasta da base; o apply roda sobre uma cópia da base por rodada (feita fora do tempo) com o
+ * plano gerado pelo comando plan.
  * @returns {Promise<Array<{ gesto: string, frio: object, orcamento: null }>>}
  */
-export async function gestosCli({ caminhoBase, raiz, repeticoes = 5, aquecimento = 1, limiteMs = DEZ_MINUTOS, visao = 'paisagem' }) {
+export async function gestosCli({ caminhoBase, raiz, repeticoes = 5, aquecimento = 1, limiteMs = DEZ_MINUTOS, visao = 'paisagem', gestos = GESTOS_CLI }) {
+  const desconhecido = gestos.find((g) => !GESTOS_CLI.includes(g));
+  if (desconhecido) throw new Error(`gesto desconhecido: ${desconhecido}`);
   const opcoes = { repeticoes, aquecimento, limiteMs };
   const delta = join(dirname(caminhoBase), 'delta.json');
   const tmp = mkdtempSync(join(tmpdir(), 'archlens-bench-cli-'));
@@ -36,33 +46,34 @@ export async function gestosCli({ caminhoBase, raiz, repeticoes = 5, aquecimento
     return { dir, limpar: () => rmSync(dir, { recursive: true, force: true }) };
   };
   const gesto = (nome, rodar) => async () => ({ gesto: nome, frio: await medir(rodar, opcoes), orcamento: null });
+  const cli = (args, aceitas) => rodarCli(raiz, args, limiteMs, aceitas);
   const plano = join(tmp, 'plano-apply', 'plano.json');
   const rodadas = aquecimento + repeticoes;
   const copias = [];
 
-  const passos = [
-    gesto('cli-validate', () => cli(raiz, ['validate', caminhoBase])),
-    gesto('cli-resolve', () => cli(raiz, ['resolve', caminhoBase, '--view', visao])),
-    gesto('cli-render', async () => {
+  const passos = {
+    'cli-validate': gesto('cli-validate', () => cli(['validate', caminhoBase])),
+    'cli-resolve': gesto('cli-resolve', () => cli(['resolve', caminhoBase, '--view', visao])),
+    'cli-render': gesto('cli-render', async () => {
       const s = saida('render');
-      await cli(raiz, ['render', caminhoBase, '--view', visao, '--out', join(s.dir, 'visao.html')]);
+      await cli(['render', caminhoBase, '--view', visao, '--out', join(s.dir, 'visao.html')]);
       return s.limpar;
     }),
-    gesto('cli-build', async () => {
+    'cli-build': gesto('cli-build', async () => {
       const s = saida('build');
-      await cli(raiz, ['build', caminhoBase, '--out-dir', s.dir]);
+      await cli(['build', caminhoBase, '--out-dir', s.dir], [3]);
       return s.limpar;
     }),
-    gesto('cli-plan', async () => {
+    'cli-plan': gesto('cli-plan', async () => {
       const s = saida('plan');
-      await cli(raiz, ['plan', caminhoBase, delta, '--out', join(s.dir, 'plano.json')]);
+      await cli(['plan', caminhoBase, delta, '--out', join(s.dir, 'plano.json')]);
       return s.limpar;
     }),
-    // as cópias e o plano saem fora do tempo; sem o plano (cli-plan falhou) a rodada de apply falha
-    async () => {
+    // as cópias e o plano saem fora do tempo; sem o plano (o comando plan falhou) a rodada de apply falha
+    'cli-apply': async () => {
       try {
         mkdirSync(dirname(plano), { recursive: true });
-        await cli(raiz, ['plan', caminhoBase, delta, '--out', plano]);
+        await cli(['plan', caminhoBase, delta, '--out', plano]);
         for (let i = 0; i < rodadas; i++) {
           const dir = join(tmp, `copia-${i}`, 'architecture');
           cpSync(caminhoBase, dir, { recursive: true });
@@ -73,14 +84,14 @@ export async function gestosCli({ caminhoBase, raiz, repeticoes = 5, aquecimento
       }
       return gesto('cli-apply', (i) => {
         if (!existsSync(plano) || !copias[i]) throw new Error('cli-apply: sem plano ou sem cópia da base');
-        return cli(raiz, ['apply', copias[i], plano]);
+        return cli(['apply', copias[i], plano]);
       })();
     },
-  ];
+  };
 
   const resultados = [];
   try {
-    for (const passo of passos) resultados.push(await passo());
+    for (const nome of GESTOS_CLI.filter((g) => gestos.includes(g))) resultados.push(await passos[nome]());
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

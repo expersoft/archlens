@@ -53,3 +53,15 @@ test('concorrência devolve pedidos com orçamento e passou', async () => {
   assert.deepEqual(r.pedidos.slice(0, 3).map((p) => p.gesto), ['catalogo', 'buscar', 'unidade']);
   for (const p of r.pedidos) assert.equal(p.passou, p.ms <= p.orcamento);
 });
+
+test('concorrência com limite: a visão ampla que passa do limite vira erro e o laço para', async () => {
+  const r = await medirConcorrencia({ caminhoBase: baseLeve, raiz: ROOT, alvos, visaoAmpla: 'interseccao', limiteMs: 1 });
+  assert.match(r.ampla.erro, /passou de 1 ms/);
+  assert.deepEqual(r.pedidos.map((p) => p.gesto), ['catalogo', 'buscar', 'unidade']);
+});
+
+test('gestosCli mede só os gestos pedidos', async () => {
+  const g = await gestosCli({ caminhoBase: baseLeve, raiz: ROOT, repeticoes: 1, aquecimento: 0, visao: 'contexto-comum', gestos: ['cli-validate', 'cli-apply'] });
+  assert.deepEqual(g.map((x) => x.gesto), ['cli-validate', 'cli-apply']);
+  for (const x of g) assert.ok(!x.frio.erro, `${x.gesto}: ${x.frio.erro}`);
+});
