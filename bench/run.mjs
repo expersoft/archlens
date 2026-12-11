@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { gravarBase } from './base.mjs';
 import { GESTOS_CLI, gestosCli } from './cli.mjs';
 import { medirConcorrencia } from './concorrencia.mjs';
-import { FAIXAS, gerarModelo } from './gerar.mjs';
+import { FAIXAS, VISAO_ABERTURA, gerarModelo } from './gerar.mjs';
 import { orcamentoDe } from './medir.mjs';
 import { GESTOS_NAVEGADOR, gestosNavegador } from './navegador.mjs';
 import { GESTOS, gestosServidor } from './servidor.mjs';
@@ -27,7 +27,7 @@ function conferirExclusoes(excluir) {
   if (desconhecido) throw new Error(`gesto desconhecido em --excluir: ${desconhecido} (use ${[...EXCLUIVEIS].join(', ')})`);
 }
 
-/** As visões salvas da base leve: as que os gestos clicam, sem a paisagem (e sem as outras unidades, pesadas na grande). */
+/** As visões salvas da base leve (depois da `abertura`, a inicial da GUI): as que os gestos clicam, sem a paisagem (e sem as outras unidades, pesadas na grande). */
 const visoesLeves = (alvos) => ['interseccao', 'contexto-comum', 'contexto-central', 'contexto-extra', `unidade-${alvos.unidades[0]}`];
 
 /** Lê as opções da linha de comando; só o que foi dado aparece no objeto. */
@@ -181,7 +181,7 @@ export async function executar({
         let erroBase = null;
         try {
           await gravarBase(completa, modelo, { conector, raiz, nome: faixa });
-          await gravarBase(leve, { ...modelo, visoes: modelo.visoes.filter((v) => leves.has(v.key)) }, { conector, raiz, nome: faixa });
+          await gravarBase(leve, { ...modelo, visoes: [VISAO_ABERTURA, ...modelo.visoes.filter((v) => leves.has(v.key))] }, { conector, raiz, nome: faixa });
         } catch (e) {
           erroBase = `a base não foi gravada com a raiz ${raiz}: ${String(e?.message ?? e).split('\n')[0]}`;
           progresso(`[${rotulo}] ${erroBase}`);

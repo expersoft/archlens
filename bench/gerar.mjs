@@ -7,6 +7,12 @@ export const FAIXAS = {
   media: { sistemas: 200, unidades: 5 },
   grande: { sistemas: 1000, unidades: 10 },
 };
+/**
+ * Visão que nenhum gesto mede, para ser a primeira salva da base leve do nível 2: a GUI abre na primeira landscape
+ * salva, e a visão medida não pode ser a inicial (já renderizada, sem tempo, no servidor: o clique cairia no cache).
+ * `bu-3` existe em todas as faixas e não está em `alvos.unidades`.
+ */
+export const VISAO_ABERTURA = { key: 'abertura', title: 'Abertura', notation: 'c4', level: 'landscape', groups: { only: ['bu-3'] } };
 export const SEMENTE = 20261210;
 
 const CENTRAIS = [

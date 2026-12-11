@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gerarModelo } from '../../../bench/gerar.mjs';
+import { VISAO_ABERTURA, gerarModelo } from '../../../bench/gerar.mjs';
 import { gravarBase } from '../../../bench/base.mjs';
 import { gestosNavegador } from '../../../bench/navegador.mjs';
 
@@ -16,9 +16,10 @@ let tmp, caminhoBase;
 
 before(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'archlens-bench-navegador-'));
-  // a paisagem inteira leva ~1 min a frio na faixa pequena: a base do teste só tem as visões leves
-  const leves = new Set(['contexto-comum', `unidade-${alvos.unidades[0]}`, 'interseccao']);
-  caminhoBase = await gravarBase(join(tmp, 'leve'), { ...modelo, visoes: modelo.visoes.filter((v) => leves.has(v.key)) }, { conector: 'json', nome: 'pequena' });
+  // a paisagem inteira leva ~1 min a frio na faixa pequena: a base do teste só tem as visões leves, e a `abertura`
+  // (que nenhum gesto mede) vem primeiro para ser a inicial da GUI
+  const leves = new Set(['abertura', 'contexto-comum', `unidade-${alvos.unidades[0]}`, 'interseccao']);
+  caminhoBase = await gravarBase(join(tmp, 'leve'), { ...modelo, visoes: [VISAO_ABERTURA, ...modelo.visoes.filter((v) => leves.has(v.key))] }, { conector: 'json', nome: 'pequena' });
 });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
@@ -44,11 +45,11 @@ test('gesto desconhecido é recusado', async () => {
 });
 
 test('falha num gesto vira erro dele e não derruba os outros', async (t) => {
-  // a intersecção aponta para uma unidade que não existe: o alvo dela não se resolve (a unidade, visão inicial, segue boa)
+  // a intersecção aponta para uma unidade que não existe: o alvo dela não se resolve (a unidade segue boa)
   const quebrada = await gravarBase(join(tmp, 'quebrada'), {
     ...modelo,
-    visoes: modelo.visoes
-      .filter((v) => ['contexto-comum', `unidade-${alvos.unidades[0]}`, 'interseccao'].includes(v.key))
+    visoes: [VISAO_ABERTURA, ...modelo.visoes]
+      .filter((v) => ['abertura', 'contexto-comum', `unidade-${alvos.unidades[0]}`, 'interseccao'].includes(v.key))
       .map((v) => (v.key === 'interseccao' ? { ...v, groups: { only: ['bu-inexistente'], crossOnly: true } } : v)),
   }, { conector: 'json', nome: 'pequena' });
   const gestos = ['abrir', 'interseccao', 'visao-comum'];
@@ -58,4 +59,17 @@ test('falha num gesto vira erro dele e não derruba os outros', async (t) => {
   const por = Object.fromEntries(r.map((g) => [g.gesto, g]));
   assert.ok(por.interseccao.frio.erro, 'a intersecção deveria ter erro');
   assert.ok(!por.abrir.frio.erro && !por['visao-comum'].frio.erro);
+});
+
+test('a visão medida ser a inicial da GUI é erro (o clique mediria o cache do servidor)', async (t) => {
+  // sem a abertura, a primeira landscape salva é a unidade: a GUI abre nela
+  const semAbertura = await gravarBase(join(tmp, 'sem-abertura'), {
+    ...modelo,
+    visoes: modelo.visoes.filter((v) => ['contexto-comum', `unidade-${alvos.unidades[0]}`].includes(v.key)),
+  }, { conector: 'json', nome: 'pequena' });
+  const r = await gestosNavegador({ caminhoBase: semAbertura, raiz: ROOT, alvos, repeticoes: 1, gestos: ['unidade', 'visao-comum'] });
+  if (r.pulado) return t.skip(r.pulado);
+  const por = Object.fromEntries(r.map((g) => [g.gesto, g]));
+  assert.match(por.unidade.frio.erro, /inicial da GUI/);
+  assert.ok(!por['visao-comum'].frio.erro, por['visao-comum'].frio.erro);
 });

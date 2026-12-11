@@ -28,17 +28,11 @@ async function esperar(condicao, descricao) {
 
 const quadro = async (pagina) => (await pagina.locator(IFRAME).elementHandle())?.contentFrame();
 
-/** Marca o documento atual do diagrama; a marca some quando a GUI troca o diagrama por outro. */
-async function marcar(pagina) {
-  const q = await quadro(pagina);
-  await q.evaluate(() => { window.__bench = true; });
-}
-
-/** Espera o diagrama novo (sem a marca) trazer o nó `id`. */
+/** Espera o diagrama trazer o nó `id`. */
 async function esperarNo(pagina, id) {
   await esperar(async () => {
     const q = await quadro(pagina);
-    return q ? q.evaluate((n) => !window.__bench && !!document.querySelector(`[data-node="${CSS.escape(n)}"]`), id) : false;
+    return q ? q.evaluate((n) => !!document.querySelector(`[data-node="${CSS.escape(n)}"]`), id) : false;
   }, `o nó ${id}`);
 }
 
@@ -58,11 +52,9 @@ async function noDaVisao(gesto, spec, alvos, caminhoBase, raiz) {
 }
 
 /** Um gesto, `repeticoes` vezes, cada uma com servidor e página novos; qualquer falha vira exceção (e o que abriu fecha). */
-async function medirGesto(gesto, { browser, staticDir, caminhoBase, raiz, alvos, repeticoes, salvas, spec }) {
+async function medirGesto(gesto, { browser, staticDir, caminhoBase, raiz, alvos, repeticoes, spec }) {
   const alvo = gesto === 'abrir' ? null : await noDaVisao(gesto, spec, alvos, caminhoBase, raiz);
   const titulo = spec?.title ?? spec?.key;
-  const doutras = [...salvas.values()].filter((v) => v.key !== spec?.key && v.key !== 'paisagem');
-  const outro = doutras.find((v) => v.level !== 'landscape') ?? doutras[0];
   const amostras = [];
   for (let i = 0; i < repeticoes; i++) {
     let srv;
@@ -78,16 +70,12 @@ async function medirGesto(gesto, { browser, staticDir, caminhoBase, raiz, alvos,
         amostras.push(performance.now() - t0);
         continue;
       }
-      // a visão inicial já está na tela e o Explorador aberto (fora do tempo); se a inicial é a própria visão medida, abre outra antes
+      // a visão inicial já está na tela (renderizada sem tempo, no cache do servidor) e o Explorador abre fora do tempo;
+      // se a medida é a inicial, o clique mediria o cache: é erro da base, não se mede
       await pagina.getByRole('button', { name: 'Explorador' }).click();
       if (await pagina.locator('.explorer .views button[aria-current="page"] .vt > span:first-child').getByText(titulo, { exact: true }).count()) {
-        if (!outro) throw new Error(`${gesto}: a visão já abre na tela e a base não tem outra visão salva (fora a paisagem) para sair dela antes de medir`);
-        await marcar(pagina);
-        await botao(pagina, outro.title ?? outro.key).click();
-        await esperar(async () => (await quadro(pagina)).evaluate(() => !window.__bench), 'a troca de visão');
-        await pagina.frameLocator(IFRAME).locator('[data-node]').first().waitFor();
+        throw new Error(`${gesto}: a visão medida é a inicial da GUI (já renderizada no servidor); a base precisa abrir noutra visão salva`);
       }
-      await marcar(pagina);
       const inicio = performance.now();
       await botao(pagina, titulo).click();
       await esperarNo(pagina, alvo);
@@ -129,7 +117,7 @@ export async function gestosNavegador({ caminhoBase, raiz, faixa, alvos, repetic
     const resultados = [];
 
     for (const gesto of GESTOS_NAVEGADOR.filter((g) => gestos.includes(g))) {
-      const contexto = { browser, staticDir, caminhoBase, raiz, alvos, repeticoes, salvas, spec: salvas.get(chaveDe[gesto]) };
+      const contexto = { browser, staticDir, caminhoBase, raiz, alvos, repeticoes, spec: salvas.get(chaveDe[gesto]) };
       let frio;
       try {
         if (gesto !== 'abrir' && !contexto.spec) throw new Error(`a base não tem a visão salva "${chaveDe[gesto]}"`);
