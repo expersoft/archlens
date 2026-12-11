@@ -159,3 +159,53 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --test tests/launcher.test.mjs
+
+  desempenho:
+    name: Regressão de desempenho (P05)
+    # Só PR para develop-v2. Mede a base e o PR com o mesmo executor (o do PR) e falha acima de 25% na mediana fria.
+    if: github.event_name == 'pull_request' && github.base_ref == 'develop-v2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/gui/package-lock.json
+      - name: Checkout da base do PR em ../base
+        run: git worktree add ../base ${{ github.event.pull_request.base.sha }}
+      - name: Dependências (PR)
+        run: |
+          npm ci
+          npm --prefix apps/gui ci
+      - name: Dependências (base)
+        working-directory: ../base
+        run: |
+          npm ci
+          npm --prefix apps/gui ci
+      # Fora daqui, até o ciclo 2 do P05: os gestos pesados (paisagem, matriz-central, editar-aplicar, cli-build e cli-apply).
+      - name: Medir a base
+        run: >
+          node bench/run.mjs --faixa pequena --faixa media --nivel 1 --repeticoes 3 --limite 60000
+          --excluir paisagem --excluir matriz-central --excluir editar-aplicar --excluir cli-build --excluir cli-apply
+          --raiz ../base --out base.json
+      - name: Medir o PR
+        run: >
+          node bench/run.mjs --faixa pequena --faixa media --nivel 1 --repeticoes 3 --limite 60000
+          --excluir paisagem --excluir matriz-central --excluir editar-aplicar --excluir cli-build --excluir cli-apply
+          --raiz . --out pr.json
+      - name: Comparar (falha acima de 25%)
+        run: node bench/comparar.mjs base.json pr.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desempenho
+          path: |
+            base.json
+            pr.json
+          if-no-files-found: ignore

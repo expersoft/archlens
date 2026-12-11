@@ -50,6 +50,11 @@ Todo PR roda `.github/workflows/ci.yml`: lint (Biome), derivados em dia (`check-
 suíte e o build da GUI em Node 20, 22 e 24, os testes com Chromium (e2e da GUI e checagem visual, com relatório de
 cobertura no resumo do job) e os lançadores no Windows.
 
+Em PR para `develop-v2`, o job `Regressão de desempenho (P05)` mede a base e o PR (faixas `pequena` e `media`, nível 1, os dois conectores,
+3 repetições) com `bench/run.mjs`, compara com `bench/comparar.mjs` e falha se alguma mediana fria piorar mais de 25% (gestos
+abaixo de 50 ms nas duas medições não contam). Ficam de fora, até o ciclo 2 do P05, os gestos pesados (`paisagem`,
+`matriz-central`, `editar-aplicar`, `cli-build` e `cli-apply`), que demorariam demais no CI; os dois JSON sobem como artefato.
+
 A integração com um gbrain real (`.github/workflows/gbrain.yml`) roda à mão e uma vez por semana; não bloqueia PR.
 
 **Proteção de branch (configurar no GitHub, em `develop-v2` e `main`):** exigir PR, exigir os checks `Lint e derivados`,
