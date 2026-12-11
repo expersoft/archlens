@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compararResultados } from '../bench/comparar.mjs';
+import { compararResultados, confirmarRegressoes } from '../bench/comparar.mjs';
 
 const COMPARAR = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'bench/comparar.mjs');
 
@@ -81,6 +81,54 @@ test('a CLI sai com 1 numa regressão, 0 sem ela, e avisa se as opções diferem
     assert.match(falha.stdout, /opç/i);
     const ok = execFileSync(process.execPath, [COMPARAR, a, grava('c.json', bom)], { encoding: 'utf8' });
     assert.doesNotMatch(ok, /opç/i);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('confirmarRegressoes separa confirmadas de não confirmadas', () => {
+  const a = compararResultados(r([g('unidade', 400), g('buscar', 200)]), r([g('unidade', 600), g('buscar', 400)]));
+  const b = compararResultados(r([g('unidade', 400), g('buscar', 200)]), r([g('unidade', 700), g('buscar', 210)]));
+  const { confirmadas, naoConfirmadas } = confirmarRegressoes(a, b);
+  assert.deepEqual(confirmadas.map((x) => x.gesto), ['unidade']);
+  assert.deepEqual(naoConfirmadas.map((x) => x.gesto), ['buscar']);
+});
+
+function rodar(dir, arquivos, extra = []) {
+  const caminhos = arquivos.map((res, i) => {
+    const f = join(dir, `r${i}.json`);
+    writeFileSync(f, typeof res === 'string' ? res : JSON.stringify(res));
+    return f;
+  });
+  return spawnSync(process.execPath, [COMPARAR, ...caminhos.slice(0, 2), ...(extra.length ? ['--confirmar', ...caminhos.slice(2)] : [])], { encoding: 'utf8' });
+}
+
+test('--confirmar: regressão nas duas medições sai com 1; só numa, com 0 ("não confirmada")', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bench-comparar-'));
+  try {
+    const base = r([g('unidade', 400)]);
+    const ruim = r([g('unidade', 800)]);
+    const bom = r([g('unidade', 410)]);
+    const dois = rodar(dir, [base, ruim, base, ruim], ['x']);
+    assert.equal(dois.status, 1);
+    assert.match(dois.stdout, /CONFIRMADA.*unidade/);
+    const um = rodar(dir, [base, ruim, base, bom], ['x']);
+    assert.equal(um.status, 0);
+    assert.match(um.stdout, /não confirmada.*unidade/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('nada comparado sai com 1; JSON ilegível sai com 2', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bench-comparar-'));
+  try {
+    const vazio = rodar(dir, [{ versao: 1, execucoes: [] }, { versao: 1, execucoes: [] }]);
+    assert.equal(vazio.status, 1);
+    assert.match(vazio.stdout, /nenhum gesto/);
+    const ruim = rodar(dir, ['{não é json', r([g('unidade', 400)])]);
+    assert.equal(ruim.status, 2);
+    assert.match(ruim.stderr, /Não foi possível ler/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

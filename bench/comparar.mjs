@@ -77,15 +77,64 @@ function imprimir(base, pr, out) {
   console.log(out.regressoes.length ? `${out.regressoes.length} regressão(ões) acima de 25%.` : 'Sem regressões acima de 25%.');
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [arqBase, arqPr] = process.argv.slice(2);
-  if (!arqBase || !arqPr) {
-    console.error('Uso: node bench/comparar.mjs base.json pr.json');
+const idRegressao = (x) => `${x.faixa}|${x.conector}|${x.gesto}`;
+
+/**
+ * Cruza as regressões de duas comparações independentes (a primeira e a re-medição):
+ * `confirmadas` regridem nas duas (com as duas variações); `naoConfirmadas` só na primeira.
+ */
+export function confirmarRegressoes(primeira, segunda) {
+  const nasegunda = new Map(segunda.regressoes.map((x) => [idRegressao(x), x]));
+  const confirmadas = [];
+  const naoConfirmadas = [];
+  for (const x of primeira.regressoes) {
+    const y = nasegunda.get(idRegressao(x));
+    if (y) confirmadas.push({ ...x, variacao2: y.variacao, baseMs2: y.baseMs, prMs2: y.prMs });
+    else naoConfirmadas.push(x);
+  }
+  return { confirmadas, naoConfirmadas };
+}
+
+function ler(arquivo) {
+  try {
+    return JSON.parse(readFileSync(arquivo, 'utf8'));
+  } catch (e) {
+    console.error(`Não foi possível ler o resultado ${arquivo}: ${e.message}`);
     process.exit(2);
   }
-  const base = JSON.parse(readFileSync(arqBase, 'utf8'));
-  const pr = JSON.parse(readFileSync(arqPr, 'utf8'));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const i = args.indexOf('--confirmar');
+  const confirmar = i >= 0 ? args.splice(i, 3).slice(1) : null;
+  const [arqBase, arqPr] = args;
+  if (!arqBase || !arqPr || (i >= 0 && (confirmar.length < 2 || confirmar.some((a) => !a || a.startsWith('--'))))) {
+    console.error('Uso: node bench/comparar.mjs base.json pr.json [--confirmar base2.json pr2.json]');
+    process.exit(2);
+  }
+  const base = ler(arqBase);
+  const pr = ler(arqPr);
   const out = compararResultados(base, pr);
   imprimir(base, pr, out);
-  process.exit(out.regressoes.length ? 1 : 0);
+  if (out.comparados === 0) {
+    console.log('ERRO: nenhum gesto foi comparado (resultados vazios ou sem gestos em comum); o job está quebrado.');
+    process.exit(1);
+  }
+  if (!confirmar) process.exit(out.regressoes.length ? 1 : 0);
+
+  const base2 = ler(confirmar[0]);
+  const pr2 = ler(confirmar[1]);
+  const out2 = compararResultados(base2, pr2);
+  console.log('\nRe-medição:');
+  imprimir(base2, pr2, out2);
+  if (out2.comparados === 0) {
+    console.log('ERRO: a re-medição não comparou nenhum gesto; o job está quebrado.');
+    process.exit(1);
+  }
+  const { confirmadas, naoConfirmadas } = confirmarRegressoes(out, out2);
+  for (const x of naoConfirmadas) console.log(`Regressão não confirmada ${x.faixa}/${x.conector} ${x.gesto}: ${pct(x.variacao)} na primeira medição, sem regressão na re-medição`);
+  for (const x of confirmadas) console.log(`REGRESSÃO CONFIRMADA ${x.faixa}/${x.conector} ${x.gesto}: ${pct(x.variacao)} e ${pct(x.variacao2)}`);
+  console.log(confirmadas.length ? `${confirmadas.length} regressão(ões) confirmada(s) nas duas medições.` : 'Nenhuma regressão confirmada.');
+  process.exit(confirmadas.length ? 1 : 0);
 }

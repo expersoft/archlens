@@ -53,7 +53,9 @@ cobertura no resumo do job) e os lançadores no Windows.
 Em PR para `develop-v2`, o job `Regressão de desempenho (P05)` mede a base e o PR (faixas `pequena` e `media`, nível 1, os dois conectores,
 3 repetições) com `bench/run.mjs`, compara com `bench/comparar.mjs` e falha se alguma mediana fria piorar mais de 25% (gestos
 abaixo de 50 ms nas duas medições não contam). Ficam de fora, até o ciclo 2 do P05, os gestos pesados (`paisagem`,
-`matriz-central`, `editar-aplicar`, `cli-build` e `cli-apply`), que demorariam demais no CI; os dois JSON sobem como artefato.
+`matriz-central`, `editar-aplicar`, `cli-build` e `cli-apply`), que demorariam demais no CI; os JSON sobem como artefato. Como a medição no runner compartilhado tem ruído, uma regressão
+na primeira comparação só falha o job se uma segunda medição (base e PR de novo, `--confirmar`) a confirmar. O job não é
+check obrigatório da proteção de branch.
 
 A integração com um gbrain real (`.github/workflows/gbrain.yml`) roda à mão e uma vez por semana; não bloqueia PR.
 

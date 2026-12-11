@@ -165,7 +165,11 @@ jobs:
     # Só PR para develop-v2. Mede a base e o PR com o mesmo executor (o do PR) e falha acima de 25% na mediana fria.
     if: github.event_name == 'pull_request' && github.base_ref == 'develop-v2'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
+    env:
+      BENCH_FLAGS: >-
+        --faixa pequena --faixa media --nivel 1 --repeticoes 3 --limite 60000
+        --excluir paisagem --excluir matriz-central --excluir editar-aplicar --excluir cli-build --excluir cli-apply
     steps:
       - uses: actions/checkout@v7
         with:
@@ -190,17 +194,20 @@ jobs:
           npm --prefix apps/gui ci
       # Fora daqui, até o ciclo 2 do P05: os gestos pesados (paisagem, matriz-central, editar-aplicar, cli-build e cli-apply).
       - name: Medir a base
-        run: >
-          node bench/run.mjs --faixa pequena --faixa media --nivel 1 --repeticoes 3 --limite 60000
-          --excluir paisagem --excluir matriz-central --excluir editar-aplicar --excluir cli-build --excluir cli-apply
-          --raiz ../base --out base.json
+        run: node bench/run.mjs $BENCH_FLAGS --raiz ../base --out base.json
       - name: Medir o PR
-        run: >
-          node bench/run.mjs --faixa pequena --faixa media --nivel 1 --repeticoes 3 --limite 60000
-          --excluir paisagem --excluir matriz-central --excluir editar-aplicar --excluir cli-build --excluir cli-apply
-          --raiz . --out pr.json
-      - name: Comparar (falha acima de 25%)
+        run: node bench/run.mjs $BENCH_FLAGS --raiz . --out pr.json
+      - name: Comparar
+        id: comparacao
+        continue-on-error: true
         run: node bench/comparar.mjs base.json pr.json
+      # Ruído de máquina compartilhada: só falha o job a regressão que se repete numa segunda medição.
+      - name: Re-medir e confirmar a regressão
+        if: steps.comparacao.outcome == 'failure'
+        run: |
+          node bench/run.mjs $BENCH_FLAGS --raiz ../base --out base2.json
+          node bench/run.mjs $BENCH_FLAGS --raiz . --out pr2.json
+          node bench/comparar.mjs base.json pr.json --confirmar base2.json pr2.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -208,4 +215,6 @@ jobs:
           path: |
             base.json
             pr.json
+            base2.json
+            pr2.json
           if-no-files-found: ignore
