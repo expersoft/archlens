@@ -39,6 +39,8 @@ test('gestos ponta a ponta: abrir e as visões leves rodam no Chromium sem erro'
 
 test('gesto desconhecido é recusado', async () => {
   await assert.rejects(gestosNavegador({ caminhoBase, raiz: ROOT, alvos, repeticoes: 1, gestos: ['buscar'] }), /gesto desconhecido/);
+  // a paisagem é a visão inicial de abrir: não há gesto dela à parte (clicá-la depois cairia no cache do servidor)
+  await assert.rejects(gestosNavegador({ caminhoBase, raiz: ROOT, alvos, repeticoes: 1, gestos: ['paisagem'] }), /gesto desconhecido/);
 });
 
 test('falha num gesto vira erro dele e não derruba os outros', async (t) => {

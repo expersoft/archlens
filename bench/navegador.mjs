@@ -7,9 +7,11 @@ import { orcamentoDe, resumir } from './medir.mjs';
 import { iniciarServidor } from './servidor.mjs';
 
 /** Os gestos do nível 2, na ordem em que são medidos. */
-export const GESTOS_NAVEGADOR = ['abrir', 'visao-comum', 'visao-central', 'unidade', 'interseccao', 'paisagem'];
+export const GESTOS_NAVEGADOR = ['abrir', 'visao-comum', 'visao-central', 'unidade', 'interseccao'];
+// A paisagem não é um gesto à parte: a visão inicial da GUI numa base real é a paisagem inteira, então `abrir` na base
+// completa já a mede fria; clicar nela depois cairia no cache do servidor.
 
-const LIMITE_MS = 300000; // a paisagem a frio leva mais de 1 min na faixa pequena
+const LIMITE_MS = 300000; // a paisagem (visão inicial de `abrir` na base completa) a frio leva mais de 1 min na faixa pequena
 const IFRAME = 'iframe[title="Diagrama"]';
 const importar = (raiz, caminho) => import(pathToFileURL(join(raiz, caminho)).href);
 const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -123,7 +125,7 @@ export async function gestosNavegador({ caminhoBase, raiz, faixa, alvos, repetic
     const { openStore, resolveBase } = await importar(raiz, 'scripts/lib/store/index.mjs');
     const salvas = new Map(openStore(resolveBase(caminhoBase)).read().raw.views.map((v) => [v.key, v]));
     const [unidade] = alvos.unidades;
-    const chaveDe = { 'visao-comum': 'contexto-comum', 'visao-central': 'contexto-central', unidade: `unidade-${unidade}`, interseccao: 'interseccao', paisagem: 'paisagem' };
+    const chaveDe = { 'visao-comum': 'contexto-comum', 'visao-central': 'contexto-central', unidade: `unidade-${unidade}`, interseccao: 'interseccao' };
     const resultados = [];
 
     for (const gesto of GESTOS_NAVEGADOR.filter((g) => gestos.includes(g))) {

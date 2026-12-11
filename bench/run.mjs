@@ -244,9 +244,9 @@ export async function executar({
         }
 
         if (niveis.includes(2)) {
-          // abrir (e a paisagem, fora da grande) na base completa; as outras visões na leve, que não abre na paisagem
-          const naCompleta = new Set(['abrir', ...(faixa === 'grande' ? [] : ['paisagem'])]);
-          const pedidos = GESTOS_NAVEGADOR.filter((g) => mede(g) && (g !== 'paisagem' || faixa !== 'grande'));
+          // abrir na base completa (a visão inicial é a paisagem, medida a frio); as outras visões na leve, que não abre na paisagem
+          const naCompleta = new Set(['abrir']);
+          const pedidos = GESTOS_NAVEGADOR.filter(mede);
           const caminhos = {};
           const gestos = [];
           let pulado;

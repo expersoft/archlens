@@ -86,6 +86,9 @@ Com `--excluir paisagem`, os gestos da CLI rodam numa base sem a paisagem salva 
 visão `contexto-comum`; o resultado registra isso em `cli` (`base` e `visao`) de cada execução do nível 1, e as opções da rodada
 em `opcoes`. Só compare gestos da CLI de rodadas com a mesma variante.
 
+No nível 2, `abrir` inclui a visão inicial da GUI, que numa base real é a paisagem inteira; por isso não há `paisagem` à
+parte no nível 2 (o gesto `paisagem` e `--excluir paisagem` valem para o nível 1 e a CLI).
+
 Por exemplo, `node bench/run.mjs --faixa pequena --nivel 1 --repeticoes 1`. A faixa `pequena` leva minutos; a `grande`,
 com as visões amplas, pode levar horas.
 

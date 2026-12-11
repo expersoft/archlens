@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GESTOS_CLI } from '../bench/cli.mjs';
 import { orcamentoDe } from '../bench/medir.mjs';
+import { GESTOS_NAVEGADOR } from '../bench/navegador.mjs';
 import { executar, lerOpcoes, tabela } from '../bench/run.mjs';
 import { GESTOS } from '../bench/servidor.mjs';
 
@@ -139,4 +140,19 @@ test('tabela: estouro no nível 1 de gesto que o nível 2 mediu não conta (vale
   assert.match(texto, /buscar\s+400\s+-\s+300\s+ESTOUROU · só servidor/);
   // abrir conta uma vez (no nível 2); unidade (o nível 2 deu erro) e buscar contam no nível 1
   assert.match(texto, /3 estouros/);
+});
+
+test('paisagem não é gesto do nível 2 (abrir a mede fria), mas segue excluível e conta no nível 1', () => {
+  assert.ok(!GESTOS_NAVEGADOR.includes('paisagem'));
+  assert.ok(GESTOS.includes('paisagem'));
+  assert.deepEqual(lerOpcoes(['--excluir', 'paisagem', '--raiz', '/r']).excluir, ['paisagem']);
+  const frio = (mediana) => ({ mediana, p95: mediana, n: 1, amostras: [mediana] });
+  const texto = tabela({
+    execucoes: [
+      { faixa: 'media', conector: 'json', nivel: 1, gestos: [{ gesto: 'paisagem', frio: frio(60000), orcamento: 2000, passou: false }] },
+      { faixa: 'media', conector: 'json', nivel: 2, gestos: [{ gesto: 'abrir', frio: frio(500), orcamento: 1000, passou: true }] },
+    ],
+  });
+  assert.match(texto, /paisagem\s+60000\s+-\s+2000\s+ESTOUROU · só servidor/);
+  assert.match(texto, /1 estouro de orçamento/);
 });
