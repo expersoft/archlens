@@ -11,7 +11,7 @@ import { gravarBase } from './base.mjs';
 import { GESTOS_CLI, gestosCli } from './cli.mjs';
 import { medirConcorrencia } from './concorrencia.mjs';
 import { FAIXAS, gerarModelo } from './gerar.mjs';
-import { ORCAMENTOS } from './medir.mjs';
+import { orcamentoDe } from './medir.mjs';
 import { GESTOS_NAVEGADOR, gestosNavegador } from './navegador.mjs';
 import { GESTOS, gestosServidor } from './servidor.mjs';
 
@@ -19,6 +19,13 @@ const RAIZ_PADRAO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CONECTORES = ['json', 'markdown'];
 const NIVEIS = [1, 2];
 const DEZ_MINUTOS = 600000;
+/** Os nomes que `excluir` aceita. */
+const EXCLUIVEIS = new Set([...GESTOS, ...GESTOS_CLI, ...GESTOS_NAVEGADOR, 'concorrencia']);
+
+function conferirExclusoes(excluir) {
+  const desconhecido = excluir.find((g) => !EXCLUIVEIS.has(g));
+  if (desconhecido) throw new Error(`gesto desconhecido em --excluir: ${desconhecido} (use ${[...EXCLUIVEIS].join(', ')})`);
+}
 
 /** As visões salvas da base leve: as que os gestos clicam, sem a paisagem (e sem as outras unidades, pesadas na grande). */
 const visoesLeves = (alvos) => ['interseccao', 'contexto-comum', 'contexto-central', 'contexto-extra', `unidade-${alvos.unidades[0]}`];
@@ -67,6 +74,7 @@ export function lerOpcoes(argv) {
       default: throw new Error(`opção desconhecida: ${nome}`);
     }
   }
+  conferirExclusoes(o.excluir ?? []);
   return o;
 }
 
@@ -142,6 +150,7 @@ export async function executar({
   faixas = Object.keys(FAIXAS), conectores = CONECTORES, niveis = NIVEIS, repeticoes = 5, aquecimento = 1,
   limiteMs = DEZ_MINUTOS, excluir = [], raiz = RAIZ_PADRAO, out, guardarBase, silencioso = false,
 } = {}) {
+  conferirExclusoes(excluir);
   raiz = resolve(raiz);
   const commit = git(raiz, ['rev-parse', '--short', 'HEAD']) ?? 'desconhecido';
   const data = new Date().toISOString();
@@ -190,7 +199,7 @@ export async function executar({
               const [r] = await gestosServidor({ caminhoBase: caminhoN1, raiz, faixa, alvos, ...opcoes, gestos: [gesto] });
               registrar(r);
             } catch (e) {
-              registrar({ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: ORCAMENTOS[gesto] ?? null });
+              registrar({ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: orcamentoDe(gesto, faixa) });
             }
           }
           // CLI: a base completa e a paisagem; sem a paisagem, a base leve e uma visão de contexto
@@ -205,7 +214,8 @@ export async function executar({
               registrar({ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: null });
             }
           }
-          const execucao = { faixa, conector, nivel: 1, gestos };
+          // a variante da CLI vai no resultado: só se comparam cli-* de rodadas com a mesma base e visão
+          const execucao = { faixa, conector, nivel: 1, cli: { base: comPaisagem ? 'completa' : 'leve', visao }, gestos };
           if (faixa === 'grande' && mede('concorrencia')) {
             try {
               execucao.concorrencia = await medirConcorrencia({ caminhoBase: copia(completa), raiz, alvos, limiteMs });
@@ -232,7 +242,7 @@ export async function executar({
             try {
               r = await gestosNavegador({ caminhoBase: caminhos[qual], raiz, alvos, repeticoes, gestos: [gesto] });
             } catch (e) {
-              r = [{ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: ORCAMENTOS[gesto] ?? null }];
+              r = [{ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: orcamentoDe(gesto, faixa) }];
             }
             if (r.pulado) {
               pulado = r.pulado;
@@ -259,6 +269,7 @@ export async function executar({
     maquina: { cpu: cpus()[0]?.model ?? 'desconhecida', memoriaGb: Math.round((totalmem() / 1024 ** 3) * 10) / 10, so: `${tipoSo()} ${release()}` },
     node: process.version,
     raiz,
+    opcoes: { repeticoes, aquecimento, limiteMs, excluir: [...excluir] },
     execucoes,
   };
   mkdirSync(dirname(destino), { recursive: true });

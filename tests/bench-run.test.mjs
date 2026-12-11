@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GESTOS_CLI } from '../bench/cli.mjs';
+import { orcamentoDe } from '../bench/medir.mjs';
 import { executar, lerOpcoes, tabela } from '../bench/run.mjs';
 import { GESTOS } from '../bench/servidor.mjs';
 
@@ -44,7 +45,9 @@ test('executar grava o resultado: uma execução por conector, com os gestos do 
       assert.equal(g.passou, g.orcamento === null ? null : g.frio.mediana <= g.orcamento);
     }
     assert.equal(e.concorrencia, undefined);
+    assert.deepEqual(e.cli, { base: 'leve', visao: 'contexto-comum' });
   }
+  assert.deepEqual(r.opcoes, { repeticoes: 1, aquecimento: 0, limiteMs: 600000, excluir });
 });
 
 test('executar com uma raiz sem o archlens termina com todos os gestos em erro, sem lançar', async () => {
@@ -82,6 +85,16 @@ test('lerOpcoes: faixas, conectores, níveis, limite e exclusões repetidas', ()
   assert.throws(() => lerOpcoes(['--faixa', 'enorme']), /faixa/);
   assert.throws(() => lerOpcoes(['--nivel', '3']), /nível/);
   assert.throws(() => lerOpcoes(['--quem']), /opção desconhecida/);
+  assert.throws(() => lerOpcoes(['--excluir', 'paisagen']), /gesto desconhecido em --excluir: paisagen/);
+  assert.deepEqual(lerOpcoes(['--excluir', 'cli-build', '--excluir', 'concorrencia']).excluir, ['cli-build', 'concorrencia']);
+});
+
+test('orcamentoDe: sem orçamento para a matriz e para a paisagem da grande', () => {
+  assert.equal(orcamentoDe('paisagem', 'grande'), null);
+  assert.equal(orcamentoDe('paisagem', 'media'), 2000);
+  assert.equal(orcamentoDe('matriz-central', 'pequena'), null);
+  assert.equal(orcamentoDe('cli-build', 'pequena'), null);
+  assert.equal(orcamentoDe('abrir', 'grande'), 1000);
 });
 
 test('tabela: ok, ESTOUROU, erro, sem orçamento e só servidor', () => {

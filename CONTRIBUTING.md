@@ -65,9 +65,15 @@ A integração com um gbrain real (`.github/workflows/gbrain.yml`) roda à mão 
 e o que estourou. Opções principais:
 
 - `--faixa`, `--conector` e `--nivel` (repetíveis) escolhem o que rodar; sem elas, roda tudo;
-- `--repeticoes N` (padrão 5), `--limite ms` por gesto (padrão 10 min) e `--excluir gesto` (repetível);
+- `--repeticoes N` (padrão 5) e `--excluir gesto` (repetível; nome desconhecido é recusado);
+- `--limite ms` (padrão 10 min) limita cada rodada no servidor (cada repetição de um gesto) e cada comando da CLI; no
+  teste de concorrência, a espera pela visão ampla e cada pedido. O nível 2 usa um limite fixo de 300 s por espera;
 - `--raiz DIR` mede outro checkout do archlens; `--out arquivo.json` muda o destino; `--guardar-base DIR` guarda as
-  bases geradas para abrir com `archlens serve`.
+  bases geradas para abrir com `archlens serve` (apaga e regrava as bases dentro dessa pasta).
+
+Com `--excluir paisagem`, os gestos da CLI rodam numa base sem a paisagem salva e `cli-resolve` e `cli-render` usam a
+visão `contexto-comum`; o resultado registra isso em `cli` (`base` e `visao`) de cada execução do nível 1, e as opções da rodada
+em `opcoes`. Só compare gestos da CLI de rodadas com a mesma variante.
 
 Por exemplo, `node bench/run.mjs --faixa pequena --nivel 1 --repeticoes 1`. A faixa `pequena` leva minutos; a `grande`,
 com as visões amplas, pode levar horas.

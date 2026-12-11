@@ -2,7 +2,7 @@
 // `raiz` é o repositório medido: o servidor, o núcleo e o rascunho vêm dele, para o CI medir também o commit-base.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { mediana, medir, ORCAMENTOS } from './medir.mjs';
+import { mediana, medir, orcamentoDe } from './medir.mjs';
 
 const BASE = 'bench';
 const JSON_HEADERS = { 'content-type': 'application/json' };
@@ -107,7 +107,7 @@ export async function gestosServidor({ caminhoBase, raiz, faixa, alvos, repetico
   const mede = new Set(gestos);
   const opcoes = { repeticoes, aquecimento, ...(limiteMs ? { limiteMs } : {}) };
   const resultados = [];
-  const orcamento = (gesto) => ORCAMENTOS[gesto] ?? null;
+  const orcamento = (gesto) => orcamentoDe(gesto, faixa);
 
   // abrir: servidor (e registro da base) do zero mais o catálogo; fechar fica fora do tempo
   if (mede.has('abrir')) {
@@ -174,8 +174,7 @@ export async function gestosServidor({ caminhoBase, raiz, faixa, alvos, repetico
       // frio: um título novo em cada rodada tira a visão do cache; quente: o título da primeira rodada, já em cache
       const frio = await medir((i) => visao(comTitulo(i), false), opcoes);
       const quente = frio.erro ? { erro: 'sem medição fria' } : await medir(() => visao(comTitulo(0), true), opcoes);
-      const semOrcamento = gesto === 'matriz-central' || (gesto === 'paisagem' && faixa === 'grande');
-      resultados.push({ gesto, frio, quente, orcamento: semOrcamento ? null : orcamento(gesto) });
+      resultados.push({ gesto, frio, quente, orcamento: orcamento(gesto) });
     }
 
     if (mede.has('editar-aplicar')) resultados.push(await editarAplicar(srv.url, raiz, alvos, opcoes));
@@ -207,7 +206,7 @@ async function editarAplicar(url, raiz, alvos, opcoes) {
   return {
     gesto: 'editar-aplicar',
     frio,
-    orcamento: ORCAMENTOS['editar-aplicar'],
+    orcamento: orcamentoDe('editar-aplicar'),
     ...(frio.erro ? {} : { passos: { check: medianaDe('check'), write: medianaDe('write'), views: medianaDe('views') } }),
   };
 }

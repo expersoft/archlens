@@ -13,6 +13,12 @@ export const ORCAMENTOS = {
   'editar-aplicar': 2000,
 };
 
+/** Orçamento de um gesto numa faixa: a matriz de impacto não tem; a paisagem inteira não tem na grande. */
+export function orcamentoDe(gesto, faixa) {
+  if (gesto === 'matriz-central' || (gesto === 'paisagem' && faixa === 'grande')) return null;
+  return ORCAMENTOS[gesto] ?? null;
+}
+
 const arred = (ms) => Math.round(ms * 10) / 10;
 
 /** Percentil `p` (0 a 1) de uma lista já ordenada, pelo posto mais próximo. */
