@@ -181,8 +181,9 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             apps/gui/package-lock.json
+      # o checkout de um PR é o merge ref: o primeiro pai é o destino no momento do merge (fetch-depth 0 traz o histórico)
       - name: Checkout da base do PR em ../base
-        run: git worktree add ../base ${{ github.event.pull_request.base.sha }}
+        run: git worktree add ../base "$(git rev-parse HEAD^1)"
       - name: Dependências (PR)
         run: |
           npm ci
@@ -205,8 +206,9 @@ jobs:
       - name: Re-medir e confirmar a regressão
         if: steps.comparacao.outcome == 'failure'
         run: |
-          node bench/run.mjs $BENCH_FLAGS --raiz ../base --out base2.json
+          # ordem invertida (PR antes da base) para anular o viés de ordem da primeira medição
           node bench/run.mjs $BENCH_FLAGS --raiz . --out pr2.json
+          node bench/run.mjs $BENCH_FLAGS --raiz ../base --out base2.json
           node bench/comparar.mjs base.json pr.json --confirmar base2.json pr2.json
       - uses: actions/upload-artifact@v7
         if: always()
