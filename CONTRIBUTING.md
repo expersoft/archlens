@@ -56,6 +56,22 @@ A integração com um gbrain real (`.github/workflows/gbrain.yml`) roda à mão 
 `Núcleo e CLI (Node 20)`, `(Node 22)`, `(Node 24)`, `GUI (Node 20)`, `(Node 22)`, `(Node 24)`,
 `Testes com Chromium (e2e e checagem visual)` e `Lançadores no Windows`, e exigir a branch em dia com o destino.
 
+## Medir desempenho
+
+`npm run bench` gera bases sintéticas (faixas `pequena`, `media` e `grande`, de 50 a 1 000 sistemas, nos conectores
+`json` e `markdown`), mede os gestos da GUI no servidor (nível 1), a CLI e, com o front construído
+(`npm run gui:build`) e o Chromium, os gestos no navegador (nível 2). Grava o resultado em
+`bench/resultados/<data>-<commit>.json` (fora do git) e imprime uma tabela com a mediana fria de cada gesto, o orçamento
+e o que estourou. Opções principais:
+
+- `--faixa`, `--conector` e `--nivel` (repetíveis) escolhem o que rodar; sem elas, roda tudo;
+- `--repeticoes N` (padrão 5), `--limite ms` por gesto (padrão 10 min) e `--excluir gesto` (repetível);
+- `--raiz DIR` mede outro checkout do archlens; `--out arquivo.json` muda o destino; `--guardar-base DIR` guarda as
+  bases geradas para abrir com `archlens serve`.
+
+Por exemplo, `node bench/run.mjs --faixa pequena --nivel 1 --repeticoes 1`. A faixa `pequena` leva minutos; a `grande`,
+com as visões amplas, pode levar horas.
+
 ## Publicar uma versão
 
 A versão do plugin vem do `package.json`; nunca edite `.claude-plugin/*.json` à mão (o `npm version` regrava os dois
