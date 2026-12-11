@@ -5,6 +5,7 @@ import { DocTab } from '../DocTab';
 import { DocEditor } from './DocEditor';
 import { PropsEditor } from './PropsEditor';
 import { lockText, type Lock } from './lock';
+import { EditIcon } from '../icons';
 
 export interface NodePanelProps {
   base: string;
@@ -78,7 +79,7 @@ export function NodePanel({ base, draft, id, onPick, onDraft, onDirty, locked, o
   const err = editError && <p className="warn np-edit-err" role="alert">{editError}</p>;
   const props = (el.card.properties ?? {}) as Record<string, PropValue>;
   const editBtn = (kind: 'properties' | 'doc', label: string) => (!el.removed && !mine
-    ? <button type="button" className="linkish" aria-label={`Editar ${label}`} disabled={!!locked} title={locked ? lockText(locked) : undefined} onClick={() => open(kind)}>✎ Editar</button> : undefined);
+    ? <button type="button" className="linkish" aria-label={`Editar ${label}`} disabled={!!locked} title={locked ? lockText(locked) : undefined} onClick={() => open(kind)}><EditIcon size={14} /> Editar</button> : undefined);
   const screenProps = ((draft.edits as Record<string, { properties?: Record<string, PropValue | null> }> | undefined)?.[id]?.properties) ?? {};
   const propsSlot = mine === 'properties' ? (
     <>

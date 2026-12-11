@@ -3,7 +3,7 @@ import { getView, planActions, planFlip, planPreview, type Action, type Draft, t
 import { Diagram } from '../Diagram';
 import { ContextMenu } from '../ContextMenu';
 import { send, type BridgeEvent } from '../bridge';
-import { useDiagramTheme } from '../theme';
+import type { Theme } from '../theme';
 import { useStoredState } from '../store';
 import { Markdown } from './Markdown';
 import { hasChanges } from './draftStore';
@@ -44,6 +44,10 @@ type Have = { base: string; draft: Draft; askedKey: string; notation: Notation |
 export interface PreviewNav { notation: Notation | null; flip: (n: Notation) => void; loading: { label: string; cancel?: () => void } | null }
 
 export interface PlanPreviewProps {
+  /** Tema do diagrama: um estado só, do App, para o Navegar e o Planejar. */
+  theme: Theme;
+  /** Escolha de tema no diagrama (botão do canto ou T dentro dele). */
+  onThemeChange?: (t: Theme) => void;
   base: string;
   draft: Draft | null;
   previews: ViewSpec[];
@@ -62,14 +66,13 @@ export interface PlanPreviewProps {
 }
 
 /** The right pane of Planejar: the draft drawn with the delta, and the plan report. Navigation runs over the preview. */
-export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnnavigate, onNav, onLoading, onSelect, focus }: PlanPreviewProps) {
+export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnnavigate, onNav, onLoading, onSelect, focus, theme, onThemeChange }: PlanPreviewProps) {
   const loadedCb = useRef(onLoaded);
   loadedCb.current = onLoaded;
   const loadingCb = useRef(onLoading);
   loadingCb.current = onLoading;
   const unnavigateCb = useRef(onUnnavigate);
   unnavigateCb.current = onUnnavigate;
-  const [theme, setTheme] = useDiagramTheme();
   const [tab, setTab] = useState<Tab>('diagram');
   const [raw, setRaw] = useStoredState<boolean>('archlens-plan-report-raw', false);
   const [mode, setMode] = useState<Mode>('delta');
@@ -202,7 +205,7 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
   const nameIn = (id: string) => (current?.viewData as { nodes?: Record<string, { name?: string }> } | undefined)?.nodes?.[id]?.name ?? id;
   const onEvent = (e: BridgeEvent) => {
     if (!draft) return;
-    if (e.type === 'theme') setTheme(e.theme);
+    if (e.type === 'theme') onThemeChange?.(e.theme);
     else if (waitRef.current && (e.type === 'context' || e.type === 'expand')) return; // a preview is being drawn
     else if (e.type === 'select') {
       menuTicket.current++; setMenu(null);
@@ -270,7 +273,7 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
   const d = loaded.default;
 
   const baseHere = baseView?.id === current?.id ? baseView : null;
-  const withDelta = current?.html != null ? <Diagram ref={frame} view={asView(current.html, current.alertInfo)} theme={theme} onThemeChange={setTheme} onEvent={onEvent} busy={!!wait} /> : null;
+  const withDelta = current?.html != null ? <Diagram ref={frame} view={asView(current.html, current.alertInfo)} theme={theme} onThemeChange={onThemeChange} onEvent={onEvent} busy={!!wait} /> : null;
   const baseSide = !baseHere ? <div className="empty">Carregando a base atual…</div>
     : baseHere.html != null ? <Diagram view={asView(baseHere.html)} theme={theme} onEvent={noop} />
       : <div className="empty" role="status">{NO_BASE}</div>;

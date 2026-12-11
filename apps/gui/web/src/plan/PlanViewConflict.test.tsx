@@ -29,7 +29,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const load = async () => {
-  render(<PlanView base="b" />);
+  render(<PlanView theme="light" base="b" />);
   fireEvent.click(screen.getByText('carregar prévia'));
   return screen.findByRole('dialog', { name: /O chat quer mudar/ });
 };
@@ -61,7 +61,7 @@ describe('PlanView com conflito de tela', () => {
     globalThis.__shown = { ...shown, screenConflicts: [] };
     vi.mocked(api.planOpen).mockResolvedValue({ draft, opsHash: 'h', screenConflicts: [] } as never);
     vi.mocked(api.planEdit).mockResolvedValue({ draft, opsHash: 'h', screenConflicts: [] });
-    render(<PlanView base="b" />);
+    render(<PlanView theme="light" base="b" />);
     fireEvent.click(screen.getByText('carregar prévia'));
     fireEvent.click(await screen.findByRole('button', { name: /desfazer/ }));
     await waitFor(() => expect(api.planEdit).toHaveBeenCalledWith('b', draft, { op: 'undo', id: 'a' }));
@@ -104,7 +104,7 @@ describe('PlanView com conflito de tela', () => {
       doc: 'x', docRaw: 'x', docs: true, removed: false,
     } as never);
     vi.mocked(api.planEdit).mockImplementation(() => new Promise(() => {}));
-    render(<PlanView base="b" />);
+    render(<PlanView theme="light" base="b" />);
     fireEvent.click(screen.getByText('carregar prévia'));
     fireEvent.click(await screen.findByRole('button', { name: 'Cashback' }));
     fireEvent.click(await screen.findByRole('button', { name: /Editar documentação/ }));

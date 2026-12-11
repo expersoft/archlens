@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ChangeOrigin, PlanPreviewResult, PreviewChange } from '../api';
 import { lockText, type Lock } from './lock';
+import { UndoIcon } from '../icons';
 
 const SIGN_CLASS = { '+': 'add', '~': 'mod', '−': 'del' } as const;
 const SIGN_WORD = { '+': 'adicionado', '~': 'alterado', '−': 'removido' } as const;
@@ -13,10 +14,10 @@ function Origin({ o }: { o: ChangeOrigin | 'ambos' | undefined }) {
   return <span className={`origin ${o}`} title={ORIGIN_TITLE[o]}>{ORIGIN_LABEL[o]}</span>;
 }
 
-/** ↶ desfazer: only for what the screen touched. */
+/** Desfazer: only for what the screen touched. */
 function Undo({ c, onUndo, locked }: { c: PreviewChange; onUndo?: (id: string) => void; locked?: Lock }) {
   if (!onUndo || c.kind === 'relationship' || (c.origin !== 'tela' && c.origin !== 'ambos')) return null;
-  return <button type="button" className="undo" disabled={!!locked} title={locked ? lockText(locked) : 'Desfazer as edições da tela neste nó'} onClick={() => onUndo(c.id)}>↶ desfazer</button>;
+  return <button type="button" className="undo" disabled={!!locked} title={locked ? lockText(locked) : 'Desfazer as edições da tela neste nó'} onClick={() => onUndo(c.id)}><UndoIcon size={14} /> desfazer</button>;
 }
 
 function Change({ c, selected, onPick, onUndo, locked }: { c: PreviewChange; selected: boolean; onPick?: (id: string) => void; onUndo?: (id: string) => void; locked?: Lock }) {

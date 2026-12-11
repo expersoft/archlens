@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Action, NestState } from './api';
 import { oneLabel } from './nesting';
+import { ChevronRightIcon } from './icons';
 
 export interface ContextMenuProps {
   at: { x: number; y: number };
@@ -74,7 +75,7 @@ export function ContextMenu({ at, title, items, onPick, onClose, nest, nodeId, o
         onClick={(e) => { e.stopPropagation(); pick(a); }}
       >
         <span>{a.label}</span>
-        {a.sub && <span className="arrow">›</span>}
+        {a.sub && <span className="arrow"><ChevronRightIcon size={14} /></span>}
         {a.sub && open === i && !nested && (
           <div className="menu sub" role="menu">{a.sub.map((s, j) => row(s, j, true))}</div>
         )}

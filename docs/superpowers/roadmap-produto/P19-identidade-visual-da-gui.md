@@ -18,12 +18,14 @@ Mock da proposta (canvas privado do dono): telas clara e escura e a folha de cor
   `apps/gui/web/src/styles.css`) e os dois trilhos somam cerca de 730 px. No Panorama, os rótulos ficam com ~5 px.
   Antes do desenho há três faixas empilhadas: a barra de cima, a barra do diagrama e o aviso.
 - **A barra do diagrama tem dez botões de mesmo peso** (`Diagram.tsx`, a partir da linha 34): modos de exibição,
-  ações sobre o desenho, exportações e Apresentar misturados. "Agrupar tudo" vale só para ArchiMate, mas fica na barra
-  de cima.
-- **Textos de desenvolvedor na tela.** O aviso de legibilidade é a `suggestion` de `scripts/lib/layout.mjs:87`
-  (`em 1920×1024 o texto fica com ~7.3px (< 14px): divida a visão (focus + depth, exclude, collapse ou layers)…`),
-  exibida crua. A conversa vazia diz `Suba com archlens serve <base> --llm anthropic` (`Conversation.tsx:134`). A busca
-  promete "ou perguntar" mesmo com o LLM desligado.
+  ações sobre o desenho, exportações e Apresentar misturados.
+- **Textos de desenvolvedor na tela.** A conversa vazia diz `Suba com archlens serve <base> --llm anthropic`
+  (`Conversation.tsx:134`). A busca promete "ou perguntar" mesmo com o LLM desligado. O aviso de legibilidade já chega
+  à GUI pelo selo ⚠ com texto próprio e ações (`AlertBadge.tsx`); a `suggestion` crua de `scripts/lib/layout.mjs:87`
+  continua no núcleo e na CLI.
+- *Correção (2026-12-10):* a primeira avaliação rodou sobre um `apps/gui/dist` compilado em 2026-11-04. O banner com
+  a `suggestion` crua e o "Agrupar tudo" na barra de cima já tinham sido resolvidos no código; os demais itens foram
+  reconferidos numa build atual.
 - **Ícones sem sistema.** Emoji no trilho (`Shell.tsx:151`) e glifos Unicode (ⓘ, ☀, ☾) que cada sistema desenha de um
   jeito, enquanto `icons.tsx` já tem SVG.
 - **Dois botões de tema**, o da interface (`Shell.tsx:144`) e o do diagrama (`Diagram.tsx:110`), distinguidos só pelo
@@ -58,14 +60,12 @@ Mock da proposta (canvas privado do dono): telas clara e escura e a folha de cor
 4. **Um botão de tema.** Por padrão o diagrama acompanha a interface; quem quiser separar escolhe isso num menu.
 5. **Barra do diagrama agrupada:** um grupo de alternância (Fluxo, Rótulos, Legenda, Matriz), Animar, "Exportar" como
    menu (SVG, PNG) e Apresentar como ação principal. Ajustar e zoom vão para um controle no canto do diagrama.
-   "Agrupar tudo" sai da barra de cima.
 6. **Cartão do elemento sobreposto:** abre quando algo é selecionado, flutua sobre o diagrama e fecha no Esc. O
    cabeçalho leva a cor da camada. Quando o elemento não está na visão aberta, o cartão diz isso.
 7. **Explorador agrupado** por notação: C4 com os níveis recuados (Panorama, Contexto, Containers, Componentes) e
    ArchiMate com a cor de cada camada. Sem ★. O agrupamento deve prever as visões do P10 (deployment, capacidades).
 8. **Textos:** estado vazio da conversa com o que ainda funciona; placeholder da busca conforme o LLM esteja ligado ou
-   não; o aviso de legibilidade reescrito na GUI a partir dos dados do alerta, com as ações que dividem a visão (o
-   `AlertBadge` já tem ações). O status repetido da barra de cima sai.
+   não; o selo de avisos com o visual novo. O status repetido da barra de cima sai.
 9. **Largura:** as laterais reagem ao redimensionamento, não só à montagem.
 10. **Spec da GUI atualizado** (`specs/2026-10-28-archlens-gui-design.md`) onde o cartão sobreposto e a barra
     agrupada mudam decisões registradas.

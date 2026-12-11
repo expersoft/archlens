@@ -15,10 +15,10 @@ describe('NodeCard', () => {
   });
 
   it('defaultOpen false começa fechado; actions e badge ficam na barra e não recolhem', async () => {
-    render(<NodeCard id="b" title="Fechado" defaultOpen={false} badge={<i>alterado</i>} actions={<button type="button">✎ Editar</button>}><p>Dentro</p></NodeCard>);
+    render(<NodeCard id="b" title="Fechado" defaultOpen={false} badge={<i>alterado</i>} actions={<button type="button">Editar</button>}><p>Dentro</p></NodeCard>);
     expect(screen.queryByText('Dentro')).toBeNull();
     expect(screen.getByText('alterado')).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: '✎ Editar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
     expect(screen.queryByText('Dentro')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /Fechado/ }));
     expect(screen.getByText('Dentro')).toBeTruthy();

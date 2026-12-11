@@ -25,6 +25,8 @@ import { confirmBrowseEdit, UNSAVED, useBrowseNode } from './browseEdit';
 import { TRIMMED } from './plan/draftStore';
 import { allLabel, oneLabel, toggleAll, toggleOne } from './nesting';
 import { useDelayed } from './useDelayed';
+import { CloseIcon, EditIcon, PinIcon } from './icons';
+import { useCardPinned } from './card';
 
 const totalMs = (v: ViewResult) => v.ms.resolve + v.ms.layout + v.ms.render;
 /** `items` null: as ações ainda estão chegando (o menu já abre com "Carregando…"). */
@@ -36,7 +38,7 @@ const screenProps = (d: Draft | null, id: string) =>
 
 export function App() {
   const [theme, setTheme] = useTheme();
-  const [diagramTheme, setDiagramTheme] = useDiagramTheme();
+  const [diagramTheme, setDiagramTheme] = useDiagramTheme(theme);
   const [hist, dispatch] = useReducer(reducer, initialHistory);
   const [bases, setBases] = useState<BaseInfo[]>([]);
   const [base, setBase] = useState<string | null>(null);
@@ -45,6 +47,7 @@ export function App() {
   const [hits, setHits] = useState<FindHit[]>([]);
   const [chatRequest, setChatRequest] = useState(0);
   const [rightRequest, setRightRequest] = useState(0);
+  const [cardPinned, setCardPinned] = useCardPinned();
   const [info, setInfo] = useState<Info | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -243,6 +246,14 @@ export function App() {
 
   const inView = (id: string) => !!(stateRef.current.step?.view.data as ViewData | null)?.nodes?.[id];
   const selectInView = (id: string) => { if (!leaveBrowseEdit()) return; setSelected(id); send(frame.current, { type: 'select', id }); };
+  /** O × do cartão: limpa a seleção (um editor sujo pergunta antes) e tira o destaque no diagrama. */
+  const clearSelection = () => {
+    if (!leaveBrowseEdit()) return;
+    setSelected(null);
+    setBrowseNotice(null);
+    send(frame.current, { type: 'select', id: null });
+    frame.current?.focus(); // the × goes away with the card: the keyboard stays on the diagram, not on the page
+  };
   const expandTicket = useRef(0);
   const nullEcho = useRef(false); // a select(null) sent to the page, whose answer is still to come
 
@@ -512,7 +523,7 @@ export function App() {
   const canProps = !removed && !bn.loading && !!shownCard;
   const canDoc = !removed && !bn.loading && !!bn.node;
   const editBtn = (kind: 'properties' | 'doc', label: string, ok: boolean) => (ok && !mine
-    ? <button type="button" className="linkish" aria-label={`Editar ${label}`} disabled={!!editLock} title={editLock ?? undefined} onClick={() => openBrowse(kind)}>✎ Editar</button>
+    ? <button type="button" className="linkish" aria-label={`Editar ${label}`} disabled={!!editLock} title={editLock ?? undefined} onClick={() => openBrowse(kind)}><EditIcon size={14} /> Editar</button>
     : undefined);
   const setBrowseDirty = useCallback((d: boolean) => { browseDirty.current = d; }, []);
   const browseSlots = !browseEditable ? undefined : {
@@ -561,7 +572,7 @@ export function App() {
   const latePlan = useDelayed(!!planWait);
   const progress = planning ? (latePlan && planWait ? { label: planWait.label, onCancel: planWait.cancel } : null)
     : lateLoading ? { label: hist.pendingLabel ?? 'visão', onCancel: cancelLoad } : null;
-  const shownStatus = hist.error ?? notice ?? (view && catalog ? `${catalog.name} · ${view.title}` : status);
+  const shownStatus = hist.error ?? notice ?? (view && catalog ? '' : status);
 
   return (
     <Shell
@@ -582,12 +593,13 @@ export function App() {
       onMode={onMode}
       canHideRight={leaveBrowseEdit}
       onSearch={base && !planning ? onSearch : undefined}
+      askEnabled={info?.ask.enabled === true}
       chatRequest={chatRequest}
       rightRequest={rightRequest}
+      card={{ pinned: cardPinned, selection: selected, notice: browseNotice?.base === base }}
       leftContent={{
         chat: (
           <>
-            <div className="ph">Conversa e histórico</div>
             {hits.length > 0 && (
               <ul className="hits" aria-label="Resultados da busca">
                 {hits.map((h) => (
@@ -611,6 +623,7 @@ export function App() {
           <Explorer
             catalog={catalog}
             selected={selected}
+            activeTitle={view?.title}
             onOpenView={(spec, title) => { if (base) void run(reserve(title), base, spec, 'Explorador', title); }}
             onPick={pickElement}
           />
@@ -618,7 +631,6 @@ export function App() {
       }}
       rightContent={(
         <>
-          <div className="ph">Detalhes</div>
           {browseNotice?.base === base && <p className={browseNotice.warn ? 'warn' : 'muted'} role="status">{browseNotice.text}</p>}
           {browseEditable && removed && <p className="warn node-removed" role="status">Este nó é removido pelo rascunho.</p>}
           {browseEditable && bn.error && <p className="warn" role="status">Rascunho do Planejar: {bn.error}</p>}
@@ -630,6 +642,14 @@ export function App() {
             actions={browseActions}
             editing={mine}
             viewNode={selected ? viewData?.nodes?.[selected] ?? null : null}
+            inView={!!selected && !!viewData?.nodes?.[selected]}
+            invite={!(browseNotice?.base === base)}
+            headerActions={(
+              <>
+                <button type="button" className="icon" aria-label={cardPinned ? 'Soltar o cartão' : 'Fixar o cartão ao lado'} title={cardPinned ? 'Soltar o cartão' : 'Fixar o cartão ao lado'} aria-pressed={cardPinned} onClick={() => setCardPinned(!cardPinned)}><PinIcon /></button>
+                {(selected || browseNotice?.base === base) && <button type="button" className="icon" aria-label="Fechar o cartão" title="Fechar o cartão (Esc no diagrama)" onClick={clearSelection}><CloseIcon /></button>}
+              </>
+            )}
             viewEdges={viewData?.edges ?? []}
             nodeId={selected}
             onPick={pickElement}
@@ -639,20 +659,23 @@ export function App() {
         </>
       )}
     >
-      {planEnabled && base && planOpened && <div className="plan-host" hidden={!planning}><PlanView key={base} base={base} active={planning} onNav={setPlanNav} onBusy={onPlanBusy} reload={planReload} focusNode={planFocus?.base === base ? planFocus : undefined} onUnsaved={onPlanUnsaved} externalLock={browseWriting === base} canBuild={info?.plan?.enabled ? info.plan.build !== false : true} onApplied={() => { void loadBase(base); }} /></div>}
+      {planEnabled && base && planOpened && <div className="plan-host" hidden={!planning}><PlanView key={base} theme={diagramTheme} onThemeChange={setDiagramTheme} base={base} active={planning} onNav={setPlanNav} onBusy={onPlanBusy} reload={planReload} focusNode={planFocus?.base === base ? planFocus : undefined} onUnsaved={onPlanUnsaved} externalLock={browseWriting === base} canBuild={info?.plan?.enabled ? info.plan.build !== false : true} onApplied={() => { void loadBase(base); }} /></div>}
       {planning ? null : view ? (
         <>
-          <nav className="trail" aria-label="Trilha">
-            {trail.map((s, i) => (
-              <span key={i}>
-                {i > 0 && ' › '}
-                {i === trail.length - 1
-                  ? <b>{s.view.title}</b>
-                  : <button type="button" onClick={() => goStep(i)}>{s.view.title}</button>}
+          <Diagram ref={frame} trail={(
+            <nav className="trail" aria-label="Trilha">
+              <span className="trail-in">
+                {trail.map((s, i) => (
+                  <span key={i}>
+                    {i > 0 && ' › '}
+                    {i === trail.length - 1
+                      ? <b>{s.view.title}</b>
+                      : <button type="button" onClick={() => goStep(i)}>{s.view.title}</button>}
+                  </span>
+                ))}
               </span>
-            ))}
-          </nav>
-          <Diagram ref={frame} view={view} theme={diagramTheme} onThemeChange={setDiagramTheme} onEvent={onEvent} busy={loading} alertActions={alertActs} canPresent={leaveBrowseEdit} nest={nest && !planning ? { label: allLabel(nest), onToggle: onNestAll, disabled: loading, hint: LOADING_VIEW } : undefined} />
+            </nav>
+          )} view={view} theme={diagramTheme} onThemeChange={setDiagramTheme} onEvent={onEvent} busy={loading} alertActions={alertActs} canPresent={leaveBrowseEdit} nest={nest && !planning ? { label: allLabel(nest), onToggle: onNestAll, disabled: loading, hint: LOADING_VIEW } : undefined} />
         </>
       ) : <div className="empty">{shownStatus}</div>}
       {menu && <ContextMenu at={menu.at} title={menu.title} items={menu.items} onPick={(a) => openAction(a, menu.id, 'Menu')} onClose={closeMenu} nest={nest} nodeId={menu.id} onNest={onNestOne} />}

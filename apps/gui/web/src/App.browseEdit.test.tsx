@@ -392,7 +392,7 @@ describe('App, editar o nó no Navegar', () => {
     await waitFor(() => expect(api.planEdit).toHaveBeenCalled());
     post({ type: 'select', id: 'B' });
     toPlan();
-    fireEvent.click(screen.getByRole('button', { name: 'Detalhes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar o cartão' }));
     fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true, altKey: true });
     expect(ask).not.toHaveBeenCalled();
     expect(screen.getByText('Aguarde a gravação terminar')).toBeTruthy();
@@ -411,19 +411,79 @@ describe('App, editar o nó no Navegar', () => {
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { post } = await selectA();
     await editDono('novo');
-    fireEvent.click(screen.getByRole('button', { name: 'Detalhes' }));
+    const hide = () => fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true, altKey: true });
+    hide();
     expect(ask).toHaveBeenCalledWith('Descartar a edição não confirmada?');
-    fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true, altKey: true });
+    fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true, shiftKey: true });
     expect(ask).toHaveBeenCalledTimes(2);
     expect((screen.getByLabelText('Valor de dono') as HTMLInputElement).value).toBe('novo');
     ask.mockReturnValue(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Detalhes' }));
+    hide();
     expect(screen.queryByTestId('side-right')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Detalhes' }));
+    hide();
     expect(await editBtn('propriedades')).toBeTruthy();
     expect(screen.queryByLabelText('Valor de dono')).toBeNull();
     post({ type: 'select', id: 'B' }); // a edição descartada não deixa o editor "sujo"
     expect(ask).toHaveBeenCalledTimes(3);
+  });
+
+  it('× limpa a seleção', async () => {
+    await selectA();
+    const frame = document.querySelector('iframe')!;
+    const sent = vi.spyOn(frame.contentWindow!, 'postMessage');
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar o cartão' }));
+    expect(screen.queryByTestId('side-right')).toBeNull();
+    expect(sent.mock.calls.map(([m]) => m)).toContainEqual(expect.objectContaining({ type: 'select', id: null }));
+    expect(document.activeElement).toBe(document.querySelector('iframe[title="Diagrama"]'));
+  });
+
+  it('fixar com o editor sujo não perde o texto nem o foco', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await selectA();
+    await editDono('novo');
+    const pin = screen.getByRole('button', { name: 'Fixar o cartão ao lado' });
+    pin.focus();
+    fireEvent.click(pin);
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
+    expect((screen.getByLabelText('Valor de dono') as HTMLInputElement).value).toBe('novo');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Soltar o cartão' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Soltar o cartão' }));
+    expect((screen.getByLabelText('Valor de dono') as HTMLInputElement).value).toBe('novo');
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('alfinete lembra', async () => {
+    const r = render(<App />);
+    await screen.findByRole('navigation', { name: 'Trilha' });
+    await new Promise((res) => setTimeout(res, 50));
+    const frame = r.container.querySelector('iframe')!;
+    act(() => { window.dispatchEvent(new MessageEvent('message', { data: { source: 'archlens', type: 'select', id: 'A' }, source: frame.contentWindow, origin: 'null' })); });
+    await screen.findByRole('heading', { name: 'Elem A' });
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
+    const pin = screen.getByRole('button', { name: 'Fixar o cartão ao lado' });
+    expect(pin.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(pin);
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
+    expect(screen.getByRole('button', { name: 'Soltar o cartão' }).getAttribute('aria-pressed')).toBe('true');
+    r.unmount();
+    render(<App />);
+    await screen.findByRole('navigation', { name: 'Trilha' });
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
+    expect(screen.getByText('Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.')).toBeTruthy();
+  });
+
+  it('editor sujo segura o ×', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await selectA();
+    await editDono('novo');
+    const frame = document.querySelector('iframe')!;
+    const sent = vi.spyOn(frame.contentWindow!, 'postMessage');
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar o cartão' }));
+    expect(ask).toHaveBeenCalledWith('Descartar a edição não confirmada?');
+    expect(screen.getByTestId('side-right')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Elem A' })).toBeTruthy();
+    expect((screen.getByLabelText('Valor de dono') as HTMLInputElement).value).toBe('novo');
+    expect(sent.mock.calls.map(([m]) => m)).not.toContainEqual(expect.objectContaining({ type: 'select' }));
   });
 
   it('Apresentar com o editor sujo pergunta antes; confirmando, fecha o editor', async () => {
@@ -538,6 +598,8 @@ describe('App, editar o nó no Navegar', () => {
     await waitFor(() => expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova'));
     await act(async () => { finish({ draft: edited, opsHash: 'h', screenConflicts: [] }); });
     expect(await screen.findByText('A edição foi guardada no rascunho de B')).toBeTruthy();
+    expect(screen.getByTestId('side-right')).toBeTruthy(); // o aviso sozinho, sem o convite embaixo
+    expect(screen.queryByText('Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.')).toBeNull();
     expect(load('b')?.draft).toEqual(edited);
     expect(load('c')).toBeNull();
     expect(screen.queryByTestId('plan-view')).toBeNull();

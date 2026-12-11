@@ -33,7 +33,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('PlanView: escolher no Delta um nó que a prévia não desenha', () => {
   it('a aba Nó mostra o cartão do nó mesmo assim', async () => {
-    render(<PlanView base="b" />);
+    render(<PlanView theme="light" base="b" />);
     fireEvent.click(screen.getByText('carregar prévia'));
     fireEvent.click(await screen.findByRole('button', { name: 'Cashback' }));
     expect(await screen.findByRole('heading', { name: 'Cashback' })).toBeTruthy();

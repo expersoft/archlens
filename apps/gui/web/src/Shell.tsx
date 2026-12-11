@@ -1,15 +1,23 @@
-import { ArchlensMark } from './icons';
+import { ArchlensMark, ChatIcon, MoonIcon, SunIcon, ViewsIcon } from './icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { BaseInfo, Info } from './api';
 import { useStoredState } from './store';
 import { isGuiShortcut } from './shortcuts';
 import { useTheme, type Theme } from './theme';
+import { NARROW_PX, pinFits } from './card';
 
 export type LeftTab = 'chat' | 'tree' | null;
 
 export interface ShellProps {
   leftContent: { chat: ReactNode; tree: ReactNode };
+  /** Conteúdo do cartão do elemento. */
   rightContent: ReactNode;
+  /**
+   * O cartão aparece quando não foi escondido (atalho) e está fixado de fato (com largura de sobra, `pinFits`) ou há
+   * seleção ou aviso. Fixado de fato, é a coluna à direita; senão flutua sobre o diagrama. Uma seleção nova mostra o
+   * cartão escondido.
+   */
+  card: { pinned: boolean; selection: string | null; /** Um aviso no cartão: mostra-o mesmo sem seleção. */ notice?: boolean };
   children: ReactNode;
   presenting?: boolean;
   status?: ReactNode;
@@ -30,24 +38,32 @@ export interface ShellProps {
   onBase?: (id: string) => void;
   /** Enter no campo de busca, com texto não vazio. */
   onSearch?: (q: string) => void;
+  /** Há modelo de linguagem: a busca também aceita perguntas (decide o placeholder). */
+  askEnabled?: boolean;
   /** Cada incremento abre a aba Conversa (ex.: lista de resultados da busca). */
   chatRequest?: number;
-  /** Cada incremento abre a lateral direita (ex.: cartão do elemento achado por uma pergunta). */
+  /** Cada incremento mostra o cartão do elemento (ex.: o achado por uma pergunta). */
   rightRequest?: number;
   /** Navegar | Planejar: o seletor só aparece com planEnabled; no modo plan só o centro é mostrado. */
   mode?: 'browse' | 'plan';
   planEnabled?: boolean;
   onMode?: (m: 'browse' | 'plan') => void;
-  /** Antes de esconder a lateral direita (botão ou atalho): false a mantém (um editor sujo ou gravando nela). */
+  /** Antes de esconder o cartão pelo atalho: false o mantém (um editor sujo ou gravando nele). */
   canHideRight?: () => boolean;
 }
 
-const narrow = () => typeof window !== 'undefined' && window.innerWidth < 1100;
+const width = () => (typeof window !== 'undefined' ? window.innerWidth : 1600);
+const narrow = () => width() < NARROW_PX;
 
 export function Shell(p: ShellProps) {
-  const [left, setLeft] = useStoredState<LeftTab>('archlens-left', narrow() ? null : 'chat');
+  const [storedLeft, setLeft] = useStoredState<LeftTab>('archlens-left', 'chat');
   const [lastLeft, setLastLeft] = useStoredState<'chat' | 'tree'>('archlens-left-last', 'chat');
-  const [right, setRight] = useStoredState<boolean>('archlens-right', !narrow());
+  const [right, setRight] = useStoredState<boolean>('archlens-right', true);
+  // Janela estreita: a lateral esquerda fecha sem mudar o valor guardado (alargar a traz de volta) até alguém abri-la.
+  const [winWidth, setWinWidth] = useState(width);
+  const [leftHidden, setLeftHidden] = useState(narrow);
+  const left = leftHidden ? null : storedLeft;
+  const narrowRef = useRef(leftHidden);
   const [ownTheme, setOwnTheme] = useTheme();
   const theme = p.theme ?? ownTheme;
   const setTheme = p.onThemeChange ?? setOwnTheme;
@@ -58,6 +74,8 @@ export function Shell(p: ShellProps) {
   const logoSrc = p.brand ? (theme === 'dark' && p.brand.logoDark ? p.brand.logoDark : p.brand.logo) : null;
   const [logoFailed, setLogoFailed] = useState<string | null>(null);
   const showLogo = !!logoSrc && logoFailed !== logoSrc;
+  const leftRef = useRef(left);
+  leftRef.current = left;
   const rightRef = useRef(right);
   rightRef.current = right;
   const canHideRef = useRef(p.canHideRight);
@@ -71,15 +89,28 @@ export function Shell(p: ShellProps) {
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
 
-  // largura estreita na montagem: as duas começam fechadas (sobrepõe o valor guardado)
   useEffect(() => {
-    if (narrow()) { setLeft(null); setRight(false); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const on = () => {
+      setWinWidth(width());
+      const n = narrow();
+      if (n === narrowRef.current) return;
+      narrowRef.current = n;
+      setLeftHidden(n);
+    };
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
   }, []);
 
+  /** Abre a lateral esquerda numa aba (ou a fecha com null), desfazendo o fechamento pela largura. */
+  const openLeft = (tab: LeftTab) => { setLeftHidden(false); setLeft(tab); };
+  const openLeftRef = useRef(openLeft);
+  openLeftRef.current = openLeft;
+
   useEffect(() => { if (left) setLastLeft(left); }, [left, setLastLeft]);
-  useEffect(() => { if (p.chatRequest) setLeft('chat'); }, [p.chatRequest, setLeft]);
+  useEffect(() => { if (p.chatRequest) openLeftRef.current('chat'); }, [p.chatRequest]);
   useEffect(() => { if (p.rightRequest) setRight(true); }, [p.rightRequest, setRight]);
+  const selection = p.card.selection;
+  useEffect(() => { if (selection !== null) setRight(true); }, [selection, setRight]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -88,13 +119,20 @@ export function Shell(p: ShellProps) {
       if (e.code !== 'KeyB' || planning) return; // Planejar has its own panel and shortcut
       e.preventDefault();
       if (e.altKey || e.shiftKey) toggleRightRef.current();
-      else setLeft((l) => (l ? null : lastLeft));
+      else openLeftRef.current(leftRef.current ? null : lastLeft);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lastLeft, setLeft, setRight, planning]);
+  }, [lastLeft, planning]);
 
-  const toggleLeft = (tab: 'chat' | 'tree') => setLeft((l) => (l === tab ? null : tab));
+  const toggleLeft = (tab: 'chat' | 'tree') => openLeft(left === tab ? null : tab);
+  // Fixado só vale como coluna quando sobra diagrama ao lado (pinFits); senão o cartão flutua e, sem seleção nem
+  // aviso, some como qualquer cartão flutuante (o convite não fica sobre o diagrama).
+  const cardMode = p.card.pinned && pinFits(winWidth, !!left) ? 'pinned' : 'floating';
+  const showCard = !presenting && !planning && right && (cardMode === 'pinned' || selection !== null || !!p.card.notice);
+  const cardEl = showCard && (
+    <aside className={cardMode === 'pinned' ? 'side r card' : 'side r card float'} data-testid="side-right" data-mode={cardMode} aria-label="Cartão do elemento">{p.rightContent}</aside>
+  );
 
   return (
     <div className="app" data-presenting={presenting || undefined}>
@@ -120,7 +158,7 @@ export function Shell(p: ShellProps) {
           <input
             ref={search}
             type="search"
-            placeholder="Buscar elemento ou perguntar… (Ctrl+K)"
+            placeholder={p.askEnabled ? 'Buscar elemento ou perguntar… (Ctrl+K)' : 'Buscar elemento pelo nome (Ctrl+K)'}
             aria-label="Buscar"
             disabled={!p.onSearch}
             onKeyDown={(e) => {
@@ -140,30 +178,24 @@ export function Shell(p: ShellProps) {
               <div className="progress" role="progressbar" aria-label="Carregando" />
             </>
           ) : <span className="status">{p.status}</span>}
-          <button className="icon" aria-label="Alternar tema" title="Tema da interface (o diagrama tem o seu, na barra do diagrama)" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-            {theme === 'dark' ? '☀' : '☾'}
+          <button className="icon" aria-label={`Tema da interface: ${theme === 'dark' ? 'escuro' : 'claro'}`} title="Tema da interface (o diagrama tem o seu, no canto do diagrama)" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
           </button>
         </header>
       )}
       <div className="main">
         {!presenting && !planning && (
           <nav className="rail" aria-label="Painel esquerdo">
-            <button aria-label="Conversa e histórico" title="Conversa e histórico (Ctrl+B)" className={left === 'chat' ? 'on' : ''} onClick={() => toggleLeft('chat')}>💬</button>
-            <button aria-label="Explorador" title="Explorador (Ctrl+B)" className={left === 'tree' ? 'on' : ''} onClick={() => toggleLeft('tree')}>🗂</button>
+            <button aria-label="Conversa e histórico" title="Conversa e histórico (Ctrl+B)" className={left === 'chat' ? 'on' : ''} onClick={() => toggleLeft('chat')}><ChatIcon /></button>
+            <button aria-label="Explorador" title="Explorador (Ctrl+B)" className={left === 'tree' ? 'on' : ''} onClick={() => toggleLeft('tree')}><ViewsIcon /></button>
           </nav>
         )}
         {!presenting && !planning && left && (
           <aside className="side" data-testid="side-left">{left === 'chat' ? p.leftContent.chat : p.leftContent.tree}</aside>
         )}
         <main className="center">{p.children}</main>
-        {!presenting && !planning && right && (
-          <aside className="side r" data-testid="side-right">{p.rightContent}</aside>
-        )}
-        {!presenting && !planning && (
-          <nav className="rail r" aria-label="Painel direito">
-            <button aria-label="Detalhes" title="Detalhes (Ctrl+Alt+B ou Ctrl+Shift+B)" className={right ? 'on' : ''} onClick={toggleRight}>ⓘ</button>
-          </nav>
-        )}
+        {/* one place in the tree for both modes: pinning or crossing the pin width never remounts the card (an editor in it keeps its text) */}
+        {cardEl}
       </div>
     </div>
   );

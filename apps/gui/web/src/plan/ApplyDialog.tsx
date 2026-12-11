@@ -1,5 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 import type { ApplyStepId, PlanApplyResult } from '../api';
+import { CheckIcon, CloseIcon } from '../icons';
 
 /** A step of the apply as the checklist shows it. */
 export interface ApplyStepView {
@@ -33,7 +34,7 @@ export interface ApplyDialogProps {
 }
 
 const FOCUSABLE = 'button:not([disabled]),[href],input:not([disabled]),[tabindex]:not([tabindex="-1"])';
-const MARK: Record<ApplyStepView['state'], string> = { pending: '', running: '', done: '✓', failed: '✕' };
+const MARK: Record<ApplyStepView['state'], JSX.Element | null> = { pending: null, running: null, done: <CheckIcon size={14} />, failed: <CloseIcon size={14} /> };
 
 const changes = (n: number) => `${n} ${n === 1 ? 'mudança' : 'mudanças'}`;
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
