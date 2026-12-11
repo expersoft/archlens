@@ -104,8 +104,9 @@ export function tabela(resultado) {
   const larg = [22, 10, 10, 10];
   const linha = (cols) => cols.map((c, i) => (i < larg.length ? String(c).padEnd(larg[i]) : c)).join(' ').trimEnd();
   for (const [chave, execucoes] of grupos) {
+    // os orçamentos valem para o nível 2 quando ele mediu o gesto (sem erro); senão, o nível 1 é comparado e marcado
     const n2 = execucoes.find((e) => e.nivel === 2 && !e.pulado);
-    const noNavegador = new Set(n2?.gestos.map((g) => g.gesto) ?? []);
+    const noNavegador = new Set(n2?.gestos.filter((g) => !g.frio?.erro).map((g) => g.gesto) ?? []);
     linhas.push('', chave);
     for (const e of execucoes) {
       if (e.pulado) {
@@ -118,9 +119,9 @@ export function tabela(resultado) {
         if (g.frio?.erro) situacao = `erro: ${g.frio.erro}`;
         else if (g.passou !== null) {
           situacao = g.passou ? 'ok' : 'ESTOUROU';
-          if (!g.passou) estouros++;
-          // os orçamentos valem para o nível 2; sem ele, o nível 1 é comparado e marcado
-          if (e.nivel === 1 && !noNavegador.has(g.gesto)) situacao += ' · só servidor';
+          const valeNoN2 = e.nivel === 1 && noNavegador.has(g.gesto);
+          if (!g.passou && !valeNoN2) estouros++;
+          if (e.nivel === 1) situacao += valeNoN2 ? ' · vale o nível 2' : ' · só servidor';
         }
         linhas.push(`    ${linha([g.gesto, ms(g.frio?.mediana), ms(g.quente?.mediana), ms(g.orcamento), situacao])}`);
       }
@@ -176,8 +177,18 @@ export async function executar({
         rmSync(completa, { recursive: true, force: true });
         rmSync(leve, { recursive: true, force: true });
         progresso(`[${rotulo}] gravando as bases`);
-        await gravarBase(completa, modelo, { conector, nome: faixa });
-        await gravarBase(leve, { ...modelo, visoes: modelo.visoes.filter((v) => leves.has(v.key)) }, { conector, nome: faixa });
+        // a base é gravada pela CLI e pelo store da árvore medida (`raiz`); se falha, todo gesto da faixa e conector vira erro
+        let erroBase = null;
+        try {
+          await gravarBase(completa, modelo, { conector, raiz, nome: faixa });
+          await gravarBase(leve, { ...modelo, visoes: modelo.visoes.filter((v) => leves.has(v.key)) }, { conector, raiz, nome: faixa });
+        } catch (e) {
+          erroBase = `a base não foi gravada com a raiz ${raiz}: ${String(e?.message ?? e).split('\n')[0]}`;
+          progresso(`[${rotulo}] ${erroBase}`);
+        }
+        const falhaBase = () => {
+          throw new Error(erroBase);
+        };
         let copias = 0;
         const copia = (origem) => {
           const dir = join(tmp, 'copias', String(copias++));
@@ -192,10 +203,12 @@ export async function executar({
             gestos.push(r);
             progresso(`[${rotulo} n1] ${r.gesto}: ${resumo(r)}`);
           };
-          // nível 1: um servidor por gesto, para um pedido estourado não pesar no gesto seguinte
-          const caminhoN1 = copia(completa);
+          // nível 1: um servidor por gesto, para cada gesto começar num servidor novo. O servidor roda neste processo:
+          // fechá-lo não interrompe um render síncrono em curso, e o limite só é conferido quando a rodada termina.
+          const caminhoN1 = erroBase ? null : copia(completa);
           for (const gesto of GESTOS.filter(mede)) {
             try {
+              if (erroBase) falhaBase();
               const [r] = await gestosServidor({ caminhoBase: caminhoN1, raiz, faixa, alvos, ...opcoes, gestos: [gesto] });
               registrar(r);
             } catch (e) {
@@ -204,10 +217,11 @@ export async function executar({
           }
           // CLI: a base completa e a paisagem; sem a paisagem, a base leve e uma visão de contexto
           const comPaisagem = mede('paisagem');
-          const caminhoCli = copia(comPaisagem ? completa : leve);
+          const caminhoCli = erroBase ? null : copia(comPaisagem ? completa : leve);
           const visao = comPaisagem ? 'paisagem' : 'contexto-comum';
           for (const gesto of GESTOS_CLI.filter(mede)) {
             try {
+              if (erroBase) falhaBase();
               const [r] = await gestosCli({ caminhoBase: caminhoCli, raiz, ...opcoes, visao, gestos: [gesto] });
               registrar(r);
             } catch (e) {
@@ -218,6 +232,7 @@ export async function executar({
           const execucao = { faixa, conector, nivel: 1, cli: { base: comPaisagem ? 'completa' : 'leve', visao }, gestos };
           if (faixa === 'grande' && mede('concorrencia')) {
             try {
+              if (erroBase) falhaBase();
               execucao.concorrencia = await medirConcorrencia({ caminhoBase: copia(completa), raiz, alvos, limiteMs });
             } catch (e) {
               execucao.concorrencia = { erro: e?.message ?? String(e) };
@@ -235,12 +250,15 @@ export async function executar({
           const caminhos = {};
           const gestos = [];
           let pulado;
-          for (const gesto of pedidos) {
+          // sem base, o nível 2 ainda confere se rodaria (front e Chromium): pulado continua pulado, senão cada gesto é erro
+          if (erroBase && pedidos.length) pulado = (await gestosNavegador({ caminhoBase: null, raiz, alvos, gestos: [] })).pulado;
+          for (const gesto of pulado ? [] : pedidos) {
             const qual = naCompleta.has(gesto) ? 'completa' : 'leve';
-            caminhos[qual] ??= copia(qual === 'completa' ? completa : leve);
             let r;
             try {
-              r = await gestosNavegador({ caminhoBase: caminhos[qual], raiz, alvos, repeticoes, gestos: [gesto] });
+              if (erroBase) falhaBase();
+              caminhos[qual] ??= copia(qual === 'completa' ? completa : leve);
+              r = await gestosNavegador({ caminhoBase: caminhos[qual], raiz, faixa, alvos, repeticoes, gestos: [gesto] });
             } catch (e) {
               r = [{ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: orcamentoDe(gesto, faixa) }];
             }

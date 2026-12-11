@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ORCAMENTOS, resumir } from './medir.mjs';
+import { orcamentoDe, resumir } from './medir.mjs';
 import { iniciarServidor } from './servidor.mjs';
 
 /** Os gestos do nível 2, na ordem em que são medidos. */
@@ -100,11 +100,12 @@ async function medirGesto(gesto, { browser, staticDir, caminhoBase, raiz, alvos,
 
 /**
  * Mede os gestos da GUI no Chromium contra o front construído de `raiz` (`apps/gui/dist`). Sem `playwright-core`,
- * sem Chromium ou sem o build, devolve `{ pulado }` sem lançar. `gestos` restringe a medição (o teste usa uma base leve).
- * @param {{ caminhoBase: string, raiz: string, alvos: object, repeticoes?: number, gestos?: string[] }} opcoes
+ * sem Chromium ou sem o build, devolve `{ pulado }` sem lançar. `gestos` restringe a medição (o teste usa uma base leve);
+ * vazio, só confere se o nível 2 rodaria (devolve `{ pulado }` ou `[]`, sem ler a base). `faixa` escolhe o orçamento.
+ * @param {{ caminhoBase: string, raiz: string, faixa?: string, alvos: object, repeticoes?: number, gestos?: string[] }} opcoes
  * @returns {Promise<{ pulado: string } | Array<{ gesto: string, frio: object, orcamento: number|null }>>}
  */
-export async function gestosNavegador({ caminhoBase, raiz, alvos, repeticoes = 3, gestos = GESTOS_NAVEGADOR }) {
+export async function gestosNavegador({ caminhoBase, raiz, faixa, alvos, repeticoes = 3, gestos = GESTOS_NAVEGADOR }) {
   const desconhecido = gestos.find((g) => !GESTOS_NAVEGADOR.includes(g));
   if (desconhecido) throw new Error(`gesto desconhecido: ${desconhecido}`);
   const staticDir = join(raiz, 'apps/gui/dist');
@@ -118,6 +119,7 @@ export async function gestosNavegador({ caminhoBase, raiz, alvos, repeticoes = 3
   }
 
   try {
+    if (!gestos.length) return [];
     const { openStore, resolveBase } = await importar(raiz, 'scripts/lib/store/index.mjs');
     const salvas = new Map(openStore(resolveBase(caminhoBase)).read().raw.views.map((v) => [v.key, v]));
     const [unidade] = alvos.unidades;
@@ -133,7 +135,7 @@ export async function gestosNavegador({ caminhoBase, raiz, alvos, repeticoes = 3
       } catch (e) {
         frio = { erro: e?.message ?? String(e) };
       }
-      resultados.push({ gesto, frio, orcamento: ORCAMENTOS[gesto] ?? null });
+      resultados.push({ gesto, frio, orcamento: orcamentoDe(gesto, faixa) });
     }
     return resultados;
   } finally {

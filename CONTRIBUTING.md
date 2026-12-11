@@ -55,7 +55,9 @@ Em PR para `develop-v2`, o job `Regressão de desempenho (P05)` mede a base e o 
 abaixo de 50 ms nas duas medições não contam). Ficam de fora, até o ciclo 2 do P05, os gestos pesados (`paisagem`,
 `matriz-central`, `editar-aplicar`, `cli-build` e `cli-apply`), que demorariam demais no CI; os JSON sobem como artefato. Como a medição no runner compartilhado tem ruído, uma regressão
 na primeira comparação só falha o job se uma segunda medição (base e PR de novo, `--confirmar`) a confirmar. O job não é
-check obrigatório da proteção de branch.
+check obrigatório da proteção de branch. O bench importa módulos internos da árvore medida (`scripts/lib/query.mjs`,
+`scripts/lib/model.mjs`, `scripts/lib/store/index.mjs`, `apps/gui/server/ask/scripted.mjs`, `apps/gui/server/plan/draft.mjs` e a assinatura de
+`startServer`): um PR que os renomeia ou muda deve esperar gestos ausentes no lado da base do `desempenho`.
 
 A integração com um gbrain real (`.github/workflows/gbrain.yml`) roda à mão e uma vez por semana; não bloqueia PR.
 
@@ -73,8 +75,10 @@ e o que estourou. Opções principais:
 
 - `--faixa`, `--conector` e `--nivel` (repetíveis) escolhem o que rodar; sem elas, roda tudo;
 - `--repeticoes N` (padrão 5) e `--excluir gesto` (repetível; nome desconhecido é recusado);
-- `--limite ms` (padrão 10 min) limita cada rodada no servidor (cada repetição de um gesto) e cada comando da CLI; no
-  teste de concorrência, a espera pela visão ampla e cada pedido. O nível 2 usa um limite fixo de 300 s por espera;
+- `--limite ms` (padrão 10 min): cada comando da CLI que passa dele é morto. No servidor (cada repetição de um gesto) e no
+  teste de concorrência (a espera pela visão ampla e cada pedido), o servidor roda no mesmo processo do bench: um render
+  síncrono não é interrompido, e o limite só é conferido quando a rodada termina, que então vira erro. O nível 2 usa um
+  limite fixo de 300 s por espera;
 - `--raiz DIR` mede outro checkout do archlens; `--out arquivo.json` muda o destino; `--guardar-base DIR` guarda as
   bases geradas para abrir com `archlens serve` (apaga e regrava as bases dentro dessa pasta).
 

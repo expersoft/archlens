@@ -57,6 +57,7 @@ test('executar com uma raiz sem o archlens termina com todos os gestos em erro, 
   assert.equal(e.gestos.length, GESTOS.length - PESADOS.length + GESTOS_CLI.length);
   for (const g of e.gestos) {
     assert.ok(g.frio.erro, `${g.gesto} deveria ter erro`);
+    assert.match(g.frio.erro, /a base não foi gravada com a raiz/, g.gesto);
     assert.equal(g.passou, null);
   }
 });
@@ -116,4 +117,26 @@ test('tabela: ok, ESTOUROU, erro, sem orçamento e só servidor', () => {
   assert.match(texto, /cli-validate\s+370\s+-\s+-\s+-$/m);
   assert.match(texto, /nível 2 pulado: front não construído/);
   assert.match(texto, /1 estouro/);
+});
+
+test('tabela: estouro no nível 1 de gesto que o nível 2 mediu não conta (vale o nível 2)', () => {
+  const frio = (mediana) => ({ mediana, p95: mediana, n: 1, amostras: [mediana] });
+  const texto = tabela({
+    execucoes: [
+      { faixa: 'pequena', conector: 'json', nivel: 1, gestos: [
+        { gesto: 'abrir', frio: frio(1500), orcamento: 1000, passou: false },
+        { gesto: 'unidade', frio: frio(2500), orcamento: 2000, passou: false },
+        { gesto: 'buscar', frio: frio(400), orcamento: 300, passou: false },
+      ] },
+      { faixa: 'pequena', conector: 'json', nivel: 2, gestos: [
+        { gesto: 'abrir', frio: frio(1200), orcamento: 1000, passou: false },
+        { gesto: 'unidade', frio: { erro: 'passou de 300000 ms' }, orcamento: 2000, passou: null },
+      ] },
+    ],
+  });
+  assert.match(texto, /abrir\s+1500\s+-\s+1000\s+ESTOUROU · vale o nível 2/);
+  assert.match(texto, /unidade\s+2500\s+-\s+2000\s+ESTOUROU · só servidor/);
+  assert.match(texto, /buscar\s+400\s+-\s+300\s+ESTOUROU · só servidor/);
+  // abrir conta uma vez (no nível 2); unidade (o nível 2 deu erro) e buscar contam no nível 1
+  assert.match(texto, /3 estouros/);
 });

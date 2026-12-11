@@ -17,7 +17,7 @@ test('piora acima de 25% é regressão', () => {
   assert.equal(out.regressoes.length, 1);
   assert.equal(out.comparados, 1);
   assert.deepEqual({ ...out.regressoes[0], variacao: Number(out.regressoes[0].variacao.toFixed(2)) }, {
-    faixa: 'pequena', conector: 'json', gesto: 'unidade', baseMs: 400, prMs: 520, variacao: 0.3,
+    faixa: 'pequena', conector: 'json', nivel: 1, gesto: 'unidade', baseMs: 400, prMs: 520, variacao: 0.3,
   });
 });
 
@@ -29,10 +29,35 @@ test('abaixo do piso de 50 ms nos dois lados não conta', () => {
   assert.equal(compararResultados(r([g('buscar', 10)]), r([g('buscar', 40)])).regressoes.length, 0);
 });
 
-test('gesto ausente ou com erro num lado vai para ausentes', () => {
-  const out = compararResultados(r([g('unidade', 400)]), r([{ gesto: 'unidade', frio: { erro: 'x' } }, g('novo', 100)]));
+test('gesto que falta num lado, ou com erro só na base, vai para ausentes', () => {
+  const out = compararResultados(
+    r([g('unidade', 400), { gesto: 'buscar', frio: { erro: 'x' } }]),
+    r([g('buscar', 100), g('novo', 100)]),
+  );
   assert.equal(out.regressoes.length, 0);
-  assert.deepEqual(out.ausentes.map((a) => [a.gesto, a.lado]).sort(), [['novo', 'base'], ['unidade', 'pr']]);
+  assert.deepEqual(out.ausentes.map((a) => [a.gesto, a.lado]).sort(), [['buscar', 'base'], ['novo', 'base'], ['unidade', 'pr']]);
+});
+
+test('mediana na base e erro no PR é regressão (variação infinita, com o erro), mesmo abaixo do piso', () => {
+  const out = compararResultados(r([g('unidade', 400), g('buscar', 10)]), r([
+    { gesto: 'unidade', frio: { erro: 'passou de 60000 ms' } },
+    { gesto: 'buscar', frio: { erro: 'HTTP 500' } },
+  ]));
+  assert.equal(out.ausentes.length, 0);
+  assert.deepEqual(out.regressoes.map((x) => [x.gesto, x.nivel, x.baseMs, x.prMs, x.variacao, x.erro]), [
+    ['unidade', 1, 400, null, Infinity, 'passou de 60000 ms'],
+    ['buscar', 1, 10, null, Infinity, 'HTTP 500'],
+  ]);
+});
+
+test('o nível entra na identidade da regressão: o mesmo gesto em níveis diferentes não se confirma', () => {
+  const n = (nivel, mediana) => ({ versao: 1, execucoes: [{ faixa: 'pequena', conector: 'json', nivel, gestos: [g('unidade', mediana)] }] });
+  const a = compararResultados(n(1, 400), n(1, 800));
+  const b = compararResultados(n(2, 400), n(2, 800));
+  assert.equal(a.regressoes[0].nivel, 1);
+  const { confirmadas, naoConfirmadas } = confirmarRegressoes(a, b);
+  assert.equal(confirmadas.length, 0);
+  assert.equal(naoConfirmadas.length, 1);
 });
 
 test('erro nos dois lados entra em ausentes uma vez por lado', () => {
@@ -120,7 +145,26 @@ test('--confirmar: regressão nas duas medições sai com 1; só numa, com 0 ("n
   }
 });
 
-test('nada comparado sai com 1; JSON ilegível sai com 2', () => {
+test('--confirmar: erro no PR nas duas medições é regressão confirmada (sai com 1)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bench-comparar-'));
+  try {
+    const base = r([g('unidade', 400), g('buscar', 200)]);
+    const quebrado = r([{ gesto: 'unidade', frio: { erro: 'passou de 60000 ms' } }, g('buscar', 200)]);
+    const primeira = rodar(dir, [base, quebrado]);
+    assert.equal(primeira.status, 1);
+    assert.match(primeira.stdout, /REGRESSÃO pequena\/json n1 unidade: 400 ms -> erro no PR: passou de 60000 ms/);
+    const dois = rodar(dir, [base, quebrado, base, quebrado], ['x']);
+    assert.equal(dois.status, 1);
+    assert.match(dois.stdout, /CONFIRMADA.*unidade.*\+inf/);
+    const um = rodar(dir, [base, quebrado, base, base], ['x']);
+    assert.equal(um.status, 0);
+    assert.match(um.stdout, /não confirmada.*unidade/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('nada comparado sai com 1; JSON ilegível ou que não é objeto sai com 2', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bench-comparar-'));
   try {
     const vazio = rodar(dir, [{ versao: 1, execucoes: [] }, { versao: 1, execucoes: [] }]);
@@ -129,6 +173,11 @@ test('nada comparado sai com 1; JSON ilegível sai com 2', () => {
     const ruim = rodar(dir, ['{não é json', r([g('unidade', 400)])]);
     assert.equal(ruim.status, 2);
     assert.match(ruim.stderr, /Não foi possível ler/);
+    for (const literal of ['null', '42', '[]']) {
+      const naoObjeto = rodar(dir, [r([g('unidade', 400)]), literal]);
+      assert.equal(naoObjeto.status, 2, literal);
+      assert.match(naoObjeto.stderr, /não é um objeto/);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

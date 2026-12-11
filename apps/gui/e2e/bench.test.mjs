@@ -24,7 +24,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 
 test('gestos ponta a ponta: abrir e as visões leves rodam no Chromium sem erro', async (t) => {
   const gestos = ['abrir', 'visao-comum', 'unidade', 'interseccao'];
-  const r = await gestosNavegador({ caminhoBase, raiz: ROOT, alvos, repeticoes: 1, gestos });
+  const r = await gestosNavegador({ caminhoBase, raiz: ROOT, faixa: 'pequena', alvos, repeticoes: 1, gestos });
   if (r.pulado) return t.skip(r.pulado);
   assert.deepEqual(r.map((g) => g.gesto), gestos);
   for (const g of r) {

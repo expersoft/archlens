@@ -21,8 +21,9 @@ const medianaFria = (g) => (g?.frio && !('erro' in g.frio) && Number.isFinite(g.
 
 /**
  * Compara a mediana fria de cada (faixa, conector, nível, gesto) presente nos dois resultados.
- * - `regressoes`: piora acima de `limite` (relativa), exceto se os dois lados ficam abaixo de `pisoMs`;
- * - `ausentes`: gesto que falta ou deu erro em um lado (`lado` é o lado onde falta; erro nos dois lados gera os dois);
+ * - `regressoes`: piora acima de `limite` (relativa), exceto se os dois lados ficam abaixo de `pisoMs`; e o gesto
+ *   que tem mediana na base e deu erro no PR (`variacao: Infinity`, `prMs: null`, com o `erro`);
+ * - `ausentes`: gesto que falta num lado, ou deu erro na base (`lado` é o lado onde falta; erro nos dois lados gera os dois);
  * - `incomparaveis`: gesto `cli-*` medido com outra variante da CLI (base e visão) em cada lado.
  */
 export function compararResultados(base, pr, { limite = 0.25, pisoMs = 50 } = {}) {
@@ -37,13 +38,18 @@ export function compararResultados(base, pr, { limite = 0.25, pisoMs = 50 } = {}
     const p = lados.pr.get(k);
     const ref = (b ?? p).exec;
     const gesto = (b ?? p).g.gesto;
-    const id = { faixa: ref.faixa, conector: ref.conector, gesto };
+    const id = { faixa: ref.faixa, conector: ref.conector, nivel: ref.nivel, gesto };
     if (b && p && ehCli(gesto) && !isDeepStrictEqual(b.exec.cli, p.exec.cli)) {
       incomparaveis.push({ ...id, motivo: `variante da CLI diferente (base ${JSON.stringify(b.exec.cli)}, PR ${JSON.stringify(p.exec.cli)})` });
       continue;
     }
     const mb = medianaFria(b?.g);
     const mp = medianaFria(p?.g);
+    // a base mediu e o PR deu erro (estourou o limite, a rota passou a falhar): a pior regressão, não uma ausência
+    if (mb !== null && mp === null && p) {
+      regressoes.push({ ...id, baseMs: mb, prMs: null, variacao: Infinity, erro: p.g.frio?.erro ?? 'sem mediana fria no PR' });
+      continue;
+    }
     if (mb === null) ausentes.push({ ...id, lado: 'base' });
     if (mp === null) ausentes.push({ ...id, lado: 'pr' });
     if (mb === null || mp === null) continue;
@@ -55,6 +61,7 @@ export function compararResultados(base, pr, { limite = 0.25, pisoMs = 50 } = {}
   return { regressoes, ausentes, incomparaveis, comparados };
 }
 
+const rotulo = (x) => `${x.faixa}/${x.conector} n${x.nivel} ${x.gesto}`;
 const pct = (v) => (Number.isFinite(v) ? `+${(v * 100).toFixed(0)}%` : '+inf');
 
 function imprimir(base, pr, out) {
@@ -63,21 +70,22 @@ function imprimir(base, pr, out) {
   }
   console.log(`Gestos comparados: ${out.comparados}`);
   for (const x of out.regressoes) {
-    console.log(`REGRESSÃO ${x.faixa}/${x.conector} ${x.gesto}: ${x.baseMs.toFixed(0)} ms -> ${x.prMs.toFixed(0)} ms (${pct(x.variacao)})`);
+    const depois = x.prMs === null ? `erro no PR: ${x.erro}` : `${x.prMs.toFixed(0)} ms (${pct(x.variacao)})`;
+    console.log(`REGRESSÃO ${rotulo(x)}: ${x.baseMs.toFixed(0)} ms -> ${depois}`);
   }
   const porGesto = new Map();
   for (const a of out.ausentes) {
-    const k = `${a.faixa}/${a.conector} ${a.gesto}`;
+    const k = rotulo(a);
     porGesto.set(k, [...(porGesto.get(k) ?? []), a.lado]);
   }
   for (const [k, lados] of porGesto) {
     console.log(lados.length === 2 ? `Ausente (erro nos dois lados) ${k}` : `Ausente (só num lado: falta ou erro na ${lados[0] === 'base' ? 'base' : 'PR'}) ${k}`);
   }
-  for (const x of out.incomparaveis) console.log(`Incomparável ${x.faixa}/${x.conector} ${x.gesto}: ${x.motivo}`);
+  for (const x of out.incomparaveis) console.log(`Incomparável ${rotulo(x)}: ${x.motivo}`);
   console.log(out.regressoes.length ? `${out.regressoes.length} regressão(ões) acima de 25%.` : 'Sem regressões acima de 25%.');
 }
 
-const idRegressao = (x) => `${x.faixa}|${x.conector}|${x.gesto}`;
+const idRegressao = (x) => `${x.faixa}|${x.conector}|${x.nivel}|${x.gesto}`;
 
 /**
  * Cruza as regressões de duas comparações independentes (a primeira e a re-medição):
@@ -96,12 +104,18 @@ export function confirmarRegressoes(primeira, segunda) {
 }
 
 function ler(arquivo) {
+  let dados;
   try {
-    return JSON.parse(readFileSync(arquivo, 'utf8'));
+    dados = JSON.parse(readFileSync(arquivo, 'utf8'));
   } catch (e) {
     console.error(`Não foi possível ler o resultado ${arquivo}: ${e.message}`);
     process.exit(2);
   }
+  if (dados === null || typeof dados !== 'object' || Array.isArray(dados)) {
+    console.error(`Não foi possível ler o resultado ${arquivo}: o JSON não é um objeto de resultado do bench/run.mjs`);
+    process.exit(2);
+  }
+  return dados;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -133,8 +147,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   const { confirmadas, naoConfirmadas } = confirmarRegressoes(out, out2);
-  for (const x of naoConfirmadas) console.log(`Regressão não confirmada ${x.faixa}/${x.conector} ${x.gesto}: ${pct(x.variacao)} na primeira medição, sem regressão na re-medição`);
-  for (const x of confirmadas) console.log(`REGRESSÃO CONFIRMADA ${x.faixa}/${x.conector} ${x.gesto}: ${pct(x.variacao)} e ${pct(x.variacao2)}`);
+  for (const x of naoConfirmadas) console.log(`Regressão não confirmada ${rotulo(x)}: ${pct(x.variacao)} na primeira medição, sem regressão na re-medição`);
+  for (const x of confirmadas) console.log(`REGRESSÃO CONFIRMADA ${rotulo(x)}: ${pct(x.variacao)} e ${pct(x.variacao2)}`);
   console.log(confirmadas.length ? `${confirmadas.length} regressão(ões) confirmada(s) nas duas medições.` : 'Nenhuma regressão confirmada.');
   process.exit(confirmadas.length ? 1 : 0);
 }
