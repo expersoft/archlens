@@ -28,6 +28,16 @@ export function mediana(valores) {
   return v.length % 2 ? v[meio] : (v[meio - 1] + v[meio]) / 2;
 }
 
+/**
+ * Resumo de amostras em ms: mediana e p95 arredondados, `n` e as amostras (arredondadas).
+ * @returns {{ mediana: number, p95: number, n: number, amostras: number[] }}
+ */
+export function resumir(amostras) {
+  const dados = amostras.map(arred);
+  const ordenada = [...dados].sort((a, b) => a - b);
+  return { mediana: arred(mediana(ordenada)), p95: percentil(ordenada, 0.95), n: dados.length, amostras: dados };
+}
+
 /** Uma rodada com o relógio; devolve o tempo e a limpeza que a rodada devolveu (se devolveu). */
 async function cronometrar(rodar, i, limiteMs) {
   let timer;
@@ -73,6 +83,5 @@ export async function medir(rodar, { repeticoes = 5, aquecimento = 1, limiteMs =
   } catch (e) {
     return { erro: e?.message ?? String(e) };
   }
-  const ordenada = [...amostras].sort((a, b) => a - b);
-  return { mediana: arred(mediana(ordenada)), p95: percentil(ordenada, 0.95), n: amostras.length, amostras };
+  return resumir(amostras);
 }

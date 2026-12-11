@@ -40,3 +40,20 @@ test('gestos ponta a ponta: abrir e as visões leves rodam no Chromium sem erro'
 test('gesto desconhecido é recusado', async () => {
   await assert.rejects(gestosNavegador({ caminhoBase, raiz: ROOT, alvos, repeticoes: 1, gestos: ['buscar'] }), /gesto desconhecido/);
 });
+
+test('falha num gesto vira erro dele e não derruba os outros', async (t) => {
+  // a intersecção aponta para uma unidade que não existe: o alvo dela não se resolve (a unidade, visão inicial, segue boa)
+  const quebrada = await gravarBase(join(tmp, 'quebrada'), {
+    ...modelo,
+    visoes: modelo.visoes
+      .filter((v) => ['contexto-comum', `unidade-${alvos.unidades[0]}`, 'interseccao'].includes(v.key))
+      .map((v) => (v.key === 'interseccao' ? { ...v, groups: { only: ['bu-inexistente'], crossOnly: true } } : v)),
+  }, { conector: 'json', nome: 'pequena' });
+  const gestos = ['abrir', 'interseccao', 'visao-comum'];
+  const r = await gestosNavegador({ caminhoBase: quebrada, raiz: ROOT, alvos, repeticoes: 1, gestos });
+  if (r.pulado) return t.skip(r.pulado);
+  assert.deepEqual(r.map((g) => g.gesto), ['abrir', 'visao-comum', 'interseccao']);
+  const por = Object.fromEntries(r.map((g) => [g.gesto, g]));
+  assert.ok(por.interseccao.frio.erro, 'a intersecção deveria ter erro');
+  assert.ok(!por.abrir.frio.erro && !por['visao-comum'].frio.erro);
+});

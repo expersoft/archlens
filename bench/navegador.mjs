@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { mediana, ORCAMENTOS } from './medir.mjs';
+import { ORCAMENTOS, resumir } from './medir.mjs';
 import { iniciarServidor } from './servidor.mjs';
 
 /** Os gestos do nível 2, na ordem em que são medidos. */
@@ -13,14 +13,6 @@ const LIMITE_MS = 300000; // a paisagem a frio leva mais de 1 min na faixa peque
 const IFRAME = 'iframe[title="Diagrama"]';
 const importar = (raiz, caminho) => import(pathToFileURL(join(raiz, caminho)).href);
 const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
-
-/** Resumo no formato de `medir`, de amostras já cronometradas por dentro (o relógio não pode incluir a preparação). */
-function resumir(amostras) {
-  const ordenada = [...amostras].sort((a, b) => a - b);
-  const arred = (ms) => Math.round(ms * 10) / 10;
-  const p95 = ordenada[Math.min(ordenada.length - 1, Math.ceil(0.95 * ordenada.length) - 1)];
-  return { mediana: arred(mediana(ordenada)), p95: arred(p95), n: amostras.length, amostras: amostras.map(arred) };
-}
 
 /** Espera `condicao()` ser verdadeira, sondando a cada 5 ms. */
 async function esperar(condicao, descricao) {
@@ -63,6 +55,49 @@ async function noDaVisao(gesto, spec, alvos, caminhoBase, raiz) {
   return primeiro.id;
 }
 
+/** Um gesto, `repeticoes` vezes, cada uma com servidor e página novos; qualquer falha vira exceção (e o que abriu fecha). */
+async function medirGesto(gesto, { browser, staticDir, caminhoBase, raiz, alvos, repeticoes, salvas, spec }) {
+  const alvo = gesto === 'abrir' ? null : await noDaVisao(gesto, spec, alvos, caminhoBase, raiz);
+  const titulo = spec?.title ?? spec?.key;
+  const doutras = [...salvas.values()].filter((v) => v.key !== spec?.key && v.key !== 'paisagem');
+  const outro = doutras.find((v) => v.level !== 'landscape') ?? doutras[0];
+  const amostras = [];
+  for (let i = 0; i < repeticoes; i++) {
+    let srv;
+    let pagina;
+    try {
+      srv = await iniciarServidor(caminhoBase, raiz, { staticDir });
+      pagina = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+      pagina.setDefaultTimeout(LIMITE_MS);
+      const t0 = performance.now();
+      await pagina.goto(srv.url, { waitUntil: 'commit' });
+      await pagina.frameLocator(IFRAME).locator('[data-node]').first().waitFor();
+      if (gesto === 'abrir') {
+        amostras.push(performance.now() - t0);
+        continue;
+      }
+      // a visão inicial já está na tela e o Explorador aberto (fora do tempo); se a inicial é a própria visão medida, abre outra antes
+      await pagina.getByRole('button', { name: 'Explorador' }).click();
+      if (await pagina.locator('.explorer .views button[aria-current="page"] .vt > span:first-child').getByText(titulo, { exact: true }).count()) {
+        if (!outro) throw new Error(`${gesto}: a visão já abre na tela e a base não tem outra visão salva (fora a paisagem) para sair dela antes de medir`);
+        await marcar(pagina);
+        await botao(pagina, outro.title ?? outro.key).click();
+        await esperar(async () => (await quadro(pagina)).evaluate(() => !window.__bench), 'a troca de visão');
+        await pagina.frameLocator(IFRAME).locator('[data-node]').first().waitFor();
+      }
+      await marcar(pagina);
+      const inicio = performance.now();
+      await botao(pagina, titulo).click();
+      await esperarNo(pagina, alvo);
+      amostras.push(performance.now() - inicio);
+    } finally {
+      await pagina?.close().catch(() => {});
+      await srv?.close();
+    }
+  }
+  return resumir(amostras);
+}
+
 /**
  * Mede os gestos da GUI no Chromium contra o front construído de `raiz` (`apps/gui/dist`). Sem `playwright-core`,
  * sem Chromium ou sem o build, devolve `{ pulado }` sem lançar. `gestos` restringe a medição (o teste usa uma base leve).
@@ -90,49 +125,15 @@ export async function gestosNavegador({ caminhoBase, raiz, alvos, repeticoes = 3
     const resultados = [];
 
     for (const gesto of GESTOS_NAVEGADOR.filter((g) => gestos.includes(g))) {
-      const spec = salvas.get(chaveDe[gesto]);
-      const alvo = gesto === 'abrir' ? null : spec && await noDaVisao(gesto, spec, alvos, caminhoBase, raiz);
-      if (gesto !== 'abrir' && !spec) {
-        resultados.push({ gesto, frio: { erro: `a base não tem a visão salva "${chaveDe[gesto]}"` }, orcamento: null });
-        continue;
+      const contexto = { browser, staticDir, caminhoBase, raiz, alvos, repeticoes, salvas, spec: salvas.get(chaveDe[gesto]) };
+      let frio;
+      try {
+        if (gesto !== 'abrir' && !contexto.spec) throw new Error(`a base não tem a visão salva "${chaveDe[gesto]}"`);
+        frio = await medirGesto(gesto, contexto);
+      } catch (e) {
+        frio = { erro: e?.message ?? String(e) };
       }
-      const titulo = spec?.title ?? spec?.key;
-      const outro = [...salvas.values()].find((v) => v.key !== spec?.key && v.key !== 'paisagem' && v.level !== 'landscape') ?? [...salvas.values()].find((v) => v.key !== spec?.key && v.key !== 'paisagem');
-      const amostras = [];
-      let erro;
-      for (let i = 0; i < repeticoes && !erro; i++) {
-        const srv = await iniciarServidor(caminhoBase, raiz, { staticDir });
-        const pagina = await browser.newPage({ viewport: { width: 1600, height: 900 } });
-        pagina.setDefaultTimeout(LIMITE_MS);
-        try {
-          const t0 = performance.now();
-          await pagina.goto(srv.url, { waitUntil: 'commit' });
-          await pagina.frameLocator(IFRAME).locator('[data-node]').first().waitFor();
-          if (gesto === 'abrir') {
-            amostras.push(performance.now() - t0);
-            continue;
-          }
-          // a visão inicial já está na tela e o Explorador aberto (fora do tempo); se a inicial é a própria visão medida, abre outra antes
-          await pagina.getByRole('button', { name: 'Explorador' }).click();
-          if (await pagina.locator('.explorer .views button[aria-current="page"] .vt > span:first-child').getByText(titulo, { exact: true }).count()) {
-            await marcar(pagina);
-            await botao(pagina, outro.title ?? outro.key).click();
-            await esperar(async () => (await quadro(pagina)).evaluate(() => !window.__bench), 'a troca de visão');
-            await pagina.frameLocator(IFRAME).locator('[data-node]').first().waitFor();
-          }
-          await marcar(pagina);
-          const inicio = performance.now();
-          await botao(pagina, titulo).click();
-          await esperarNo(pagina, alvo);
-          amostras.push(performance.now() - inicio);
-        } catch (e) {
-          erro = e?.message ?? String(e);
-        } finally {
-          await pagina.close().catch(() => {});
-          await srv.close();
-        }
-      }
-      resultados.push({ gesto, frio: erro ? { erro } : resumir(amostras), orcamento: ORCAMENTOS[gesto] ?? null });
+      resultados.push({ gesto, frio, orcamento: ORCAMENTOS[gesto] ?? null });
     }
     return resultados;
   } finally {
