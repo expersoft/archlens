@@ -1,0 +1,141 @@
+// Gestos da GUI ponta a ponta (P05, nível 2): Chromium real contra o front construído, servidor da `raiz` em processo.
+// `buscar` e `editar-aplicar` ficam só no nível 1 (só servidor). O frio é um servidor e uma página novos por repetição.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { mediana, ORCAMENTOS } from './medir.mjs';
+import { iniciarServidor } from './servidor.mjs';
+
+/** Os gestos do nível 2, na ordem em que são medidos. */
+export const GESTOS_NAVEGADOR = ['abrir', 'visao-comum', 'visao-central', 'unidade', 'interseccao', 'paisagem'];
+
+const LIMITE_MS = 300000; // a paisagem a frio leva mais de 1 min na faixa pequena
+const IFRAME = 'iframe[title="Diagrama"]';
+const importar = (raiz, caminho) => import(pathToFileURL(join(raiz, caminho)).href);
+const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+/** Resumo no formato de `medir`, de amostras já cronometradas por dentro (o relógio não pode incluir a preparação). */
+function resumir(amostras) {
+  const ordenada = [...amostras].sort((a, b) => a - b);
+  const arred = (ms) => Math.round(ms * 10) / 10;
+  const p95 = ordenada[Math.min(ordenada.length - 1, Math.ceil(0.95 * ordenada.length) - 1)];
+  return { mediana: arred(mediana(ordenada)), p95: arred(p95), n: amostras.length, amostras: amostras.map(arred) };
+}
+
+/** Espera `condicao()` ser verdadeira, sondando a cada 5 ms. */
+async function esperar(condicao, descricao) {
+  const fim = performance.now() + LIMITE_MS;
+  for (;;) {
+    if (await condicao().catch(() => false)) return;
+    if (performance.now() > fim) throw new Error(`passou de ${LIMITE_MS} ms esperando ${descricao}`);
+    await dorme(5);
+  }
+}
+
+const quadro = async (pagina) => (await pagina.locator(IFRAME).elementHandle())?.contentFrame();
+
+/** Marca o documento atual do diagrama; a marca some quando a GUI troca o diagrama por outro. */
+async function marcar(pagina) {
+  const q = await quadro(pagina);
+  await q.evaluate(() => { window.__bench = true; });
+}
+
+/** Espera o diagrama novo (sem a marca) trazer o nó `id`. */
+async function esperarNo(pagina, id) {
+  await esperar(async () => {
+    const q = await quadro(pagina);
+    return q ? q.evaluate((n) => !window.__bench && !!document.querySelector(`[data-node="${CSS.escape(n)}"]`), id) : false;
+  }, `o nó ${id}`);
+}
+
+const botao = (pagina, titulo) => pagina.locator('.explorer .views .vt > span:first-child').getByText(titulo, { exact: true });
+
+/** O elemento que só aparece na visão: o alvo das de contexto e da unidade; na intersecção, o primeiro nó dela. */
+async function noDaVisao(gesto, spec, alvos, caminhoBase, raiz) {
+  if (gesto === 'visao-comum' || gesto === 'unidade') return alvos.sistemaComum;
+  if (gesto === 'visao-central') return alvos.sistemaCentral;
+  const { openStore, resolveBase } = await importar(raiz, 'scripts/lib/store/index.mjs');
+  const { normalizeModel } = await importar(raiz, 'scripts/lib/model.mjs');
+  const { resolveView } = await importar(raiz, 'scripts/lib/query.mjs');
+  const model = normalizeModel(openStore(resolveBase(caminhoBase)).read().raw);
+  const [primeiro] = resolveView(model, spec).nodes;
+  if (!primeiro) throw new Error(`${gesto}: a visão não tem nós`);
+  return primeiro.id;
+}
+
+/**
+ * Mede os gestos da GUI no Chromium contra o front construído de `raiz` (`apps/gui/dist`). Sem `playwright-core`,
+ * sem Chromium ou sem o build, devolve `{ pulado }` sem lançar. `gestos` restringe a medição (o teste usa uma base leve).
+ * @param {{ caminhoBase: string, raiz: string, alvos: object, repeticoes?: number, gestos?: string[] }} opcoes
+ * @returns {Promise<{ pulado: string } | Array<{ gesto: string, frio: object, orcamento: number|null }>>}
+ */
+export async function gestosNavegador({ caminhoBase, raiz, alvos, repeticoes = 3, gestos = GESTOS_NAVEGADOR }) {
+  const desconhecido = gestos.find((g) => !GESTOS_NAVEGADOR.includes(g));
+  if (desconhecido) throw new Error(`gesto desconhecido: ${desconhecido}`);
+  const staticDir = join(raiz, 'apps/gui/dist');
+  if (!existsSync(join(staticDir, 'index.html'))) return { pulado: `front não construído em ${staticDir}; rode "npm --prefix apps/gui run build"` };
+  let browser;
+  try {
+    const { chromium } = await import('playwright-core');
+    browser = await chromium.launch();
+  } catch (e) {
+    return { pulado: `Chromium indisponível (${String(e.message).split('\n')[0]}); rode "npx playwright install chromium"` };
+  }
+
+  try {
+    const { openStore, resolveBase } = await importar(raiz, 'scripts/lib/store/index.mjs');
+    const salvas = new Map(openStore(resolveBase(caminhoBase)).read().raw.views.map((v) => [v.key, v]));
+    const [unidade] = alvos.unidades;
+    const chaveDe = { 'visao-comum': 'contexto-comum', 'visao-central': 'contexto-central', unidade: `unidade-${unidade}`, interseccao: 'interseccao', paisagem: 'paisagem' };
+    const resultados = [];
+
+    for (const gesto of GESTOS_NAVEGADOR.filter((g) => gestos.includes(g))) {
+      const spec = salvas.get(chaveDe[gesto]);
+      const alvo = gesto === 'abrir' ? null : spec && await noDaVisao(gesto, spec, alvos, caminhoBase, raiz);
+      if (gesto !== 'abrir' && !spec) {
+        resultados.push({ gesto, frio: { erro: `a base não tem a visão salva "${chaveDe[gesto]}"` }, orcamento: null });
+        continue;
+      }
+      const titulo = spec?.title ?? spec?.key;
+      const outro = [...salvas.values()].find((v) => v.key !== spec?.key && v.key !== 'paisagem' && v.level !== 'landscape') ?? [...salvas.values()].find((v) => v.key !== spec?.key && v.key !== 'paisagem');
+      const amostras = [];
+      let erro;
+      for (let i = 0; i < repeticoes && !erro; i++) {
+        const srv = await iniciarServidor(caminhoBase, raiz, { staticDir });
+        const pagina = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+        pagina.setDefaultTimeout(LIMITE_MS);
+        try {
+          const t0 = performance.now();
+          await pagina.goto(srv.url, { waitUntil: 'commit' });
+          await pagina.frameLocator(IFRAME).locator('[data-node]').first().waitFor();
+          if (gesto === 'abrir') {
+            amostras.push(performance.now() - t0);
+            continue;
+          }
+          // a visão inicial já está na tela e o Explorador aberto (fora do tempo); se a inicial é a própria visão medida, abre outra antes
+          await pagina.getByRole('button', { name: 'Explorador' }).click();
+          if (await pagina.locator('.explorer .views button[aria-current="page"] .vt > span:first-child').getByText(titulo, { exact: true }).count()) {
+            await marcar(pagina);
+            await botao(pagina, outro.title ?? outro.key).click();
+            await esperar(async () => (await quadro(pagina)).evaluate(() => !window.__bench), 'a troca de visão');
+            await pagina.frameLocator(IFRAME).locator('[data-node]').first().waitFor();
+          }
+          await marcar(pagina);
+          const inicio = performance.now();
+          await botao(pagina, titulo).click();
+          await esperarNo(pagina, alvo);
+          amostras.push(performance.now() - inicio);
+        } catch (e) {
+          erro = e?.message ?? String(e);
+        } finally {
+          await pagina.close().catch(() => {});
+          await srv.close();
+        }
+      }
+      resultados.push({ gesto, frio: erro ? { erro } : resumir(amostras), orcamento: ORCAMENTOS[gesto] ?? null });
+    }
+    return resultados;
+  } finally {
+    await browser.close();
+  }
+}
