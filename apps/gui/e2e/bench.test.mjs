@@ -3,14 +3,15 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VISAO_ABERTURA, gerarModelo } from '../../../bench/gerar.mjs';
 import { gravarBase } from '../../../bench/base.mjs';
 import { medirIsolado } from '../../../bench/isolado.mjs';
-import { gestosNavegador } from '../../../bench/navegador.mjs';
+import { GESTOS_NAVEGADOR, gestosNavegador } from '../../../bench/navegador.mjs';
+import { executar } from '../../../bench/run.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const { alvos, ...modelo } = gerarModelo('pequena');
@@ -94,20 +95,27 @@ export async function startServer() {
 }
 `;
 
-test('no processo filho: mede igual e, preso, é morto no limite junto com o Chromium', { skip: process.platform === 'win32' && 'só POSIX' }, async (t) => {
-  const pedido = { caminhoBase, raiz: ROOT, faixa: 'pequena', alvos, repeticoes: 1, gestos: ['abrir'] };
-  const r = await medirIsolado('navegador', pedido);
-  if (r.pulado) return t.skip(r.pulado);
-  assert.ok(r[0].frio.mediana > 0, r[0].frio.erro);
-
-  const raiz = join(tmp, 'raiz-presa');
+/** Uma raiz com a CLI e o store reais, um front vazio e o servidor dado. */
+function raizFalsa(nome, codigo) {
+  const raiz = join(tmp, nome);
   const servidor = join(raiz, 'apps/gui/server');
   mkdirSync(join(servidor, 'ask'), { recursive: true });
   mkdirSync(join(raiz, 'apps/gui/dist'), { recursive: true });
   symlinkSync(join(ROOT, 'scripts'), join(raiz, 'scripts'));
   writeFileSync(join(raiz, 'apps/gui/dist/index.html'), '');
   writeFileSync(join(servidor, 'ask/scripted.mjs'), 'export const scripted = () => null;\n');
-  writeFileSync(join(servidor, 'index.mjs'), SERVIDOR_PRESO);
+  writeFileSync(join(servidor, 'index.mjs'), codigo);
+  return raiz;
+}
+
+test('no processo filho: mede igual e, preso, é morto no limite junto com o Chromium', { skip: process.platform === 'win32' && 'só POSIX' }, async (t) => {
+  const pedido = { caminhoBase, raiz: ROOT, faixa: 'pequena', alvos, repeticoes: 1, gestos: ['abrir'] };
+  const r = await medirIsolado('navegador', pedido);
+  if (r.pulado) return t.skip(r.pulado);
+  assert.ok(r[0].frio.mediana > 0, r[0].frio.erro);
+
+  const raiz = raizFalsa('raiz-presa', SERVIDOR_PRESO);
+  const servidor = join(raiz, 'apps/gui/server');
   await assert.rejects(medirIsolado('navegador', { ...pedido, raiz, limiteMs: 3000 }), /^Error: passou de 3000 ms$/);
 
   const { filho, ps } = JSON.parse(readFileSync(join(servidor, 'ps.json'), 'utf8'));
@@ -120,4 +128,34 @@ test('no processo filho: mede igual e, preso, é morto no limite junto com o Chr
   assert.ok(linhas.some((p) => arvore.has(p.pid) && /chrom/i.test(p.args)), 'o Chromium deveria estar na árvore');
   const vivos = [...arvore].filter((pid) => /^[^Z]/.test(spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()));
   assert.deepEqual(vivos, []);
+});
+
+test('Chromium que deixa de abrir no meio do nível 2 é erro do gesto, não nível pulado', { skip: process.platform === 'win32' && 'só POSIX' }, async (t) => {
+  const { chromium } = await import('playwright-core').catch(() => ({}));
+  const exe = chromium?.executablePath();
+  if (!exe || !existsSync(exe)) return t.skip('sem Chromium');
+  // os navegadores vêm por um link que o servidor do primeiro gesto apaga: o gesto seguinte não abre o Chromium
+  const link = join(tmp, 'navegadores');
+  symlinkSync(exe.slice(0, exe.lastIndexOf('/chromium-')), link);
+  const raiz = raizFalsa('raiz-sem-navegador', `
+import { rmSync } from 'node:fs';
+export async function startServer() {
+  rmSync(process.env.PLAYWRIGHT_BROWSERS_PATH);
+  throw new Error('servidor de mentira');
+}
+`);
+  const salvo = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  process.env.PLAYWRIGHT_BROWSERS_PATH = link;
+  try {
+    const excluir = GESTOS_NAVEGADOR.filter((g) => !['abrir', 'visao-comum'].includes(g));
+    const r = await executar({ faixas: ['pequena'], conectores: ['json'], niveis: [2], repeticoes: 1, excluir, raiz, out: join(tmp, 'n2.json'), silencioso: true });
+    const [e] = r.execucoes;
+    assert.equal(e.pulado, undefined);
+    assert.deepEqual(e.gestos.map((g) => g.gesto), ['abrir', 'visao-comum']);
+    assert.match(e.gestos[0].frio.erro, /servidor de mentira/);
+    assert.match(e.gestos[1].frio.erro, /Chromium indisponível/);
+  } finally {
+    if (salvo === undefined) delete process.env.PLAYWRIGHT_BROWSERS_PATH;
+    else process.env.PLAYWRIGHT_BROWSERS_PATH = salvo;
+  }
 });

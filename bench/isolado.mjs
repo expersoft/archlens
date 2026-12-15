@@ -49,21 +49,24 @@ function processos(marca) {
  * Mata o filho `pid` e tudo o que ele abriu, e só volta quando nada resta (ou em 2 s). Síncrona, para servir também ao
  * tratador de sinal. O grupo do filho não basta: o playwright abre o Chromium noutro grupo. Por isso valem os
  * descendentes e, no Linux, a marca no ambiente, que acha os órfãos quando o filho já morreu. Os outros POSIX, sem a
- * marca, só acham os órfãos de um filho já morto que ficaram no grupo dele; no Windows, `taskkill /T`.
+ * marca, só acham os órfãos de um filho já morto que ficaram no grupo dele; no Windows, `taskkill /T`. Com o filho já
+ * recolhido (`saiu`), o pid dele pode ser de outro programa: não recebe sinal, e o grupo só vale se ninguém tem esse pid.
  */
-function matarArvore(pid, marca) {
+function matarArvore(pid, marca, saiu) {
   if (!pid) return;
   if (WINDOWS) {
+    if (saiu) return;
     spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
     return;
   }
-  const alvos = new Set([pid]);
+  const alvos = new Set(saiu ? [] : [pid]);
   const fim = performance.now() + 2000;
   for (;;) {
     const todos = processos(marca).filter((p) => p.pid !== process.pid);
+    const grupoDoFilho = saiu && todos.some((p) => p.pid === pid) ? null : pid;
     for (let antes = -1; antes !== alvos.size;) {
       antes = alvos.size;
-      for (const p of todos) if (p.marcado || alvos.has(p.pai) || alvos.has(p.grupo)) alvos.add(p.pid);
+      for (const p of todos) if (p.marcado || p.grupo === grupoDoFilho || alvos.has(p.pai) || alvos.has(p.grupo)) alvos.add(p.pid);
     }
     const vivos = todos.filter((p) => alvos.has(p.pid) && !p.estado.startsWith('Z'));
     if (!vivos.length || performance.now() > fim) return;
@@ -105,9 +108,9 @@ function motivoDaQueda(codigo, sinal, stderr) {
  * resta processo do filho nem os temporários dele.
  * @param {'servidor'|'concorrencia'|'navegador'} tarefa
  * @param {object} args os argumentos da função que mede (precisam caber em JSON)
- * @param {{ foraMs?: number }} [opcoes]
+ * @param {{ foraMs?: number, silencioso?: boolean }} [opcoes] `silencioso`: não repassa o stderr do filho
  */
-export async function medirIsolado(tarefa, args, { foraMs = FORA_MS } = {}) {
+export async function medirIsolado(tarefa, args, { foraMs = FORA_MS, silencioso = false } = {}) {
   const marca = randomUUID();
   // temporários próprios: o perfil do Chromium morto não fica para trás
   const tmp = mkdtempSync(join(tmpdir(), 'archlens-bench-filho-'));
@@ -117,8 +120,9 @@ export async function medirIsolado(tarefa, args, { foraMs = FORA_MS } = {}) {
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, [MARCA]: marca },
   });
+  const matar = () => matarArvore(filho.pid, marca, filho.exitCode !== null || filho.signalCode !== null);
   const encerrar = () => {
-    matarArvore(filho.pid, marca);
+    matar();
     tentar(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }));
   };
   if (!ativos.size) vigiarSinais(true);
@@ -129,6 +133,7 @@ export async function medirIsolado(tarefa, args, { foraMs = FORA_MS } = {}) {
   filho.stderr.setEncoding('utf8');
   filho.stderr.on('data', (d) => {
     stderr = (stderr + d).slice(-8192);
+    if (!silencioso) process.stderr.write(d);
   });
   const fechou = Promise.all(['close', 'disconnect'].map((evento) => new Promise((ok) => filho.once(evento, ok))));
 
@@ -169,7 +174,7 @@ export async function medirIsolado(tarefa, args, { foraMs = FORA_MS } = {}) {
         if (concluir) return concluir();
         // a saída pode ser notada antes da última mensagem e do fim do stderr: espera os dois. Quem herdou o stderr pode
         // segurá-lo aberto, então a árvore morre antes
-        matarArvore(filho.pid, marca);
+        matar();
         await Promise.race([fechou, new Promise((fim) => setTimeout(fim, 1000))]);
         if (concluir) concluir();
         else falhar(motivoDaQueda(codigo, sinal, stderr));

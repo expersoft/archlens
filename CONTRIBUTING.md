@@ -83,8 +83,11 @@ e o que estourou. Opções principais:
 - `--raiz DIR` mede outro checkout do archlens; `--out arquivo.json` muda o destino; `--guardar-base DIR` guarda as
   bases geradas para abrir com `archlens serve` (apaga e regrava as bases dentro dessa pasta).
 
-O arquivo de resultado é regravado a cada gesto concluído, com `"parcial": true` até a medição terminar: se a máquina
-cair ou a medição for interrompida, o que já foi medido fica. `bench/comparar.mjs` recusa um resultado parcial (sai com 2).
+A cada gesto concluído, o que já foi medido é gravado ao lado do resultado, em `<resultado>.parcial.json` (com
+`"parcial": true`): se a máquina cair ou a medição for interrompida, ele fica. O arquivo de resultado só é escrito no fim,
+quando o parcial é apagado; até lá, um resultado anterior com o mesmo nome continua intacto. O parcial deixado por uma
+medição interrompida é guardado com outro nome quando a próxima começa. `bench/comparar.mjs` recusa um resultado parcial
+(sai com 2).
 
 Com `--excluir paisagem`, os gestos da CLI rodam numa base sem a paisagem salva e `cli-resolve` e `cli-render` usam a
 visão `contexto-comum`; o resultado registra isso em `cli` (`base` e `visao`) de cada execução do nível 1, e as opções da rodada

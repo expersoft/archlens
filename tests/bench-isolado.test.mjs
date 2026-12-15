@@ -93,7 +93,10 @@ const servidor = (raiz, gesto, extra = {}) => ({ caminhoBase, raiz, faixa: 'pequ
 
 test('rodada presa em trabalho síncrono é morta no limite, queda vira erro e a medição segue; o parcial é gravado a cada gesto', opcoesTeste, async () => {
   const out = join(tmp, 'resultado.json');
-  const raiz = raizFalsa({ comum: { bloqueia: true }, central: { cai: true }, recorte: { copia: out } });
+  const arqParcial = join(tmp, 'resultado.parcial.json');
+  // o parcial de uma medição anterior interrompida é guardado com outro nome
+  writeFileSync(arqParcial, 'parcial anterior');
+  const raiz = raizFalsa({ comum: { bloqueia: true }, central: { cai: true }, recorte: { copia: arqParcial } });
   const t0 = performance.now();
   const r = await executar({
     faixas: ['pequena'], conectores: ['json'], niveis: [1], repeticoes: 1, aquecimento: 0, limiteMs: 700, silencioso: true,
@@ -116,7 +119,11 @@ test('rodada presa em trabalho síncrono é morta no limite, queda vira erro e a
   const final = JSON.parse(readFileSync(out, 'utf8'));
   assert.ok(!('parcial' in final));
   assert.deepEqual(final, r);
-  assert.deepEqual(readdirSync(tmp).filter((n) => n.startsWith('resultado.json')), ['resultado.json']);
+  // no fim só ficam o resultado e o parcial anterior, intacto
+  const [anterior, ...resto] = readdirSync(tmp).filter((n) => n.startsWith('resultado')).sort((a, b) => b.length - a.length);
+  assert.deepEqual(resto, ['resultado.json']);
+  assert.match(anterior, /^resultado\.parcial-.+\.json$/);
+  assert.equal(readFileSync(join(tmp, anterior), 'utf8'), 'parcial anterior');
 });
 
 test('o limite é por rodada: a soma das rodadas pode passar dele', opcoesTeste, async () => {
@@ -129,6 +136,16 @@ test('o limite é por rodada: a soma das rodadas pode passar dele', opcoesTeste,
 test('encerramento preso fora das rodadas também tem limite', opcoesTeste, async () => {
   const raiz = raizFalsa({ fechar: { trava: true } });
   await assert.rejects(medirIsolado('servidor', servidor(raiz, 'buscar', { limiteMs: 5000 }), { foraMs: 3000 }), /passou de 3000 ms fora das rodadas/);
+});
+
+test('o stderr do filho sai no do executor, menos com silencioso', opcoesTeste, async (t) => {
+  const saida = [];
+  t.mock.method(process.stderr, 'write', (d) => saida.push(String(d)));
+  const raiz = raizFalsa({ buscar: { cai: true } });
+  await assert.rejects(medirIsolado('servidor', servidor(raiz, 'buscar'), { silencioso: true }), /quebrou de propósito/);
+  assert.equal(saida.join(''), '');
+  await assert.rejects(medirIsolado('servidor', servidor(raiz, 'buscar')), /quebrou de propósito/);
+  assert.match(saida.join(''), /quebrou de propósito/);
 });
 
 test('exceção da medição chega a quem chamou com a mesma mensagem', opcoesTeste, async () => {
@@ -144,22 +161,32 @@ test('concorrência: mede no filho e, presa, é morta em duas vezes o limite', o
   semVivos(pids(raiz, 'ampla'), 'concorrência');
 });
 
-test('SIGTERM no executor mata a medição em curso; fica o parcial, que o comparar recusa', opcoesTeste, async () => {
+test('SIGTERM no executor mata a medição em curso; o resultado anterior fica intacto, ao lado do parcial, que o comparar recusa', opcoesTeste, async () => {
   const raiz = raizFalsa({ comum: { bloqueia: true } });
   const out = join(raiz, 'saida/r.json');
+  const arqParcial = join(raiz, 'saida/r.parcial.json');
+  const completo = '{ "versao": 1,   "execucoes": [] }';
+  mkdirSync(dirname(out));
+  writeFileSync(out, completo);
+  writeFileSync(arqParcial, 'parcial anterior');
   const excluir = menos('buscar', 'visao-comum').flatMap((g) => ['--excluir', g]);
   const p = spawn(process.execPath, [join(ROOT, 'bench/run.mjs'), '--faixa', 'pequena', '--conector', 'json', '--nivel', '1', '--repeticoes', '1',
-    '--raiz', raiz, '--out', out, ...excluir], { stdio: 'ignore', env: { ...process.env, TMPDIR: raiz } });
+    '--raiz', raiz, '--out', out, ...excluir], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, TMPDIR: raiz } });
+  let log = '';
+  p.stderr.on('data', (d) => { log += d; });
   const fim = new Promise((ok) => p.once('exit', (codigo, sinal) => ok({ codigo, sinal })));
   while (!existsSync(join(raiz, 'pids-comum.json')) && p.exitCode === null) await new Promise((ok) => setTimeout(ok, 50));
   await new Promise((ok) => setTimeout(ok, 100)); // o arquivo dos pids termina de ser escrito
   p.kill('SIGTERM');
   assert.equal((await fim).sinal, 'SIGTERM');
   semVivos(pids(raiz, 'comum'), 'SIGTERM');
-  const parcial = JSON.parse(readFileSync(out, 'utf8'));
+  assert.equal(readFileSync(out, 'utf8'), completo);
+  assert.equal(readdirSync(dirname(out)).length, 3, 'o resultado, o parcial e o parcial anterior');
+  assert.match(log, /parcial de uma medição anterior.*guardado em .*r\.parcial-/);
+  const parcial = JSON.parse(readFileSync(arqParcial, 'utf8'));
   assert.equal(parcial.parcial, true);
   assert.deepEqual(parcial.execucoes[0].gestos.map((g) => g.gesto), ['buscar']);
-  const c = spawnSync(process.execPath, [join(ROOT, 'bench/comparar.mjs'), out, out], { encoding: 'utf8' });
+  const c = spawnSync(process.execPath, [join(ROOT, 'bench/comparar.mjs'), arqParcial, arqParcial], { encoding: 'utf8' });
   assert.equal(c.status, 2);
   assert.match(c.stderr, /parcial/);
 });
