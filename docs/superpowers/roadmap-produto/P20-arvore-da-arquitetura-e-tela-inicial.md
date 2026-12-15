@@ -1,6 +1,6 @@
 # P20 — Árvore da arquitetura e tela inicial da GUI
 
-**Linha:** v0, a confirmar com o dono (a v1 herda) · **Tamanho:** M · **Depende de:** P05 (medição) e P19 corte 1
+**Situação:** registrado em 2026-12-14, a discutir depois · **Linha:** a definir · **Tamanho:** M · **Depende de:** P05 (medição) e P19 corte 1
 (feito) · **Desbloqueia:** uso da GUI em bases médias e grandes
 
 ## Objetivo
