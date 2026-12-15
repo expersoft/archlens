@@ -282,6 +282,8 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
    v1 em paralelo com o P02.
    *Registrado (2026-12-14):* o P20 (tela inicial sem o panorama e árvore da arquitetura) é pedido do dono, a discutir
    depois. A posição na ordem e a linha ficam em aberto até lá.
+   *Decidido pelo dono (2026-12-14):* depois da medição vem o ciclo 2 do P05 (corrigir e otimizar o que o relatório
+   apontar como pior, a começar pela falha do panorama na base média), ainda em `develop-v2` e antes do P00.
 2. **Abertura da v1:** P00 (branch, forward-merge, política).
 3. **Fase 1, fundação da v1:** P02 → P04 → P03, com o corte 2 do P19 (lente no diagrama) logo depois do P03.
 4. **Fase 2, servidor central:** P06 → P17 → P08, com P09 em seguida.
