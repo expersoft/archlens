@@ -75,12 +75,16 @@ e o que estourou. Opções principais:
 
 - `--faixa`, `--conector` e `--nivel` (repetíveis) escolhem o que rodar; sem elas, roda tudo;
 - `--repeticoes N` (padrão 5) e `--excluir gesto` (repetível; nome desconhecido é recusado);
-- `--limite ms` (padrão 10 min): cada comando da CLI que passa dele é morto. No servidor (cada repetição de um gesto) e no
-  teste de concorrência (a espera pela visão ampla e cada pedido), o servidor roda no mesmo processo do bench: um render
-  síncrono não é interrompido, e o limite só é conferido quando a rodada termina, que então vira erro. O nível 2 usa um
-  limite fixo de 300 s por espera;
+- `--limite ms` (padrão 10 min): limite de cada rodada, não do gesto. Cada medição do servidor, da concorrência e do
+  navegador roda num processo filho, morto com tudo o que abriu (Chromium incluído) quando uma rodada passa do limite,
+  mesmo no meio de um render síncrono; cada comando da CLI também é morto. O gesto vira erro (`passou de N ms`) e a
+  medição segue no próximo. A concorrência inteira conta como uma rodada com o dobro do limite. O nível 2 usa um limite
+  fixo de 300 s por espera. Fora das rodadas (preparar e encerrar), cada trecho tem um limite fixo de 10 min;
 - `--raiz DIR` mede outro checkout do archlens; `--out arquivo.json` muda o destino; `--guardar-base DIR` guarda as
   bases geradas para abrir com `archlens serve` (apaga e regrava as bases dentro dessa pasta).
+
+O arquivo de resultado é regravado a cada gesto concluído, com `"parcial": true` até a medição terminar: se a máquina
+cair ou a medição for interrompida, o que já foi medido fica. `bench/comparar.mjs` recusa um resultado parcial (sai com 2).
 
 Com `--excluir paisagem`, os gestos da CLI rodam numa base sem a paisagem salva e `cli-resolve` e `cli-render` usam a
 visão `contexto-comum`; o resultado registra isso em `cli` (`base` e `visao`) de cada execução do nível 1, e as opções da rodada

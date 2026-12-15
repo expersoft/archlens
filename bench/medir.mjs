@@ -64,7 +64,8 @@ async function cronometrar(rodar, i, limiteMs) {
     clearTimeout(timer);
   }
   const ms = performance.now() - t0;
-  // o servidor roda neste processo: um trabalho síncrono longo atrasa o timer, então o tempo também é conferido
+  // o servidor roda neste processo: um trabalho síncrono longo atrasa o timer, então o tempo também é conferido (quem
+  // interrompe a rodada presa é o processo de fora, ver bench/isolado.mjs)
   if (ms > limiteMs) {
     if (limpar) await limpar();
     throw new Error(`passou de ${limiteMs} ms (${Math.round(ms)} ms)`);
@@ -76,13 +77,23 @@ async function cronometrar(rodar, i, limiteMs) {
  * Roda `rodar(i)` `aquecimento` vezes sem medir e `repeticoes` vezes medindo. `i` cresce de 0 em todas as rodadas
  * (aquecimento incluído), para cada uma poder usar uma chave nova. Se `rodar` devolve uma função, ela é chamada depois
  * de parar o relógio (fechar o que a rodada abriu). Exceção ou estouro de `limiteMs` numa rodada viram `{ erro }`.
+ * `vigia` (opcional) é avisado do início (com o limite) e do fim (com o erro, se houve) de cada rodada, fora do relógio.
  * @returns {Promise<{ mediana: number, p95: number, n: number, amostras: number[] } | { erro: string }>}
  */
-export async function medir(rodar, { repeticoes = 5, aquecimento = 1, limiteMs = 600000 } = {}) {
+export async function medir(rodar, { repeticoes = 5, aquecimento = 1, limiteMs = 600000, vigia } = {}) {
   const amostras = [];
   try {
     for (let i = 0; i < aquecimento + repeticoes; i++) {
-      const { ms, limpar } = await cronometrar(rodar, i, limiteMs);
+      await vigia?.inicio(limiteMs);
+      let rodada;
+      try {
+        rodada = await cronometrar(rodar, i, limiteMs);
+      } catch (e) {
+        await vigia?.fim(e?.message ?? String(e));
+        throw e;
+      }
+      await vigia?.fim();
+      const { ms, limpar } = rodada;
       if (limpar) await limpar();
       if (i >= aquecimento) amostras.push(arred(ms));
     }

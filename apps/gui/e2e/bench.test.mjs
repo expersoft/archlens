@@ -2,12 +2,14 @@
 // e uma repetição: o teste confere que os gestos rodam, não mede de verdade. Sem Chromium ou sem build, é pulado.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VISAO_ABERTURA, gerarModelo } from '../../../bench/gerar.mjs';
 import { gravarBase } from '../../../bench/base.mjs';
+import { medirIsolado } from '../../../bench/isolado.mjs';
 import { gestosNavegador } from '../../../bench/navegador.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -72,4 +74,50 @@ test('a visão medida ser a inicial da GUI é erro (o clique mediria o cache do 
   const por = Object.fromEntries(r.map((g) => [g.gesto, g]));
   assert.match(por.unidade.frio.erro, /inicial da GUI/);
   assert.ok(!por['visao-comum'].frio.erro, por['visao-comum'].frio.erro);
+});
+
+// O servidor de mentira anota os processos (o filho e o Chromium dele) e se prende num laço síncrono, como um render.
+const SERVIDOR_PRESO = `
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+export async function startServer() {
+  const http = createServer((req, res) => {
+    if (req.url !== '/prende') return res.end('<script>fetch("/prende")</script>');
+    const ps = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8' });
+    writeFileSync(join(import.meta.dirname, 'ps.json'), JSON.stringify({ filho: process.pid, ps }));
+    for (;;);
+  });
+  await new Promise((ok) => http.listen(0, '127.0.0.1', ok));
+  return { url: 'http://127.0.0.1:' + http.address().port, close: async () => http.close() };
+}
+`;
+
+test('no processo filho: mede igual e, preso, é morto no limite junto com o Chromium', { skip: process.platform === 'win32' && 'só POSIX' }, async (t) => {
+  const pedido = { caminhoBase, raiz: ROOT, faixa: 'pequena', alvos, repeticoes: 1, gestos: ['abrir'] };
+  const r = await medirIsolado('navegador', pedido);
+  if (r.pulado) return t.skip(r.pulado);
+  assert.ok(r[0].frio.mediana > 0, r[0].frio.erro);
+
+  const raiz = join(tmp, 'raiz-presa');
+  const servidor = join(raiz, 'apps/gui/server');
+  mkdirSync(join(servidor, 'ask'), { recursive: true });
+  mkdirSync(join(raiz, 'apps/gui/dist'), { recursive: true });
+  symlinkSync(join(ROOT, 'scripts'), join(raiz, 'scripts'));
+  writeFileSync(join(raiz, 'apps/gui/dist/index.html'), '');
+  writeFileSync(join(servidor, 'ask/scripted.mjs'), 'export const scripted = () => null;\n');
+  writeFileSync(join(servidor, 'index.mjs'), SERVIDOR_PRESO);
+  await assert.rejects(medirIsolado('navegador', { ...pedido, raiz, limiteMs: 3000 }), /^Error: passou de 3000 ms$/);
+
+  const { filho, ps } = JSON.parse(readFileSync(join(servidor, 'ps.json'), 'utf8'));
+  const linhas = ps.trim().split('\n').map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).map(([, pid, pai, args]) => ({ pid: +pid, pai: +pai, args }));
+  const arvore = new Set([filho]);
+  for (let antes = 0; antes !== arvore.size;) {
+    antes = arvore.size;
+    for (const p of linhas) if (arvore.has(p.pai)) arvore.add(p.pid);
+  }
+  assert.ok(linhas.some((p) => arvore.has(p.pid) && /chrom/i.test(p.args)), 'o Chromium deveria estar na árvore');
+  const vivos = [...arvore].filter((pid) => /^[^Z]/.test(spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()));
+  assert.deepEqual(vivos, []);
 });

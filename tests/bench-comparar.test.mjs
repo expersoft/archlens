@@ -182,3 +182,18 @@ test('nada comparado sai com 1; JSON ilegível ou que não é objeto sai com 2',
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('resultado parcial (medição interrompida) é recusado com 2, em qualquer posição', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bench-comparar-'));
+  try {
+    const inteiro = r([g('unidade', 400)]);
+    const parcial = { ...inteiro, parcial: true };
+    for (const [resultados, extra] of [[[parcial, inteiro]], [[inteiro, parcial]], [[inteiro, inteiro, inteiro, parcial], ['x']]]) {
+      const out = rodar(dir, resultados, extra);
+      assert.equal(out.status, 2);
+      assert.match(out.stderr, /parcial/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

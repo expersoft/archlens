@@ -98,14 +98,14 @@ function tempoDasEtapas(evs, enviado) {
 /**
  * Mede os gestos da GUI no servidor em processo, na ordem de `GESTOS`. `gestos` restringe a medição a alguns deles
  * (o teste rápido usa isso; o benchmark mede todos).
- * @param {{ caminhoBase: string, raiz: string, faixa: string, alvos: object, repeticoes?: number, aquecimento?: number, limiteMs?: number, gestos?: string[] }} opcoes
+ * @param {{ caminhoBase: string, raiz: string, faixa: string, alvos: object, repeticoes?: number, aquecimento?: number, limiteMs?: number, gestos?: string[], vigia?: object }} opcoes `vigia`: ver `medir`
  * @returns {Promise<Array<{ gesto: string, frio: object, quente?: object, orcamento: number|null, passos?: object }>>}
  */
-export async function gestosServidor({ caminhoBase, raiz, faixa, alvos, repeticoes = 5, aquecimento = 1, limiteMs, gestos = GESTOS }) {
+export async function gestosServidor({ caminhoBase, raiz, faixa, alvos, repeticoes = 5, aquecimento = 1, limiteMs, gestos = GESTOS, vigia }) {
   const desconhecido = gestos.find((g) => !GESTOS.includes(g));
   if (desconhecido) throw new Error(`gesto desconhecido: ${desconhecido}`);
   const mede = new Set(gestos);
-  const opcoes = { repeticoes, aquecimento, ...(limiteMs ? { limiteMs } : {}) };
+  const opcoes = { repeticoes, aquecimento, vigia, ...(limiteMs ? { limiteMs } : {}) };
   const resultados = [];
   const orcamento = (gesto) => orcamentoDe(gesto, faixa);
 

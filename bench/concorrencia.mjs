@@ -28,10 +28,12 @@ async function pedir(url, caminho, corpo, limiteMs) {
 /**
  * Dispara a visão salva `visaoAmpla` (título novo, fria) e, sem esperar, a sequência catalogo, buscar e unidade (fria),
  * repetida até a ampla terminar (ao menos uma rodada completa). `limiteMs` limita a espera pela ampla (que vira
- * `{ erro }` ao passar dele), a duração do laço e cada pedido.
+ * `{ erro }` ao passar dele), a duração do laço e cada pedido. Para o `vigia` (ver `medir`), a medição toda é uma rodada
+ * com o dobro de `limiteMs`: um limite para a ampla e o laço e outro para a última sequência de pedidos, que pode
+ * começar logo antes de o primeiro vencer.
  * @returns {Promise<{ ampla: { ms: number } | { erro: string }, pedidos: Array<{ gesto: string, ms: number, orcamento: number, passou: boolean, erro?: string }> }>}
  */
-export async function medirConcorrencia({ caminhoBase, raiz, alvos, visaoAmpla = 'paisagem', limiteMs = DEZ_MINUTOS }) {
+export async function medirConcorrencia({ caminhoBase, raiz, alvos, visaoAmpla = 'paisagem', limiteMs = DEZ_MINUTOS, vigia }) {
   const { openStore, resolveBase } = await import(pathToFileURL(join(raiz, 'scripts/lib/store/index.mjs')).href);
   const salvas = new Map(openStore(resolveBase(caminhoBase)).read().raw.views.map(({ key, ...spec }) => [key, spec]));
   const salva = (key) => {
@@ -39,13 +41,14 @@ export async function medirConcorrencia({ caminhoBase, raiz, alvos, visaoAmpla =
     if (!spec) throw new Error(`a base não tem a visão salva "${key}"`);
     return spec;
   };
-  const ampla = salva(visaoAmpla);
+  const specAmpla = salva(visaoAmpla);
   const unidade = salva(`unidade-${alvos.unidades[0]}`);
   const srv = await iniciarServidor(caminhoBase, raiz);
   try {
     let terminou = false;
+    await vigia?.inicio(2 * limiteMs, 'concorrência: o dobro do limite');
     const t0 = performance.now();
-    const pedidoAmplo = pedir(srv.url, 'view', { spec: { ...ampla, title: 'bench-ampla' } }, limiteMs).then(
+    const pedidoAmplo = pedir(srv.url, 'view', { spec: { ...specAmpla, title: 'bench-ampla' } }, limiteMs).then(
       () => ({ ms: performance.now() - t0 }),
       (e) => ({ erro: e.message }),
     ).finally(() => { terminou = true; });
@@ -67,7 +70,9 @@ export async function medirConcorrencia({ caminhoBase, raiz, alvos, visaoAmpla =
       await registrar('buscar', ORCAMENTOS.buscar, () => pedir(srv.url, `find?q=${encodeURIComponent(alvos.termoBusca)}`, undefined, limiteMs));
       await registrar('unidade', ORCAMENTOS.unidade, () => pedir(srv.url, 'view', { spec: { ...unidade, title: `bench-unidade-${i}` } }, limiteMs));
     }
-    return { ampla: await pedidoAmplo, pedidos };
+    const ampla = await pedidoAmplo;
+    await vigia?.fim();
+    return { ampla, pedidos };
   } finally {
     await srv.close();
   }

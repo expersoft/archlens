@@ -1,19 +1,20 @@
 #!/usr/bin/env node
 // Executor do benchmark (P05): gera as bases, mede os gestos e grava o resultado em JSON; imprime a tabela no fim.
+// Cada medição roda num processo à parte, morto ao passar do limite; o JSON é regravado a cada gesto (`parcial: true`).
 // Uso: node bench/run.mjs [--faixa pequena|media|grande]… [--conector json|markdown]… [--nivel 1|2]… [--repeticoes N]
 //      [--limite ms] [--excluir gesto]… [--raiz DIR] [--out arquivo.json] [--guardar-base DIR]
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, cpSync, fsyncSync, mkdirSync, mkdtempSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir, totalmem, type as tipoSo, release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gravarBase } from './base.mjs';
 import { GESTOS_CLI, gestosCli } from './cli.mjs';
-import { medirConcorrencia } from './concorrencia.mjs';
 import { FAIXAS, VISAO_ABERTURA, gerarModelo } from './gerar.mjs';
+import { medirIsolado } from './isolado.mjs';
 import { orcamentoDe } from './medir.mjs';
-import { GESTOS_NAVEGADOR, gestosNavegador } from './navegador.mjs';
-import { GESTOS, gestosServidor } from './servidor.mjs';
+import { GESTOS_NAVEGADOR } from './navegador.mjs';
+import { GESTOS } from './servidor.mjs';
 
 const RAIZ_PADRAO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CONECTORES = ['json', 'markdown'];
@@ -136,15 +137,36 @@ export function tabela(resultado) {
       }
     }
   }
+  if (resultado.parcial) linhas.push('', 'RESULTADO PARCIAL: a medição foi interrompida antes do fim.');
   linhas.push('', `${estouros} estouro${estouros === 1 ? '' : 's'} de orçamento.`);
   return linhas.join('\n');
+}
+
+/** Grava o JSON num temporário ao lado, leva ao disco e renomeia: quem lê `destino` nunca vê um arquivo pela metade. */
+function gravarJson(destino, dados) {
+  const temporario = `${destino}.tmp-${process.pid}`;
+  try {
+    const fd = openSync(temporario, 'w');
+    try {
+      writeFileSync(fd, `${JSON.stringify(dados, null, 2)}\n`);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temporario, destino);
+  } catch (e) {
+    rmSync(temporario, { force: true });
+    throw e;
+  }
 }
 
 /**
  * Roda o benchmark e grava o resultado em `out`. Por faixa e conector: grava a base (fora do tempo), nível 1 (um
  * gesto do servidor por vez, editar-aplicar por último), CLI, concorrência (só grande), nível 2. Cada parte usa uma
  * cópia nova da base gerada. `excluir` tira gestos pelo nome em todos os níveis; sem a paisagem, a CLI roda na base
- * leve (sem a paisagem salva) com cli-resolve e cli-render na visão contexto-comum.
+ * leve (sem a paisagem salva) com cli-resolve e cli-render na visão contexto-comum. Servidor, concorrência e navegador
+ * rodam cada um num processo filho (`medirIsolado`): o que passa do limite é morto e vira erro, e a medição segue. O
+ * resultado é regravado a cada gesto com `parcial: true`; a gravação final não tem o campo.
  * @returns {Promise<object>} o resultado gravado
  */
 export async function executar({
@@ -163,8 +185,28 @@ export async function executar({
   const opcoes = { repeticoes, aquecimento, limiteMs };
   const tmp = mkdtempSync(join(tmpdir(), 'archlens-bench-'));
   const execucoes = [];
+  const maquina = { cpu: cpus()[0]?.model ?? 'desconhecida', memoriaGb: Math.round((totalmem() / 1024 ** 3) * 10) / 10, so: `${tipoSo()} ${release()}` };
+  const resultado = (parcial) => ({
+    versao: 1,
+    ...(parcial ? { parcial: true } : {}),
+    commit,
+    data,
+    maquina,
+    node: process.version,
+    raiz,
+    opcoes: { repeticoes, aquecimento, limiteMs, excluir: [...excluir] },
+    execucoes,
+  });
+  const salvarParcial = () => {
+    try {
+      gravarJson(destino, resultado(true));
+    } catch (e) {
+      progresso(`aviso: o resultado parcial não foi gravado: ${e.message}`);
+    }
+  };
 
   try {
+    mkdirSync(dirname(destino), { recursive: true });
     for (const faixa of faixas) {
       const { alvos, ...modelo } = gerarModelo(faixa);
       const leves = new Set(visoesLeves(alvos));
@@ -198,27 +240,31 @@ export async function executar({
 
         if (niveis.includes(1)) {
           const gestos = [];
+          // CLI: a base completa e a paisagem; sem a paisagem, a base leve e uma visão de contexto. A variante vai no
+          // resultado: só se comparam cli-* de rodadas com a mesma base e visão
+          const comPaisagem = mede('paisagem');
+          const visao = comPaisagem ? 'paisagem' : 'contexto-comum';
+          const execucao = { faixa, conector, nivel: 1, cli: { base: comPaisagem ? 'completa' : 'leve', visao }, gestos };
+          execucoes.push(execucao);
           const registrar = (g) => {
             const r = comPassou(g);
             gestos.push(r);
+            salvarParcial();
             progresso(`[${rotulo} n1] ${r.gesto}: ${resumo(r)}`);
           };
-          // nível 1: um servidor por gesto, para cada gesto começar num servidor novo. O servidor roda neste processo:
-          // fechá-lo não interrompe um render síncrono em curso, e o limite só é conferido quando a rodada termina.
+          // nível 1: um processo e um servidor por gesto. O limite vale para cada rodada e interrompe até um render
+          // síncrono: o processo é morto, o gesto vira erro e o próximo começa num processo novo.
           const caminhoN1 = erroBase ? null : copia(completa);
           for (const gesto of GESTOS.filter(mede)) {
             try {
               if (erroBase) falhaBase();
-              const [r] = await gestosServidor({ caminhoBase: caminhoN1, raiz, faixa, alvos, ...opcoes, gestos: [gesto] });
+              const [r] = await medirIsolado('servidor', { caminhoBase: caminhoN1, raiz, faixa, alvos, ...opcoes, gestos: [gesto] });
               registrar(r);
             } catch (e) {
               registrar({ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: orcamentoDe(gesto, faixa) });
             }
           }
-          // CLI: a base completa e a paisagem; sem a paisagem, a base leve e uma visão de contexto
-          const comPaisagem = mede('paisagem');
           const caminhoCli = erroBase ? null : copia(comPaisagem ? completa : leve);
-          const visao = comPaisagem ? 'paisagem' : 'contexto-comum';
           for (const gesto of GESTOS_CLI.filter(mede)) {
             try {
               if (erroBase) falhaBase();
@@ -228,19 +274,17 @@ export async function executar({
               registrar({ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: null });
             }
           }
-          // a variante da CLI vai no resultado: só se comparam cli-* de rodadas com a mesma base e visão
-          const execucao = { faixa, conector, nivel: 1, cli: { base: comPaisagem ? 'completa' : 'leve', visao }, gestos };
           if (faixa === 'grande' && mede('concorrencia')) {
             try {
               if (erroBase) falhaBase();
-              execucao.concorrencia = await medirConcorrencia({ caminhoBase: copia(completa), raiz, alvos, limiteMs });
+              execucao.concorrencia = await medirIsolado('concorrencia', { caminhoBase: copia(completa), raiz, alvos, limiteMs });
             } catch (e) {
               execucao.concorrencia = { erro: e?.message ?? String(e) };
             }
+            salvarParcial();
             const c = execucao.concorrencia;
             progresso(`[${rotulo} n1] concorrência: ${c.erro ?? (c.ampla.erro ? `ampla com erro: ${c.ampla.erro}` : `ampla ${ms(c.ampla.ms)} ms, ${c.pedidos.length} pedidos`)}`);
           }
-          execucoes.push(execucao);
         }
 
         if (niveis.includes(2)) {
@@ -248,17 +292,20 @@ export async function executar({
           const naCompleta = new Set(['abrir']);
           const pedidos = GESTOS_NAVEGADOR.filter(mede);
           const caminhos = {};
-          const gestos = [];
+          const execucao = { faixa, conector, nivel: 2, gestos: [] };
+          execucoes.push(execucao);
           let pulado;
           // sem base, o nível 2 ainda confere se rodaria (front e Chromium): pulado continua pulado, senão cada gesto é erro
-          if (erroBase && pedidos.length) pulado = (await gestosNavegador({ caminhoBase: null, raiz, alvos, gestos: [] })).pulado;
+          if (erroBase && pedidos.length) {
+            pulado = await medirIsolado('navegador', { caminhoBase: null, raiz, alvos, gestos: [] }).then((r) => r.pulado, () => undefined);
+          }
           for (const gesto of pulado ? [] : pedidos) {
             const qual = naCompleta.has(gesto) ? 'completa' : 'leve';
             let r;
             try {
               if (erroBase) falhaBase();
               caminhos[qual] ??= copia(qual === 'completa' ? completa : leve);
-              r = await gestosNavegador({ caminhoBase: caminhos[qual], raiz, faixa, alvos, repeticoes, gestos: [gesto] });
+              r = await medirIsolado('navegador', { caminhoBase: caminhos[qual], raiz, faixa, alvos, repeticoes, gestos: [gesto] });
             } catch (e) {
               r = [{ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: orcamentoDe(gesto, faixa) }];
             }
@@ -267,11 +314,15 @@ export async function executar({
               break;
             }
             const g = comPassou(r[0]);
-            gestos.push(g);
+            execucao.gestos.push(g);
+            salvarParcial();
             progresso(`[${rotulo} n2] ${g.gesto}: ${resumo(g)}`);
           }
-          if (pulado) progresso(`[${rotulo} n2] pulado: ${pulado}`);
-          execucoes.push(pulado ? { faixa, conector, nivel: 2, pulado, gestos: [] } : { faixa, conector, nivel: 2, gestos });
+          if (pulado) {
+            Object.assign(execucao, { pulado, gestos: [] });
+            salvarParcial();
+            progresso(`[${rotulo} n2] pulado: ${pulado}`);
+          }
         }
         rmSync(join(tmp, 'copias'), { recursive: true, force: true });
       }
@@ -280,20 +331,10 @@ export async function executar({
     rmSync(tmp, { recursive: true, force: true });
   }
 
-  const resultado = {
-    versao: 1,
-    commit,
-    data,
-    maquina: { cpu: cpus()[0]?.model ?? 'desconhecida', memoriaGb: Math.round((totalmem() / 1024 ** 3) * 10) / 10, so: `${tipoSo()} ${release()}` },
-    node: process.version,
-    raiz,
-    opcoes: { repeticoes, aquecimento, limiteMs, excluir: [...excluir] },
-    execucoes,
-  };
-  mkdirSync(dirname(destino), { recursive: true });
-  writeFileSync(destino, `${JSON.stringify(resultado, null, 2)}\n`);
+  const final = resultado(false);
+  gravarJson(destino, final);
   progresso(`resultado gravado em ${destino}`);
-  return resultado;
+  return final;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

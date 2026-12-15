@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Compara dois resultados do `bench/run.mjs` (base e PR) pela mediana fria de cada gesto.
-// Uso: node bench/comparar.mjs base.json pr.json   (sai com 1 se houver regressão)
+// Uso: node bench/comparar.mjs base.json pr.json   (sai com 1 se houver regressão; com 2 se um resultado é ilegível ou parcial)
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -113,6 +113,10 @@ function ler(arquivo) {
   }
   if (dados === null || typeof dados !== 'object' || Array.isArray(dados)) {
     console.error(`Não foi possível ler o resultado ${arquivo}: o JSON não é um objeto de resultado do bench/run.mjs`);
+    process.exit(2);
+  }
+  if (dados.parcial) {
+    console.error(`O resultado ${arquivo} é parcial (a medição foi interrompida antes do fim): meça de novo antes de comparar`);
     process.exit(2);
   }
   return dados;
