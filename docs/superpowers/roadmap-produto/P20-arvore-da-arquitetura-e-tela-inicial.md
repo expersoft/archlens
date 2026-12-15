@@ -20,8 +20,8 @@ nó da arquitetura, escolhido numa árvore.
   landscape salva. Na base sintética pequena (50 sistemas), o catálogo responde em 43 ms, mas abrir a GUI leva 57 s
   (json) e 78 s (markdown), contra um orçamento de 1 s: é o tempo do panorama
   (medição do P05, commit `d081849`).
-- **Na base média (200 sistemas) o panorama falha:** o layout estoura a pilha e a rota responde HTTP 500. A GUI abre,
-  então, numa visão que não existe.
+- **Na base média (200 sistemas) o panorama falha:** o layout estoura a pilha e a rota responde HTTP 500. Como a
+  GUI abre nele, a primeira tela deve ser um erro (inferido do código, ainda não conferido no navegador).
 - **Os recortes são rápidos.** Na base pequena, a visão de uma unidade, a interseção de duas e o contexto de um sistema
   comum ficam entre 0,2 s e 0,4 s no navegador.
 - **Já existe uma árvore, mas escondida e sem os grupos.** O Explorador (`Explorer.tsx`) mostra os elementos abaixo da
