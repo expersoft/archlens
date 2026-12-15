@@ -11,7 +11,7 @@
 - **Revisão de 2026-11-14 (segunda rodada):** cinco requisitos novos avaliados em `79d14f2` (seção 2.6) e a decisão
   de abrir uma **linha v1.0.0** numa branch paralela, com `develop-v2` mantendo as versões 0.x (seção 3)
 
-Este documento traz a análise e a ordem. Cada plano (`P00`…`P19`) é um arquivo próprio nesta pasta, escrito para ser
+Este documento traz a análise e a ordem. Cada plano (`P00`…`P20`) é um arquivo próprio nesta pasta, escrito para ser
 entregue a outro modelo como **entrada de um ciclo de SDD separado** (brainstorm → spec → plano → execução). Eles são
 briefs, não planos de implementação: dizem o problema, a evidência, o escopo, os critérios de aceite e as decisões que
 o ciclo precisa fechar.
@@ -270,6 +270,7 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
 | [P17](P17-api-remota-e-clientes.md) | v1 | API v1, conector remoto, servidor MCP, CLI e GUI como clientes | P02, P04, P06 | G |
 | [P18](P18-saas-multi-tenant.md) | depois da 1.0 | Tenants, SSO corporativo, isolamento, cobrança | todos | G |
 | [P19](P19-identidade-visual-da-gui.md) | v0 (corte 1, a confirmar) e v1 (corte 2) | Identidade visual da GUI: moldura neutra, âmbar como lente, diagrama com mais espaço | P07; P03 no corte 2 | M |
+| [P20](P20-arvore-da-arquitetura-e-tela-inicial.md) | v0 (a confirmar) | Abrir a base sem o panorama; aba com a árvore da arquitetura e gráficos a partir do nó | P05 (medição), P19 corte 1 | M |
 
 **Ordem sugerida.**
 
@@ -279,6 +280,9 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
    *Proposta (2026-12-10):* o corte 1 do P19 (moldura da GUI) entra aqui, antes do P00, para a v1 herdá-lo sem custo
    de forward-merge. É exceção à regra "v0 só recebe correção" e depende do dono; se recusada, o corte 1 vai para a
    v1 em paralelo com o P02.
+   *Proposta (2026-12-14):* o P20 (tela inicial sem o panorama e árvore da arquitetura), pedido do dono, entra aqui
+   depois da medição do P05, que mostrou a abertura da GUI em cerca de 1 minuto já na base pequena. Também é exceção à
+   regra da v0 e depende do dono.
 2. **Abertura da v1:** P00 (branch, forward-merge, política).
 3. **Fase 1, fundação da v1:** P02 → P04 → P03, com o corte 2 do P19 (lente no diagrama) logo depois do P03.
 4. **Fase 2, servidor central:** P06 → P17 → P08, com P09 em seguida.
