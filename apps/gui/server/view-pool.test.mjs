@@ -315,20 +315,54 @@ test('a base só vai ao worker quando a versão muda', async t => {
   assert.deepEqual((await works(f, 'f')).raw, { r: 1 }, 'voltar à versão antiga manda de novo');
 });
 
+test('versão nova sem raw falha só aquele pedido, sem marcar o worker', async t => {
+  const f = fakePool(t, { interactive: 1 });
+  const { thread } = await works(f, 'a');
+  const bad = f.ask('b', { version: 'v2', raw: undefined });
+  await assert.rejects(bad.full, e => e.code === 'E_VIEW_CRASH' && /raw/.test(e.cause.message));
+  const { raw, thread: same } = await works(f, 'c', { version: 'v2', raw: { r: 2 } });
+  assert.deepEqual(raw, { r: 2 }, 'a versão que falhou não ficou marcada');
+  assert.equal(same, thread);
+  assert.equal(f.starts('b'), 0);
+});
+
+test('na fila, o raw de um pedido igual serve ao cálculo dividido', async t => {
+  const f = fakePool(t, { interactive: 1 });
+  const first = f.ask('a');
+  await f.started('a');
+  const without = f.ask('b', { version: 'v2', raw: undefined }), withRaw = f.ask('b', { version: 'v2', raw: { r: 2 } });
+  f.tell('a', 'finish');
+  await first.full;
+  assert.deepEqual((await f.started('b')).raw, { r: 2 });
+  f.tell('b', 'finish');
+  assert.equal(await without.full, await withRaw.full);
+});
+
 test('um pedido heavy não atrasa um interactive', async t => {
   const f = fakePool(t, { interactive: 1 });
   const forced = f.ask('pesada', { force: true });
-  const laid = f.pool.layout({ key: 'aplicar' });
   await f.started('pesada');
   f.tell('pesada', 'loop');
   await f.looping('pesada');
   await works(f, 'leve');
-  assert.equal(f.starts('aplicar'), 0, 'layout espera a vez na faixa heavy');
   f.tick(LIMITS.fullTimeoutMs);
   await assert.rejects(forced.full, code('E_VIEW_TIMEOUT'));
-  assert.equal((await f.started('aplicar')).kind, 'layout');
-  f.tell('aplicar', 'finish');
-  await laid;
+});
+
+test('layout não espera um force em andamento nem os pedidos da tela; dois layouts vão um por vez', async t => {
+  const f = fakePool(t, { interactive: 1 });
+  const forced = f.ask('pesada', { force: true }), light = f.ask('leve');
+  const one = f.pool.layout({ key: 'l1' }), two = f.pool.layout({ key: 'l2' });
+  await Promise.all([f.started('pesada'), f.started('leve')]);
+  assert.equal((await f.started('l1')).kind, 'layout');
+  assert.equal(f.starts('l2'), 0);
+  f.tell('l1', 'finish');
+  assert.equal((await one).of, 'l1');
+  await f.started('l2');
+  f.tell('l2', 'finish');
+  await two;
+  assert.ok(await isPending(forced.full));
+  assert.ok(await isPending(light.full));
 });
 
 test('draw e layout têm o limite normal', async t => {
@@ -396,8 +430,8 @@ const chain = (n, { units = true } = {}) => asBase({ name: 'Cadeia', model: {
 const LAND = { key: 'land', title: 'Panorama', notation: 'c4', level: 'landscape' };
 const steady = ({ ms, ...r }) => r;
 
-function realPool(t) {
-  const pool = createViewPool();
+function realPool(t, opts) {
+  const pool = createViewPool(opts);
   t.after(() => pool.close());
   return pool;
 }
@@ -431,6 +465,38 @@ test('visão que não cabe: mapa ou lista, e full rejeita com E_VIEW_TOO_LARGE',
     assert.equal(map.summary.kind, kind);
     assert.equal(map.html === null, kind === 'list');
   }
+});
+
+/** O worker real, com o resumo quebrado: ordenar os sistemas pelo nome lança `error`. */
+const brokenSummary = error => new URL(`data:text/javascript,${encodeURIComponent(`
+const compare = String.prototype.localeCompare;
+String.prototype.localeCompare = function (other, ...rest) {
+  if (this.startsWith('Sistema ')) throw ${error};
+  return compare.call(this, other, ...rest);
+};
+await import(${JSON.stringify(new URL('./view-worker.mjs', import.meta.url).href)});
+`)}`);
+
+test('erro no resumo não impede o desenho: map vem null e o erro vai para o log', async t => {
+  const logged = [];
+  const pool = realPool(t, { workerUrl: brokenSummary("new TypeError('resumo quebrado')"), onMapError: e => logged.push(e) });
+  const r = pool.view({ baseId: 'b', version: 'v1', raw: chain(70), spec: LAND });
+  assert.equal(await r.map, null);
+  assert.equal((await r.full).nodes.length, 70);
+  assert.deepEqual(logged.map(e => [e.name, e.message]), [['TypeError', 'resumo quebrado']]);
+  assert.match(logged[0].stack, /view-summary\.mjs/, 'com a pilha original');
+  const large = pool.view({ baseId: 'b', version: 'v2', raw: chain(151), spec: LAND });
+  await assert.rejects(large.full, code('E_VIEW_TOO_LARGE'));
+  assert.equal(await large.map, null);
+});
+
+test('estouro de pilha no resumo falha o pedido', async t => {
+  const logged = [];
+  const pool = realPool(t, { workerUrl: brokenSummary("new RangeError('Maximum call stack size exceeded')"), onMapError: e => logged.push(e) });
+  const r = pool.view({ baseId: 'b', version: 'v1', raw: chain(70), spec: LAND });
+  await assert.rejects(r.full, code('E_VIEW_MEMORY'));
+  await assert.rejects(r.map, code('E_VIEW_MEMORY'));
+  assert.deepEqual(logged, []);
 });
 
 test('force desenha a visão que não cabe', async t => {

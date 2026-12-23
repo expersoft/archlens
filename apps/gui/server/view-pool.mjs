@@ -12,11 +12,15 @@ const MESSAGES = {
 };
 const poolError = (code, cause) => Object.assign(new Error(MESSAGES[code], cause ? { cause } : undefined), { code });
 
+/** The calculation ran out of stack or memory: the worker that caught this error must not go on. */
+export const ranOut = message => /call stack|allocation failed/i.test(message);
+
+const originalError = ({ name, message, code, stack }) => Object.assign(new Error(message), { name, code, stack });
+
 /** The error of a job as its caller gets it, from what the worker posted: the refusals of the core pass as they are. */
-function jobError({ name, message, code, hint, stack }) {
-  if (/^E_/.test(code)) return Object.assign(new Error(message), { code, hint });
-  const cause = Object.assign(new Error(message), { name, code, stack });
-  return poolError(/call stack|allocation failed/i.test(message) ? 'E_VIEW_MEMORY' : 'E_VIEW_CRASH', cause);
+function jobError(e) {
+  if (/^E_/.test(e.code)) return Object.assign(new Error(e.message), { code: e.code, hint: e.hint });
+  return poolError(ranOut(e.message) ? 'E_VIEW_MEMORY' : 'E_VIEW_CRASH', originalError(e));
 }
 
 const downError = cause => poolError(cause.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'E_VIEW_MEMORY' : 'E_VIEW_CRASH', cause);
@@ -30,16 +34,17 @@ function deferred() {
 }
 
 /**
- * Two lanes of persistent workers, created when needed: `interactive` for what the user is waiting for and `heavy` for what
- * may take long (`force`, and `layout`, used to apply a plan). `timeoutMs` and `fullTimeoutMs` (of `force`) count from the
- * start of the calculation, not from the queue. `memoryMb` limits the JavaScript heap of each worker.
+ * Three lanes of persistent workers, created when needed, so that none waits for another: `interactive` for what the user is
+ * waiting for, `heavy` for `force`, which may take minutes, and one worker for `layout`, used to apply a plan. `timeoutMs` and
+ * `fullTimeoutMs` (of `force`) count from the start of the calculation, not from the queue. `memoryMb` limits the JavaScript
+ * heap of each worker. `onMapError` gets the original error of a summary map that failed without stopping its drawing.
  */
 export function createViewPool({
   interactive = 2, heavy = 1, timeoutMs = 30_000, fullTimeoutMs = 300_000, graceMs = 10_000, memoryMb = 2048,
-  workerUrl = new URL('./view-worker.mjs', import.meta.url),
+  workerUrl = new URL('./view-worker.mjs', import.meta.url), onMapError = e => console.error('archlens: o mapa resumido falhou:', e),
 } = {}) {
   const lane = size => ({ size, slots: new Set(), queue: [] });
-  const lanes = { interactive: lane(interactive), heavy: lane(heavy) };
+  const lanes = { interactive: lane(interactive), heavy: lane(heavy), layout: lane(1) };
   const shared = new Map(); // key → the 'view' job queued or running
   const workers = new Set(); // every thread still alive, the ones being terminated included
   let lastId = 0, closed = false;
@@ -68,7 +73,11 @@ export function createViewPool({
   function onMessage(slot, m) {
     const { job } = slot;
     if (job?.id !== m.id) return; // it was stopped with this message on the way
-    if ('map' in m) { job.map.resolve(m.map); return; }
+    if ('map' in m) {
+      job.map.resolve(m.map);
+      if (m.mapError) onMapError(originalError(m.mapError));
+      return;
+    }
     const error = m.error && jobError(m.error);
     // an overflow or an unexpected error may leave the layout engine half way: its worker is not used again
     if (error?.cause) { stop(job, error); return; }
@@ -100,7 +109,9 @@ export function createViewPool({
     const { baseId, version, raw, ...rest } = job.data;
     if (job.key === undefined) slot.worker.postMessage({ id: job.id, ...rest });
     else {
-      slot.worker.postMessage({ id: job.id, baseId, version, ...(hasBase(slot, job.data) ? {} : { raw }), ...rest });
+      const known = hasBase(slot, job.data);
+      if (!known && !raw) throw new Error(`pedido sem "raw": o worker não tem esta versão da base "${baseId}"`);
+      slot.worker.postMessage({ id: job.id, baseId, version, ...(known ? {} : { raw }), ...rest });
       slot.versions.set(baseId, version);
     }
     slot.job = job;
@@ -129,8 +140,9 @@ export function createViewPool({
 
   return {
     /**
-     * Equal requests share one calculation. `map`: the summary map, as soon as it is ready (null when the view is not heavy);
-     * it stays valid when `full` rejects later. `release()` says this request no longer waits: with nobody waiting, a queued
+     * Always pass `raw`: only the pool knows whether the worker that gets the job has this version. Equal requests share one
+     * calculation. `map`: the summary map, as soon as it is ready (null when the view is not heavy or the map failed); it
+     * stays valid when `full` rejects later. `release()` says this request no longer waits: with nobody waiting, a queued
      * calculation is cancelled and a running one gets `graceMs` for somebody to come back. The promises follow the
      * calculation, not the request: one that ends within the grace period still delivers its result.
      */
@@ -138,6 +150,7 @@ export function createViewPool({
       const key = JSON.stringify([baseId, version, !!force, canonical(spec)]);
       const job = shared.get(key)
         ?? add(force ? lanes.heavy : lanes.interactive, force ? fullTimeoutMs : timeoutMs, { kind: 'view', baseId, version, raw, spec, force }, key);
+      job.data.raw ??= raw;
       clearTimeout(job.grace);
       job.waiting++;
       let held = true;
@@ -157,7 +170,7 @@ export function createViewPool({
     /** An already resolved view (the preview's), drawn: { html, data, alertInfo }. */
     draw: ({ view, title, subtitle }) => add(lanes.interactive, timeoutMs, { kind: 'draw', view, title, subtitle }).full.promise,
     /** An already resolved view, laid out: the `draw` of renderViews. */
-    layout: view => add(lanes.heavy, timeoutMs, { kind: 'layout', view }).full.promise,
+    layout: view => add(lanes.layout, timeoutMs, { kind: 'layout', view }).full.promise,
     /** Rejects whoever waits with E_VIEW_CANCELLED; resolves when every thread has ended. */
     async close() {
       closed = true;
