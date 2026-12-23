@@ -112,7 +112,8 @@ filtrado para o git, lista de arquivos secretos, credenciais removidas antes de 
 - **Medido (débito de 2026-10-28):** numa consulta pela skill, ~88% do tempo é do modelo; a CLI responde por ~3,7 s
   de ~30 s. As propostas M1–M4 e C1–C5 daquele documento seguem abertas (ainda há `waitForTimeout(120)` e viewports em
   série em `scripts/lib/deliver.mjs`).
-- **Não medido:** comportamento com bases grandes. Os exemplos têm 13–32 KB; não há base sintética de milhares de
+- **Não medido na data desta análise** (medido em dezembro de 2026: [relatório](../../desempenho/medicao-1.md)):
+  comportamento com bases grandes. Os exemplos têm 13–32 KB; não há base sintética de milhares de
   elementos nem orçamento de tempo. Tudo abaixo é risco inferido da leitura do código, não medição:
   - a GUI relê e calcula o hash da base inteira a cada 5 s por base (`bases.mjs`, `pollMs`);
   - o layout (ELK) roda na thread principal do servidor; um layout grande trava as outras requisições;
@@ -269,17 +270,18 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
 | [P16](P16-primario-e-replicas.md) | v1 | Conector primário com réplicas sincronizadas | P04, P12, P17 | G |
 | [P17](P17-api-remota-e-clientes.md) | v1 | API v1, conector remoto, servidor MCP, CLI e GUI como clientes | P02, P04, P06 | G |
 | [P18](P18-saas-multi-tenant.md) | depois da 1.0 | Tenants, SSO corporativo, isolamento, cobrança | todos | G |
-| [P19](P19-identidade-visual-da-gui.md) | v0 (corte 1, a confirmar) e v1 (corte 2) | Identidade visual da GUI: moldura neutra, âmbar como lente, diagrama com mais espaço | P07; P03 no corte 2 | M |
+| [P19](P19-identidade-visual-da-gui.md) | v0 (corte 1, feito) e v1 (corte 2) | Identidade visual da GUI: moldura neutra, âmbar como lente, diagrama com mais espaço | P07; P03 no corte 2 | M |
 | [P20](P20-arvore-da-arquitetura-e-tela-inicial.md) | a definir | Abrir a base sem o panorama; aba com a árvore da arquitetura e gráficos a partir do nó | P05 (medição), P19 corte 1 | M |
 
 **Ordem sugerida.**
 
 1. **Fase 0, em `develop-v2`:** P01, depois P07 e a parte de medição do P05, com o release automatizado do P14.
    *Andamento (2026-11-18):* P01 feito (PR #40), P07 feito (spec `specs/2026-11-16-hardening-da-gui-design.md`) e P14
-   feito (spec `specs/2026-11-18-release-e-documentacao-design.md`). Falta a medição do P05.
-   *Proposta (2026-12-10):* o corte 1 do P19 (moldura da GUI) entra aqui, antes do P00, para a v1 herdá-lo sem custo
-   de forward-merge. É exceção à regra "v0 só recebe correção" e depende do dono; se recusada, o corte 1 vai para a
-   v1 em paralelo com o P02.
+   feito (spec `specs/2026-11-18-release-e-documentacao-design.md`).
+   *Andamento (2026-12-23):* o corte 1 do P19 (moldura da GUI) está feito
+   ([expersoft/archlens#45](https://github.com/expersoft/archlens/pull/45)); entrou aqui, antes do P00, para a v1 herdá-lo
+   sem custo de forward-merge. A medição do P05 está feita:
+   [primeiro relatório de desempenho](../../desempenho/medicao-1.md).
    *Registrado (2026-12-14):* o P20 (tela inicial sem o panorama e árvore da arquitetura) é pedido do dono, a discutir
    depois. A posição na ordem e a linha ficam em aberto até lá.
    *Decidido pelo dono (2026-12-14):* depois da medição vem o ciclo 2 do P05 (corrigir e otimizar o que o relatório

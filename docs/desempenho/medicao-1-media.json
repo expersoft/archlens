@@ -1,0 +1,708 @@
+{
+  "versao": 1,
+  "commit": "0cd43fd",
+  "data": "2026-12-15T02:42:44.148Z",
+  "maquina": {
+    "cpu": "Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz",
+    "memoriaGb": 15.5,
+    "so": "Linux 6.18.58.1-microsoft-standard-WSL2"
+  },
+  "node": "v22.23.2",
+  "raiz": "/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao",
+  "opcoes": {
+    "repeticoes": 3,
+    "aquecimento": 1,
+    "limiteMs": 600000,
+    "excluir": []
+  },
+  "execucoes": [
+    {
+      "faixa": "media",
+      "conector": "json",
+      "nivel": 1,
+      "cli": {
+        "base": "completa",
+        "visao": "paisagem"
+      },
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "mediana": 138.6,
+            "p95": 171.9,
+            "n": 3,
+            "amostras": [
+              171.9,
+              138.6,
+              115.7
+            ]
+          },
+          "orcamento": 1000,
+          "passou": true
+        },
+        {
+          "gesto": "buscar",
+          "frio": {
+            "mediana": 31.3,
+            "p95": 32.1,
+            "n": 3,
+            "amostras": [
+              32.1,
+              30.8,
+              31.3
+            ]
+          },
+          "orcamento": 300,
+          "passou": true
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 67.7,
+            "p95": 86.2,
+            "n": 3,
+            "amostras": [
+              86.2,
+              67.7,
+              65.4
+            ]
+          },
+          "quente": {
+            "mediana": 6,
+            "p95": 6.4,
+            "n": 3,
+            "amostras": [
+              6.4,
+              5.1,
+              6
+            ]
+          },
+          "orcamento": 2000,
+          "passou": true
+        },
+        {
+          "gesto": "visao-central",
+          "frio": {
+            "mediana": 7040.6,
+            "p95": 7047.7,
+            "n": 3,
+            "amostras": [
+              7047.7,
+              7036.9,
+              7040.6
+            ]
+          },
+          "quente": {
+            "mediana": 12.6,
+            "p95": 13,
+            "n": 3,
+            "amostras": [
+              13,
+              12.6,
+              11.9
+            ]
+          },
+          "orcamento": 2000,
+          "passou": false
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 425.2,
+            "p95": 464.3,
+            "n": 3,
+            "amostras": [
+              464.3,
+              425.2,
+              381.3
+            ]
+          },
+          "quente": {
+            "mediana": 10.2,
+            "p95": 10.3,
+            "n": 3,
+            "amostras": [
+              10.3,
+              10.2,
+              10.2
+            ]
+          },
+          "orcamento": 2000,
+          "passou": true
+        },
+        {
+          "gesto": "aplicacao-unidade",
+          "frio": {
+            "mediana": 2239.4,
+            "p95": 2370.7,
+            "n": 3,
+            "amostras": [
+              2370.7,
+              2239.4,
+              2151.5
+            ]
+          },
+          "quente": {
+            "mediana": 33.3,
+            "p95": 37.7,
+            "n": 3,
+            "amostras": [
+              31.8,
+              33.3,
+              37.7
+            ]
+          },
+          "orcamento": 2000,
+          "passou": false
+        },
+        {
+          "gesto": "interseccao",
+          "frio": {
+            "mediana": 111.6,
+            "p95": 117.2,
+            "n": 3,
+            "amostras": [
+              117.2,
+              111.6,
+              89.4
+            ]
+          },
+          "quente": {
+            "mediana": 5.3,
+            "p95": 6,
+            "n": 3,
+            "amostras": [
+              6,
+              4.8,
+              5.3
+            ]
+          },
+          "orcamento": 2000,
+          "passou": true
+        },
+        {
+          "gesto": "paisagem",
+          "frio": {
+            "erro": "view: HTTP 500 {\"error\":\"erro interno do servidor\"}"
+          },
+          "quente": {
+            "erro": "sem medição fria"
+          },
+          "orcamento": 2000,
+          "passou": null
+        },
+        {
+          "gesto": "matriz-central",
+          "frio": {
+            "erro": "passou de 600000 ms"
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "editar-aplicar",
+          "frio": {
+            "erro": "apply sem a etapa views"
+          },
+          "orcamento": 2000,
+          "passou": null
+        },
+        {
+          "gesto": "cli-validate",
+          "frio": {
+            "mediana": 405.7,
+            "p95": 409.5,
+            "n": 3,
+            "amostras": [
+              405.7,
+              409.5,
+              393.8
+            ]
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "cli-resolve",
+          "frio": {
+            "mediana": 403.9,
+            "p95": 422.2,
+            "n": 3,
+            "amostras": [
+              402.1,
+              403.9,
+              422.2
+            ]
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "cli-render",
+          "frio": {
+            "erro": "archlens render: saída 1     at cGb (/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao/scripts/vendor/elk.bundled.js:4767:130) |     at cGb (/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao/scripts/vendor/elk.bundled.js:4767:130) |     at cGb (/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao/scripts/vendor/elk.bundled.js:4767:130)"
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "cli-build",
+          "frio": {
+            "erro": "archlens build: saída 1     at cGb (/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao/scripts/vendor/elk.bundled.js:4767:130) |     at cGb (/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao/scripts/vendor/elk.bundled.js:4767:130) |     at cGb (/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao/scripts/vendor/elk.bundled.js:4767:130)"
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "cli-plan",
+          "frio": {
+            "mediana": 848.9,
+            "p95": 886.8,
+            "n": 3,
+            "amostras": [
+              848.9,
+              886.8,
+              818.5
+            ]
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "cli-apply",
+          "frio": {
+            "mediana": 110321,
+            "p95": 113823.5,
+            "n": 3,
+            "amostras": [
+              110321,
+              113823.5,
+              90670.3
+            ]
+          },
+          "orcamento": null,
+          "passou": null
+        }
+      ]
+    },
+    {
+      "faixa": "media",
+      "conector": "json",
+      "nivel": 2,
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "erro": "locator.waitFor: Timeout 300000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('iframe[title=\"Diagrama\"]').contentFrame().locator('[data-node]').first() to be visible\u001b[22m\n"
+          },
+          "orcamento": 1000,
+          "passou": null
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 321.4,
+            "p95": 372.2,
+            "n": 3,
+            "amostras": [
+              372.2,
+              320.4,
+              321.4
+            ]
+          },
+          "orcamento": 2000,
+          "passou": true
+        },
+        {
+          "gesto": "visao-central",
+          "frio": {
+            "mediana": 7544.6,
+            "p95": 7621.6,
+            "n": 3,
+            "amostras": [
+              7621.6,
+              7439.1,
+              7544.6
+            ]
+          },
+          "orcamento": 2000,
+          "passou": false
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 765.7,
+            "p95": 822.3,
+            "n": 3,
+            "amostras": [
+              822.3,
+              765.7,
+              758.8
+            ]
+          },
+          "orcamento": 2000,
+          "passou": true
+        },
+        {
+          "gesto": "interseccao",
+          "frio": {
+            "mediana": 397.9,
+            "p95": 422.6,
+            "n": 3,
+            "amostras": [
+              422.6,
+              353.4,
+              397.9
+            ]
+          },
+          "orcamento": 2000,
+          "passou": true
+        }
+      ]
+    },
+    {
+      "faixa": "media",
+      "conector": "markdown",
+      "nivel": 1,
+      "cli": {
+        "base": "completa",
+        "visao": "paisagem"
+      },
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "mediana": 730.3,
+            "p95": 816.1,
+            "n": 3,
+            "amostras": [
+              816.1,
+              730.3,
+              723
+            ]
+          },
+          "orcamento": 1000,
+          "passou": true
+        },
+        {
+          "gesto": "buscar",
+          "frio": {
+            "mediana": 33.6,
+            "p95": 39.1,
+            "n": 3,
+            "amostras": [
+              33.6,
+              39.1,
+              30.2
+            ]
+          },
+          "orcamento": 300,
+          "passou": true
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 77.2,
+            "p95": 89.9,
+            "n": 3,
+            "amostras": [
+              89.9,
+              77.2,
+              69.5
+            ]
+          },
+          "quente": {
+            "mediana": 5.5,
+            "p95": 5.6,
+            "n": 3,
+            "amostras": [
+              5.6,
+              5.5,
+              5
+            ]
+          },
+          "orcamento": 2000,
+          "passou": true
+        },
+        {
+          "gesto": "visao-central",
+          "frio": {
+            "mediana": 7831.3,
+            "p95": 7907.1,
+            "n": 3,
+            "amostras": [
+              7585,
+              7831.3,
+              7907.1
+            ]
+          },
+          "quente": {
+            "mediana": 12.6,
+            "p95": 12.9,
+            "n": 3,
+            "amostras": [
+              12.6,
+              12.9,
+              12.3
+            ]
+          },
+          "orcamento": 2000,
+          "passou": false
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 471.9,
+            "p95": 626.5,
+            "n": 3,
+            "amostras": [
+              471.9,
+              626.5,
+              423.5
+            ]
+          },
+          "quente": {
+            "mediana": 10.2,
+            "p95": 11,
+            "n": 3,
+            "amostras": [
+              10.1,
+              10.2,
+              11
+            ]
+          },
+          "orcamento": 2000,
+          "passou": true
+        },
+        {
+          "gesto": "aplicacao-unidade",
+          "frio": {
+            "mediana": 2900.6,
+            "p95": 3003.4,
+            "n": 3,
+            "amostras": [
+              3003.4,
+              2331.4,
+              2900.6
+            ]
+          },
+          "quente": {
+            "mediana": 31,
+            "p95": 36.1,
+            "n": 3,
+            "amostras": [
+              31,
+              28.2,
+              36.1
+            ]
+          },
+          "orcamento": 2000,
+          "passou": false
+        },
+        {
+          "gesto": "interseccao",
+          "frio": {
+            "mediana": 105.8,
+            "p95": 112.5,
+            "n": 3,
+            "amostras": [
+              112.5,
+              105.8,
+              101
+            ]
+          },
+          "quente": {
+            "mediana": 5.2,
+            "p95": 5.7,
+            "n": 3,
+            "amostras": [
+              5.7,
+              4.6,
+              5.2
+            ]
+          },
+          "orcamento": 2000,
+          "passou": true
+        },
+        {
+          "gesto": "paisagem",
+          "frio": {
+            "erro": "view: HTTP 500 {\"error\":\"erro interno do servidor\"}"
+          },
+          "quente": {
+            "erro": "sem medição fria"
+          },
+          "orcamento": 2000,
+          "passou": null
+        },
+        {
+          "gesto": "matriz-central",
+          "frio": {
+            "erro": "passou de 600000 ms"
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "editar-aplicar",
+          "frio": {
+            "erro": "apply sem a etapa views"
+          },
+          "orcamento": 2000,
+          "passou": null
+        },
+        {
+          "gesto": "cli-validate",
+          "frio": {
+            "mediana": 1226.2,
+            "p95": 1243.4,
+            "n": 3,
+            "amostras": [
+              1226.2,
+              1200.9,
+              1243.4
+            ]
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "cli-resolve",
+          "frio": {
+            "mediana": 1246.4,
+            "p95": 1256.3,
+            "n": 3,
+            "amostras": [
+              1246.4,
+              1256.3,
+              1237.6
+            ]
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "cli-render",
+          "frio": {
+            "erro": "archlens render: saída 1     at cGb (/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao/scripts/vendor/elk.bundled.js:4767:130) |     at cGb (/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao/scripts/vendor/elk.bundled.js:4767:130) |     at cGb (/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao/scripts/vendor/elk.bundled.js:4767:130)"
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "cli-build",
+          "frio": {
+            "erro": "archlens build: saída 1     at cGb (/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao/scripts/vendor/elk.bundled.js:4767:130) |     at cGb (/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao/scripts/vendor/elk.bundled.js:4767:130) |     at cGb (/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao/scripts/vendor/elk.bundled.js:4767:130)"
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "cli-plan",
+          "frio": {
+            "mediana": 2038.5,
+            "p95": 2039.3,
+            "n": 3,
+            "amostras": [
+              2038.5,
+              2037.5,
+              2039.3
+            ]
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "cli-apply",
+          "frio": {
+            "mediana": 126929.7,
+            "p95": 135272.4,
+            "n": 3,
+            "amostras": [
+              126929.7,
+              135272.4,
+              126546.1
+            ]
+          },
+          "orcamento": null,
+          "passou": null
+        }
+      ]
+    },
+    {
+      "faixa": "media",
+      "conector": "markdown",
+      "nivel": 2,
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "erro": "locator.waitFor: Timeout 300000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('iframe[title=\"Diagrama\"]').contentFrame().locator('[data-node]').first() to be visible\u001b[22m\n"
+          },
+          "orcamento": 1000,
+          "passou": null
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 368.2,
+            "p95": 399.1,
+            "n": 3,
+            "amostras": [
+              399.1,
+              331.4,
+              368.2
+            ]
+          },
+          "orcamento": 2000,
+          "passou": true
+        },
+        {
+          "gesto": "visao-central",
+          "frio": {
+            "mediana": 8213.1,
+            "p95": 8545.1,
+            "n": 3,
+            "amostras": [
+              8545.1,
+              8213.1,
+              8209.9
+            ]
+          },
+          "orcamento": 2000,
+          "passou": false
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 856.3,
+            "p95": 949.1,
+            "n": 3,
+            "amostras": [
+              949.1,
+              856.3,
+              788.4
+            ]
+          },
+          "orcamento": 2000,
+          "passou": true
+        },
+        {
+          "gesto": "interseccao",
+          "frio": {
+            "mediana": 369.3,
+            "p95": 410.5,
+            "n": 3,
+            "amostras": [
+              410.5,
+              354.6,
+              369.3
+            ]
+          },
+          "orcamento": 2000,
+          "passou": true
+        }
+      ]
+    }
+  ]
+}

@@ -21,9 +21,10 @@ nó da arquitetura, escolhido numa árvore.
   (json) e 78 s (markdown), contra um orçamento de 1 s: é o tempo do panorama
   (medição do P05, commit `d081849`).
 - **Na base média (200 sistemas) o panorama falha:** o layout estoura a pilha e a rota responde HTTP 500. Como a
-  GUI abre nele, a primeira tela deve ser um erro (inferido do código, ainda não conferido no navegador).
+  GUI abre nele, a primeira tela fica sem diagrama: no navegador, nenhum apareceu em 300 s. O que a tela mostra no
+  lugar não foi conferido ([medição do P05](../../desempenho/medicao-1.md)).
 - **Os recortes são rápidos.** Na base pequena, a visão de uma unidade, a interseção de duas e o contexto de um sistema
-  comum ficam entre 0,2 s e 0,4 s no navegador.
+  comum ficam entre 0,2 s e 0,4 s no navegador; na média, entre 0,3 s e 0,9 s.
 - **Já existe uma árvore, mas escondida e sem os grupos.** O Explorador (`Explorer.tsx`) mostra os elementos abaixo da
   lista de visões, separados por camada e aninhados por `parent`. O `group` (unidade de negócio) vem no catálogo e não
   é usado. Clicar numa linha só seleciona o elemento.
