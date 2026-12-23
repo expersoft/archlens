@@ -6,6 +6,7 @@ import { Worker } from 'node:worker_threads';
 import { newDraft, checkDraft, replanDraft, draftOpsHash, draftBytes, DRAFT_MAX_BYTES, TOO_BIG } from './draft.mjs';
 import { applyEdit, screenConflicts, findDeltaElement } from './edits.mjs';
 import { runPlan } from './agent.mjs';
+import { hideMachinePaths } from '../redact.mjs';
 import { checkRepo, scrubCredentials } from './repo.mjs';
 import { ONE_REPO } from './tools.mjs';
 import { normalizeRepoUrl } from '../../../../scripts/lib/scan/git.mjs';
@@ -35,7 +36,7 @@ const REFUSALS = {
   E_STORE_DOC_FOREIGN: 'o ARCHITECTURE.md desta base não foi gerado por ela; mova-o ou gere em outro lugar antes de gravar',
 };
 const NO_CHROMIUM = 'Chromium indisponível no servidor; rode "npx playwright install chromium" na máquina do servidor';
-const BUILD_FAILED = { E_BUILD_INVALID: 'o modelo gravado tem erros', E_BUILD_EMPTY: 'nenhuma visão com conteúdo', E_BUILD_VIEW: 'uma visão salva não abre' };
+const BUILD_FAILED = { E_BUILD_INVALID: 'o modelo gravado tem erros', E_BUILD_EMPTY: 'nenhuma visão com conteúdo', E_BUILD_VIEW: 'nenhuma visão salva pôde ser desenhada' };
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const SCREEN_CONFLICT = 'O chat quer mudar algo que você editou; responda o aviso antes de aplicar';
 /** The core's message without its leading code ("E_X: …"). */
@@ -101,14 +102,22 @@ function dropDoc(draft, id) {
 
 const questionsOf = plan => (plan ? openQuestions(plan).map(i => ({ key: i.key, class: i.class, question: describeItem(i).split('  → ')[0] })) : []);
 
-/** The saved diagrams rebuilt with screenshots; the quality report without the machine's paths. Never throws. */
-export async function rebuild(store, build = buildDiagrams, { onCheck } = {}) {
+/** The views a build summarized or left out, their reasons without the machine's paths. */
+const reasonsOf = (list = []) => list.map(v => (v.reason ? { ...v, reason: hideMachinePaths(v.reason) } : v));
+
+/**
+ * The saved diagrams rebuilt with screenshots (`draw`: see renderViews): the quality report and the views that became a map
+ * (`summarized`) or were left out (`failed`), without the machine's paths; the original errors go to the log. Never throws.
+ */
+export async function rebuild(store, build = buildDiagrams, { onCheck, draw } = {}) {
+  const onError = ({ key, error }) => console.error(`archlens: visão "${key}":`, error);
   try {
-    const r = await build(store, store.read().raw, { shots: true, ...(onCheck ? { onCheck } : {}) });
-    return { available: r.available, problems: r.problems, results: r.results.map(({ shot: _shot, ...rest }) => rest), ...(r.available ? {} : { reason: NO_CHROMIUM }) };
+    const r = await build(store, store.read().raw, { shots: true, onError, ...(onCheck ? { onCheck } : {}), ...(draw ? { draw } : {}) });
+    return { available: r.available, problems: r.problems, results: r.results.map(({ shot: _shot, ...rest }) => rest), summarized: reasonsOf(r.summarized), failed: reasonsOf(r.failed), ...(r.available ? {} : { reason: NO_CHROMIUM }) };
   } catch (e) {
+    console.error('archlens: os diagramas não foram regenerados:', e);
     const why = BUILD_FAILED[e.code] ?? 'erro inesperado';
-    return { available: false, problems: 0, results: [], error: `os diagramas não foram regenerados (${why}); a base foi gravada`, ...(e.code ? { code: e.code } : {}) };
+    return { available: false, problems: 0, results: [], summarized: [], failed: reasonsOf(e.failed), error: `os diagramas não foram regenerados (${why}); a base foi gravada`, ...(e.code ? { code: e.code } : {}) };
   }
 }
 

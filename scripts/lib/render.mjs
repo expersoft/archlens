@@ -372,7 +372,8 @@ export function viewData(v) {
 // `docs`: id -> safe HTML (node-doc.docToHtml). Kept once per node, in a block of its own after the page script (the browser
 // reaches it with the diagram already up) that is parsed only when a drawer opens, and only for nodes in some view; the
 // embed has no drawer, so it never carries them.
-export function renderHtml({ title, subtitle = '', views, preview, embed = false, docs }) {
+// `failed` ({ title, reason }): the views left out of the page, listed in a fixed notice.
+export function renderHtml({ title, subtitle = '', views, preview, embed = false, docs, failed = [] }) {
   const data = views.map(viewData);
   const inViews = new Set(views.flatMap(v => v.nodes.map(n => n.id)));
   const pageDocs = embed ? {} : Object.fromEntries(Object.entries(docs ?? {}).filter(([id, h]) => inViews.has(id) && h));
@@ -389,7 +390,7 @@ export function renderHtml({ title, subtitle = '', views, preview, embed = false
 <meta http-equiv="Content-Security-Policy" content="${DIAGRAM_CSP}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<style>${CSS}</style>${embed ? '\n<style>:root {--bar-h:0px}</style>' : ''}${views.some(v => v.summary) ? `\n<style>${SUMMARY_CSS}</style>` : ''}
+<style>${CSS}</style>${embed ? '\n<style>:root {--bar-h:0px}</style>' : ''}${views.some(v => v.summary) ? `\n<style>${SUMMARY_CSS}</style>` : ''}${failed.length ? `\n<style>${FAILED_CSS}</style>` : ''}
 </head>
 <body${preview ? ' class="preview"' : ''}>
 ${embed ? '' : `<header class="bar">
@@ -414,7 +415,7 @@ ${embed ? '' : `<header class="bar">
 `}${preview ? `<div class="preview-banner" role="status">PRÉVIA · não é a base oficial — ${esc(preview.label)}</div>` : ''}
 <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">${markerDefs('lg')}</svg>
 <main class="stage">${sections}</main>
-<div class="hovercard" role="tooltip" hidden></div>
+${failed.length ? failedNotice(failed) : ''}<div class="hovercard" role="tooltip" hidden></div>
 <div class="caption" hidden></div>
 ${embed ? '' : `<div class="legibility" hidden></div>
 <aside class="drawer" aria-hidden="true"><button class="close" data-act="close" aria-label="Fechar">×</button><div class="drawer-body"></div></aside>
@@ -686,6 +687,17 @@ const SUMMARY_CSS = `
 .edge.undirected{--down:var(--c4-system)}
 `;
 
+// Só nas páginas em que alguma visão falhou. Fica à direita, longe do aviso de legibilidade, e a lista recolhe.
+const FAILED_CSS = `
+.failed-views{position:fixed;right:12px;bottom:12px;max-width:min(420px,calc(100vw - 24px));max-height:30vh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--down);border-radius:10px;padding:8px 14px;font-size:14px;z-index:23}
+.failed-views summary{cursor:pointer;font-weight:600}
+.failed-views ul{margin:6px 0 0;padding-left:18px}
+.failed-views li{overflow-wrap:anywhere}
+`;
+
+const failedNotice = failed => `<details class="failed-views" open><summary>${failed.length === 1 ? '1 visão ficou' : `${failed.length} visões ficaram`} fora desta página</summary>`
+  + `<ul>${failed.map(f => `<li><b>${esc(f.title)}</b>: ${esc(f.reason)}</li>`).join('')}</ul></details>\n`;
+
 const JS = String.raw`
 (() => {
   const DATA = JSON.parse(document.getElementById('archlens-data').textContent);
@@ -722,6 +734,7 @@ const JS = String.raw`
     current = i;
     tb('#viewSelect').value = view().key;
     if (!fromHash) history.replaceState(null, '', '#' + encodeURIComponent(view().key));
+    $('#glossary').hidden = !!view().summary; // the lines of the summary map are not ArchiMate relations
     tb('[data-act=matrix]').hidden = !view().matrix;
     if (!view().matrix) $('.sheet').hidden = true; else if (!$('.sheet').hidden) renderMatrix();
     tb('[data-act=legend]').classList.toggle('on', !$('.legend', sec()).hidden);
@@ -1157,6 +1170,7 @@ const JS = String.raw`
     close: clearTrace,
     help: () => { $('.help').hidden = !$('.help').hidden; },
     glossary: b => {
+      if (view().summary) return;
       $('.help').hidden = false;
       const t = (b && b.dataset && b.dataset.type && document.getElementById('gl-' + b.dataset.type)) || document.getElementById('glossary');
       const d = t.closest('details'); if (d) d.open = true;

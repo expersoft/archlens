@@ -292,15 +292,51 @@ test('apply recusa plano aberto', () => withPlan(async (url, dir) => {
   assert.notEqual(elementOf(dir, 'loja.pedidos').description, 'Descrição nova para o teste de apply');
 }));
 
-test('build que falha depois do apply: available false e erro sem caminhos', async () => {
+/** Roda `fn` com o console.error calado; devolve o resultado e o que foi para o log. */
+async function withLog(fn) {
+  const saved = console.error, log = [];
+  console.error = (...a) => log.push(a);
+  try { return { out: await fn(), log }; } finally { console.error = saved; }
+}
+
+test('build que falha depois do apply: available false, erro sem caminhos e o original no log', async () => {
   const { dir } = lojaCopy();
   const store = openStore(resolveBase(dir));
-  const crash = async () => { throw Object.assign(new Error(`visão "x": ${dir}/views.json quebrado`), { code: 'E_BUILD_VIEW' }); };
-  const out = await rebuild(store, crash);
+  const error = Object.assign(new Error(`visão "x": ${dir}/views.json quebrado`), { code: 'E_BUILD_VIEW', failed: [{ key: 'x', title: 'X', reason: `${dir}/views.json quebrado` }] });
+  const { out, log } = await withLog(() => rebuild(store, async () => { throw error; }));
   assert.equal(out.available, false);
   assert.equal(out.code, 'E_BUILD_VIEW');
   assert.match(out.error, /não foram regenerados.*a base foi gravada/);
-  assert.ok(!out.error.includes(dir) && !PATHS.test(out.error));
+  assert.deepEqual(out.summarized, []);
+  assert.deepEqual(out.failed, [{ key: 'x', title: 'X', reason: 'views.json quebrado' }]);
+  assert.ok(!PATHS.test(JSON.stringify(out)));
+  assert.ok(log.flat().includes(error));
+});
+
+test('rebuild: devolve summarized e failed sem caminho da máquina, e registra o erro original no log', async () => {
+  const { dir } = lojaCopy();
+  const store = openStore(resolveBase(dir));
+  const error = Object.assign(new Error(`E_VIEW_CRASH: ${dir}/worker.mjs parou`), { code: 'E_VIEW_CRASH' });
+  const late = Object.assign(new Error('E_VIEW_TIMEOUT: 30 s'), { code: 'E_VIEW_TIMEOUT' });
+  const views = store.read().raw.views;
+  const [first, second] = views;
+  const drawn = [];
+  const { layoutView } = await import('../../../scripts/lib/layout.mjs');
+  const draw = async view => {
+    drawn.push(view.key);
+    if (view.key === first.key) throw error;
+    if (view.key === second.key) throw late;
+    return layoutView(view);
+  };
+  const { out, log } = await withLog(() => withoutChromium(() => rebuild(store, undefined, { draw })));
+  assert.deepEqual(drawn, views.map(v => v.key), 'draw chega ao renderViews');
+  assert.equal(out.error, undefined);
+  assert.equal(out.failed[0].key, first.key);
+  assert.equal(out.failed[0].reason, 'E_VIEW_CRASH: worker.mjs parou');
+  assert.match([...out.summarized, ...out.failed].find(v => v.key === second.key).reason, /tempo/);
+  assert.ok(!PATHS.test(JSON.stringify(out)));
+  assert.ok(log.flat().includes(error) && log.flat().includes(late));
+  assert.ok(existsSync(join(dir, 'diagrams', 'architecture.html')));
 });
 
 test('apply com documento alheio → 409 com mensagem da GUI, base intocada', () => withPlan(async (url, dir, top) => {

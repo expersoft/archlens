@@ -148,5 +148,40 @@ test('mapa resumido: clicar numa caixa destaca só as ligações diretas, e a ma
   assert.doesNotMatch(drawer, /\busa\b|downstream|upstream/);
   await p.keyboard.press('m');
   assert.match(await p.locator('.sheet-body').textContent(), /Âncora: Sistema b\./);
+  // o glossário explica relações ArchiMate, que o mapa não tem: G não abre nada e a ajuda traz só os atalhos
+  await p.keyboard.press('g');
+  assert.equal(await p.locator('.help').isVisible(), false);
+  await p.keyboard.press('?');
+  assert.equal(await p.locator('.help').isVisible(), true);
+  assert.equal(await p.locator('#glossary').isVisible(), false);
+  assert.deepEqual(errors, []);
+});
+
+test('página com visão que falhou: o aviso fixo lista nome e motivo, e as outras visões abrem', async (t) => {
+  if (skip) return t.skip(skip);
+  const { renderViews } = await import(pathToFileURL(resolve(ROOT, 'scripts/lib/build.mjs')).href);
+  const raw = { archlens: '2.0', name: 'Falha', model: {
+    elements: ['a', 'b'].map((id) => ({ id, type: 'application-component', name: `Sistema ${id}`, c4: { kind: 'softwareSystem' } })),
+    relationships: [{ id: 'r', from: 'b', to: 'a', type: 'serving' }],
+  } };
+  const { html } = await renderViews(raw, [
+    { key: 'ok', title: 'Boa', notation: 'c4', level: 'landscape' },
+    { key: 'ruim', title: 'Ruim <img src=x>', notation: 'c4', level: 'context', scope: 'sumiu' },
+  ]);
+  const out = join(mkdtempSync(join(tmpdir(), 'archlens-e2e-falha-')), 'falha.html');
+  writeFileSync(out, html);
+  const p = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 1600, height: 900 } });
+  t.after(() => p.close());
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(String(e)));
+  p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await p.goto(pathToFileURL(out).href);
+  const notice = p.locator('.failed-views');
+  assert.equal(await notice.isVisible(), true);
+  assert.match(await notice.textContent(), /1 visão ficou fora desta página.*Ruim <img src=x>: .*sumiu/s);
+  assert.equal(await notice.locator('img').count(), 0);
+  assert.equal(await p.locator('.node[data-node="a"]').isVisible(), true);
+  await p.keyboard.press('g');
+  assert.equal(await p.locator('#glossary').isVisible(), true);
   assert.deepEqual(errors, []);
 });

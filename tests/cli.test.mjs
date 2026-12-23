@@ -1152,3 +1152,43 @@ test('render e deliver de um vault com texto levam o bloco da documentação; ba
   assert.ok([0, 3].includes(d.status), d.stderr);
   assert.match(docsOf(join(dir, 'deliver.html'))['loja.api'], /<strong>da API<\/strong>/);
 });
+
+/** Uma base com `views`, sem Chromium à vista: o build só grava a página. */
+const buildSetup = (raw, views) => {
+  const dir = mkdtempSync(join(tmpdir(), 'archlens-'));
+  saveFolder(join(dir, 'architecture'), asBase({ ...raw, views }), { notes: {} });
+  return dir;
+};
+const runNoBrowser = (args, cwd) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(cwd, 'sem-navegador') } });
+const pageOf = dir => join(dir, 'architecture', 'diagrams', 'architecture.html');
+const GOOD = { key: 'boa', notation: 'c4', level: 'context', scope: 'loja' };
+
+test('CLI build: página com falha é gravada, o aviso nomeia a visão e a saída é 1', () => {
+  const dir = buildSetup(shop(), [GOOD, { ...GOOD, key: 'velha', level: 'container', scope: 'cliente' }]);
+  const r = runNoBrowser(['build', 'architecture'], dir);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /aviso: visão "velha" ficou fora da página: E_VIEW_SCOPE/);
+  assert.match(readFileSync(pageOf(dir), 'utf8'), /class="failed-views"/);
+  assert.equal(runNoBrowser(['render', 'architecture', '--out', 'r.html'], dir).status, 1);
+  assert.ok(existsSync(join(dir, 'r.html')));
+  assert.equal(runNoBrowser(['deliver', 'architecture', '--out', 'd.html'], dir).status, 1);
+  assert.ok(existsSync(join(dir, 'd.html')));
+  const none = runNoBrowser(['render', 'architecture', '--view', 'velha', '--out', 'n.html'], dir);
+  assert.equal(none.status, 2);
+  assert.ok(!existsSync(join(dir, 'n.html')));
+});
+
+test('CLI build: visão resumida avisa e sai com 0 ou 3, como hoje', () => {
+  // 160 sistemas soltos em duas unidades: acima do limite da C4, e rápido de desenhar com --full
+  const elements = [{ id: 'u0', type: 'grouping', name: 'Vendas' }, { id: 'u1', type: 'grouping', name: 'Frete' },
+    ...Array.from({ length: 160 }, (_, i) => ({ id: `s${i}`, type: 'application-component', name: `S${i}`, group: `u${i % 2}`, c4: { kind: 'softwareSystem' } }))];
+  const dir = buildSetup({ name: 'Grande', model: { elements, relationships: [] } }, [{ key: 'tudo', notation: 'c4', level: 'landscape' }]);
+  const r = run(['build', 'architecture'], dir);
+  assert.ok([0, 3].includes(r.status), r.stderr);
+  assert.match(r.stderr, /aviso: "tudo": Mapa resumido: a visão completa tem 160 caixas e 0 ligações.*--full/);
+  assert.match(readFileSync(pageOf(dir), 'utf8'), /class="summary-note"/);
+  const full = runNoBrowser(['render', 'architecture', '--out', 'f.html', '--full'], dir);
+  assert.equal(full.status, 0, full.stderr);
+  assert.doesNotMatch(full.stderr, /Mapa resumido/);
+  assert.match(readFileSync(join(dir, 'f.html'), 'utf8'), /data-node="s159"/);
+});
