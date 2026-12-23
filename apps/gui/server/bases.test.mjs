@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
+import fs, { mkdtempSync, cpSync, writeFileSync, readFileSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -136,5 +137,215 @@ test('base gbrain git: a conferência roda numa worker thread e recarrega quando
     const after = reg.get('g');
     assert.notEqual(after.version, before.version);
     assert.equal(after.model.elements.get('vendas').name, 'Vendas Online');
+  } finally { reg.close(); }
+});
+
+/** Base pequena numa pasta temporária, gravada pelo conector `kind`. */
+function smallBase(kind) {
+  const dir = join(tmp(), 'arch');
+  initBase(dir, { name: 'Empresa', store: { kind } });
+  const store = openStore(resolveBase(dir));
+  const element = (id, name) => ({ op: 'upsertElement', element: { id, type: 'application-component', name, c4: { kind: 'softwareSystem' } } });
+  store.apply([element('vendas', 'Vendas'), element('estoque', 'Estoque')], { baseVersion: store.version() });
+  return dir;
+}
+
+/** `fn()`, contando as threads criadas e os arquivos da base (menos o manifesto) lidos na thread principal. */
+async function watching(dir, fn) {
+  const seen = { workers: 0, mainReads: [] };
+  const onWorker = () => { seen.workers++; };
+  const { readFileSync: original } = fs;
+  fs.readFileSync = (path, ...rest) => {
+    if (String(path).startsWith(dir) && !String(path).endsWith('archlens.json')) seen.mainReads.push(relative(dir, String(path)));
+    return original(path, ...rest);
+  };
+  syncBuiltinESMExports();
+  process.on('worker', onWorker);
+  try { await fn(seen); } finally {
+    process.off('worker', onWorker);
+    fs.readFileSync = original;
+    syncBuiltinESMExports();
+  }
+  return seen;
+}
+
+const registryOf = (dir, options = { pollMs: 100000 }) => createBaseRegistry({ port: 1, bases: [{ id: 'b', path: dir }] }, options);
+const nameOf = (reg, id) => reg.get('b').model.elements.get(id)?.name;
+const edit = (path, from, to) => {
+  const text = readFileSync(path, 'utf8');
+  assert.ok(text.includes(from), `${path} não tem "${from}"`);
+  writeFileSync(path, text.replaceAll(from, to));
+};
+const SALES = 'application-component/vendas.md';
+
+for (const kind of ['markdown', 'json']) {
+  test(`nada mudou no disco: a base não é relida (${kind})`, async () => {
+    const dir = smallBase(kind);
+    const reg = registryOf(dir);
+    try {
+      const before = reg.get('b');
+      await reg.refresh(); // a primeira conferência ainda não tem com o que comparar
+      const seen = await watching(dir, async () => { await reg.refresh(); await reg.refresh(); });
+      assert.deepEqual(seen, { workers: 0, mainReads: [] });
+      assert.equal(reg.get('b'), before);
+    } finally { reg.close(); }
+  });
+
+  test(`a releitura local roda fora da thread principal (${kind})`, async () => {
+    const dir = smallBase(kind);
+    const reg = registryOf(dir);
+    try {
+      await reg.refresh();
+      edit(join(dir, kind === 'json' ? 'model.json' : SALES), 'Vendas', 'Vendas Online');
+      const seen = await watching(dir, () => reg.refresh());
+      assert.deepEqual(seen, { workers: 1, mainReads: [] });
+      assert.equal(nameOf(reg, 'vendas'), 'Vendas Online');
+    } finally { reg.close(); }
+  });
+}
+
+test('arquivo editado, criado ou removido: a base é recarregada em até um ciclo', async () => {
+  const dir = smallBase('markdown');
+  const reg = registryOf(dir);
+  try {
+    await reg.refresh();
+    edit(join(dir, SALES), 'Vendas', 'Compra'); // o mesmo tamanho
+    await reg.refresh();
+    assert.equal(nameOf(reg, 'vendas'), 'Compra');
+    const page = readFileSync(join(dir, SALES), 'utf8');
+    writeFileSync(join(dir, 'application-component/frete.md'), page.replaceAll('vendas', 'frete').replaceAll('Compra', 'Frete'));
+    await reg.refresh();
+    assert.equal(nameOf(reg, 'frete'), 'Frete');
+    mkdirSync(join(dir, 'node')); // um tipo que a base ainda não tinha
+    writeFileSync(join(dir, 'node/servidor.md'), '---\nid: servidor\ntype: node\ntitle: Servidor\n---\n');
+    await reg.refresh();
+    assert.equal(nameOf(reg, 'servidor'), 'Servidor');
+    rmSync(join(dir, 'application-component/frete.md'));
+    await reg.refresh();
+    assert.equal(reg.get('b').model.elements.has('frete'), false);
+  } finally { reg.close(); }
+});
+
+test('modelo dividido em pastas aninhadas: a edição é vista', async () => {
+  const dir = smallBase('json');
+  mkdirSync(join(dir, 'partes/modelo'), { recursive: true });
+  fs.renameSync(join(dir, 'model.json'), join(dir, 'partes/modelo/geral.json'));
+  const manifest = JSON.parse(readFileSync(join(dir, 'archlens.json'), 'utf8'));
+  writeFileSync(join(dir, 'archlens.json'), JSON.stringify({ ...manifest, layout: { model: 'partes/modelo/' } }));
+  const reg = registryOf(dir);
+  try {
+    await reg.refresh();
+    edit(join(dir, 'partes/modelo/geral.json'), 'Vendas', 'Compra');
+    await reg.refresh();
+    assert.equal(nameOf(reg, 'vendas'), 'Compra');
+  } finally { reg.close(); }
+});
+
+test('atalho que volta para a própria base não impede a conferência', { skip: process.platform === 'win32' }, async () => {
+  const dir = smallBase('markdown');
+  symlinkSync(dir, join(dir, 'volta'));
+  symlinkSync(join(dir, 'nao-existe'), join(dir, 'quebrado'));
+  const reg = registryOf(dir);
+  try {
+    await reg.refresh();
+    assert.equal((await watching(dir, () => reg.refresh())).workers, 0);
+    edit(join(dir, SALES), 'Vendas', 'Compra');
+    await reg.refresh();
+    assert.equal(nameOf(reg, 'vendas'), 'Compra');
+  } finally { reg.close(); }
+});
+
+test('o ciclo periódico recarrega a base editada sem ninguém pedir', async () => {
+  const dir = smallBase('markdown');
+  const reg = registryOf(dir, { pollMs: 50 });
+  try {
+    edit(join(dir, SALES), 'Vendas', 'Compra');
+    const limit = Date.now() + 10000;
+    while (nameOf(reg, 'vendas') !== 'Compra' && Date.now() < limit) await new Promise(done => setTimeout(done, 20));
+    assert.equal(nameOf(reg, 'vendas'), 'Compra');
+  } finally { reg.close(); }
+});
+
+test('edição feita durante a leitura entra no ciclo seguinte', async () => {
+  const dir = smallBase('markdown');
+  const reg = registryOf(dir);
+  // a thread já leu quando a mensagem chega; a edição é feita antes de a leitura ser aceita
+  const onWorker = w => w.prependOnceListener('message', () => edit(join(dir, SALES), 'Compra', 'Varejo'));
+  try {
+    await reg.refresh();
+    edit(join(dir, SALES), 'Vendas', 'Compra');
+    process.once('worker', onWorker);
+    await reg.refresh();
+    assert.equal(nameOf(reg, 'vendas'), 'Compra');
+    await reg.refresh();
+    assert.equal(nameOf(reg, 'vendas'), 'Varejo');
+  } finally { process.off('worker', onWorker); reg.close(); }
+});
+
+test('reload depois de gravar continua lendo a versão nova', async () => {
+  const dir = smallBase('markdown');
+  const reg = registryOf(dir);
+  try {
+    await reg.refresh();
+    const { store, version } = reg.get('b');
+    store.apply([{ op: 'upsertElement', element: { id: 'vendas', type: 'application-component', name: 'Compra', c4: { kind: 'softwareSystem' } } }], { baseVersion: version });
+    await reg.reload('b');
+    assert.equal(nameOf(reg, 'vendas'), 'Compra');
+    const seen = await watching(dir, () => reg.reload('b'));
+    assert.deepEqual(seen, { workers: 1, mainReads: [] }, 'reload lê mesmo sem mudança');
+  } finally { reg.close(); }
+});
+
+test('a leitura local espera a gravação da GUI, e o modelo antigo segue servindo', async () => {
+  const dir = smallBase('markdown');
+  const reg = registryOf(dir);
+  try {
+    await reg.refresh();
+    let release;
+    const write = reg.inTurn('b', () => new Promise(done => { release = done; }));
+    edit(join(dir, SALES), 'Vendas', 'Compra');
+    let refreshed;
+    const seen = await watching(dir, async () => {
+      refreshed = reg.refresh();
+      await new Promise(done => setTimeout(done, 150));
+    });
+    assert.equal(seen.workers, 0);
+    assert.equal(nameOf(reg, 'vendas'), 'Vendas');
+    release();
+    await write;
+    await refreshed;
+    assert.equal(nameOf(reg, 'vendas'), 'Compra');
+  } finally { reg.close(); }
+});
+
+test('base que deixa de ser lida aparece com erro e volta sozinha', async () => {
+  const dir = smallBase('markdown');
+  const reg = registryOf(dir);
+  const manifest = readFileSync(join(dir, 'archlens.json'), 'utf8');
+  try {
+    await reg.refresh();
+    rmSync(join(dir, 'archlens.json'));
+    await reg.refresh();
+    assert.deepEqual(reg.list(), [{ id: 'b', name: 'b', ok: false, error: 'E_GUI_BASE: a base está vazia ou não existe' }]);
+    const seen = await watching(dir, () => reg.refresh());
+    assert.equal(seen.workers, 1, 'com erro, tenta de novo a cada ciclo');
+    writeFileSync(join(dir, 'archlens.json'), manifest);
+    await reg.refresh();
+    assert.equal(nameOf(reg, 'vendas'), 'Vendas');
+  } finally { reg.close(); }
+});
+
+test('base trocada de conector: o contexto passa a usar o conector novo', async () => {
+  const dir = smallBase('json');
+  const other = smallBase('markdown');
+  const reg = registryOf(dir);
+  try {
+    await reg.refresh();
+    assert.equal(reg.get('b').store.kind, 'json');
+    rmSync(dir, { recursive: true });
+    cpSync(other, dir, { recursive: true });
+    await reg.refresh();
+    assert.equal(reg.get('b').store.kind, 'markdown');
+    assert.equal(nameOf(reg, 'vendas'), 'Vendas');
   } finally { reg.close(); }
 });

@@ -1,4 +1,8 @@
 // Registry of the bases the GUI serves: loads each one, keeps its model, and reloads it when the store version changes.
+import { createHash } from 'node:crypto';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
 import { contentVersion } from '../../../scripts/lib/store/ops.mjs';
@@ -54,7 +58,41 @@ function readStore(store) {
   return { raw: snap?.raw ?? null, version: contentVersion(snap) };
 }
 
-/** A read in a worker thread (see bases-worker.mjs): `data` is { path, known } or { path, doc }. */
+// Folders people's tools keep inside a base and change all the time: no connector reads from them.
+const TOOL_FOLDERS = new Set(['.git', '.obsidian']);
+
+const SLICE_MS = 5;
+
+/**
+ * What the files of a local base look like, without reading them: path, times and size of everything under `path` (a folder,
+ * or the file of an old base). It covers more than the connector reads, so that no file is missed: too much only costs a
+ * read. null when it cannot tell. In slices, giving way to the requests: with thousands of files, an asynchronous `stat` for
+ * each keeps this thread busy over ten times longer than the synchronous ones (docs/desempenho/medicao-2.md).
+ */
+async function signatureOf(path) {
+  const hash = createHash('sha256');
+  const pending = [{ at: path, above: [] }]; // `above`: the real paths of the folders it is in, for a link that leads back to one
+  let since = performance.now();
+  try {
+    while (pending.length) {
+      if (performance.now() - since > SLICE_MS) {
+        await nextTurn();
+        since = performance.now();
+      }
+      const { at, above } = pending.pop();
+      const s = statSync(at, { throwIfNoEntry: false }); // undefined: it went away meanwhile, or is a link to nothing
+      hash.update(JSON.stringify(s?.isDirectory() ? [at] : [at, s?.mtimeMs, s?.ctimeMs, s?.size]));
+      if (!s?.isDirectory()) continue;
+      const real = realpathSync(at);
+      if (above.includes(real)) continue;
+      const inside = [...above, real];
+      for (const name of readdirSync(at)) if (!TOOL_FOLDERS.has(name)) pending.push({ at: join(at, name), above: inside });
+    }
+  } catch { return null; }
+  return hash.digest('hex');
+}
+
+/** A read in a worker thread (see bases-worker.mjs): `data` is { path, known }, { locator, known } or { path, doc }. */
 function readOffThread(data, workers) {
   return new Promise((done, fail) => {
     const w = new Worker(new URL('./bases-worker.mjs', import.meta.url), { workerData: data });
@@ -76,12 +114,14 @@ const inTurn = (slot, fn) => (slot.turn = (slot.turn ?? Promise.resolve()).then(
 const describe = e => hideMachinePaths(`${e.code ? `${e.code}: ` : ''}${e.message}`);
 
 /**
- * `pollMs`: how often a local base (json, markdown) is checked. `remotePollMs`: a remote one (gbrain git), read in a
- * worker thread so its `git fetch` does not stall the requests.
+ * `pollMs`: how often the files of a local base (json, markdown) are checked; it is read again only when they changed.
+ * `remotePollMs`: how often a remote one (gbrain git) is read. Both reads run in a worker thread, so that neither a large
+ * base nor a `git fetch` stalls the requests; until one ends, the model in memory goes on answering.
  */
 export function createBaseRegistry(config, { pollMs = 5000, remotePollMs = 30000 } = {}) {
-  const slots = new Map(); // id → { entry, store?, remote, ctx?, error?, busy?, turn? }
+  const slots = new Map(); // id → { entry, store?, remote, ctx?, error?, busy?, turn?, signature? }
   const workers = new Set();
+  let closed = false;
   for (const entry of config.bases) slots.set(entry.id, { entry, remote: false });
 
   const remoteDoc = slot => id => inTurn(slot, () => readOffThread({ path: slot.entry.path, doc: id }, workers)).then(m => m.text);
@@ -99,13 +139,34 @@ export function createBaseRegistry(config, { pollMs = 5000, remotePollMs = 30000
   // The first load is synchronous (a remote one included), so list()/get() work right after creation.
   for (const slot of slots.values()) load(slot);
 
-  const check = async slot => {
-    if (!slot.store) return load(slot);
-    const known = slot.ctx?.version;
-    const { raw, version } = slot.remote ? await inTurn(slot, () => readOffThread({ path: slot.entry.path, known }, workers)) : readStore(slot.store);
+  /** Takes a read into the slot: the same version keeps the context. */
+  const accept = (slot, known, { raw, version }) => {
     if (slot.ctx && version === known) return;
     slot.ctx = contextOf(slot.entry, slot.store, raw, version, remoteDoc(slot));
     slot.error = undefined;
+  };
+
+  const checkRemote = async slot => {
+    const known = slot.ctx?.version;
+    accept(slot, known, await readOffThread({ path: slot.entry.path, known }, workers));
+  };
+
+  const checkLocal = async slot => {
+    const { locator } = slot.store;
+    // Taken before the read: what changes during it is seen in the next cycle.
+    const signature = await signatureOf(locator.path);
+    if (closed || (slot.ctx && signature !== null && signature === slot.signature)) return;
+    // The manifest may name another connector now: the same content then still needs a new context.
+    slot.store = openStore(locator);
+    slot.remote = isRemote(slot.store);
+    const known = slot.ctx?.store.kind === slot.store.kind ? slot.ctx.version : undefined;
+    accept(slot, known, await readOffThread({ locator, known }, workers));
+    slot.signature = signature;
+  };
+
+  const check = async slot => {
+    if (!slot.store) return load(slot);
+    return inTurn(slot, () => (slot.remote ? checkRemote(slot) : checkLocal(slot)));
   };
   const refreshSlot = slot => (slot.busy ??= check(slot)
     .catch(e => { slot.ctx = undefined; slot.error = describe(e); })
@@ -131,6 +192,7 @@ export function createBaseRegistry(config, { pollMs = 5000, remotePollMs = 30000
       const slot = slots.get(id);
       if (!slot) throw guiError(`base desconhecida: ${id}`);
       await slot.busy;
+      slot.signature = undefined; // reads even if nothing seems to have changed
       await refreshSlot(slot);
     },
     list: () => [...slots.values()].map(({ entry, ctx, error }) => (ctx
@@ -143,6 +205,7 @@ export function createBaseRegistry(config, { pollMs = 5000, remotePollMs = 30000
       return slot.ctx;
     },
     close() {
+      closed = true;
       for (const t of timers) clearInterval(t);
       for (const w of workers) void w.terminate();
     },
