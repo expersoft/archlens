@@ -2,12 +2,15 @@
 import { resolveView } from '../../../../scripts/lib/query.mjs';
 import { whereEmptyNote } from '../../../../scripts/lib/query-where.mjs';
 import { layoutView } from '../../../../scripts/lib/layout.mjs';
-import { viewAlerts } from '../../../../scripts/lib/view-build.mjs';
+import { sizeAlerts, viewAlertInfo } from '../../../../scripts/lib/view-build.mjs';
+import { fitsView } from '../../../../scripts/lib/view-size.mjs';
+import { tooLargeNote } from '../../../../scripts/lib/view-summary.mjs';
 import { query } from '../../../../scripts/lib/api.mjs';
 import { explainEdge } from '../../../../scripts/lib/explain.mjs';
 import { suggestViews } from '../../../../scripts/lib/suggest.mjs';
 import { LAYER_LABELS } from '../../../../scripts/lib/registry.mjs';
 import { findElements, labelsOf } from '../catalog.mjs';
+import { logCause, stopReason } from '../views.mjs';
 import { combine, raceAbort } from './abort.mjs';
 import { scrubCredentials } from '../plan/repo.mjs';
 
@@ -93,7 +96,24 @@ function countBy(nodes, label) {
   return [...m].map(([k, v]) => `${k} ${v}`).join(', ');
 }
 
-export async function tryViewTool(ctx, { spec }) {
+/** Draws on this thread: what the evaluation and the tests use in place of the pool's `draw`. */
+const drawHere = async ({ view }) => ({ alertInfo: viewAlertInfo(view, await layoutView(view)) });
+
+/** The alerts of a view as it would be shown. One that would be shown as the summary map says so. */
+async function alertsOf(view, draw, signal) {
+  const mapInstead = why => [`${why}; o usuário veria só o mapa resumido`, ...sizeAlerts(view.key, view.nodes.length).map(a => a.text)];
+  if (!fitsView(view)) return mapInstead(tooLargeNote({ nodes: view.nodes.length, edges: view.edges.length }));
+  try {
+    return (await raceAbort(draw({ view }), signal)).alertInfo.map(a => a.text);
+  } catch (e) {
+    logCause(e);
+    if (!stopReason(e)) throw e;
+    return mapInstead(e.message);
+  }
+}
+
+/** `draw`: the pool's, which calculates off this thread. */
+export async function tryViewTool(ctx, { spec }, { draw = drawHere, signal } = {}) {
   if (!isObject(spec)) return fail('informe "spec" como objeto');
   const full = withKey(spec);
   let view;
@@ -110,7 +130,7 @@ export async function tryViewTool(ctx, { spec }) {
   lines.push(`nomes: ${namesOf(results)}`);
   if (frames.length) lines.push(`molduras: ${namesOf(frames)}`);
   try {
-    const alerts = viewAlerts(view, await layoutView(view));
+    const alerts = await alertsOf(view, draw, signal);
     if (alerts.length) lines.push('alertas:', ...alerts.map(a => `- ${a}`));
   } catch (e) { return fail(e.message); }
   return { ok: true, content: lines.join('\n'), best: { spec: full, nodes: view.nodes.length } };

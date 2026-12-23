@@ -93,10 +93,10 @@ function applyAnswer(ctx, draft, { key, resolution }) {
 
 /**
  * `req.attach` ({ url, ref? }): the repository the user attached, already checked; `req.applied` ({ summary, added,
- * changed, removed }): the round just applied, for the notes draft; `git` ({ env, plan }) for its clone.
+ * changed, removed }): the round just applied, for the notes draft; `git` ({ env, plan }) for its clone; `draw`: see tryViewTool.
  * @returns {Promise<{ draft: object, reply: object, previews: object[], metrics: object }>}
  */
-export async function runPlan(ctx, req, { provider, maxRounds = 12, timeoutMs = 90000, maxTokens = 200000, signal, emit = () => {}, git } = {}) {
+export async function runPlan(ctx, req, { provider, maxRounds = 12, timeoutMs = 90000, maxTokens = 200000, signal, emit = () => {}, git, draw } = {}) {
   const t0 = Date.now();
   const metrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: { input: 0, output: 0, cacheRead: 0 } };
   const base = req.draft.usage?.tokens ?? 0;
@@ -154,7 +154,7 @@ export async function runPlan(ctx, req, { provider, maxRounds = 12, timeoutMs = 
         metrics.calls++;
         emit({ type: 'stage', stage: stageOf(c.name) });
         const s = Date.now();
-        const r = await runPlanTool(ctx, session, c.name, c.input, { signal: ctl.signal });
+        const r = await runPlanTool(ctx, session, c.name, c.input, { signal: ctl.signal, draw });
         const ms = Date.now() - s;
         metrics.tools += ms;
         emit({ type: 'tool', name: c.name, ok: r.ok, ms });

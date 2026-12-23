@@ -14,6 +14,8 @@ import { runTool } from './ask/tools.mjs';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
 import { initBase } from '../../../scripts/lib/store/config.mjs';
 import { diffRaw } from '../../../scripts/lib/store/ops.mjs';
+import { createViewPool } from './view-pool.mjs';
+import { chainBase, PANORAMA, poolWith, viewError } from './test-bases.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const ex = n => join(root, 'examples', n, 'architecture');
@@ -485,4 +487,111 @@ test('logo é lido uma vez: trocar o arquivo depois não muda a resposta', async
     writeFileSync(join(d, 'l.svg'), '<svg id="dois"/>');
     assert.match(await (await fetch(`${srv.url}/api/brand/logo`)).text(), /id="um"/);
   } finally { await srv.close(); }
+});
+
+// --- Views through the pool. ---
+const chained = opts => ({ port: 0, bases: [{ id: 'c', path: chainBase(opts) }] });
+const viewOf = async (url, body, base = 'c') => { const r = await post(`${url}/api/bases/${base}/view`, body); return { status: r.status, body: await r.json() }; };
+
+test('view: a que não cabe volta como mapa, ou como lista sem unidades; force desenha tudo', async () => {
+  const cfg = chained();
+  cfg.bases.push({ id: 'sem', path: chainBase({ units: false }) });
+  await withServer(async url => {
+    const { status, body: map } = await viewOf(url, { spec: PANORAMA });
+    assert.equal(status, 200);
+    assert.equal(map.summary.note, 'Mapa resumido: a visão completa tem 151 caixas e 150 ligações');
+    assert.deepEqual([map.summary.kind, map.pending, map.title, map.nest, map.cached], ['map', undefined, 'Panorama', null, false]);
+    assert.deepEqual(map.spec, PANORAMA);
+    assert.match(map.html, /data-node="u0"/);
+    assert.equal((await viewOf(url, { spec: PANORAMA, mode: 'full' })).body.cached, true);
+
+    const { body: list } = await viewOf(url, { spec: PANORAMA }, 'sem');
+    assert.deepEqual([list.summary.kind, list.html, list.data, list.title, list.summary.systems.length], ['list', null, null, 'Panorama', 151]);
+
+    const { body: all } = await viewOf(url, { spec: PANORAMA, mode: 'force' });
+    assert.deepEqual([all.nodes.length, all.summary, all.title], [151, undefined, 'Panorama']);
+    assert.equal((await viewOf(url, { spec: PANORAMA })).body.nodes.length, 151, 'auto passa a devolver a completa');
+  }, { config: cfg });
+});
+
+test('view: modo desconhecido → 400', () => withServer(async url => {
+  const r = await viewOf(url, { spec: LAND, mode: 'tudo' }, 'loja-online');
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /auto, full, force/);
+}));
+
+test('view: a demora responde o mapa com pending, e full devolve o mapa com o motivo da falha', async () => {
+  let fail;
+  const pool = poolWith(real => ({ view: r => { const job = real.view(r); return { ...job, full: new Promise((_, no) => { fail = no; }) }; } }));
+  await withServer(async url => {
+    const { body: early } = await viewOf(url, { spec: PANORAMA });
+    assert.deepEqual([early.pending, early.summary.kind], [true, 'map']);
+    fail(viewError('E_VIEW_TIMEOUT'));
+    const { status, body: late } = await viewOf(url, { spec: PANORAMA, mode: 'full' });
+    assert.equal(status, 200);
+    assert.deepEqual([late.pending, late.summary.reason, late.html === early.html], [undefined, 'tempo', true]);
+  }, { config: chained({ n: 70 }), pool, viewWaitMs: 0 });
+});
+
+/** Um pool cujos workers avisam que começaram e nunca terminam. */
+function endlessPool() {
+  const wire = new BroadcastChannel('endless-test');
+  const started = new Promise(done => { wire.onmessage = () => { wire.close(); done(); }; });
+  const code = `import { parentPort } from 'node:worker_threads';
+    const wire = new BroadcastChannel('endless-test');
+    parentPort.on('message', () => { wire.postMessage(1); setImmediate(() => { for (;;); }); });`;
+  return { started, pool: createViewPool({ workerUrl: new URL(`data:text/javascript,${encodeURIComponent(code)}`) }) };
+}
+
+test('durante um force que não termina, GET /find responde em menos de 500 ms, e close termina logo', async () => {
+  const { pool, started } = endlessPool();
+  const srv = await startServer({ config: config(), pool });
+  let closed = false;
+  try {
+    const forced = post(`${srv.url}/api/bases/loja-online/view`, { spec: LAND, mode: 'force' }).catch(e => e);
+    await started;
+    const t0 = performance.now();
+    const hits = await (await fetch(`${srv.url}/api/bases/loja-online/find?q=pedidos`)).json();
+    const ms = performance.now() - t0;
+    assert.ok(hits.length);
+    assert.ok(ms < 500, `${ms} ms`);
+    const t1 = performance.now();
+    await srv.close();
+    closed = true;
+    assert.ok(performance.now() - t1 < 5000);
+    assert.ok(await forced instanceof Error, 'o pedido em andamento cai com o servidor');
+  } finally { if (!closed) await srv.close(); }
+});
+
+test('view: fechar a conexão libera o pedido, uma vez', async () => {
+  let asked, released;
+  const askedOnce = new Promise(done => { asked = done; }), releasedOnce = new Promise(done => { released = done; });
+  let times = 0;
+  const never = new Promise(() => {});
+  const pool = poolWith(() => ({ view: () => { asked(); return { map: never, full: never, release: () => { times++; released(); } }; } }));
+  await withServer(async url => {
+    const ctl = new AbortController();
+    const r = fetch(`${url}/api/bases/loja-online/view`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec: LAND, mode: 'full' }), signal: ctl.signal });
+    await askedOnce;
+    assert.equal(times, 0, 'ler o corpo do pedido não o libera');
+    ctl.abort();
+    await assert.rejects(r, { name: 'AbortError' });
+    await releasedOnce;
+    assert.equal(times, 1);
+  }, { pool });
+});
+
+test('view: a resposta de erro do pool não traz caminho da máquina; o original vai para o log', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const cause = new Error('quebrou em /srv/segredo/worker.mjs');
+  const e = Object.assign(new Error('falhou em /srv/segredo/worker.mjs', { cause }), { code: 'E_VIEW_CRASH' });
+  const failed = Promise.reject(e);
+  failed.catch(() => {});
+  const pool = poolWith(() => ({ view: () => ({ map: failed, full: failed, release() {} }) }));
+  await withServer(async url => {
+    const { status, body } = await viewOf(url, { spec: LAND }, 'loja-online');
+    assert.equal(status, 500);
+    assert.deepEqual(body, { error: 'falhou em worker.mjs', code: 'E_VIEW_CRASH' });
+    assert.ok(logged.mock.calls.some(c => c.arguments.includes(cause)));
+  }, { pool });
 });

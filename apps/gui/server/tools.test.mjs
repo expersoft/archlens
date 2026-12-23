@@ -8,6 +8,7 @@ import { createBaseRegistry } from './bases.mjs';
 import { resolveView } from '../../../scripts/lib/query.mjs';
 import { ALL_TOOLS, QUERY_TOOLS, FINAL_TOOLS, DOC_LLM_MAX, runTool, finalize } from './ask/tools.mjs';
 import { runPlanTool } from './plan/tools.mjs';
+import { chainBase, PANORAMA, PERTO, viewError } from './test-bases.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const open = () => {
@@ -246,5 +247,40 @@ test('cancelar a busca solta o cartão que espera a documentação', async () =>
       setImmediate(() => stop.abort());
       assert.ok((await pending).content.includes('[documentação indisponível: leitura cancelada]'));
     }
+  } finally { registry.close(); }
+});
+
+const chained = () => {
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'c', path: chainBase() }] }, { pollMs: 1e6 });
+  return { registry, ctx: registry.get('c') };
+};
+
+test('try_view não calcula layout do que não cabe; devolve o alerta de tamanho', async () => {
+  const { registry, ctx } = chained();
+  try {
+    const draw = async () => assert.fail('calculou o layout');
+    for (const run of [() => runTool(ctx, 'try_view', { spec: PANORAMA }, { draw }),
+      () => runPlanTool(ctx, { previews: [] }, 'try_view', { spec: PANORAMA }, { draw }),
+      () => runPlanTool(ctx, { previews: [] }, 'add_preview', { spec: PANORAMA }, { draw })]) {
+      const r = await run();
+      assert.ok(r.ok, r.content);
+      assert.match(r.content, /nós: 151/);
+      assert.match(r.content, /- Visão grande demais para desenhar: 151 caixas e 150 ligações; o usuário veria só o mapa resumido/);
+      assert.match(r.content, /tem 151 nós; considere focus\/depth/);
+    }
+  } finally { registry.close(); }
+});
+
+test('try_view: o que cabe é desenhado por draw; tempo esgotado vira alerta, outra falha é erro', async () => {
+  const { registry, ctx } = chained();
+  try {
+    const seen = [];
+    const ok = await runTool(ctx, 'try_view', { spec: PERTO }, { draw: async ({ view }) => { seen.push(view.key); return { alertInfo: [{ kind: 'layout', text: 'um aviso' }] }; } });
+    assert.deepEqual(seen, ['perto']);
+    assert.match(ok.content, /alertas:\n- um aviso/);
+    const late = await runTool(ctx, 'try_view', { spec: PERTO }, { draw: async () => { throw viewError('E_VIEW_TIMEOUT'); } });
+    assert.ok(late.ok);
+    assert.match(late.content, /só o mapa resumido/);
+    assert.equal((await runTool(ctx, 'try_view', { spec: PERTO }, { draw: async () => { throw viewError('E_VIEW_CRASH'); } })).ok, false);
   } finally { registry.close(); }
 });

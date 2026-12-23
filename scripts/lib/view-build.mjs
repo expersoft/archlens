@@ -7,7 +7,8 @@ import { summarizeView } from './view-summary.mjs';
 
 const since = t0 => Math.round(performance.now() - t0);
 
-const sizeAlerts = (key, nodes) => (nodes > 40 ? [{ kind: 'size', text: `visão "${key}" tem ${nodes} nós; considere focus/depth, collapse ou layers`, nodes }] : []);
+/** The size alert of a view with that many nodes, or none. */
+export const sizeAlerts = (key, nodes) => (nodes > 40 ? [{ kind: 'size', text: `visão "${key}" tem ${nodes} nós; considere focus/depth, collapse ou layers`, nodes }] : []);
 
 /** Structured warnings for a laid-out view; `text` is what the CLI prints. */
 export function viewAlertInfo(view, laid) {

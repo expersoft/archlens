@@ -9,6 +9,7 @@ import { createBaseRegistry } from './bases.mjs';
 import { rebuild } from './plan/routes.mjs';
 import { scripted } from './ask/scripted.mjs';
 import { newDraft, hashOps } from './plan/draft.mjs';
+import { poolWith } from './test-bases.mjs';
 import { openStore, resolveBase, storeError } from '../../../scripts/lib/store/index.mjs';
 import { plan as planDelta } from '../../../scripts/lib/api.mjs';
 import { applyAndDocument } from '../../../scripts/lib/apply-flow.mjs';
@@ -30,11 +31,11 @@ function lojaCopy() {
   return { top, dir };
 }
 
-async function withPlan(fn, { provider = scripted([]), plan = true, registry, copy = lojaCopy(), applyWorker } = {}) {
+async function withPlan(fn, { provider = scripted([]), plan = true, registry, copy = lojaCopy(), applyWorker, pool } = {}) {
   const { top, dir } = copy;
   const cfg = { port: 0, bases: [{ id: 'loja', path: dir }], llm: { provider: 'anthropic' },
     ...(plan ? { plan: { maxRounds: 8, timeoutMs: 20000, maxTokens: 100000 } } : {}) };
-  const srv = await startServer({ config: cfg, provider, registry: registry?.(dir), applyWorker });
+  const srv = await startServer({ config: cfg, provider, registry: registry?.(dir), applyWorker, pool });
   try { await fn(srv.url, dir, top); } finally { await srv.close(); }
 }
 const post = (url, path, body) => fetch(`${url}/api/bases/loja/${path}`, { method: 'POST', headers: json, body: JSON.stringify(body) });
@@ -657,3 +658,23 @@ test('/plan/edit na documentação que o chat escreveu não abre aviso e deixa a
   assert.deepEqual(out.screenConflicts, []);
   assert.match(out.opsHash, /^[0-9a-f]{64}$/);
 }, 'Texto original.'));
+
+test('aplicar: os diagramas são calculados pelo pool e o servidor responde durante o cálculo', () => withoutChromium(async () => {
+  for (const stream of [false, true]) {
+    const laid = [];
+    let started, go;
+    const first = new Promise(done => { started = done; }), gate = new Promise(done => { go = done; });
+    const pool = poolWith(real => ({ layout: async view => { laid.push(view.key); started(); await gate; return real.layout(view); } }));
+    await withPlan(async (url, dir) => {
+      const { draft, opsHash } = await opened(url, NEW);
+      const applying = post(url, 'plan/apply', { draft, confirm: opsHash, ...(stream ? { stream } : {}) }).then(r => r.text());
+      await first;
+      assert.ok((await (await fetch(`${url}/api/bases/loja/find?q=pedidos`)).json()).length, 'responde com um layout em andamento');
+      go();
+      const out = JSON.parse((await applying).trim().split('\n').at(-1));
+      assert.deepEqual([out.build.error, out.build.failed, out.build.summarized], [undefined, [], []]);
+      assert.deepEqual(laid, openStore(resolveBase(dir)).read().raw.views.map(v => v.key));
+      assert.match(readFileSync(join(dir, 'diagrams', 'architecture.html'), 'utf8'), /Sistema Novo Zeta/);
+    }, { pool });
+  }
+}));

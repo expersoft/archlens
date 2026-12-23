@@ -153,10 +153,11 @@ const NOTATIONS = new Set(['archimate', 'c4']);
 
 /**
  * Route table entries, to be mounted only when planning is on.
- * `h` brings the server's helpers (readJson, httpError, streaming headers) so this file does not import app.mjs.
+ * `h` brings the server's helpers (readJson, httpError, streaming headers) so this file does not import app.mjs. `pool` calculates
+ * the views (view-pool.mjs).
  */
-export function planRoutes({ registry, provider, config, telemetry, h, applyWorker = APPLY_WORKER }) {
-  const { readJson, httpError, clientError, STREAMED, NDJSON_HEADERS } = h;
+export function planRoutes({ registry, provider, config, telemetry, h, applyWorker = APPLY_WORKER, pool }) {
+  const { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS } = h;
   const read = (req, limit = BODY_MAX) => bodyOf(readJson, req, httpError, limit);
   // Replanning reads the connector on this thread: in the turn of the base, it does not cross a read in a worker.
   const replan = (b, ctx, draft) => registry.inTurn(b, () => draftFrom(ctx, draft));
@@ -184,8 +185,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
     const had = replanned.draft.repo;
     if (attach && had && normalizeRepoUrl(had.url) !== normalizeRepoUrl(attach.url)) throw httpError(409, ONE_REPO, 'E_GUI_REPO');
 
-    const ctl = new AbortController();
-    res.on('close', () => { if (!res.writableEnded) ctl.abort(); });
+    const ctl = abortOnClose(res);
     res.writeHead(200, NDJSON_HEADERS);
     const write = ev => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
     const t0 = Date.now();
@@ -193,7 +193,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
     let outcome = 'error';
     try {
       const out = await runPlan(ctx, { draft: replanned.draft, message, answer, history, attach, applied }, {
-        provider, signal: ctl.signal, emit: write, git: { env: config.env ?? {}, plan: config.plan }, maxRounds: config.plan.maxRounds, timeoutMs: config.plan.timeoutMs, maxTokens: config.plan.maxTokens,
+        provider, draw: pool.draw, signal: ctl.signal, emit: write, git: { env: config.env ?? {}, plan: config.plan }, maxRounds: config.plan.maxRounds, timeoutMs: config.plan.timeoutMs, maxTokens: config.plan.maxTokens,
       });
       metrics = out.metrics;
       let { reply } = out;
@@ -260,7 +260,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       if (!out.entry) return NOTHING;
       await registry.reload(b);
       // the base is written: a document that failed is reported, not thrown (the core's error names the machine's paths)
-      return appliedResult(ctx.store, out, await registry.inTurn(b, () => rebuild(ctx.store)));
+      return appliedResult(ctx.store, out, await registry.inTurn(b, () => rebuild(ctx.store, undefined, { draw: pool.layout })));
     }
 
     const send = ev => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
@@ -282,7 +282,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       else {
         await registry.reload(b);
         send({ type: 'step', step: 'views', state: 'start' });
-        const build = await registry.inTurn(b, () => rebuild(ctx.store, undefined, { onCheck: ({ done, total, key }) => send({ type: 'check', done, total, key }) }));
+        const build = await registry.inTurn(b, () => rebuild(ctx.store, undefined, { draw: pool.layout, onCheck: ({ done, total, key }) => send({ type: 'check', done, total, key }) }));
         // a build that failed is told by the result (build.error), as a document that failed is
         if (!build.error) send({ type: 'step', step: 'views', state: 'done', ...(build.available ? {} : { detail: NO_VISUAL_CHECK }) });
         send({ type: 'result', ...appliedResult(ctx.store, out, build) });
@@ -370,14 +370,15 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       const out = await replan(b, registry.get(b), draft);
       return { ...out, opsHash: draftOpsHash(out.draft), screenConflicts: conflictsOf(out.draft) };
     }],
-    ['POST', /^\/api\/bases\/([^/]+)\/plan\/preview$/, async (req, [b]) => {
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/preview$/, async (req, [b], _url, res) => {
+      const { signal } = abortOnClose(res);
       const { draft, specs, notation } = await read(req);
       if (specs !== undefined && !(Array.isArray(specs) && specs.every(isObject))) throw httpError(400, 'specs deve ser uma lista de visões');
       if (specs && specs.length > SPECS_MAX) throw httpError(400, `no máximo ${SPECS_MAX} visões por pedido`);
       if (notation !== undefined && !NOTATIONS.has(notation)) throw httpError(400, 'notation deve ser archimate ou c4');
       const ctx = registry.get(b);
       const { draft: replanned } = await replan(b, ctx, draft);
-      return { ...(await buildPreview(ctx, replanned, specs, { notation })), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
+      return { ...(await buildPreview(ctx, replanned, specs, { notation, draw: pool.draw, signal })), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
     }],
     // Navigation over the preview: the context menu and the notation flip see what the draft adds.
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/actions$/, async (req, [b]) => {

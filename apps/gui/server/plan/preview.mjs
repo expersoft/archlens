@@ -6,14 +6,14 @@ import { previewSummary, annotateView } from '../../../../scripts/lib/preview.mj
 import { normalizeModel } from '../../../../scripts/lib/model.mjs';
 import { resolveView } from '../../../../scripts/lib/query.mjs';
 import { emptyViewMessage } from '../../../../scripts/lib/query-where.mjs';
-import { layoutView } from '../../../../scripts/lib/layout.mjs';
-import { viewAlertInfo } from '../../../../scripts/lib/view-build.mjs';
-import { renderHtml, viewData } from '../../../../scripts/lib/render.mjs';
 import { lineDiff } from '../../../../scripts/lib/node-doc.mjs';
 import { ELEMENT_TYPES } from '../../../../scripts/lib/registry.mjs';
 import { subgraphOf } from '../../../../scripts/lib/store/contract.mjs';
 import { navHelpers } from '../bases.mjs';
 import { labelsOf } from '../catalog.mjs';
+import { hideMachinePaths } from '../redact.mjs';
+import { drawResolved } from '../views.mjs';
+import { abortError, raceAbort } from '../ask/abort.mjs';
 import { originOf } from './edits.mjs';
 import { actionsFor, currentOf, flipSpec, titleFor } from '../navigation.mjs';
 
@@ -195,31 +195,44 @@ function deltaList(model, p, edits) {
   return { changes, questions };
 }
 
-async function drawView(model, p, spec, kind) {
+// Resolved here, with what the draft changes marked; only the drawing goes to the pool, which never sees the draft's model.
+async function drawView(model, p, spec, kind, draw) {
   const view = resolveView(model, spec, { keep: p.keep });
   if (!view.nodes.length) throw planError(emptyViewMessage(model, { key: 'view', ...spec }, view), 'E_VIEW_EMPTY');
   const annotated = annotateView(view, p);
-  const laid = await layoutView(annotated);
-  const html = renderHtml({ title: model.name, subtitle: 'archlens · prévia', views: [laid], embed: true });
-  return { key: laid.key, title: laid.title, html, viewData: viewData(laid), alertInfo: viewAlertInfo(annotated, laid), kind, spec };
+  const { html, data, alertInfo, summary } = await drawResolved(draw, model, annotated, spec, { title: model.name, subtitle: 'archlens · prévia' });
+  return { key: view.key, title: view.title, html, viewData: data, alertInfo, kind, spec, ...(summary ? { summary } : {}) };
 }
 
 /**
- * The views of the preview. Without `specs`: the defaults (the change view that cannot be drawn comes back with an `error`, a saved one goes to `skipped`). With `specs`:
- * exactly those, drawn with the draft's change on them; an invalid one is an error.
+ * The views of the preview, drawn by `draw` (the pool's). Without `specs`: the defaults (the change view that cannot be drawn
+ * comes back with an `error`, a saved one goes to `skipped`). With `specs`: exactly those, drawn with the draft's change on
+ * them; an invalid one is an error, and one whose drawing broke comes back with an `error`. A view that is too large, or was
+ * stopped by time or memory, comes back as its map, with `summary`. `signal`: the client gave up.
  */
-export async function buildPreview(ctx, draft, specs, { notation } = {}) {
+export async function buildPreview(ctx, draft, specs, { notation, draw, signal }) {
   const { p, warning, model } = open(ctx, draft);
   const views = [], skipped = [];
-  if (specs) for (const s of specs) views.push(await drawView(model, p, s, 'asked'));
-  else {
+  const drawOne = (spec, kind) => {
+    if (signal?.aborted) throw abortError();
+    return drawView(model, p, spec, kind, job => raceAbort(draw(job), signal));
+  };
+  /** Runs one view; `onFail` gets the message of its failure, which leaves the others alone. */
+  const attempt = async (spec, kind, onFail, survives = () => true) => {
+    try { views.push(await drawOne(spec, kind)); } catch (e) {
+      if (signal?.aborted || !survives(e)) throw e;
+      onFail(hideMachinePaths(e.message));
+    }
+  };
+  if (specs) {
+    for (const s of specs) {
+      const { key = 'view', title = key } = s;
+      await attempt(s, 'asked', error => views.push({ kind: 'asked', key, title, error, spec: s }), e => e.code === 'E_VIEW_CRASH');
+    }
+  } else {
     const [change, ...saved] = specsOf(model, p, notation);
-    try { views.push(await drawView(model, p, change, 'change')); } catch (e) {
-      views.push({ kind: 'change', key: 'delta', title: 'O que muda', error: e.message, spec: change });
-    }
-    for (const s of saved) {
-      try { views.push(await drawView(model, p, s, 'saved')); } catch (e) { skipped.push({ key: s.key, error: e.message }); }
-    }
+    await attempt(change, 'change', error => views.push({ kind: 'change', key: 'delta', title: 'O que muda', error, spec: change }));
+    for (const s of saved) await attempt(s, 'saved', error => skipped.push({ key: s.key, error }));
   }
   const report = draft.plan ? show(ctx.store, draft.plan) : null;
   return { views, skipped, summary: previewSummary(p), ...deltaList(model, p, draft.edits ?? {}), report, ...(warning ? { warning } : {}) };

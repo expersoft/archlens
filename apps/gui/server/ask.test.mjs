@@ -4,6 +4,7 @@ import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './app.mjs';
 import { scripted } from './ask/scripted.mjs';
+import { chainBase, PANORAMA, poolWith } from './test-bases.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const config = () => ({ port: 0, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] });
@@ -196,4 +197,28 @@ test('app: provedor sem ferramentas → info.plan desligado com motivo', () => w
 test('app: llm do arquivo sem chave com --plan na linha de comando → startServer rejeita', async () => {
   await assert.rejects(startServer({ config: { ...config(), llm: { provider: 'anthropic' }, llmSource: 'file', env: {}, plan: PLAN, planSource: 'cli' } }),
     e => e.code === 'E_GUI_CONFIG' && /ANTHROPIC_API_KEY/.test(e.message));
+});
+
+test('ask: visão que não cabe responde com o mapa', () => withServer({
+  config: { port: 0, bases: [{ id: 'loja', path: chainBase() }] }, provider: scripted([turn([['show_view', { spec: PANORAMA, confirmLarge: true }]])]),
+}, async url => {
+  const { view } = (await lines(await ask(url, Q))).find(e => e.type === 'result');
+  assert.equal(view.summary.kind, 'map');
+  assert.equal(view.pending, undefined);
+  assert.match(view.html, /data-node="u0"/);
+}));
+
+test('ask: interromper a conversa libera o desenho', async () => {
+  let asked, released;
+  const askedOnce = new Promise(done => { asked = done; }), releasedOnce = new Promise(done => { released = done; });
+  const never = new Promise(() => {});
+  const pool = poolWith(() => ({ view: () => { asked(); return { map: never, full: never, release: released }; } }));
+  await withServer({ provider: scripted([turn([['show_view', { spec: SUPORTE }]])]), pool }, async url => {
+    const ctl = new AbortController();
+    const res = await ask(url, Q, { signal: ctl.signal });
+    await askedOnce;
+    ctl.abort();
+    await assert.rejects(res.text());
+    await releasedOnce;
+  });
 });

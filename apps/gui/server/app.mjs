@@ -6,7 +6,8 @@ import { join, resolve, sep, extname } from 'node:path';
 import { query } from '../../../scripts/lib/api.mjs';
 import { createBaseRegistry } from './bases.mjs';
 import { catalog, findElements, labelsOf } from './catalog.mjs';
-import { renderSpec, createViewCache } from './views.mjs';
+import { createViews, MODES } from './views.mjs';
+import { createViewPool } from './view-pool.mjs';
 import { actionsFor, currentOf, flipSpec } from './navigation.mjs';
 import { viewAnswer, formatViewAnswer } from '../../../scripts/lib/query-md.mjs';
 import { plainWikilinks } from '../../../scripts/lib/node-doc.mjs';
@@ -62,6 +63,9 @@ export function clientError(e) {
   return { error: 'erro interno do servidor' };
 }
 
+// What stopped a drawing is not the request's fault.
+const DRAW_STATUS = { E_VIEW_TIMEOUT: 500, E_VIEW_MEMORY: 500, E_VIEW_CRASH: 500, E_VIEW_CANCELLED: 503 };
+
 const httpError = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 
 // CSRF guard for every POST: a cross-site page can send text/plain without a preflight and spend the user's LLM quota.
@@ -81,6 +85,13 @@ function send(res, status, body, headers = {}) {
   const buf = Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': buf.length, ...SAFE_HEADERS, ...headers });
   res.end(buf);
+}
+
+/** Aborts when the client leaves before the answer. On res, not req: req 'close' also fires once the request body is read. */
+function abortOnClose(res) {
+  const ctl = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) ctl.abort(); });
+  return ctl;
 }
 
 function readJson(req, limit = BODY_LIMIT) {
@@ -126,7 +137,8 @@ async function chromiumUsable() {
   } catch { return false; }
 }
 
-export async function startServer({ config, staticDir, registry, provider, applyWorker } = {}) {
+/** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.mjs. */
+export async function startServer({ config, staticDir, registry, provider, applyWorker, pool = createViewPool(), viewWaitMs } = {}) {
   // Throws E_GUI_CONFIG (no key) before anything listens; a test/e2e provider replaces the configured one.
   // A missing key for an `llm` from the config file only turns the search off (`askOff`): the diagrams stay usable.
   let askOff = null;
@@ -149,7 +161,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
   const canBuild = planOn ? await chromiumUsable() : undefined; // once: applying a plan rebuilds the saved diagrams with screenshots
   const ownRegistry = !registry;
   registry ??= createBaseRegistry(config);
-  const cache = createViewCache();
+  const views = createViews({ pool, waitMs: viewWaitMs });
   // The logos are read once (size and place were checked at config load): later changes to the files do not matter.
   const logos = {};
   if (config?.brand) {
@@ -174,9 +186,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
     if (!question) throw httpError(400, 'informe a pergunta em {question}');
     if (question.length > QUESTION_MAX) throw httpError(400, `a pergunta passa de ${QUESTION_MAX} caracteres`);
     const ctx = registry.get(b);
-    const ctl = new AbortController();
-    // res, not req: req 'close' also fires once the request body is read.
-    res.on('close', () => { if (!res.writableEnded) ctl.abort(); });
+    const ctl = abortOnClose(res);
     res.writeHead(200, NDJSON_HEADERS);
     const write = ev => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
     const t0 = Date.now();
@@ -185,7 +195,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
     let outcome = 'error', render = 0;
     try {
       const out = await runAsk(ctx, { ...body, question }, {
-        provider, signal: ctl.signal, emit: write, maxRounds: config?.llm?.maxRounds, maxHistory: config?.llm?.maxHistory, timeoutMs: config?.llm?.timeoutMs,
+        provider, draw: pool.draw, signal: ctl.signal, emit: write, maxRounds: config?.llm?.maxRounds, maxHistory: config?.llm?.maxHistory, timeoutMs: config?.llm?.timeoutMs,
       });
       metrics = out.metrics;
       const { result } = out;
@@ -193,7 +203,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
       if (result.kind === 'view') {
         const spec = result.title ? { ...result.spec, title: result.title } : result.spec;
         const r0 = Date.now();
-        ev.view = await renderSpec(ctx, spec, cache);
+        ev.view = await views.view(ctx, spec, { signal: ctl.signal });
         render = Date.now() - r0;
         if (result.answer) {
           ev.answer = viewAnswer(ctx.model, result.spec);
@@ -236,15 +246,17 @@ export async function startServer({ config, staticDir, registry, provider, apply
     }],
     ['GET', /^\/api\/telemetry$/, async () => summarize(telemetry.recent())],
     ['POST', /^\/api\/bases\/([^/]+)\/ask$/, (req, [b], _url, res) => ask(req, res, b)],
-    ...(planOn ? planRoutes({ registry, provider, config, telemetry, applyWorker, h: { readJson, httpError, clientError, STREAMED, NDJSON_HEADERS } }) : []),
+    ...(planOn ? planRoutes({ registry, provider, config, telemetry, applyWorker, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS } }) : []),
     ['GET', /^\/api\/bases$/, async () => registry.list()],
     ['GET', /^\/api\/bases\/([^/]+)\/catalog$/, async (_req, [b]) => catalog(registry.get(b))],
     ['GET', /^\/api\/bases\/([^/]+)\/find$/, async (_req, [b], url) =>
       findElements(registry.get(b), url.searchParams.get('q') ?? '')],
-    ['POST', /^\/api\/bases\/([^/]+)\/view$/, async (req, [b]) => {
-      const { spec } = await readJson(req);
+    ['POST', /^\/api\/bases\/([^/]+)\/view$/, async (req, [b], _url, res) => {
+      const { signal } = abortOnClose(res);
+      const { spec, mode = 'auto' } = await readJson(req);
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw httpError(400, 'informe {spec} no corpo');
-      return renderSpec(registry.get(b), spec, cache);
+      if (!MODES.includes(mode)) throw httpError(400, `mode deve ser ${MODES.join(', ')}`);
+      return views.view(registry.get(b), spec, { mode, signal });
     }],
     ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)$/, async (_req, [b, id]) => {
       const ctx = registry.get(b);
@@ -307,7 +319,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
     } catch (e) {
       if (res.headersSent) return void res.end();
       if (e.status) return send(res, e.status, { ...clientError(e), ...e.extra });
-      if (/^E_/.test(e.code ?? '')) return send(res, 400, clientError(e));
+      if (/^E_/.test(e.code ?? '')) return send(res, DRAW_STATUS[e.code] ?? 400, clientError(e));
       send(res, 500, clientError(e));
     }
   };
@@ -324,11 +336,10 @@ export async function startServer({ config, staticDir, registry, provider, apply
     askOff,
     planOff,
     close() {
-      return new Promise(done => {
-        server.close(() => done());
-        server.closeAllConnections?.();
-        if (ownRegistry) registry.close();
-      });
+      const closed = new Promise(done => { server.close(() => done()); });
+      server.closeAllConnections?.();
+      if (ownRegistry) registry.close();
+      return Promise.all([closed, pool.close()]).then(() => {});
     },
   };
 }

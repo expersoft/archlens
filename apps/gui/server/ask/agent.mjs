@@ -25,8 +25,11 @@ function firstJson(text) {
   throw new Error('a resposta não tem um objeto JSON válido');
 }
 
-/** @returns {Promise<{ result: object, metrics: object }>} */
-export async function runAsk(ctx, req, { provider, maxRounds = 4, maxHistory, timeoutMs = 45000, signal, emit = () => {} } = {}) {
+/**
+ * `draw`: see tryViewTool.
+ * @returns {Promise<{ result: object, metrics: object }>}
+ */
+export async function runAsk(ctx, req, { provider, maxRounds = 4, maxHistory, timeoutMs = 45000, signal, emit = () => {}, draw } = {}) {
   const t0 = Date.now();
   const mode = provider.tools ? 'tools' : 'json';
   const metrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode, usage: { input: 0, output: 0, cacheRead: 0 } };
@@ -96,7 +99,7 @@ export async function runAsk(ctx, req, { provider, maxRounds = 4, maxHistory, ti
         let out;
         if (isQuery(call.name)) {
           emit({ type: 'stage', stage: 'consultando a base' });
-          out = await runTool(ctx, call.name, call.input, { signal: ctl.signal });
+          out = await runTool(ctx, call.name, call.input, { signal: ctl.signal, draw });
           if (out.best) best = out.best;
         } else {
           emit({ type: 'stage', stage: 'montando a visão' });
