@@ -93,10 +93,11 @@ function applyAnswer(ctx, draft, { key, resolution }) {
 
 /**
  * `req.attach` ({ url, ref? }): the repository the user attached, already checked; `req.applied` ({ summary, added,
- * changed, removed }): the round just applied, for the notes draft; `git` ({ env, plan }) for its clone; `draw`: see tryViewTool.
+ * changed, removed }): the round just applied, for the notes draft; `git` ({ env, plan }) for its clone; `draw`: see tryViewTool; required.
  * @returns {Promise<{ draft: object, reply: object, previews: object[], metrics: object }>}
  */
 export async function runPlan(ctx, req, { provider, maxRounds = 12, timeoutMs = 90000, maxTokens = 200000, signal, emit = () => {}, git, draw } = {}) {
+  if (typeof draw !== 'function') throw new TypeError('runPlan: informe draw (o do pool, ou drawHere)');
   const t0 = Date.now();
   const metrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: { input: 0, output: 0, cacheRead: 0 } };
   const base = req.draft.usage?.tokens ?? 0;

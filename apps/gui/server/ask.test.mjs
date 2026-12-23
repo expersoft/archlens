@@ -4,6 +4,8 @@ import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './app.mjs';
 import { scripted } from './ask/scripted.mjs';
+import { runAsk } from './ask/agent.mjs';
+import { runPlan } from './plan/agent.mjs';
 import { chainBase, PANORAMA, poolWith } from './test-bases.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -221,4 +223,24 @@ test('ask: interromper a conversa libera o desenho', async () => {
     await assert.rejects(res.text());
     await releasedOnce;
   });
+});
+
+test('ask e plan: try_view e add_preview desenham pelo pool', async () => {
+  const drawn = [];
+  const pool = poolWith(() => ({ draw: async ({ view }) => { drawn.push(view.anchor); return { html: '', data: {}, alertInfo: [{ kind: 'layout', text: 'aviso do pool' }] }; } }));
+  const calls = scripted([turn([['try_view', { spec: SUPORTE }]]), turn([['show_element', { id: 'loja' }]]),
+    turn([['try_view', { spec: SUPORTE }], ['add_preview', { spec: SUPORTE }]]), turn([['reply', { text: 'ok' }]])]);
+  await withServer({ config: { ...config(), llm: { provider: 'anthropic' }, plan: PLAN }, provider: calls, pool }, async url => {
+    assert.equal((await lines(await ask(url, Q))).find(e => e.type === 'result').result.kind, 'element');
+    assert.equal(drawn.length, 1);
+    const planned = await fetch(`${url}/api/bases/loja/plan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'mostre', history: [] }) });
+    assert.equal((await lines(planned)).find(e => e.type === 'result').previews.length, 1);
+    assert.equal(drawn.length, 3);
+    const told = calls.seen.flatMap(s => s.input.results ?? []).filter(r => r.content.includes('aviso do pool'));
+    assert.equal(told.length, 3);
+  });
+});
+
+test('runAsk e runPlan sem draw recusam: nada desenha na thread do servidor sem querer', async () => {
+  for (const run of [runAsk, runPlan]) await assert.rejects(run({}, { draft: {} }, { provider: scripted([]) }), /draw/);
 });

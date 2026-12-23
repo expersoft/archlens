@@ -96,8 +96,8 @@ function countBy(nodes, label) {
   return [...m].map(([k, v]) => `${k} ${v}`).join(', ');
 }
 
-/** Draws on this thread: what the evaluation and the tests use in place of the pool's `draw`. */
-const drawHere = async ({ view }) => ({ alertInfo: viewAlertInfo(view, await layoutView(view)) });
+/** Draws on this thread: what the evaluation and the tests pass in place of the pool's `draw`. Never for a route. */
+export const drawHere = async ({ view }) => ({ alertInfo: viewAlertInfo(view, await layoutView(view)) });
 
 /** The alerts of a view as it would be shown. One that would be shown as the summary map says so. */
 async function alertsOf(view, draw, signal) {
@@ -112,8 +112,8 @@ async function alertsOf(view, draw, signal) {
   }
 }
 
-/** `draw`: the pool's, which calculates off this thread. */
-export async function tryViewTool(ctx, { spec }, { draw = drawHere, signal } = {}) {
+/** `draw`: the pool's, which calculates off this thread; required (see drawHere). */
+export async function tryViewTool(ctx, { spec }, { draw, signal }) {
   if (!isObject(spec)) return fail('informe "spec" como objeto');
   const full = withKey(spec);
   let view;

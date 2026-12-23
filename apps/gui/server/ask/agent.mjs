@@ -26,10 +26,11 @@ function firstJson(text) {
 }
 
 /**
- * `draw`: see tryViewTool.
+ * `draw`: see tryViewTool; required.
  * @returns {Promise<{ result: object, metrics: object }>}
  */
 export async function runAsk(ctx, req, { provider, maxRounds = 4, maxHistory, timeoutMs = 45000, signal, emit = () => {}, draw } = {}) {
+  if (typeof draw !== 'function') throw new TypeError('runAsk: informe draw (o do pool, ou drawHere)');
   const t0 = Date.now();
   const mode = provider.tools ? 'tools' : 'json';
   const metrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode, usage: { input: 0, output: 0, cacheRead: 0 } };

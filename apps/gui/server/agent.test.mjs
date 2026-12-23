@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createBaseRegistry } from './bases.mjs';
 import { scripted } from './ask/scripted.mjs';
 import { runAsk } from './ask/agent.mjs';
+import { drawHere } from './ask/tools.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const open = () => {
@@ -21,7 +22,7 @@ const run = async (turns, opts = {}, scriptOpts) => {
   try {
     const provider = opts.provider ?? scripted(turns, scriptOpts);
     const events = [];
-    const out = await runAsk(ctx, opts.req ?? REQ, { provider, emit: e => events.push(e), ...opts.run });
+    const out = await runAsk(ctx, opts.req ?? REQ, { provider, draw: drawHere, emit: e => events.push(e), ...opts.run });
     return { ...out, provider, events };
   } finally { registry.close(); }
 };
@@ -30,7 +31,7 @@ test('a failure carries what was spent so far', async () => {
   const { registry, ctx } = open();
   try {
     const provider = scripted([turn([['find_elements', { query: 'pedidos' }]]), new Error('provedor caiu')]);
-    await assert.rejects(runAsk(ctx, REQ, { provider }), e => {
+    await assert.rejects(runAsk(ctx, REQ, { provider, draw: drawHere }), e => {
       assert.deepEqual(e.metrics.usage, USAGE);
       assert.equal(e.metrics.rounds, 2);
       return true;
