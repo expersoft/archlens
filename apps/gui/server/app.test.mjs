@@ -548,7 +548,7 @@ test('durante um force que não termina, GET /find responde em menos de 500 ms, 
   const srv = await startServer({ config: config(), pool });
   let closed = false;
   try {
-    const forced = post(`${srv.url}/api/bases/loja-online/view`, { spec: LAND, mode: 'force' }).catch(e => e);
+    const forced = post(`${srv.url}/api/bases/loja-online/view`, { spec: LAND, mode: 'force' }).then(r => r.text()).catch(e => e);
     await started;
     const t0 = performance.now();
     const hits = await (await fetch(`${srv.url}/api/bases/loja-online/find?q=pedidos`)).json();
@@ -595,3 +595,70 @@ test('view: a resposta de erro do pool não traz caminho da máquina; o original
     assert.ok(logged.mock.calls.some(c => c.arguments.includes(cause)));
   }, { pool });
 });
+
+// --- force keeps the connection alive. ---
+const FORCED = { html: '<p>tudo</p>', data: {}, alerts: [], alertInfo: [], nodes: ['a'], layoutStyle: null, ms: { resolve: 1, layout: 1, render: 1 } };
+
+/** Um force cujo fim o teste decide, com o setInterval parado: `next()` espera o próximo pedaço do corpo. */
+async function withForce(t, fn) {
+  let finish, fail, released;
+  const releasedOnce = new Promise(done => { released = done; });
+  const full = new Promise((ok, no) => { finish = ok; fail = no; });
+  full.catch(() => {});
+  const pool = poolWith(() => ({ view: () => ({ map: Promise.resolve(null), full, release: () => released() }), draw: async () => { throw viewError('E_VIEW_TIMEOUT'); } }));
+  await withServer(async url => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const cleared = t.mock.method(globalThis, 'clearInterval');
+    const ctl = new AbortController();
+    const res = await fetch(`${url}/api/bases/loja-online/view`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec: LAND, mode: 'force' }), signal: ctl.signal });
+    const reader = res.body.getReader(), decoder = new TextDecoder();
+    const next = async () => { const { value, done } = await reader.read(); return done ? null : decoder.decode(value); };
+    const rest = async () => { let all = ''; for (let s = await next(); s !== null; s = await next()) all += s; return all; };
+    await fn({ res, next, rest, finish, fail, ctl, releasedOnce, cleared, tick: ms => t.mock.timers.tick(ms) });
+  }, { pool });
+}
+
+test('force: cabeçalhos na hora, um espaço a cada 15 s e o resultado no fim', t => withForce(t, async ({ res, next, rest, finish, tick, cleared }) => {
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /^application\/json/);
+  assert.ok(res.headers.get('content-security-policy'));
+  tick(14_999);
+  tick(1);
+  assert.equal(await next(), ' ', 'só um até aqui');
+  tick(15_000);
+  assert.equal(await next(), ' ');
+  finish(FORCED);
+  const v = JSON.parse(await rest());
+  assert.deepEqual([v.html, v.title, v.cached], [FORCED.html, 'Paisagem', false]);
+  assert.equal(cleared.mock.callCount(), 1);
+}));
+
+test('force: erro tardio vem no corpo, na forma de sempre, com status 200 e sem caminho da máquina', t => {
+  const logged = t.mock.method(console, 'error', () => {});
+  return withForce(t, async ({ res, next, rest, fail, tick, cleared }) => {
+    tick(15_000);
+    assert.equal(await next(), ' ');
+    const cause = new Error('quebrou');
+    fail(Object.assign(new Error('falhou em /srv/segredo/worker.mjs', { cause }), { code: 'E_VIEW_CRASH' }));
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(await rest()), { error: 'falhou em worker.mjs', code: 'E_VIEW_CRASH' });
+    assert.equal(cleared.mock.callCount(), 1);
+    assert.ok(logged.mock.calls.some(c => c.arguments.includes(cause)));
+  });
+});
+
+test('force: fechar a conexão libera o pedido e para o temporizador', t => withForce(t, async ({ ctl, releasedOnce, cleared }) => {
+  assert.equal(cleared.mock.callCount(), 0);
+  ctl.abort();
+  await releasedOnce;
+  await new Promise(done => { setImmediate(done); });
+  assert.equal(cleared.mock.callCount(), 1);
+}));
+
+test('force: pedido recusado continua 400, antes de qualquer cabeçalho', () => withServer(async url => {
+  for (const [body, base] of [[{ mode: 'force' }], [{ spec: LAND, mode: 'force' }, 'nao-existe'], [{ spec: { notation: 'c4', level: 'container', scope: 'sumiu' }, mode: 'force' }], [{ spec: { ...LAND, where: { owner: 'ninguém' } }, mode: 'force' }]]) {
+    const r = await viewOf(url, body, base ?? 'loja-online');
+    assert.equal(r.status, 400, JSON.stringify(body));
+    assert.ok(r.body.error);
+  }
+}));

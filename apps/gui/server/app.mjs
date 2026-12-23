@@ -8,6 +8,7 @@ import { createBaseRegistry } from './bases.mjs';
 import { catalog, findElements, labelsOf } from './catalog.mjs';
 import { createViews, MODES } from './views.mjs';
 import { createViewPool } from './view-pool.mjs';
+import { resolveFilled } from '../../../scripts/lib/view-build.mjs';
 import { actionsFor, currentOf, flipSpec } from './navigation.mjs';
 import { viewAnswer, formatViewAnswer } from '../../../scripts/lib/query-md.mjs';
 import { plainWikilinks } from '../../../scripts/lib/node-doc.mjs';
@@ -92,6 +93,23 @@ function abortOnClose(res) {
   const ctl = new AbortController();
   res.on('close', () => { if (!res.writableEnded) ctl.abort(); });
   return ctl;
+}
+
+/** How often an answer that takes minutes sends something, so that nobody on the way takes the connection for dead. */
+const KEEP_ALIVE_MS = 15_000;
+
+/**
+ * The JSON of `work()`, with the headers sent now and a space (which JSON ignores before the value) at each interval until it
+ * ends. The status is already 200 by then: an error goes in the body, in the usual form.
+ */
+async function sendKeepingAlive(res, work) {
+  res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', ...SAFE_HEADERS });
+  res.flushHeaders();
+  const beat = setInterval(() => res.write(' '), KEEP_ALIVE_MS);
+  let body;
+  try { body = await work(); } catch (e) { body = clientError(e); } finally { clearInterval(beat); }
+  res.end(JSON.stringify(body));
+  return STREAMED;
 }
 
 function readJson(req, limit = BODY_LIMIT) {
@@ -256,7 +274,10 @@ export async function startServer({ config, staticDir, registry, provider, apply
       const { spec, mode = 'auto' } = await readJson(req);
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw httpError(400, 'informe {spec} no corpo');
       if (!MODES.includes(mode)) throw httpError(400, `mode deve ser ${MODES.join(', ')}`);
-      return views.view(registry.get(b), spec, { mode, signal });
+      const ctx = registry.get(b);
+      if (mode !== 'force') return views.view(ctx, spec, { mode, signal });
+      resolveFilled(ctx.model, spec); // a refused spec is still a 400
+      return sendKeepingAlive(res, () => views.view(ctx, spec, { mode, signal }));
     }],
     ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)$/, async (_req, [b, id]) => {
       const ctx = registry.get(b);
