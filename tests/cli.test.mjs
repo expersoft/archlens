@@ -1178,6 +1178,24 @@ test('CLI build: página com falha é gravada, o aviso nomeia a visão e a saíd
   assert.ok(!existsSync(join(dir, 'n.html')));
 });
 
+test('CLI --strict: visão que falhou não substitui a página boa e a saída é 3', () => {
+  const dir = buildSetup(shop(), [GOOD, { ...GOOD, key: 'velha', level: 'container', scope: 'cliente' }]);
+  mkdirSync(join(dir, 'architecture', 'diagrams'), { recursive: true });
+  const build = pageOf(dir), deliver = join(dir, 'd.html');
+  // sem Chromium não há checagem visual, mas a visão que falhou já basta para recusar
+  for (const [out, args] of [[build, ['build', 'architecture']], [deliver, ['deliver', 'architecture', '--out', 'd.html']]]) {
+    writeFileSync(out, 'página boa');
+    const r = runNoBrowser([...args, '--strict'], dir);
+    assert.equal(r.status, 3, r.stderr);
+    assert.match(r.stderr, /1 visão\(ões\) fora da página; saída anterior mantida \(--strict\)/);
+    assert.equal(readFileSync(out, 'utf8'), 'página boa');
+    assert.match(readFileSync(out.replace('.html', '.rejected.html'), 'utf8'), /class="failed-views"/);
+  }
+  const withBrowser = run(['deliver', 'architecture', '--out', 'd.html', '--strict'], dir);
+  assert.equal(withBrowser.status, 3, withBrowser.stderr);
+  assert.equal(readFileSync(deliver, 'utf8'), 'página boa');
+});
+
 test('CLI build: visão resumida avisa e sai com 0 ou 3, como hoje', () => {
   // 160 sistemas soltos em duas unidades: acima do limite da C4, e rápido de desenhar com --full
   const elements = [{ id: 'u0', type: 'grouping', name: 'Vendas' }, { id: 'u1', type: 'grouping', name: 'Frete' },
@@ -1187,8 +1205,11 @@ test('CLI build: visão resumida avisa e sai com 0 ou 3, como hoje', () => {
   assert.ok([0, 3].includes(r.status), r.stderr);
   assert.match(r.stderr, /aviso: "tudo": Mapa resumido: a visão completa tem 160 caixas e 0 ligações.*--full/);
   assert.match(readFileSync(pageOf(dir), 'utf8'), /class="summary-note"/);
-  const full = runNoBrowser(['render', 'architecture', '--out', 'f.html', '--full'], dir);
-  assert.equal(full.status, 0, full.stderr);
-  assert.doesNotMatch(full.stderr, /Mapa resumido/);
-  assert.match(readFileSync(join(dir, 'f.html'), 'utf8'), /data-node="s159"/);
+  for (const [out, args] of [[join(dir, 'f.html'), ['render', 'architecture', '--out', 'f.html']],
+    [join(dir, 'g.html'), ['deliver', 'architecture', '--out', 'g.html']], [pageOf(dir), ['build', 'architecture']]]) {
+    const full = runNoBrowser([...args, '--full'], dir);
+    assert.equal(full.status, 0, full.stderr);
+    assert.doesNotMatch(full.stderr, /Mapa resumido/);
+    assert.match(readFileSync(out, 'utf8'), /data-node="s159"/, args[0]);
+  }
 });

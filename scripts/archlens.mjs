@@ -95,7 +95,7 @@ Opções
   --shots DIR         pasta dos screenshots (deliver; padrão: <out>.shots/)
   --full              render, deliver, build: desenha por inteiro também a visão grande demais, que sem isso vira mapa
                       resumido (pode levar minutos)
-  --strict            deliver: não substitui a saída se alguma checagem falhar
+  --strict            deliver, build: não substitui a saída se alguma checagem ou visão falhar (código 3)
   --open              abre o HTML no navegador ao final
 `;
 
@@ -232,7 +232,10 @@ async function deliver(delivery, args) {
     }
     console.log(`  screenshots em ${res.shots}/`);
   }
-  if (res.rejected) fail(`${res.problems} checagem(ns) falharam; saída anterior mantida (--strict)`, 3);
+  if (res.rejected) {
+    const why = [res.problems && `${res.problems} checagem(ns) falharam`, res.failed.length && `${res.failed.length} visão(ões) fora da página`].filter(Boolean);
+    fail(`${why.join(' e ')}; saída anterior mantida (--strict)`, 3);
+  }
   console.log(`✓ ${res.out}${res.problems ? ` (com ${res.problems} alerta(s) de qualidade)` : ''}`);
   if (args.open) openFile(res.out);
   return res.failed.length ? 1 : res.problems ? 3 : 0;

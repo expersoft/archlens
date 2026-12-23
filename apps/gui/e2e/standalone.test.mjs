@@ -183,5 +183,9 @@ test('página com visão que falhou: o aviso fixo lista nome e motivo, e as outr
   assert.equal(await p.locator('.node[data-node="a"]').isVisible(), true);
   await p.keyboard.press('g');
   assert.equal(await p.locator('#glossary').isVisible(), true);
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('p');
+  await p.waitForSelector('body.presenting');
+  assert.equal(await notice.isVisible(), false, 'o aviso não aparece na apresentação');
   assert.deepEqual(errors, []);
 });

@@ -38,8 +38,41 @@ function tooMuch(e) {
   return null;
 }
 
-/** The reason of a failure as the page shows it: a coded message is written for the user, any other may name paths of the machine. */
-const reasonOf = e => (/^E_/.test(e?.code ?? '') ? e.message : 'erro inesperado ao desenhar a visão');
+const UNEXPECTED = 'erro inesperado ao desenhar a visão';
+// The refusals of the core about a spec: their messages are written for the user and only name what the base says.
+const SPEC_ERRORS = new Set(['E_UNKNOWN_REF', ...['GRANULARITY', 'GROUP', 'LEVEL', 'NESTING', 'NOTATION', 'SCOPE', 'SPEC', 'STATUS', 'STEP', 'TRAVERSE', 'VIEWPOINT', 'WHERE'].map(c => `E_VIEW_${c}`)]);
+
+/** The reason of a failure as the page shows it, without the code. Any other error may name paths of the machine: generic text. */
+const reasonOf = e => tooMuch(e) ?? (SPEC_ERRORS.has(e?.code) ? e.message.replace(`${e.code}: `, '') : UNEXPECTED);
+
+/**
+ * A resolved view laid out for the page: { laid, lines, summary? } (`summary` as in renderViews' `summarized`), or
+ * { missing } with the reason when it is too large and has no map. Any other failure throws.
+ */
+async function layOut(model, view, spec, { full, draw, limits, onStop }) {
+  const { key, title } = view;
+  const lines = [];
+  let laid = null, stopped = null, summary;
+  if (full || fitsView(view, limits)) {
+    try { laid = await draw(view); } catch (e) {
+      stopped = tooMuch(e);
+      if (!stopped) throw e;
+      onStop(e);
+    }
+    if (!laid && !stopped) throw new Error('o desenho voltou vazio');
+  }
+  if (!laid) {
+    const s = summarizeView(model, view, spec);
+    if (s.kind === 'list') return { missing: `${stopped ?? 'grande demais'} e ${NO_MAP}` };
+    laid = await layoutView(s.view);
+    summary = { key, title, ...s.full, ...(stopped ? { reason: stopped } : {}) };
+    lines.push(`  aviso: "${key}": ${s.note} (${stopped ?? 'use --full para desenhar tudo'})`);
+  }
+  if (laid.layoutStyle) lines.push(`  layout "${key}": ${laid.layoutStyle}${laid.layoutAuto ? ` (auto; ${Object.entries(laid.layoutScores).map(([k, q]) => `${k} ${q.score}`).join(', ')})` : ' (pedido na visão)'}`);
+  // no mapa, o tamanho já foi dito acima
+  for (const a of viewAlertInfo(view, laid)) if (!summary || a.kind !== 'size') lines.push(`  aviso: ${a.text}`);
+  return { laid, lines, summary };
+}
 
 /**
  * The page of `specs` over `raw`, each view on its own: `summarized` lists the ones shown as the summary map (too large to
@@ -54,10 +87,9 @@ export async function renderViews(raw, specs, { title, preview, docs, full = fal
   const { errors } = validateModel(raw);
   if (errors.length) throw buildError('E_BUILD_INVALID', `${errors.length} erro(s) no modelo; corrija antes de renderizar`, { errors, warnings: [] });
   const model = normalizeModel(raw);
-  const laid = [];
   const warnings = [];
-  const summarized = [];
   const failed = [];
+  let drawn = []; // { key, title, laid, summary? } of the views on the page
   const fail = (key, viewTitle, reason, detail = reason) => {
     failed.push({ key, title: viewTitle, reason });
     warnings.push(`  aviso: visão "${key}" ficou fora da página: ${detail}`);
@@ -66,47 +98,49 @@ export async function renderViews(raw, specs, { title, preview, docs, full = fal
     const reason = reasonOf(e);
     const original = e?.message ?? String(e);
     onError?.({ key, error: e });
-    fail(key, viewTitle, reason, reason === original ? reason : `${reason} (${original})`);
+    fail(key, viewTitle, reason, SPEC_ERRORS.has(e?.code) ? original : `${reason} (${original})`);
   };
   for (const spec of specs) {
     let view;
     try { view = resolveView(model, spec, preview ? { keep: preview.keep } : {}); } catch (e) {
-      if (preview) { warnings.push(`  aviso: visão "${spec.key}" não abre na prévia: ${e.message}`); continue; }
-      failWith(spec.key, spec.title ?? spec.key, e);
+      if (preview) warnings.push(`  aviso: visão "${spec.key}" não abre na prévia: ${e.message}`);
+      else failWith(spec.key, spec.title ?? spec.key, e);
       continue;
     }
-    if (preview) annotateView(view, preview);
-    if (!view.nodes.length) { warnings.push(`  aviso: ${emptyViewMessage(model, spec, view)}`); continue; }
-    let l = null, stopped = null;
-    if (full || fitsView(view, limits)) {
-      try { l = await draw(view); } catch (e) {
-        stopped = tooMuch(e);
-        if (!stopped) { failWith(view.key, view.title, e); continue; }
-        onError?.({ key: view.key, error: e });
-      }
-    }
-    if (!l) {
-      const summary = summarizeView(model, view, spec);
-      if (summary.kind === 'list') { fail(view.key, view.title, `${stopped ?? 'grande demais'} e ${NO_MAP}`); continue; }
-      l = await layoutView(summary.view);
-      summarized.push({ key: view.key, title: view.title, ...summary.full, ...(stopped ? { reason: stopped } : {}) });
-      warnings.push(`  aviso: "${view.key}": ${summary.note} (${stopped ?? 'use --full para desenhar tudo'})`);
-    }
-    if (l.layoutStyle) warnings.push(`  layout "${spec.key}": ${l.layoutStyle}${l.layoutAuto ? ` (auto; ${Object.entries(l.layoutScores).map(([k, q]) => `${k} ${q.score}`).join(', ')})` : ' (pedido na visão)'}`);
-    // no mapa, o tamanho já foi dito acima
-    for (const a of viewAlertInfo(view, l)) if (!l.summary || a.kind !== 'size') warnings.push(`  aviso: ${a.text}`);
-    laid.push(l);
+    const { key, title: viewTitle } = view;
+    try {
+      if (preview) annotateView(view, preview);
+      if (!view.nodes.length) { warnings.push(`  aviso: ${emptyViewMessage(model, spec, view)}`); continue; }
+      const { missing, lines, ...one } = await layOut(model, view, spec, { full, draw, limits, onStop: error => onError?.({ key, error }) });
+      if (missing) { fail(key, viewTitle, missing); continue; }
+      warnings.push(...lines);
+      drawn.push({ key, title: viewTitle, ...one });
+    } catch (e) { failWith(key, viewTitle, e); }
   }
-  if (!laid.length && failed.length) throw buildError('E_BUILD_VIEW', 'nenhuma visão pôde ser gerada', { warnings, failed });
-  if (!laid.length) throw buildError('E_BUILD_EMPTY', 'nenhuma visão com conteúdo', { warnings });
-  const subtitle = `${laid.length} visão(ões) · archlens${preview ? ' · prévia' : ''}`;
-  const html = renderHtml({ title: title ?? model.name, subtitle, views: laid, failed, docs: preview ? undefined : docsHtml(docs, laid), ...(preview ? { preview: { label: preview.label } } : {}) });
-  return { html, laid, warnings, summarized, failed };
+  const page = views => renderHtml({
+    title: title ?? model.name, subtitle: `${views.length} visão(ões) · archlens${preview ? ' · prévia' : ''}`, views, failed,
+    docs: preview ? undefined : docsHtml(docs, views), ...(preview ? { preview: { label: preview.label } } : {}),
+  });
+  const laidOf = list => list.map(d => d.laid);
+  let html = null;
+  try { if (drawn.length) html = page(laidOf(drawn)); } catch (e) {
+    // some view does not become HTML: finds which, one by one, and the page goes without them
+    const broken = new Set();
+    for (const d of drawn) {
+      try { page([d.laid]); } catch (err) { broken.add(d); failWith(d.key, d.title, err); }
+    }
+    if (!broken.size) throw e;
+    drawn = drawn.filter(d => !broken.has(d));
+    if (drawn.length) html = page(laidOf(drawn));
+  }
+  if (!drawn.length && failed.length) throw buildError('E_BUILD_VIEW', 'nenhuma visão pôde ser gerada', { warnings, failed });
+  if (!drawn.length) throw buildError('E_BUILD_EMPTY', 'nenhuma visão com conteúdo', { warnings });
+  return { html, laid: laidOf(drawn), warnings, summarized: drawn.flatMap(d => d.summary ?? []), failed };
 }
 
 /**
  * Renders `specs` to `out` and checks it in Chromium (screenshots under `shots`: a folder, true for "<out>.shots", false for
- * none). With `strict` and quality problems, the page goes to "<out>.rejected.html" (`rejected`) and `out` is kept.
+ * none). With `strict` and quality problems or a view that failed, the page goes to "<out>.rejected.html" (`rejected`) and `out` is kept.
  * Without Chromium the page is written and `available` is false, with the `reason`. The other options go to renderViews,
  * and its `summarized` and `failed` come back.
  */
@@ -120,7 +154,7 @@ export async function deliverHtml(raw, specs, out, { shots = true, strict = fals
   const report = await inspectHtml(tmp, { shotsDir, ...(onCheck ? { onCheck } : {}) });
   const problems = report.results.filter(r => r.issues.length).length;
   const res = { out, problems, results: report.results, available: report.available, ...(report.available ? {} : { reason: report.reason }), warnings, summarized, failed, shots: shotsDir };
-  if (problems && strict) {
+  if (strict && (problems || failed.length)) {
     const rejected = `${stem}.rejected.html`;
     renameSync(tmp, rejected);
     return { ...res, rejected };

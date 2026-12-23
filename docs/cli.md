@@ -74,6 +74,6 @@ Opções
   --shots DIR         pasta dos screenshots (deliver; padrão: <out>.shots/)
   --full              render, deliver, build: desenha por inteiro também a visão grande demais, que sem isso vira mapa
                       resumido (pode levar minutos)
-  --strict            deliver: não substitui a saída se alguma checagem falhar
+  --strict            deliver, build: não substitui a saída se alguma checagem ou visão falhar (código 3)
   --open              abre o HTML no navegador ao final
 ```

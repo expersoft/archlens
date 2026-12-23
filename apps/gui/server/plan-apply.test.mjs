@@ -332,11 +332,13 @@ test('rebuild: devolve summarized e failed sem caminho da máquina, e registra o
   assert.deepEqual(drawn, views.map(v => v.key), 'draw chega ao renderViews');
   assert.equal(out.error, undefined);
   assert.equal(out.failed[0].key, first.key);
-  assert.equal(out.failed[0].reason, 'E_VIEW_CRASH: worker.mjs parou');
+  assert.equal(out.failed[0].reason, 'erro inesperado ao desenhar a visão');
   assert.match([...out.summarized, ...out.failed].find(v => v.key === second.key).reason, /tempo/);
   assert.ok(!PATHS.test(JSON.stringify(out)));
   assert.ok(log.flat().includes(error) && log.flat().includes(late));
-  assert.ok(existsSync(join(dir, 'diagrams', 'architecture.html')));
+  const page = readFileSync(join(dir, 'diagrams', 'architecture.html'), 'utf8');
+  assert.match(page, /class="failed-views"/);
+  assert.ok(!page.includes(dir) && !page.includes('E_VIEW_CRASH'), 'a página gravada também não');
 });
 
 test('apply com documento alheio → 409 com mensagem da GUI, base intocada', () => withPlan(async (url, dir, top) => {

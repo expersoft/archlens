@@ -149,6 +149,42 @@ test('renderViews: pilha, tempo ou memória no desenho viram mapa, com o motivo'
   }
 });
 
+test('renderViews: erro depois do draw (alertas, resumo, mapa ou HTML) tira só aquela visão', async () => {
+  const cases = {
+    // sem `lines` na caixa, os alertas passam e o HTML da visão quebra
+    html: { draw: async v => { const l = await layoutView(v); return v.key === 'land' ? { ...l, nodes: l.nodes.map(n => ({ ...n, lines: undefined })) } : l; } },
+    alertas: { draw: async v => (v.key === 'land' ? { get layoutNote() { throw new Error('alerta'); } } : layoutView(v)) },
+    'draw sem resultado': { draw: async v => (v.key === 'land' ? undefined : layoutView(v)) },
+  };
+  for (const [name, opts] of Object.entries(cases)) {
+    const seen = [];
+    const r = await renderViews(pairRaw(), [LAND, CTX], { ...opts, onError: e => seen.push(e.key) });
+    assert.deepEqual(r.failed, [{ key: 'land', title: 'Panorama', reason: 'erro inesperado ao desenhar a visão' }], name);
+    assert.deepEqual(r.summarized, [], name);
+    assert.deepEqual(r.laid.map(v => v.key), ['ctx'], name);
+    assert.deepEqual(keysIn(r.html), ['ctx'], name);
+    assert.match(r.html, /1 visão\(ões\) · archlens/, name);
+    assert.deepEqual(seen, ['land'], name);
+  }
+  // o resumo quebra: o erro do draw e o do resumo vão para o log, e a visão fica só em failed
+  const seen = [];
+  const draw = async v => { if (v.key !== 'land') return layoutView(v); Object.defineProperty(v, 'title', { get() { throw new Error('resumo'); } }); throw stackOverflow(); };
+  const r = await renderViews(pairRaw(), [LAND, CTX], { draw, onError: e => seen.push(e.error.message) });
+  assert.deepEqual(r.failed.map(f => [f.key, f.title]), [['land', 'Panorama']]);
+  assert.deepEqual(r.summarized, []);
+  assert.deepEqual(keysIn(r.html), ['ctx']);
+  assert.deepEqual(seen, ['Maximum call stack size exceeded', 'resumo']);
+});
+
+test('renderViews: o motivo não traz o código nem caminho da máquina; código não previsto vira texto genérico', async () => {
+  const crash = Object.assign(new Error('E_VIEW_CRASH: /home/ana/worker.mjs parou'), { code: 'E_VIEW_CRASH' });
+  const r = await renderViews(pairRaw(), [LAND, { ...CTX, key: 'velha', scope: 'sumiu' }, CTX], { draw: failing('land', crash) });
+  assert.equal(r.failed[0].reason, 'erro inesperado ao desenhar a visão');
+  assert.match(r.failed[1].reason, /^scope "sumiu" não existe/);
+  assert.doesNotMatch(r.html, /\/home\/ana|E_VIEW_CRASH|E_UNKNOWN_REF/);
+  assert.ok(r.warnings.some(w => w.includes('E_VIEW_CRASH')), 'o aviso da CLI traz o erro original');
+});
+
 test('renderViews: outro RangeError não é tamanho: entra em failed', async () => {
   const r = await renderViews(pairRaw(), [LAND, CTX], { draw: failing('land', new RangeError('Invalid array length')) });
   assert.deepEqual(r.summarized, []);

@@ -690,6 +690,7 @@ const SUMMARY_CSS = `
 // Só nas páginas em que alguma visão falhou. Fica à direita, longe do aviso de legibilidade, e a lista recolhe.
 const FAILED_CSS = `
 .failed-views{position:fixed;right:12px;bottom:12px;max-width:min(420px,calc(100vw - 24px));max-height:30vh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--down);border-radius:10px;padding:8px 14px;font-size:14px;z-index:23}
+body.presenting .failed-views{display:none}
 .failed-views summary{cursor:pointer;font-weight:600}
 .failed-views ul{margin:6px 0 0;padding-left:18px}
 .failed-views li{overflow-wrap:anywhere}

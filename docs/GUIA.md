@@ -262,7 +262,7 @@ archlens resolve  architecture/ --view containers --json        # IR da visão (
 | `extract` | imprime o modelo canônico (JSON) da base |
 | `views` | lista as visões definidas e sugere outras (contexto por sistema, suporte por produto, impacto por aplicação…) |
 | `render` | HTML, sem checagem |
-| `deliver` | HTML + screenshots 1920×1080 e 1280×720 + checagem de largura (≥ 90%) e fonte (≥ 14px). `--strict` não substitui a saída se falhar |
+| `deliver` | HTML + screenshots 1920×1080 e 1280×720 + checagem de largura (≥ 90%) e fonte (≥ 14px). `--strict` não substitui a saída se alguma checagem ou visão falhar |
 | `build` | `doc` + `deliver` de todas as visões |
 | `init` | cria a base (`archlens.json`) no repositório escolhido: `--store json\|markdown\|gbrain` |
 | `remote … pull` / `remote … check` | base gbrain no modo MCP: atualiza o espelho local / confere a sessão do MCP (o Claude faz as chamadas) |
