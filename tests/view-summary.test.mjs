@@ -77,6 +77,24 @@ test('systems: do mais ligado para o menos, empate por nome, cada um com o seu c
   assert.deepEqual(s.systems[0].spec, { notation: 'c4', level: 'context', scope: 'v1' });
 });
 
+test('systems: cada item diz as unidades dele; sem nenhuma, summary:none', () => {
+  const { s } = summary(mini());
+  assert.deepEqual(Object.fromEntries(s.systems.map(x => [x.id, x.units])), { v1: ['vendas'], v2: ['vendas'], l1: ['logistica'], l2: ['logistica'], solto: [NO_UNIT] });
+  for (const u of s.units) assert.equal(s.systems.filter(x => x.units.includes(u.id)).length, u.count, u.name);
+  assert.deepEqual(structuredClone(s.systems), s.systems);
+});
+
+test('systems: um sistema com containers em duas unidades está nas duas', () => {
+  const m = base([unit('a', 'A'), unit('b', 'B'), system('x', 'X', 'a'), { ...child('x.1', 'x'), group: 'b' }, child('x.2', 'x'), system('y', 'Y', 'b')], [uses('x.1', 'x.2'), uses('y', 'x.1'), uses('y', 'x.2')]);
+  const { s } = summary(m, { key: 'c', notation: 'c4', level: 'container', scope: 'x' });
+  assert.deepEqual(s.systems.find(x => x.id === 'x').units, ['a', 'b']);
+});
+
+test('systems: no empate, nomes em ordem natural', () => {
+  const { s } = summary(base(['10', '2', '1'].map(n => system(`s${n}`, `Sistema ${n}`)), []));
+  assert.deepEqual(s.systems.map(x => x.name), ['Sistema 1', 'Sistema 2', 'Sistema 10']);
+});
+
 test('systems: o contexto herda o filtro de status da visão, senão um sistema desativado não abriria', () => {
   const m = base([system('x', 'X'), { ...system('y', 'Y'), status: 'retired' }], [uses('x', 'y')]);
   const { s } = summary(m, { ...PANORAMA, status: ['active', 'retired'] });

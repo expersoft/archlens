@@ -69,25 +69,33 @@ export function summarizeView(model, view, spec) {
     note: isMap ? summaryNote(full) : tooLargeNote(full),
     full,
     units,
-    systems: listItems(model, view, systemIn, spec),
+    systems: listItems(model, view, { systemIn, unitOf, unitIds }, spec),
     view: isMap ? mapView(model, view, units, unitOf, full) : null,
   };
 }
 
-/** A lista: os sistemas representados na visão (sem nenhum, os elementos), do mais ligado para o menos. */
-function listItems(model, view, systemIn, spec) {
+/**
+ * A lista: os sistemas representados na visão (sem nenhum, os elementos), do mais ligado para o menos e, no empate, pelo
+ * nome em ordem natural. `units`: as unidades em que cada um aparece, na ordem de `unitIds`.
+ */
+function listItems(model, view, { systemIn, unitOf, unitIds }, spec) {
   const systems = new Set([...systemIn.values()].filter(Boolean));
   const hasSystems = systems.size > 0;
   const itemOf = id => (hasSystems ? systemIn.get(id) : id);
   const links = new Map();
+  const unitsOf = new Map(); // item → Set das unidades
+  for (const n of view.nodes) {
+    const item = itemOf(n.id);
+    if (item) unitsOf.set(item, (unitsOf.get(item) ?? new Set()).add(unitOf.get(n.id)));
+  }
   for (const e of view.edges) {
     const from = itemOf(e.from), to = itemOf(e.to);
     if (from === to) continue; // interna ao sistema, ou de quem não está na lista
     for (const id of [from, to]) if (id) links.set(id, (links.get(id) ?? 0) + 1);
   }
   return (hasSystems ? [...systems] : view.nodes.map(n => n.id))
-    .map(id => ({ id, name: model.elements.get(id).name, links: links.get(id) ?? 0, spec: itemSpec(id, hasSystems, spec) }))
-    .sort((a, b) => b.links - a.links || a.name.localeCompare(b.name, 'pt-BR'));
+    .map(id => ({ id, name: model.elements.get(id).name, links: links.get(id) ?? 0, units: unitIds.filter(u => unitsOf.get(id).has(u)), spec: itemSpec(id, hasSystems, spec) }))
+    .sort((a, b) => b.links - a.links || a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
 }
 
 /** O mapa como visão: uma caixa por unidade e uma linha por par, que `layoutView` e `renderHtml` desenham. */
