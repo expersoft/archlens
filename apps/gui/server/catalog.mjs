@@ -29,6 +29,8 @@ const norm = s => String(s ?? '').toLowerCase();
 export function findElements(ctx, text, limit = 8) {
   const q = norm(text).trim();
   if (!q) return [];
+  // DEMONSTRAÇÃO (não mesclar): 150 ms a mais por busca, para o job de desempenho acusar a regressão
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
   const out = [];
   for (const e of ctx.model.elements.values()) {
     const name = norm(e.name);
