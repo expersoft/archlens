@@ -6,19 +6,22 @@
 |---|---|---|---|
 | **Pequena** (50 sistemas) | Tudo termina. Busca, uma unidade, intersecção e contexto de um sistema comum em menos de 1 s | Nada | Abrir a GUI: 56,8 s (json) e 78,1 s (markdown). Editar e aplicar: 73,0 s (json) e 91,6 s (markdown). Matriz de impacto: cerca de 2 min. Contexto de um sistema central, pouco acima de 2 s |
 | **Média** (200 sistemas) | Busca, uma unidade, intersecção e contexto de um sistema comum em menos de 1 s | Panorama (e com ele a abertura da GUI), matriz de impacto e os diagramas depois de aplicar uma edição | Aplicar pela CLI: 110,3 s (json) e 126,9 s (markdown). Contexto de um sistema central: 7,54 s (json) e 8,21 s (markdown) |
-| **Grande** (1 000 sistemas) | Busca. Com json, também a intersecção e o contexto de um sistema comum, perto do limite de 2 s | O mesmo da média, mais o contexto de um sistema central e o próprio aplicar, que não chegou ao fim. A matriz derruba o processo do servidor | Com markdown, toda visão que funciona leva mais de 5 s no navegador |
+| **Grande** (1 000 sistemas) | Busca. Com json, também a intersecção e o contexto de um sistema comum, perto do limite de 2 s | O mesmo da média, mais o contexto de um sistema central e o próprio aplicar, que não chegou ao fim. A matriz esgota a memória e matou o processo do benchmark que hospedava o servidor | Uma unidade: 3,23 s (json) e 10,2 s (markdown). Visão ArchiMate de uma unidade: 10,3 s (json) e 22,4 s (markdown). Com markdown, toda visão que funciona leva mais de 5 s no navegador |
 
 - **O pior problema é o panorama** (a paisagem inteira). A GUI abre nele: nas faixas média e grande a primeira tela
   não chega a mostrar um diagrama.
 - **Os recortes C4 seguram bem até a faixa média.** Olhar uma unidade ou a intersecção de duas, o uso real numa empresa
-  grande, cabe no orçamento. A visão ArchiMate de uma unidade já passa um pouco dele na média.
-- **Aplicar uma edição na faixa média grava a base, mas não atualiza os diagramas** (conferido à parte, com json).
+  grande, cabe no orçamento de 2 s nas faixas pequena e média. A visão ArchiMate de uma unidade já passa dele na média.
+- **Na faixa grande esse uso já não cabe.** Uma unidade leva 3,23 s (json) e 10,2 s (markdown). A intersecção
+  cabe com json (1,82 s), mas leva 5,18 s com markdown.
+- **Aplicar uma edição na faixa média grava a base, mas não atualiza os diagramas** (item 2 da entrada do ciclo 2).
 
 ## Como ler
 
 - **Orçamento:** o tempo máximo aceito para o gesto. Vale para o nível 2 quando ele mediu o gesto.
 - **Nível 1:** o servidor, sem navegador. **Nível 2:** da ação na GUI até o diagrama aparecer no Chromium.
-- **¹** O orçamento desse gesto é julgado no nível 2; a situação do nível 1 é só informativa.
+- **¹** O orçamento desse gesto é julgado no nível 2; a situação do nível 1 é só informativa e
+  não entra na contagem de estouros abaixo.
 - `aplicacao-unidade`, `buscar`, `editar-aplicar`, `matriz-central` e `paisagem` só existem no nível 1. O `abrir` do nível 2 inclui a
   visão inicial da GUI, que é a paisagem inteira; o do nível 1 é só o servidor e o catálogo.
 - **Frio** é o primeiro cálculo da visão; **quente**, a mesma visão já no cache. Os valores são medianas. O nível 2
@@ -39,7 +42,9 @@ A contagem soma os dois conectores e os dois níveis.
 - **Máquina:** Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz, 15,5 GB de memória, Linux 6.18.58.1-microsoft-standard-WSL2, Node v22.23.2.
 - **Repetições:** 3 medidas, mais 1 de aquecimento no nível 1 e na CLI. Com 3 amostras, o p95 dos JSON é o maior valor.
 - **Limites:** 10 min por rodada; no nível 2, 300 s fixos por espera; na concorrência, 20 min para o teste todo.
-- **Bases:** sintéticas, com semente fixa, as mesmas nos conectores json e markdown.
+- **Bases:** sintéticas, com semente fixa. Os dois conectores guardam o mesmo modelo, mas o devolvem **em ordem
+  diferente**: json na ordem em que foi gravado, markdown em ordem alfabética de id (conferido à parte na pequena). A
+  diferença entre as colunas json e markdown pode vir da leitura ou dessa ordem.
 
 | Faixa | Sistemas | Elementos | Relações | Medida em (UTC) | Commit | Dados |
 |---|---|---|---|---|---|---|
@@ -195,8 +200,9 @@ Falhas primeiro, depois estouros. Entre as falhas pesam a menor faixa em que oco
      `scripts/vendor/elk.bundled.js`. A GUI abre na primeira paisagem salva (`apps/gui/web/src/pick.ts`).
    - *Causa na grande, hipótese:* o mesmo layout, que não chegou ao fim. O log não mostra onde parou.
 2. **Editar e aplicar (média e grande; estouro na pequena).**
-   - *Média, confirmada:* a base é gravada e só os diagramas falham. O servidor omite o fim da etapa quando a geração
-     falha (`apps/gui/server/plan/routes.mjs`), e a conferência à parte com json trouxe a mensagem acima. Uma exceção no
+   - *Média, confirmada nos dois conectores:* a base é gravada e só os diagramas falham. O benchmark recebeu o resultado
+     final e o fim da gravação; faltou só o fim da etapa dos diagramas, que o servidor omite quando a geração falha
+     (`apps/gui/server/plan/routes.mjs`). A mensagem exata, acima, só foi vista com json. Uma exceção no
      layout de uma visão derruba a página inteira (`renderViews`, em `scripts/lib/build.mjs`), então nenhum diagrama
      salvo é atualizado.
    - *Média, hipótese forte:* a exceção é a do item 1. O servidor não registra o erro original; `build` da CLI, na
@@ -205,11 +211,13 @@ Falhas primeiro, depois estouros. Entre as falhas pesam a menor faixa em que oco
      o servidor. Pela mensagem, a resposta já tinha começado, o que só ocorre depois de conferir o plano. Não se
      sabe se a base foi gravada.
    - *Grande com markdown:* passou de 10 min; também não se sabe em que etapa.
+   - *Grande, hipótese:* nos dois conectores, o aplicar fica preso em gerar o `ARCHITECTURE.md`, como no item 5. A GUI
+     usa a mesma função que a CLI, antes dos diagramas.
    - *Pequena:* 73,0 s (json) e 91,6 s (markdown) contra 2 s, quase tudo em regenerar os diagramas salvos.
 3. **Matriz de impacto de um sistema central (média e grande).**
    - *Evidência:* 123,6 s (json) e 136,9 s (markdown) na pequena; mais de 10 min na média; na grande, o Node esgota
-     o limite de ~4 GB e o processo morre. A GUI calcula as visões no processo do servidor, então isso a derrubaria
-     para todos.
+     o limite de ~4 GB e morre. O processo que morreu foi o do benchmark, que hospedava o servidor. A GUI também calcula
+     as visões no processo do servidor, então o mesmo pedido deve derrubá-la para todos (inferido).
    - *Causa, hipótese:* o layout ou o desenho, não a consulta. À parte, com json, resolver a visão levou 0,1 s na média (1 271 nós)
      e 3,8 s na grande (6 423 nós).
 4. **Contexto de um sistema central (grande; estouro nas outras).**
@@ -228,7 +236,8 @@ Falhas primeiro, depois estouros. Entre as falhas pesam a menor faixa em que oco
 
 7. **Aplicação de uma unidade (média e grande).** 10,3 s (json) e 22,4 s (markdown) na grande; 2,24 s (json) e 2,90 s (markdown) na
    média, contra 2 s. *Hipótese:* o layout, que testa mais de um estilo por visão (`scripts/lib/layout.mjs`).
-   A diferença entre os conectores não está explicada.
+   O markdown leva mais que o dobro do json na grande, sem causa provada. *Hipóteses:* a ordem dos elementos, que
+   mudaria o trabalho do layout (item 10), e a releitura da base durante o cálculo (item 8).
 8. **Visões recortadas no navegador (grande).** A maior parte da espera está fora do cálculo da visão:
 
 | Gesto | json: servidor | json: navegador | json: diferença | markdown: servidor | markdown: navegador | markdown: diferença |
@@ -239,9 +248,15 @@ Falhas primeiro, depois estouros. Entre as falhas pesam a menor faixa em que oco
 
    - *Hipótese para o markdown:* a releitura da base. O servidor a relê inteira a cada 5 s na thread que atende os pedidos
      (`apps/gui/server/bases.mjs`, confirmado no código); à parte, cada leitura levou cerca de 4,2 s com markdown e 0,4 s com json.
+     Apoia a hipótese uma das três amostras de `unidade` no nível 1 com markdown: 4 720 ms, contra 1 060 e 1 163 ms
+     nas outras.
    - *Hipótese para o json:* a própria interface, que lista 14 mil elementos. A releitura é curta demais para explicar a diferença.
 9. **Abrir a base no servidor (grande).** 1,16 s (json) e 5,26 s (markdown) contra 1 s, sem contar o diagrama. *Hipótese:* a
    leitura da base domina no markdown (os 4,2 s acima).
+10. **Panorama mais lento com markdown (pequena).** A `paisagem` leva 40% a mais que com json, e o `render` da CLI, 33%. A
+    leitura não explica: a CLI lê a base uma vez, e `resolve`, que também lê e não desenha, só leva 272 ms a mais.
+    *Hipótese:* a ordem dos elementos muda o trabalho do layout. O panorama tem os mesmos nós e relações nos dois
+    conectores, em ordem diferente (à parte).
 
 ## O que não foi medido
 

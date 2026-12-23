@@ -280,7 +280,7 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
    feito (spec `specs/2026-11-18-release-e-documentacao-design.md`).
    *Andamento (2026-12-23):* o corte 1 do P19 (moldura da GUI) está feito
    ([expersoft/archlens#45](https://github.com/expersoft/archlens/pull/45)); entrou aqui, antes do P00, para a v1 herdá-lo
-   sem custo de forward-merge. A medição do P05 está feita:
+   sem custo de forward-merge, como exceção à regra "v0 só recebe correção". A medição do P05 está feita:
    [primeiro relatório de desempenho](../../desempenho/medicao-1.md).
    *Registrado (2026-12-14):* o P20 (tela inicial sem o panorama e árvore da arquitetura) é pedido do dono, a discutir
    depois. A posição na ordem e a linha ficam em aberto até lá.
