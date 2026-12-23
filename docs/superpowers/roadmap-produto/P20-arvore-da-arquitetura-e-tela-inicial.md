@@ -1,6 +1,7 @@
 # P20 — Árvore da arquitetura e tela inicial da GUI
 
-**Situação:** registrado em 2026-12-14, a discutir depois · **Linha:** a definir · **Tamanho:** M · **Depende de:** P05 (medição) e P19 corte 1
+**Situação:** registrado em 2026-12-14; brainstorm depois do ciclo 2 do P05 · **Linha:** v0, como exceção (decidido em
+2026-12-23; a v1 herda) · **Tamanho:** M · **Depende de:** P05 (medição) e P19 corte 1
 (feito) · **Desbloqueia:** uso da GUI em bases médias e grandes
 
 ## Objetivo
@@ -59,7 +60,6 @@ Acelerar o layout ou corrigir o estouro de pilha do panorama (ciclo 2 do P05). E
   grupo e os compartilhados entre unidades.
 - O que um clique no nó faz (selecionar, abrir o gráfico principal) e onde ficam os demais gráficos.
 - Se aceita escolher mais de um nó (duas unidades e a interseção).
-- Linha: v0, como exceção à regra "v0 só recebe correção", ou v1.
 
 ## Obrigações do repositório
 

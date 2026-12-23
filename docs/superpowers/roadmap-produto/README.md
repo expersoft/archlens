@@ -271,7 +271,7 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
 | [P17](P17-api-remota-e-clientes.md) | v1 | API v1, conector remoto, servidor MCP, CLI e GUI como clientes | P02, P04, P06 | G |
 | [P18](P18-saas-multi-tenant.md) | depois da 1.0 | Tenants, SSO corporativo, isolamento, cobrança | todos | G |
 | [P19](P19-identidade-visual-da-gui.md) | v0 (corte 1, feito) e v1 (corte 2) | Identidade visual da GUI: moldura neutra, âmbar como lente, diagrama com mais espaço | P07; P03 no corte 2 | M |
-| [P20](P20-arvore-da-arquitetura-e-tela-inicial.md) | a definir | Abrir a base sem o panorama; aba com a árvore da arquitetura e gráficos a partir do nó | P05 (medição), P19 corte 1 | M |
+| [P20](P20-arvore-da-arquitetura-e-tela-inicial.md) | v0 | Abrir a base sem o panorama; aba com a árvore da arquitetura e gráficos a partir do nó | P05 (medição), P19 corte 1 | M |
 
 **Ordem sugerida.**
 
@@ -282,14 +282,17 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
    ([expersoft/archlens#45](https://github.com/expersoft/archlens/pull/45)); entrou aqui, antes do P00, para a v1 herdá-lo
    sem custo de forward-merge, como exceção à regra "v0 só recebe correção". A medição do P05 está feita:
    [primeiro relatório de desempenho](../../desempenho/medicao-1.md).
-   *Registrado (2026-12-14):* o P20 (tela inicial sem o panorama e árvore da arquitetura) é pedido do dono, a discutir
-   depois. A posição na ordem e a linha ficam em aberto até lá.
-   *Decidido pelo dono (2026-12-14):* depois da medição vem o ciclo 2 do P05 (corrigir e otimizar o que o relatório
-   apontar como pior, a começar pela falha do panorama na base média), ainda em `develop-v2` e antes do P00.
+   *Decidido pelo dono (2026-12-23):* o que falta na v0, nesta ordem, antes do P00:
+   1. **Ciclo 2 do P05:** corrigir e otimizar o que o relatório apontar como pior, a começar pela falha do panorama na
+      base média.
+   2. **P20:** tela inicial sem o panorama e árvore da arquitetura, como exceção à regra "v0 só recebe correção". As
+      decisões de desenho continuam para o brainstorm dele.
+   3. **P10, só os defeitos de visão** já registrados, para a v1 não ter de refazê-los depois de reorganizar o código.
+   4. **Lançar uma versão 0.x** com isso, para dar à v1 um ponto de partida estável.
 2. **Abertura da v1:** P00 (branch, forward-merge, política).
 3. **Fase 1, fundação da v1:** P02 → P04 → P03, com o corte 2 do P19 (lente no diagrama) logo depois do P03.
 4. **Fase 2, servidor central:** P06 → P17 → P08, com P09 em seguida.
-5. **Fase 3, funcional:** P10 (visões), P11, P15, P12 → P16, P13.
+5. **Fase 3, funcional:** P10 (visões novas), P11, P15, P12 → P16, P13.
 6. **1.0.0** quando as fases 1 a 3 estiverem estáveis (critério no P00).
 7. **Fase 4:** P18.
 
