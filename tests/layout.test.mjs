@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { wrap, layoutView, frameChipWidth } from '../scripts/lib/layout.mjs';
+import { wrap, layoutView, frameChipWidth, MAX_ROUTING } from '../scripts/lib/layout.mjs';
 import { normalizeModel } from '../scripts/lib/model.mjs';
 import { resolveView } from '../scripts/lib/query.mjs';
 import { asBase } from './helpers.mjs';
@@ -219,4 +219,51 @@ test('C4 com 121 linhas usa BRANDES_KOEPF', async t => {
 test('ArchiMate com 61 caixas mantém NETWORK_SIMPLEX', async t => {
   const view = viewOf('archimate', 61, 121, { layers: ['application'], layout: { style: 'flow' } });
   assert.equal(await placementStrategy(t, view), 'NETWORK_SIMPLEX');
+});
+
+// ---------- custo do roteamento em bands-flow ----------
+
+/**
+ * Duas camadas de `n` caixas, com uma linha de cada caixa à da outra camada. Com `chained`, cada camada vira uma corrente
+ * com rótulos: a tela fica muito larga (custo alto na conta), mas as rotas são quase retas (desenho rápido no teste).
+ */
+const twoLayers = (n, { chained = false, ...extra } = {}) => {
+  const layers = ['business', 'application'];
+  const each = f => Array.from({ length: n }, (_, i) => f(i));
+  const chain = layer => each(i => ({ id: `${layer}-e${i}`, from: `${layer}${i}`, to: `${layer}${i + 1}`, type: 'serving', label: 'envia o pedido para a próxima etapa' })).slice(0, -1);
+  return {
+    notation: 'archimate', layers, boundaries: [],
+    nodes: layers.flatMap(layer => each(i => ({ id: `${layer}${i}`, name: `N${i}`, type: layer === 'business' ? 'business-process' : 'application-component', layer, tags: [], group: 'g' }))),
+    edges: [...(chained ? layers.flatMap(chain) : []), ...each(i => ({ id: `x${i}`, from: `application${i}`, to: `business${i}`, type: 'serving', label: '' }))],
+    ...extra,
+  };
+};
+/** Custo do roteamento de um desenho pronto: linhas entre camadas × células da grade de 10 px. */
+const routingCost = (laid, cross) => cross * (Math.ceil(laid.width / 10) + 1) * (Math.ceil(laid.height / 10) + 1);
+
+test('auto: bands-flow caro sai da disputa', async () => {
+  const laid = await layoutView(twoLayers(90));
+  assert.ok(laid.layoutAuto);
+  assert.deepEqual(Object.keys(laid.layoutScores).sort(), ['bands', 'flow']);
+  assert.ok(['bands', 'flow'].includes(laid.layoutStyle));
+});
+
+test('auto: bands-flow barato continua na disputa', async () => {
+  const laid = await layoutView(twoLayers(8));
+  assert.ok('bands-flow' in laid.layoutScores);
+});
+
+test('bands-flow pedido na visão é desenhado mesmo caro', async () => {
+  const laid = await layoutView(twoLayers(48, { chained: true, layout: { style: 'bands-flow' } }));
+  assert.equal(laid.layoutStyle, 'bands-flow');
+  assert.equal(laid.edges.length, 47 * 2 + 48);
+  assert.ok(routingCost(laid, 48) > MAX_ROUTING, 'a visão de teste precisa passar do limite');
+});
+
+test('bands com molduras continua caindo em bands-flow, sem limite', async () => {
+  const laid = await layoutView(twoLayers(48, { chained: true, layout: { style: 'bands' }, groups: [{ id: 'g', name: 'Grupo' }] }));
+  assert.equal(laid.layoutStyle, 'bands-flow');
+  assert.match(laid.layoutNote, /molduras/);
+  assert.equal(laid.frames.length, 2);
+  assert.ok(routingCost(laid, 48) > MAX_ROUTING, 'a visão de teste precisa passar do limite');
 });

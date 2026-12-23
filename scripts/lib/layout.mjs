@@ -606,7 +606,12 @@ function layoutArchimateRouted(view) {
 // neighbours, spaced by the number of edges crossing them, and cross-band edges go through a grid router.
 const MIX_TRACK = 16, GRID = 10;
 
-async function layoutArchimateMix(view) {
+// Custo a partir do qual o "auto" desiste do bands-flow: linhas entre camadas × células da grade. O roteador percorre
+// a grade a cada linha; medido, 98 linhas × 1,7 milhão de células levam ~130 s, logo 12 milhões são ~10 s.
+export const MAX_ROUTING = 12_000_000;
+
+/** Devolve `null`, antes de rotear, quando o roteamento custaria mais que `maxRouting` (só o "auto" impõe limite). */
+async function layoutArchimateMix(view, { maxRouting = Infinity } = {}) {
   const boxes = new Map(view.nodes.map(n => [n.id, amNodeBox(n)]));
   const kids = nestedKids(view), place = placeLayers(view);
   const labels = new Map(view.edges.map(e => [e.id, edgeLabel(e)]));
@@ -683,6 +688,7 @@ async function layoutArchimateMix(view) {
     if (i < bandsLaid.length - 1) { gaps[i] = Math.max(2 * BAND_PAD, (crossing(i) + 1) * MIX_TRACK + 40); y += gaps[i]; }
   });
   const height = Math.ceil(y + BAND_PAD);
+  if (cross.length * (Math.ceil(width / GRID) + 1) * (Math.ceil(height / GRID) + 1) > maxRouting) return null;
   const node = id => { const i = bandIx.get(place.get(id)), p = local.get(id); return { x: off[i] + p.x, y: top[i] + p.y, w: p.width, h: p.height }; };
   const bands = bandsLaid.map((b, i) => {
     const y0 = i ? top[i] - gaps[i - 1] / 2 : 0, y1 = i < bandsLaid.length - 1 ? top[i] + b.h + gaps[i] / 2 : height;
@@ -811,7 +817,8 @@ function gridRouter(width, height, rects) {
 
 // layout.style: "flow" (ELK, dependency flow; layers become bands or columns), "bands" (horizontal
 // bands, rows by aspect, routed channels), "bands-flow" (horizontal bands, dependency flow inside each
-// band) or "auto" (default): lay out all three and keep the best score (see layoutQuality).
+// band) or "auto" (default): lay out all three and keep the best score (see layoutQuality); bands-flow leaves
+// the contest when routing it would be too expensive (see MAX_ROUTING).
 export const AM_STYLES = ['flow', 'bands', 'bands-flow'];
 const AM_ENGINES = { flow: layoutArchimateElk, bands: layoutArchimateRouted, 'bands-flow': layoutArchimateMix };
 
@@ -825,7 +832,8 @@ async function layoutArchimateStyled(view) {
   if (AM_ENGINES[want]) return { ...(await AM_ENGINES[want](view)), layoutStyle: want, layoutAuto: false };
   const tried = [];
   for (const style of AM_STYLES.filter(s => !(framed && s === 'bands'))) {
-    const laid = await AM_ENGINES[style](view);
+    const laid = await AM_ENGINES[style](view, { maxRouting: MAX_ROUTING });
+    if (!laid) continue;
     tried.push({ style, laid, q: layoutQuality(laid) });
   }
   tried.sort((a, b) => a.q.score - b.q.score);
