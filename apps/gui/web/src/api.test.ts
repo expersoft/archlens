@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, planApplyStream, type ApplyEvent } from './api';
+import { ApiError, getView, planApplyStream, type ApplyEvent } from './api';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -20,5 +20,36 @@ describe('planApplyStream', () => {
     const err = await planApplyStream('b', {}, 'h1', () => {}, new AbortController().signal).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err).toMatchObject({ message: 'o plano mudou', code: 'E_GUI_PLAN_CHANGED', status: 409, extra: { draft: { y: 2 }, opsHash: 'h2' } });
+  });
+});
+
+describe('getView', () => {
+  const answer = (body: string, status = 200) => { const f = vi.fn(async () => new Response(body, { status })); vi.stubGlobal('fetch', f); return f; };
+  const sent = (f: ReturnType<typeof answer>) => JSON.parse((f.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+
+  it('sem modo, só a spec; com modo, os dois', async () => {
+    const f = answer('{"html":"x"}');
+    await getView('b', { k: 1 });
+    expect(sent(f)).toEqual({ spec: { k: 1 } });
+    const g = answer('{"html":"x"}');
+    await getView('b', { k: 1 }, { mode: 'full' });
+    expect(sent(g)).toEqual({ spec: { k: 1 }, mode: 'full' });
+  });
+  it('corpo que começa com espaços é lido', async () => {
+    answer('    {"html":"x"}');
+    expect((await getView('b', {}, { mode: 'force' })).html).toBe('x');
+  });
+  it('erro tardio com status 200 vira ApiError', async () => {
+    answer('  {"error":"quebrou","code":"E_VIEW_CRASH"}');
+    await expect(getView('b', {}, { mode: 'force' })).rejects.toMatchObject({ name: 'ApiError', message: 'quebrou', code: 'E_VIEW_CRASH' });
+  });
+  it('resposta cortada no meio é erro, não uma visão vazia', async () => {
+    answer('   ');
+    await expect(getView('b', {}, { mode: 'force' })).rejects.toBeInstanceOf(ApiError);
+  });
+  it('abortado durante a leitura do corpo: AbortError', async () => {
+    const ctl = new AbortController();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => { ctl.abort(); throw new Error('aborted'); } })));
+    await expect(getView('b', {}, { mode: 'force', signal: ctl.signal })).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

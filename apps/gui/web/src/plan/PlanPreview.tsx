@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getView, planActions, planFlip, planPreview, type Action, type Draft, type Notation, type PlanPreviewResult, type PreviewView, type ViewSpec } from '../api';
+import { ApiError, getView, planActions, planFlip, planPreview, type Action, type Draft, type Notation, type PlanPreviewResult, type PreviewView, type ViewResult, type ViewSpec, type ViewSummary } from '../api';
 import { Diagram } from '../Diagram';
+import { SummaryBar } from '../SummaryBar';
+import { SystemList } from '../SystemList';
+import { cutOf, reasonText } from '../summary';
+import { useWholeView } from '../wholeView';
 import { ContextMenu } from '../ContextMenu';
 import { send, type BridgeEvent } from '../bridge';
 import type { Theme } from '../theme';
@@ -22,7 +26,7 @@ const DRAFT_LABEL = 'prévia do rascunho';
 const flipLabel = (n: Notation) => (n === 'c4' ? 'Ver em C4' : 'Ver em ArchiMate');
 
 type Loaded = { default: PlanPreviewResult; asked: PreviewView[]; failed: string[] };
-type Base = { id: string; html?: string; error?: string };
+type Base = { id: string; view?: ViewResult; /** Why there is no view of the base. */ error?: string };
 type Menu = { id: string; at: { x: number; y: number }; title: string; items: Action[] | null };
 /** What was shown before a request, to go back to on Cancelar. */
 type Before = { pick: string | null; notation: Notation | undefined };
@@ -81,6 +85,8 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
   const [error, setError] = useState<string | null>(null);
   const [baseView, setBaseView] = useState<Base | null>(null);
   const [changeNotation, setChangeNotation] = useState<Notation | undefined>(undefined);
+  // the view whose list of systems was opened from its map
+  const [listing, setListing] = useState<string | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [navError, setNavError] = useState<string | null>(null);
   const [wait, setWait] = useState<Wait | null>(null);
@@ -187,7 +193,8 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
   useEffect(() => { onNav?.({ notation, flip: flipTo, loading: wait ? { label: wait.label, cancel: wait.cancellable ? cancel : undefined } : null }); }, [notation, flipTo, onNav, wait, cancel]);
 
   // A node the view does not draw cannot be selected in the frame (it would answer select(null)); the panel still shows it.
-  const inView = (id: string) => !!(current?.viewData as { nodes?: Record<string, unknown> } | undefined)?.nodes?.[id];
+  // The boxes of a summary map are units: selecting one there would open it.
+  const inView = (id: string) => !current?.summary && !!(current?.viewData as { nodes?: Record<string, unknown> } | undefined)?.nodes?.[id];
   const lastSel = useRef<string | null>(null);
   const echo = useRef<string | null>(null);
   const reloading = useRef(false);
@@ -203,9 +210,21 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
   useEffect(() => { matrixSent.current = null; }, [current?.id, current?.html]);
 
   const nameIn = (id: string) => (current?.viewData as { nodes?: Record<string, { name?: string }> } | undefined)?.nodes?.[id]?.name ?? id;
+  /** A view opened from a summary has no key of its own: it gets one, to be listed with the asked ones. */
+  const openFrom = (sp: ViewSpec, key: string, title: string) => navigate({ ...sp, key: `resumo:${current?.key}:${key}`, title }, undefined, title);
+  const openCut = (ids: string[], of: ViewSummary) => {
+    const cut = cutOf(current!.title, of.units.filter((u) => ids.includes(u.id)));
+    if (cut) openFrom(cut, ids.join('+'), String(cut.title));
+  };
   const onEvent = (e: BridgeEvent) => {
     if (!draft) return;
     if (e.type === 'theme') onThemeChange?.(e.theme);
+    else if (current?.summary && e.type !== 'ready') {
+      // the boxes of the map are units, not elements: a click opens one, and there is no menu
+      if (e.type !== 'select' || e.id === null || waitRef.current) return;
+      if (current.summary.units.some((u) => u.id === e.id && !u.spec)) setListing(current.id);
+      else openCut([e.id], current.summary);
+    }
     else if (waitRef.current && (e.type === 'context' || e.type === 'expand')) return; // a preview is being drawn
     else if (e.type === 'select') {
       menuTicket.current++; setMenu(null);
@@ -260,23 +279,42 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
   useEffect(() => {
     if (!wantsBase || !current) return;
     let live = true;
-    setBaseView(null);
     getView(base, current.spec)
-      .then((r) => { if (live) setBaseView({ id: current.id, html: r.html }); })
-      .catch((e) => { if (live) setBaseView({ id: current.id, error: errMsg(e) }); });
-    return () => { live = false; };
+      .then((view) => { if (live) setBaseView({ id: current.id, view }); })
+      // a refused spec (400) names something only the delta has; a drawing that broke is told as it is
+      .catch((e) => { if (live) setBaseView({ id: current.id, error: e instanceof ApiError && e.status >= 500 ? e.message : NO_BASE }); });
+    return () => { live = false; setBaseView(null); };
   }, [base, wantsBase, current?.id, current?.spec]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const baseHere = wantsBase && baseView?.id === current?.id ? baseView : null;
+  const baseWhole = useWholeView({
+    base, view: baseHere?.view ?? null, paused: false,
+    onWhole: (from, got) => setBaseView((v) => (v?.view === from ? { ...v, view: got } : v)),
+  });
 
   if (!planned) return <div className="empty">Nada planejado ainda</div>;
   if (error) return <div className="warn" role="alert">{error}</div>;
   if (!loaded) return <div className="empty">Desenhando a prévia…</div>;
   const d = loaded.default;
 
-  const baseHere = baseView?.id === current?.id ? baseView : null;
-  const withDelta = current?.html != null ? <Diagram ref={frame} view={asView(current.html, current.alertInfo)} theme={theme} onThemeChange={onThemeChange} onEvent={onEvent} busy={!!wait} /> : null;
+  const sum = current?.summary;
+  const listed = !!sum && (current.html == null || listing === current.id);
+  const withDelta = !current ? null : (
+    <>
+      {sum && <SummaryBar key={current.id} summary={sum} pending={false} elapsedMs={0} drawing={false} error={null} onOpen={(ids) => openCut(ids, sum)} onList={() => setListing(current.id)} />}
+      {listed ? <SystemList key={current.id} systems={sum.systems} onOpen={(sp, name) => openFrom(sp, String(sp.scope ?? sp.anchor), name)} onBack={current.html != null ? () => setListing(null) : undefined} />
+        : current.html != null && <Diagram ref={frame} view={asView(current.html, current.alertInfo)} theme={theme} onThemeChange={onThemeChange} onEvent={onEvent} busy={!!wait} />}
+    </>
+  );
+  const ofBase = baseHere?.view;
+  const baseNote = ofBase?.summary && [ofBase.summary.note, baseWhole.pending ? 'A visão completa está sendo desenhada.' : baseWhole.error ?? reasonText(ofBase.summary.reason)].filter(Boolean).join('. ');
   const baseSide = !baseHere ? <div className="empty">Carregando a base atual…</div>
-    : baseHere.html != null ? <Diagram view={asView(baseHere.html)} theme={theme} onEvent={noop} />
-      : <div className="empty" role="status">{NO_BASE}</div>;
+    : ofBase?.html != null ? (
+      <>
+        {baseNote && <p className="summary-bar summary-note" role="status">{baseNote}</p>}
+        <Diagram view={asView(ofBase.html)} theme={theme} onEvent={noop} />
+      </>
+    ) : <div className="empty" role="status">{baseNote ?? baseHere.error ?? NO_BASE}</div>;
 
   return (
     <div className="preview-tabs">

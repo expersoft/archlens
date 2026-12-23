@@ -6,7 +6,7 @@ import type { Theme } from './theme';
 import { ChevronDownIcon, MoonIcon, PlayIcon, SunIcon } from './icons';
 
 export interface DiagramProps {
-  view: Pick<ViewResult, 'html'> & { alertInfo?: ViewResult['alertInfo'] };
+  view: { html: string } & { alertInfo?: ViewResult['alertInfo'] };
   /** Ações do painel de avisos além de "Apresentar com zoom" (que o diagrama mesmo oferece). */
   alertActions?: AlertAction[];
   /** Uma visão nova está sendo carregada: escurece o diagrama, barra os cliques nele e marca aria-busy. */

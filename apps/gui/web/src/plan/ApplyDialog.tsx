@@ -1,5 +1,5 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react';
-import type { ApplyStepId, PlanApplyResult } from '../api';
+import type { ApplyStepId, BuiltView, PlanApplyResult } from '../api';
 import { CheckIcon, CloseIcon } from '../icons';
 
 /** A step of the apply as the checklist shows it. */
@@ -39,6 +39,8 @@ const MARK: Record<ApplyStepView['state'], JSX.Element | null> = { pending: null
 const changes = (n: number) => `${n} ${n === 1 ? 'mudança' : 'mudanças'}`;
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 
+const named = (views: BuiltView[]) => views.map((v) => (v.reason ? `${v.title} (${v.reason})` : v.title)).join('; ');
+
 /** What the apply did, as the GUI showed it after Aplicar: the round, the commit, the views regenerated and their alerts. */
 function Summary({ result }: { result: PlanApplyResult }) {
   const { entry, build, commit } = result;
@@ -50,6 +52,8 @@ function Summary({ result }: { result: PlanApplyResult }) {
       {build && !build.error && (build.available
         ? <li>{keys.size} visão(ões) regerada(s) · {build.problems} alerta(s) de legibilidade</li>
         : <li>Visões salvas não regeradas{build.reason ? ` (${build.reason})` : ''}</li>)}
+      {!!build?.summarized?.length && <li>Como mapa resumido: {named(build.summarized)}</li>}
+      {!!build?.failed?.length && <li>Fora da página: {named(build.failed)}</li>}
     </ul>
   );
 }

@@ -1,7 +1,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ask as askApi, find, flip, getActions, getBases, getCatalog, getElement, getInfo, getView, type Action, type AskEvent, type Info, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec } from './api';
+import { ask as askApi, find, flip, getActions, getBases, getCatalog, getElement, getInfo, getView, type Action, type AskEvent, type Info, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec, type ViewSummary } from './api';
 import { pickInitialView } from './pick';
 import { Diagram } from './Diagram';
+import { SummaryBar } from './SummaryBar';
+import { SystemList } from './SystemList';
+import { cutOf } from './summary';
+import { useWholeView } from './wholeView';
 import type { AlertAction } from './AlertBadge';
 import { alertActions } from './alertActions';
 import { Shell } from './Shell';
@@ -154,6 +158,38 @@ export function App() {
     }
   }, []);
 
+  // O resumo de uma visão grande. `listing`: a visão cuja lista de sistemas está aberta. `kept`: a completa que chegou
+  // enquanto a pessoa usava a barra ou a lista, que ficam (com o foco e a seleção) até ela as fechar. `arrived`: a que
+  // chegou sem ninguém ali, para ser anunciada.
+  const [listing, setListing] = useState<ViewResult | null>(null);
+  const [kept, setKept] = useState<{ view: ViewResult; summary: ViewSummary } | null>(null);
+  const [arrived, setArrived] = useState<ViewResult | null>(null);
+  const whole = useWholeView({
+    base, view, paused: loading,
+    onWhole: (from, got) => {
+      const at = document.activeElement;
+      const inList = listing === from || !!at?.closest('.system-list');
+      if (inList) setListing(got);
+      if (!got.summary && from.summary) {
+        if (inList || at?.closest('.summary-bar')) setKept({ view: got, summary: from.summary });
+        else setArrived(got);
+      }
+      dispatch({ type: 'replace', from, view: got, ms: totalMs(got) });
+    },
+  });
+  // Quem sai dessa visão e volta a encontra como qualquer outra: sem a barra e sem novo anúncio.
+  useEffect(() => { setKept((k) => (k?.view === view ? k : null)); setArrived((v) => (v === view ? v : null)); }, [view]);
+  const closeKept = () => { setKept(null); setListing(null); };
+  const summary = view?.summary ?? (kept && kept.view === view ? kept.summary : null);
+  const listOpen = !!view && !!summary && (view.html === null || listing === view);
+  const openCut = (ids: string[], of: ViewSummary, title: string) => {
+    const b = stateRef.current.base;
+    const cut = cutOf(title, of.units.filter((u) => ids.includes(u.id)));
+    if (!b || !cut) return;
+    const label = String(cut.title ?? title);
+    void run(reserve(label), b, cut, 'Visão', label);
+  };
+
   // uma vez por carga do iframe: ao trocar o passo mostrado, o próximo `ready` reenvia a matriz
   useEffect(() => { matrixSent.current = null; }, [step]);
 
@@ -263,6 +299,8 @@ export function App() {
     if (!b) return;
     if (id !== stateRef.current.selected && !leaveBrowseEdit()) return;
     setHits([]);
+    const cur = stateRef.current.step?.view;
+    if (cur?.summary && inView(id)) { openCut([id], cur.summary, cur.title); return; } // uma caixa do mapa
     setSelected(id);
     if (inView(id)) { send(frame.current, { type: 'select', id, focus: true }); return; }
     const t = reserve(nameOf(id));
@@ -286,7 +324,8 @@ export function App() {
     if (!b) return;
     const keep = info?.ask.enabled ? info.ask.maxHistory ?? 4 : 4;
     const history = (keep > 0 ? turnsRef.current.filter((x) => x.status === 'done').slice(-keep) : []).map((x) => ({ question: x.question, title: x.view?.title }));
-    const nodes = Object.keys((cur?.view.data as ViewData | null)?.nodes ?? {});
+    // as caixas do mapa são unidades da base, menos "Sem unidade"
+    const nodes = Object.keys((cur?.view.data as ViewData | null)?.nodes ?? {}).filter((id) => !cur?.view.summary || cur.view.summary.units.some((u) => u.id === id && u.spec));
     const context = cur ? { spec: cur.view.spec, ...(nodes.length ? { nodes } : {}), ...(sel ? { selected: sel } : {}) } : undefined;
     const t = reserve(question); // cancela a anterior e reserva o ticket
     const id = ++turnSeq.current;
@@ -373,6 +412,12 @@ export function App() {
     const { base: b, step: cur } = stateRef.current;
     if (e.type === 'theme') setDiagramTheme(e.theme); // T dentro do diagrama: só o diagrama muda
     else if (stateRef.current.loading && (e.type === 'context' || e.type === 'expand')) return; // a visão está carregando
+    else if (cur?.view.summary && e.type !== 'ready') {
+      // as caixas do mapa são unidades, não elementos: o clique abre, e não há cartão nem menu
+      if (e.type !== 'select' || e.id === null || stateRef.current.loading) return;
+      if (cur.view.summary.units.some((u) => u.id === e.id && !u.spec)) setListing(cur.view);
+      else openCut([e.id], cur.view.summary, cur.view.title);
+    }
     else if (e.type === 'select') {
       menuTicket.current++;
       setMenu(null);
@@ -391,7 +436,7 @@ export function App() {
       setSelected(e.id);
     } else if (e.type === 'ready') {
       const sel = stateRef.current.selected;
-      if (sel && (cur?.view.data as ViewData | null)?.nodes?.[sel]) send(frame.current, { type: 'select', id: sel });
+      if (sel && !cur?.view.summary && (cur?.view.data as ViewData | null)?.nodes?.[sel]) send(frame.current, { type: 'select', id: sel });
       if (cur?.matrix && matrixSent.current !== cur) {
         matrixSent.current = cur;
         send(frame.current, { type: 'act', act: 'matrix' });
@@ -436,7 +481,7 @@ export function App() {
       .catch((err) => { if (t === ticket.current) fail(t, err); });
   };
 
-  const nest = view?.nest ?? null;
+  const nest = view?.summary ? null : view?.nest ?? null; // o mapa não tem o que agrupar
   const onNestAll = () => {
     if (!base || !view || !nest) return;
     void run(reserve(allLabel(nest)), base, toggleAll(view.spec, nest), 'Visão', allLabel(nest));
@@ -450,7 +495,7 @@ export function App() {
   const viewData = (view?.data ?? null) as ViewData | null;
   const layersHere = [...new Set(Object.values(viewData?.nodes ?? {}).map((n) => n.layer).filter((l): l is string => !!l))];
   const alertActs: AlertAction[] = base && view ? alertActions({
-    spec: view.spec, nest, selected, selectedName: selected ? nameOf(selected) : '', layers: layersHere, notation,
+    spec: view.spec, nest, selected: view.summary ? null : selected, selectedName: selected ? nameOf(selected) : '', layers: view.summary ? [] : layersHere, notation,
     nestAll: onNestAll, runSpec: (sp, label) => void run(reserve(label), base, sp, 'Visão', label),
   }) : [];
   const planEnabled = info?.plan?.enabled === true;
@@ -574,6 +619,21 @@ export function App() {
     : lateLoading ? { label: hist.pendingLabel ?? 'visão', onCancel: cancelLoad } : null;
   const shownStatus = hist.error ?? notice ?? (view && catalog ? '' : status);
 
+  const trailNav = (
+    <nav className="trail" aria-label="Trilha">
+      <span className="trail-in">
+        {trail.map((s, i) => (
+          <span key={i}>
+            {i > 0 && ' › '}
+            {i === trail.length - 1
+              ? <b>{s.view.title}</b>
+              : <button type="button" onClick={() => goStep(i)}>{s.view.title}</button>}
+          </span>
+        ))}
+      </span>
+    </nav>
+  );
+
   return (
     <Shell
       theme={theme}
@@ -596,7 +656,7 @@ export function App() {
       askEnabled={info?.ask.enabled === true}
       chatRequest={chatRequest}
       rightRequest={rightRequest}
-      card={{ pinned: cardPinned, selection: selected, notice: browseNotice?.base === base }}
+      card={{ pinned: cardPinned, selection: selected, notice: browseNotice?.base === base, hidden: (!!view?.summary || listOpen) && !mine && browseNotice?.base !== base }}
       leftContent={{
         chat: (
           <>
@@ -662,22 +722,38 @@ export function App() {
       {planEnabled && base && planOpened && <div className="plan-host" hidden={!planning}><PlanView key={base} theme={diagramTheme} onThemeChange={setDiagramTheme} base={base} active={planning} onNav={setPlanNav} onBusy={onPlanBusy} reload={planReload} focusNode={planFocus?.base === base ? planFocus : undefined} onUnsaved={onPlanUnsaved} externalLock={browseWriting === base} canBuild={info?.plan?.enabled ? info.plan.build !== false : true} onApplied={() => { void loadBase(base); }} /></div>}
       {planning ? null : view ? (
         <>
-          <Diagram ref={frame} trail={(
-            <nav className="trail" aria-label="Trilha">
-              <span className="trail-in">
-                {trail.map((s, i) => (
-                  <span key={i}>
-                    {i > 0 && ' › '}
-                    {i === trail.length - 1
-                      ? <b>{s.view.title}</b>
-                      : <button type="button" onClick={() => goStep(i)}>{s.view.title}</button>}
-                  </span>
-                ))}
-              </span>
-            </nav>
-          )} view={view} theme={diagramTheme} onThemeChange={setDiagramTheme} onEvent={onEvent} busy={loading} alertActions={alertActs} canPresent={leaveBrowseEdit} nest={nest && !planning ? { label: allLabel(nest), onToggle: onNestAll, disabled: loading, hint: LOADING_VIEW } : undefined} />
+          {summary && (
+            <SummaryBar
+              key={`${base}:${hist.cur}`}
+              summary={summary}
+              pending={whole.pending}
+              elapsedMs={whole.elapsedMs}
+              drawing={whole.drawing}
+              error={whole.error}
+              onOpen={(ids) => openCut(ids, summary, view.title)}
+              onDrawAll={whole.drawAll}
+              onCancel={whole.cancel}
+              onList={() => setListing(view)}
+              done={view.summary ? undefined : { label: listOpen ? 'Ver a visão completa' : 'Fechar', onClose: closeKept }}
+            />
+          )}
+          {listOpen && summary ? (
+            <div className="diagram" aria-busy={loading || undefined}>
+              <div className="toolbar"><div className="bar-trail">{trailNav}</div></div>
+              {loading && <div className="busy" aria-hidden="true" />}
+              <SystemList
+                key={`${base}:${hist.cur}`}
+                systems={summary.systems}
+                onOpen={(spec, name) => { if (base) void run(reserve(name), base, spec, 'Visão', name); }}
+                onBack={view.summary && view.html !== null ? () => setListing(null) : undefined}
+              />
+            </div>
+          ) : view.html !== null && (
+            <Diagram ref={frame} trail={trailNav} view={{ html: view.html, alertInfo: view.alertInfo }} theme={diagramTheme} onThemeChange={setDiagramTheme} onEvent={onEvent} busy={loading} alertActions={alertActs} canPresent={leaveBrowseEdit} nest={nest ? { label: allLabel(nest), onToggle: onNestAll, disabled: loading, hint: LOADING_VIEW } : undefined} />
+          )}
         </>
       ) : <div className="empty">{shownStatus}</div>}
+      <p className="sr-only" aria-live="polite">{arrived && arrived === view ? 'Visão completa desenhada' : ''}</p>
       {menu && <ContextMenu at={menu.at} title={menu.title} items={menu.items} onPick={(a) => openAction(a, menu.id, 'Menu')} onClose={closeMenu} nest={nest} nodeId={menu.id} onNest={onNestOne} />}
     </Shell>
   );

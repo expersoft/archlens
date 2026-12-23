@@ -17,7 +17,7 @@ export interface ShellProps {
    * seleção ou aviso. Fixado de fato, é a coluna à direita; senão flutua sobre o diagrama. Uma seleção nova mostra o
    * cartão escondido.
    */
-  card: { pinned: boolean; selection: string | null; /** Um aviso no cartão: mostra-o mesmo sem seleção. */ notice?: boolean };
+  card: { pinned: boolean; selection: string | null; /** Um aviso no cartão: mostra-o mesmo sem seleção. */ notice?: boolean; /** A tela não tem cartão (o mapa resumido), haja ou não seleção. */ hidden?: boolean };
   children: ReactNode;
   presenting?: boolean;
   status?: ReactNode;
@@ -129,7 +129,7 @@ export function Shell(p: ShellProps) {
   // Fixado só vale como coluna quando sobra diagrama ao lado (pinFits); senão o cartão flutua e, sem seleção nem
   // aviso, some como qualquer cartão flutuante (o convite não fica sobre o diagrama).
   const cardMode = p.card.pinned && pinFits(winWidth, !!left) ? 'pinned' : 'floating';
-  const showCard = !presenting && !planning && right && (cardMode === 'pinned' || selection !== null || !!p.card.notice);
+  const showCard = !p.card.hidden && !presenting && !planning && right && (cardMode === 'pinned' || selection !== null || !!p.card.notice);
   const cardEl = showCard && (
     <aside className={cardMode === 'pinned' ? 'side r card' : 'side r card float'} data-testid="side-right" data-mode={cardMode} aria-label="Cartão do elemento">{p.rightContent}</aside>
   );

@@ -62,4 +62,18 @@ describe('history reducer', () => {
     expect(s.steps).toEqual(a.steps);
     expect(s.cur).toBe(0);
   });
+  it('replace troca a visão no mesmo passo, sem empilhar nem mexer no futuro ou na espera', () => {
+    const [a, b2] = [step('a'), step('b')];
+    const s = run({ type: 'request', ticket: 1 }, { type: 'loaded', ticket: 1, step: { ...a, matrix: true } },
+      { type: 'request', ticket: 2 }, { type: 'loaded', ticket: 2, step: b2 }, { type: 'go', index: 0 }, { type: 'request', ticket: 3 });
+    const whole = { ...a.view, html: 'completa' };
+    const r = reducer(s, { type: 'replace', from: a.view, view: whole, ms: 9 });
+    expect(r.steps).toEqual([{ ...a, matrix: true, view: whole, ms: 9 }, b2]);
+    expect([r.cur, r.pending]).toEqual([0, 3]);
+  });
+  it('replace de uma visão que não é a mostrada não faz nada', () => {
+    const [a, b2] = [step('a'), step('b')];
+    const s = run({ type: 'request', ticket: 1 }, { type: 'loaded', ticket: 1, step: a }, { type: 'request', ticket: 2 }, { type: 'loaded', ticket: 2, step: b2 });
+    expect(reducer(s, { type: 'replace', from: a.view, view: a.view, ms: 1 })).toBe(s);
+  });
 });

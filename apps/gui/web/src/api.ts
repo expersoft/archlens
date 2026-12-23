@@ -26,8 +26,22 @@ export type ViewSpec = { level?: string; [k: string]: unknown };
 export interface NestState { mode: 'edges' | 'nested'; except: string[]; holders: string[]; open: string[] }
 /** Aviso estruturado da visão (o `text` é o mesmo de `alerts`). */
 export interface AlertInfo { kind: 'size' | 'layout' | 'legibility'; text: string; nodes?: number; minFontPx?: number }
+/** Uma unidade do mapa resumido; `spec` é a visão recortada nela (null: "Sem unidade", que não se recorta). */
+export interface SummaryUnit { id: string; name: string; count: number; what: 'sistemas' | 'elementos'; spec: ViewSpec | null }
+export interface SummarySystem { id: string; name: string; links: number; spec: ViewSpec }
+/** O resumo de uma visão que não foi desenhada inteira; `reason`: o desenho parou por isso. */
+export interface ViewSummary {
+  /** list: não há unidades para um mapa. */
+  kind: 'map' | 'list';
+  note: string;
+  full: { nodes: number; edges: number };
+  units: SummaryUnit[];
+  systems: SummarySystem[];
+  reason?: 'tempo' | 'memoria';
+}
 export interface ViewResult {
-  html: string;
+  /** Null só com `summary.kind` 'list': não há o que desenhar. */
+  html: string | null;
   data: unknown;
   alerts: string[];
   alertInfo?: AlertInfo[];
@@ -38,6 +52,10 @@ export interface ViewResult {
   title: string;
   nest?: NestState | null;
   cached: boolean;
+  /** `html` é o mapa resumido, não a visão. */
+  summary?: ViewSummary;
+  /** A visão completa ainda está sendo calculada: `mode: 'full'` espera por ela. */
+  pending?: boolean;
 }
 export interface Action { label: string; spec?: ViewSpec; sub?: Action[]; primary?: boolean; matrix?: boolean }
 export interface ViewNode {
@@ -63,11 +81,12 @@ export interface Card {
 }
 export interface ElementDetail { card: Card | null; actions: Action[]; docs?: boolean }
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, body === undefined ? undefined : {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   });
   let data: unknown = null;
   try { data = await res.json(); } catch { /* corpo não JSON */ }
@@ -83,7 +102,17 @@ const b = (base: string) => `/api/bases/${encodeURIComponent(base)}`;
 export const getBases = () => call<BaseInfo[]>('/api/bases');
 export const getCatalog = (base: string) => call<Catalog>(`${b(base)}/catalog`);
 export const find = (base: string, q: string) => call<FindHit[]>(`${b(base)}/find?q=${encodeURIComponent(q)}`);
-export const getView = (base: string, spec: ViewSpec) => call<ViewResult>(`${b(base)}/view`, { spec });
+/**
+ * `full` espera a visão completa; `force` a calcula com o limite longo, sem olhar o tamanho. O `force` responde 200 antes
+ * de calcular: a falha vem no corpo, e uma conexão que cai no meio deixa o corpo cortado.
+ */
+export async function getView(base: string, spec: ViewSpec, { mode, signal }: { mode?: 'full' | 'force'; signal?: AbortSignal } = {}): Promise<ViewResult> {
+  const r = await call<(ViewResult & { error?: string; code?: string }) | null>(`${b(base)}/view`, { spec, mode }, signal);
+  if (signal?.aborted) throw new DOMException('pedido cancelado', 'AbortError');
+  if (!r) throw new ApiError('o servidor não terminou a resposta', undefined, 200);
+  if (r.error) throw new ApiError(r.error, r.code, 200);
+  return r;
+}
 export const getElement = (base: string, id: string) => call<ElementDetail>(`${b(base)}/elements/${encodeURIComponent(id)}`);
 export const getDoc = (base: string, id: string) => call<{ text: string | null }>(`${b(base)}/elements/${encodeURIComponent(id)}/doc`);
 /** Só as ações (menu de contexto, duplo clique, Explorador), sem o cartão. */
@@ -227,7 +256,7 @@ export interface PlanElement {
 /** Sem rascunho (null), o nó como na base. */
 export const planElement = (base: string, draft: Draft | null, id: string) => call<PlanElement>(`${b(base)}/plan/element`, { draft, id });
 
-export interface PreviewView { key: string; title: string; html?: string; viewData?: unknown; kind: 'change' | 'saved' | 'asked'; error?: string; spec: ViewSpec; alertInfo?: AlertInfo[] }
+export interface PreviewView { key: string; title: string; html?: string | null; viewData?: unknown; kind: 'change' | 'saved' | 'asked'; error?: string; spec: ViewSpec; alertInfo?: AlertInfo[]; summary?: ViewSummary }
 /** `field` é `properties.<k>` para cada chave de propriedade que muda ('—' quando ausente). */
 export interface PreviewField { field: string; before: string; after: string; origin: ChangeOrigin }
 export interface PreviewChange {
@@ -269,12 +298,16 @@ export const planActions = (base: string, draft: Draft, id: string, spec?: ViewS
 export const planFlip = (base: string, draft: Draft, spec: ViewSpec) => call<{ spec: ViewSpec }>(`${b(base)}/plan/flip`, { draft, spec });
 
 export interface QualityResult { key: string; viewport: string; fill: number | null; minFontPx: number | null; issues: string[] }
+/** Uma visão salva que não saiu inteira na página regerada. */
+export interface BuiltView { key: string; title: string; reason?: string; [k: string]: unknown }
 export interface PlanApplyResult {
   /** Null when the plan changed nothing. */
   entry: Record<string, unknown> | null;
   /** The regenerated document; `{ error }` when the base was written but the document was not regenerated. */
   doc: string | { error: string } | null;
-  build: { available: boolean; problems: number; results: QualityResult[]; reason?: string; error?: string; code?: string } | null;
+  build: { available: boolean; problems: number; results: QualityResult[]; reason?: string; error?: string; code?: string;
+    /** Views drawn as the summary map, and views left out of the page. */
+    summarized?: BuiltView[]; failed?: BuiltView[] } | null;
   /** Where the text of removed nodes went, relative to the base. */
   preserved: string[];
   notesDraftNeeded: boolean;

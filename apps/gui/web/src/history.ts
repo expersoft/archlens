@@ -18,6 +18,8 @@ export type HistoryAction =
   | { type: 'failed'; ticket: number; error: string }
   | { type: 'settle'; ticket: number }
   | { type: 'go'; index: number }
+  /** A visão completa toma o lugar do resumo `from`, se ele ainda é o mostrado. */
+  | { type: 'replace'; from: ViewResult; view: ViewResult; ms: number }
   | { type: 'reset' };
 
 export const initialHistory: HistoryState = { steps: [], cur: -1, pending: null };
@@ -42,6 +44,9 @@ export function reducer(state: HistoryState, a: HistoryAction): HistoryState {
       if (a.index < 0 || a.index >= state.steps.length) return state;
       // a escolha do usuário vence: uma resposta tardia não o tira deste passo
       return { ...state, cur: a.index, pending: null, pendingLabel: undefined };
+    case 'replace':
+      if (state.steps[state.cur]?.view !== a.from) return state;
+      return { ...state, steps: state.steps.map((s, i) => (i === state.cur ? { ...s, view: a.view, ms: a.ms } : s)) };
     case 'reset':
       return initialHistory;
   }

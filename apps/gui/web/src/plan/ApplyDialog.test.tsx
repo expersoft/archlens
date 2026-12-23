@@ -64,6 +64,19 @@ const dialog = (p: Partial<ApplyDialogProps> = {}) => (
 const stepOf = (label: string) => screen.getByText(label).closest('li') as HTMLElement;
 
 describe('ApplyDialog', () => {
+  it('fim: lista por título as visões que viraram mapa resumido e as que ficaram fora da página', () => {
+    render(dialog({ phase: 'done', steps: steps(['done', 'done', 'done', 'done']), result: applied({
+      summarized: [{ key: 'p', title: 'Panorama', nodes: 406, edges: 865 }, { key: 'q', title: 'Camadas', nodes: 900, edges: 10, reason: 'passou do tempo' }],
+      failed: [{ key: 'z', title: 'Intersecção', reason: 'grande demais' }],
+    }) }));
+    expect(screen.getByText('Como mapa resumido: Panorama; Camadas (passou do tempo)')).toBeTruthy();
+    expect(screen.getByText('Fora da página: Intersecção (grande demais)')).toBeTruthy();
+  });
+  it('fim com erro na regeração: as visões que falharam também aparecem', () => {
+    render(dialog({ phase: 'failed', steps: steps(['done', 'done', 'done', 'failed']), result: applied({ available: false, error: 'x', results: [], summarized: [], failed: [{ key: 'z', title: 'Intersecção', reason: 'grande demais' }] }) }));
+    expect(screen.getByText('Fora da página: Intersecção (grande demais)')).toBeTruthy();
+    expect(screen.queryByText(/mapa resumido/)).toBeNull();
+  });
   it('confirm: como hoje', async () => {
     const u = userEvent.setup();
     const onConfirm = vi.fn();

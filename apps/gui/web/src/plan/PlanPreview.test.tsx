@@ -381,3 +381,92 @@ describe('PlanPreview', () => {
     await waitFor(() => expect(nav!.loading).toBeNull());
   });
 });
+
+describe('PlanPreview: mapa resumido', () => {
+  const units: api.SummaryUnit[] = [
+    { id: 'u0', name: 'Vendas', count: 3, what: 'sistemas', spec: { ...spec, title: 'O que muda — Vendas', groups: { only: ['u0'] } } },
+    { id: 'u1', name: 'Frete', count: 3, what: 'sistemas', spec: { ...spec, title: 'O que muda — Frete', groups: { only: ['u1'] } } },
+    { id: 'summary:none', name: 'Sem unidade', count: 1, what: 'sistemas', spec: null },
+  ];
+  const summary: api.ViewSummary = { kind: 'map', note: 'Mapa resumido: a visão completa tem 200 caixas e 199 ligações', full: { nodes: 200, edges: 199 }, units, systems: [{ id: 's1', name: 'Sistema 1', links: 2, spec: { level: 'context', scope: 's1' } }] };
+  const listed: api.ViewSummary = { ...summary, kind: 'list', note: 'Visão grande demais para desenhar: 151 caixas e 150 ligações', units: [units[2]] };
+  const change = (v: Partial<api.PreviewView>) => result({ views: [{ key: 'delta', title: 'O que muda', html: '<p>mapa</p>', kind: 'change', spec, ...v }] });
+  const whole = { html: '<p>base-completa</p>', alerts: [] } as unknown as api.ViewResult;
+
+  it('com o delta: a nota e as unidades; clicar numa caixa abre o recorte, sem selecionar elemento', async () => {
+    planPreview.mockResolvedValue(change({ summary }));
+    const onNavigate = vi.fn();
+    const onSelect = vi.fn();
+    const { container } = render(<PlanPreview theme="light" base="b" draft={withDelta} previews={[]} onNavigate={onNavigate} onSelect={onSelect} />);
+    expect((await screen.findByRole('status')).textContent).toContain(summary.note);
+    expect(screen.queryByRole('button', { name: 'Desenhar tudo mesmo assim' })).toBeNull();
+    await fromFrame(container, { type: 'select', id: 'u0' }, () => expect(onNavigate).toHaveBeenCalled());
+    expect(onNavigate.mock.calls[0][0]).toMatchObject({ title: 'O que muda — Vendas', groups: { only: ['u0'] } });
+    expect(onNavigate.mock.calls[0][0].key).not.toBe('delta'); // a chave da visão da mudança é dela
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('o foco pedido pelo Delta numa unidade do mapa não a seleciona no quadro (seria abri-la)', async () => {
+    const frameWindow = vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get');
+    planPreview.mockResolvedValue(change({ summary, viewData: { nodes: { u0: { name: 'Vendas' } } } }));
+    const { rerender } = render(<PlanPreview theme="light" base="b" draft={withDelta} previews={[]} />);
+    await screen.findByRole('checkbox', { name: /Vendas/ });
+    const post = vi.fn();
+    frameWindow.mockReturnValue({ postMessage: post } as unknown as Window);
+    rerender(<PlanPreview theme="light" base="b" draft={withDelta} previews={[]} focus={{ id: 'u0', n: 1 }} />);
+    expect(post.mock.calls.filter((c) => c[0].type === 'select')).toEqual([]);
+    frameWindow.mockRestore();
+  });
+
+  it('com o delta: html null mostra a lista, e um sistema abre o contexto', async () => {
+    planPreview.mockResolvedValue(change({ html: null, viewData: null, summary: listed }));
+    const onNavigate = vi.fn();
+    const { container } = render(<PlanPreview theme="light" base="b" draft={withDelta} previews={[]} onNavigate={onNavigate} />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Sistema 1/ }));
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(onNavigate.mock.calls[0][0]).toMatchObject({ scope: 's1', title: 'Sistema 1' });
+    expect(onNavigate.mock.calls[0][0].key).toBeTruthy();
+  });
+
+  it('base atual com html null: diz que é grande demais, não que não existe', async () => {
+    getView.mockResolvedValue({ html: null, summary: listed } as unknown as api.ViewResult);
+    render(<PlanPreview theme="light" base="b" draft={withDelta} previews={[]} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Base atual' }));
+    expect(await screen.findByText(listed.note)).toBeTruthy();
+    expect(screen.queryByText(/não existe na base atual/)).toBeNull();
+  });
+
+  it('base atual com pending: pede mode full e troca o mapa; sair do lado da base aborta', async () => {
+    let done!: (v: api.ViewResult) => void;
+    let signal: AbortSignal | undefined;
+    getView.mockImplementation((_b, _s, o) => {
+      if (!o?.mode) return Promise.resolve({ html: '<p>base-mapa</p>', summary, pending: true, spec } as unknown as api.ViewResult);
+      expect(o.mode).toBe('full');
+      signal = o.signal;
+      return new Promise((r) => { done = r; });
+    });
+    const { container } = render(<PlanPreview theme="light" base="b" draft={withDelta} previews={[]} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Base atual' }));
+    await waitFor(() => expect(frames(container)[0]).toContain('base-mapa'));
+    await waitFor(() => expect(signal).toBeTruthy());
+    expect(screen.getByRole('status').textContent).toContain(summary.note);
+    await act(async () => { done(whole); });
+    expect(frames(container)[0]).toContain('base-completa');
+    expect(screen.queryByText(summary.note)).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Com o delta' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Base atual' }));
+    await waitFor(() => expect(getView).toHaveBeenCalledTimes(4));
+    const second = signal!;
+    expect(second.aborted).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Com o delta' }));
+    expect(second.aborted).toBe(true);
+  });
+
+  it('base atual que quebrou no desenho: o erro, não que não existe', async () => {
+    getView.mockRejectedValue(new api.ApiError('o desenho da visão falhou', 'E_VIEW_CRASH', 500));
+    render(<PlanPreview theme="light" base="b" draft={withDelta} previews={[]} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Base atual' }));
+    expect(await screen.findByText('o desenho da visão falhou')).toBeTruthy();
+  });
+});
