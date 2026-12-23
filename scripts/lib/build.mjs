@@ -81,7 +81,8 @@ async function layOut(model, view, spec, { full, draw, limits, onStop }) {
  * scope. `warnings` are the lines the CLI prints while rendering, in order ("  layout …" and "  aviso: …").
  * `draw` lays out a whole view (the map always uses layoutView); `onError` gets { key, error } with the original error of a
  * view; `limits` is for tests. Throws E_BUILD_INVALID (with `errors`) on model errors, E_BUILD_VIEW (with `failed`) when
- * nothing is left and some view failed, and E_BUILD_EMPTY when no view has content.
+ * nothing is left and some view failed, and E_BUILD_EMPTY when no view has content. A `draw` that rejects with
+ * E_VIEW_CANCELLED stops everything with that error: there is no page.
  */
 export async function renderViews(raw, specs, { title, preview, docs, full = false, draw = layoutView, onError, limits } = {}) {
   const { errors } = validateModel(raw);
@@ -115,7 +116,11 @@ export async function renderViews(raw, specs, { title, preview, docs, full = fal
       if (missing) { fail(key, viewTitle, missing); continue; }
       warnings.push(...lines);
       drawn.push({ key, title: viewTitle, ...one });
-    } catch (e) { failWith(key, viewTitle, e); }
+    } catch (e) {
+      // whoever draws is shutting down: a page without the views still to come would replace a good one
+      if (e?.code === 'E_VIEW_CANCELLED') throw e;
+      failWith(key, viewTitle, e);
+    }
   }
   const page = views => renderHtml({
     title: title ?? model.name, subtitle: `${views.length} visão(ões) · archlens${preview ? ' · prévia' : ''}`, views, failed,

@@ -224,3 +224,10 @@ test('buildView: sem unidades, a visão que não cabe devolve só a lista', asyn
   assert.deepEqual(r.nodes, []);
   assert.equal(r.summary.systems.length, 2);
 });
+
+test('renderViews: desenho cancelado interrompe tudo, em vez de tirar só a visão', async () => {
+  const cancelled = Object.assign(new Error('o desenho foi cancelado'), { code: 'E_VIEW_CANCELLED' });
+  const seen = [];
+  await assert.rejects(renderViews(pairRaw(), [CTX, LAND, { ...CTX, key: 'depois' }], { draw: failing('land', cancelled), onError: e => seen.push(e.key) }), cancelled);
+  assert.deepEqual(seen, []);
+});

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, cpSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { isDeepStrictEqual } from 'node:util';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startServer } from './app.mjs';
@@ -678,3 +679,36 @@ test('aplicar: os diagramas são calculados pelo pool e o servidor responde dura
     }, { pool });
   }
 }));
+
+test('fechar o servidor no meio da regeração: a página de antes e a pasta ficam como estavam, com a base aplicada', () => withoutChromium(async () => {
+  for (const stream of [false, true]) {
+    const copy = lojaCopy();
+    const folder = join(copy.dir, 'diagrams');
+    const state = () => readdirSync(folder, { recursive: true }).sort().map(f => (f.endsWith('.html') ? [f, readFileSync(join(folder, f), 'utf8')] : [f]));
+    const before = state();
+    assert.ok(before.length, 'o exemplo traz a página');
+    let second, calls = 0;
+    const atSecond = new Promise(done => { second = done; });
+    const pool = poolWith(real => ({ layout: view => { const r = real.layout(view); if (++calls === 2) second(); return r; } }));
+    const { log } = await withLog(async () => {
+      await withPlan(async (url) => {
+        const { draft, opsHash } = await opened(url, NEW);
+        post(url, 'plan/apply', { draft, confirm: opsHash, stream }).then(r => r.text()).catch(() => {});
+        await atSecond;
+      }, { pool, copy }); // sai fechando o servidor
+      await new Promise(done => { setTimeout(done, 500); }); // o processo demora a sair: nada pode ser gravado depois
+    });
+    assert.ok(isDeepStrictEqual(state(), before), 'a página ou a pasta mudou');
+    assert.equal(calls, 2, 'nenhuma visão a mais depois do cancelamento');
+    assert.equal(elementOf(copy.dir, 'sistema-novo').name, 'Sistema Novo Zeta');
+    assert.ok(log.flat().some(e => e?.code === 'E_VIEW_CANCELLED'));
+  }
+}));
+
+test('rebuild cancelado: o resultado diz que os diagramas não foram refeitos', async () => {
+  const { dir } = lojaCopy();
+  const cancelled = Object.assign(new Error('o desenho foi cancelado'), { code: 'E_VIEW_CANCELLED' });
+  const { out } = await withLog(() => rebuild(openStore(resolveBase(dir)), undefined, { draw: async () => { throw cancelled; } }));
+  assert.deepEqual(out, { available: false, problems: 0, results: [], summarized: [], failed: [], code: 'E_VIEW_CANCELLED',
+    error: 'os diagramas não foram regenerados (o servidor foi encerrado); a base foi gravada' });
+});

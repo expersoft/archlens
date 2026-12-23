@@ -60,9 +60,9 @@ function fakePool(t, opts) {
     starts: key => log.filter(m => m.key === key).length,
     tell: (key, what, more) => wire.postMessage({ key, do: what, ...more }),
     /** Só volta quando a resposta do worker já está na fila desta thread, ainda não entregue. */
-    tellAndBlock(key, what) {
+    tellAndBlock(key, what, more) {
       const flag = new SharedArrayBuffer(4);
-      wire.postMessage({ key, do: what, flag });
+      wire.postMessage({ key, do: what, flag, ...more });
       assert.notEqual(Atomics.wait(new Int32Array(flag), 0, 0, 20_000), 'timed-out');
     },
     tick: ms => t.mock.timers.tick(ms),
@@ -524,4 +524,18 @@ test('draw e layout devolvem o mesmo que o cálculo direto', async t => {
   assert.deepEqual(await pool.draw({ view, ...titles }), {
     html: renderHtml({ ...titles, views: [laid], embed: true }), data: viewData(laid), alertInfo: viewAlertInfo(view, laid),
   });
+});
+
+test('layout que quebra no instante do close é cancelado, não E_VIEW_CRASH', async t => {
+  for (const [what, more] of [['error', { error: { message: 'quebrou' } }], ['throw']]) {
+    await t.test(what, async t2 => {
+      const f = fakePool(t2);
+      const drawing = f.pool.layout({ key: 'x' });
+      await f.started('x');
+      f.tellAndBlock('x', what, more);
+      const closed = f.pool.close();
+      await assert.rejects(drawing, code('E_VIEW_CANCELLED'));
+      await closed;
+    });
+  }
 });
