@@ -344,7 +344,12 @@ export async function executar({
 
   const final = resultado(false);
   gravarJson(destino, final);
-  rmSync(arqParcial, { force: true });
+  // o resultado final já está no disco: um parcial que não sai é só um aviso
+  try {
+    rmSync(arqParcial, { force: true });
+  } catch (e) {
+    progresso(`aviso: o resultado parcial não foi apagado (${arqParcial}): ${e.message}`);
+  }
   progresso(`resultado gravado em ${destino}`);
   return final;
 }

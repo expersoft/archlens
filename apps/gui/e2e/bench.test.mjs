@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VISAO_ABERTURA, gerarModelo } from '../../../bench/gerar.mjs';
 import { gravarBase } from '../../../bench/base.mjs';
@@ -130,13 +130,32 @@ test('no processo filho: mede igual e, preso, é morto no limite junto com o Chr
   assert.deepEqual(vivos, []);
 });
 
+/**
+ * A pasta que guarda os navegadores do playwright, a partir do executável: a que contém `chromium-<rev>`,
+ * `chromium_headless_shell-<rev>` ou outra variante. Null se o executável não está numa delas (Chromium do sistema).
+ */
+function pastaDosNavegadores(exe) {
+  for (let dir = dirname(exe); dir !== dirname(dir); dir = dirname(dir)) {
+    if (/^chromium\w*-\d+$/.test(basename(dir))) return dirname(dir);
+  }
+  return null;
+}
+
+test('a pasta dos navegadores sai do executável, com o Chromium inteiro ou o headless shell', () => {
+  assert.equal(pastaDosNavegadores('/c/ms-playwright/chromium-1243/chrome-linux64/chrome'), '/c/ms-playwright');
+  assert.equal(pastaDosNavegadores('/c/ms-playwright/chromium_headless_shell-1243/chrome-linux/headless_shell'), '/c/ms-playwright');
+  assert.equal(pastaDosNavegadores('/usr/bin/chromium'), null);
+});
+
 test('Chromium que deixa de abrir no meio do nível 2 é erro do gesto, não nível pulado', { skip: process.platform === 'win32' && 'só POSIX' }, async (t) => {
   const { chromium } = await import('playwright-core').catch(() => ({}));
   const exe = chromium?.executablePath();
   if (!exe || !existsSync(exe)) return t.skip('sem Chromium');
   // os navegadores vêm por um link que o servidor do primeiro gesto apaga: o gesto seguinte não abre o Chromium
+  const pasta = pastaDosNavegadores(exe);
+  if (!pasta) return t.skip(`Chromium fora da pasta de navegadores do playwright: ${exe}`);
   const link = join(tmp, 'navegadores');
-  symlinkSync(exe.slice(0, exe.lastIndexOf('/chromium-')), link);
+  symlinkSync(pasta, link);
   const raiz = raizFalsa('raiz-sem-navegador', `
 import { rmSync } from 'node:fs';
 export async function startServer() {

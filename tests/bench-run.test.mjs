@@ -1,6 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GESTOS_CLI } from '../bench/cli.mjs';
@@ -61,6 +61,17 @@ test('executar com uma raiz sem o archlens termina com todos os gestos em erro, 
     assert.match(g.frio.erro, /a base não foi gravada com a raiz/, g.gesto);
     assert.equal(g.passou, null);
   }
+});
+
+test('o parcial que não pode ser apagado no fim não derruba a medição: o resultado final fica gravado', async () => {
+  const vazia = mkdtempSync(join(tmp, 'raiz-parcial-'));
+  const out = join(tmp, 'final.json');
+  const medicao = executar({ ...RAPIDO, conectores: ['json'], raiz: vazia, out });
+  // a conferência do parcial anterior já passou (é síncrona); uma pasta no lugar dele faz o rmSync do fim lançar
+  mkdirSync(join(tmp, 'final.parcial.json'));
+  const r = await medicao;
+  assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')), r);
+  assert.ok(!('parcial' in r));
 });
 
 test('nível 2 sem o front construído fica pulado, sem gestos', async () => {
