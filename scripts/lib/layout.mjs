@@ -73,6 +73,7 @@ function frameMargin(laid) {
 }
 
 export async function layoutView(view) {
+  if (view.summary) return layoutMap(view);
   return frameMargin(view.notation === 'c4' ? await layoutC4(view) : await layoutArchimateStyled(view));
 }
 
@@ -97,8 +98,8 @@ const C4_W = 280;
 export const C4_FAST = { nodes: 60, edges: 120 };
 export const isLargeC4 = view => view.nodes.length > C4_FAST.nodes || view.edges.length > C4_FAST.edges;
 
-function c4NodeBox(n) {
-  const inner = C4_W - 32 - (n.queue ? 24 : 0);
+function c4NodeBox(n, width = C4_W) {
+  const inner = width - 32 - (n.queue ? 24 : 0);
   const title = wrap(n.name, FONT.title, inner, 3);
   const metaText = `[${n.c4Label}${n.technology ? `: ${n.technology}` : ''}]`;
   const meta = wrap(metaText, FONT.meta, inner, 2);
@@ -107,7 +108,7 @@ function c4NodeBox(n) {
   const top = n.database ? 22 : 0;
   const h = Math.max(n.c4Kind === 'person' ? 170 : 130,
     head + top + 22 + title.length * 25 + 6 + meta.length * 19 + (desc.length ? 10 + desc.length * 19 : 0) + 20);
-  return { w: C4_W, h, lines: { title, meta, desc }, headH: head, topH: top };
+  return { w: width, h, lines: { title, meta, desc }, headH: head, topH: top };
 }
 
 function edgeLabel(e) {
@@ -223,6 +224,109 @@ async function layoutC4(view) {
     return { ...g, x: p.x, y: p.y, w: p.width, h: p.height };
   });
   return { ...view, direction: best.dir, width: Math.ceil(res.width), height: Math.ceil(res.height), nodes, edges, boundaries, frames, bands: [], minFont: MIN_FONT, fonts: FONT };
+}
+
+// ---------------------------------------------------------------- mapa resumido (view-summary.mjs)
+
+// Quase todo par de unidades tem ligação, e em camadas (ELK) isso vira uma tira com uma caixa por camada. No mapa as caixas
+// ficam em volta da tela, e as linhas se curvam para o centro, sem passar sobre outra caixa.
+const MAP = { boxWidth: 230, gap: 44, radius: 330, growth: 1.05, labelRoom: 1.25, clearLabels: 60, pull: 0.4, pad: 24, minWidth: 1100 };
+// Onde tentar o rótulo ao longo da linha: do meio para as pontas.
+const LABEL_SPOTS = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75, 0.2, 0.8];
+
+const apart = (a, b, gap) => a.x + a.w + gap <= b.x || b.x + b.w + gap <= a.x || a.y + a.h + gap <= b.y || b.y + b.h + gap <= a.y;
+const centerOf = n => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 });
+
+/** Ponto em que a reta do centro da caixa até `to` cruza a borda. */
+function boxExit(n, to) {
+  const c = centerOf(n), dx = to.x - c.x, dy = to.y - c.y;
+  const k = Math.min(dx ? n.w / 2 / Math.abs(dx) : Infinity, dy ? n.h / 2 / Math.abs(dy) : Infinity, 1);
+  return { x: c.x + dx * k, y: c.y + dy * k };
+}
+
+/**
+ * Caixas em volta de (0, 0), num retângulo arredondado de meia largura `radius` com a proporção da tela, no sentido do
+ * relógio a partir do alto. O espaço entre elas é medido em caixas: na horizontal cada uma ocupa mais que na vertical.
+ */
+function ring(boxes, radius) {
+  const SAMPLES = 720;
+  const unitW = Math.max(...boxes.map(b => b.w)) + MAP.gap, unitH = Math.max(...boxes.map(b => b.h)) + MAP.gap;
+  const at = i => {
+    const a = -Math.PI / 2 + 2 * Math.PI * i / SAMPLES;
+    const round = v => Math.sign(v) * Math.sqrt(Math.abs(v)); // superelipse de expoente 4
+    return { x: radius * round(Math.cos(a)), y: radius / DEFAULT_RATIO * round(Math.sin(a)) };
+  };
+  const along = [0];
+  for (let i = 1; i <= SAMPLES; i++) {
+    const p = at(i - 1), q = at(i);
+    along.push(along[i - 1] + Math.max(Math.abs(q.x - p.x) / unitW, Math.abs(q.y - p.y) / unitH));
+  }
+  const offset = boxes.length % 2 ? 0 : 0.5; // número par: nenhuma no alto do meio, e os cantos são usados
+  return boxes.map((b, i) => {
+    const goal = along[SAMPLES] * (i + offset) / boxes.length;
+    const next = Math.max(1, along.findIndex(d => d >= goal));
+    const p = at(next - 1), q = at(next), k = (goal - along[next - 1]) / (along[next] - along[next - 1]);
+    return { ...b, x: p.x + (q.x - p.x) * k - b.w / 2, y: p.y + (q.y - p.y) * k - b.h / 2 };
+  });
+}
+
+/** As linhas do mapa, curvas para o centro (0, 0), e se todos os rótulos couberam sem cobrir caixa nem outro rótulo. */
+function mapEdges(edges, nodes) {
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const curves = edges.map(e => {
+    const a = byId.get(e.from), b = byId.get(e.to), ca = centerOf(a), cb = centerOf(b);
+    const m = { x: (ca.x + cb.x) / 2 * (1 - MAP.pull), y: (ca.y + cb.y) / 2 * (1 - MAP.pull) };
+    const s = boxExit(a, m), t = boxExit(b, m);
+    const toward = p => ({ x: p.x + (m.x - p.x) * 2 / 3, y: p.y + (m.y - p.y) * 2 / 3 });
+    const at = k => ({ x: (1 - k) ** 2 * s.x + 2 * k * (1 - k) * m.x + k * k * t.x, y: (1 - k) ** 2 * s.y + 2 * k * (1 - k) * m.y + k * k * t.y });
+    return { points: [s, toward(s), toward(t), t], at };
+  });
+  // Pontos de cada linha, para o rótulo fugir das outras. Com linhas demais não há para onde fugir.
+  const traces = edges.length <= MAP.clearLabels ? curves.map(c => Array.from({ length: 41 }, (_, i) => c.at(i / 40))) : [];
+  const taken = [];
+  let allFit = true;
+  const drawn = edges.map((e, i) => {
+    const label = edgeLabel(e);
+    const spots = LABEL_SPOTS.map(k => {
+      const p = curves[i].at(k);
+      return { p, area: { x: p.x - label.w / 2, y: p.y - label.h / 2, w: label.w, h: label.h } };
+    });
+    const crossed = a => traces.filter((t, j) => j !== i && t.some(p => p.x > a.x && p.x < a.x + a.w && p.y > a.y && p.y < a.y + a.h)).length;
+    const free = spots.filter(({ area }) => [...taken, ...nodes].every(o => apart(area, o, 6)))
+      .map(q => ({ ...q, crossed: crossed(q.area) })).sort((a, b) => a.crossed - b.crossed)[0];
+    if (free) taken.push(free.area); else allFit = false;
+    // numa curva o renderizador centra o rótulo em (x, y)
+    return { ...e, curve: true, points: curves[i].points, labelBox: { ...(free ?? spots[0]).p, w: label.w, h: label.h }, labelLines: label.lines };
+  });
+  return { drawn, allFit };
+}
+
+function layoutMap(view) {
+  const sized = view.nodes.map(n => ({ ...n, ...c4NodeBox(n, MAP.boxWidth) }));
+  const h = Math.max(...sized.map(b => b.h));
+  const boxes = sized.map(b => ({ ...b, h }));
+  let radius = MAP.radius;
+  let nodes = ring(boxes, radius);
+  while (nodes.some((a, i) => nodes.slice(i + 1).some(b => !apart(a, b, MAP.gap)))) nodes = ring(boxes, radius *= MAP.growth);
+  let edges = mapEdges(view.edges, nodes);
+  // Um mapa um pouco maior pode dar lugar a todos os rótulos. Se não der, fica o menor, e eles só aparecem ao destacar a
+  // linha (como na ArchiMate).
+  for (let r = radius * MAP.growth; !edges.allFit && r <= radius * MAP.labelRoom; r *= MAP.growth) {
+    const wider = ring(boxes, r), tried = mapEdges(view.edges, wider);
+    if (tried.allFit) { nodes = wider; edges = tried; }
+  }
+
+  const x0 = Math.min(...nodes.map(n => n.x)), y0 = Math.min(...nodes.map(n => n.y));
+  const innerW = Math.max(...nodes.map(n => n.x + n.w)) - x0, innerH = Math.max(...nodes.map(n => n.y + n.h)) - y0;
+  const width = Math.ceil(Math.max(innerW + 2 * MAP.pad, MAP.minWidth));
+  const height = Math.ceil(Math.max(innerH + 2 * MAP.pad, MAP.minWidth / DEFAULT_RATIO));
+  const dx = (width - innerW) / 2 - x0, dy = (height - innerH) / 2 - y0;
+  const move = p => ({ ...p, x: p.x + dx, y: p.y + dy });
+  return {
+    ...view, width, height, nodes: nodes.map(move),
+    edges: edges.drawn.map(e => ({ ...e, points: e.points.map(move), labelBox: move(e.labelBox) })),
+    edgeLabels: edges.allFit, boundaries: [], frames: [], bands: [], minFont: MIN_FONT, fonts: FONT,
+  };
 }
 
 // ---------------------------------------------------------------- ArchiMate

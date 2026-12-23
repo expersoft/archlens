@@ -1,0 +1,204 @@
+// Estimador de tamanho e mapa resumido por unidade de negócio.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeModel } from '../scripts/lib/model.mjs';
+import { resolveView } from '../scripts/lib/query.mjs';
+import { layoutView } from '../scripts/lib/layout.mjs';
+import { renderHtml, viewData } from '../scripts/lib/render.mjs';
+import { LIMITS, fitsView, isHeavy } from '../scripts/lib/view-size.mjs';
+import { NO_UNIT, summarizeView, cutSpec } from '../scripts/lib/view-summary.mjs';
+import { asBase } from './helpers.mjs';
+
+const unit = (id, name) => ({ id, type: 'grouping', name });
+const system = (id, name, group) => ({ id, type: 'application-component', name, c4: { kind: 'softwareSystem' }, ...(group ? { group } : {}) });
+const uses = (from, to) => ({ id: `${from}-${to}`, from: to, to: from, type: 'serving' });
+
+const base = (elements, relationships) => normalizeModel(asBase({ name: 'Mini', model: { elements, relationships } }));
+const mini = () => base(
+  [unit('vendas', 'Vendas'), unit('logistica', 'Logística'),
+    system('v1', 'Loja', 'vendas'), system('v2', 'CRM', 'vendas'), system('l1', 'Frete', 'logistica'), system('l2', 'Estoque', 'logistica'),
+    system('solto', 'Legado')],
+  [uses('v1', 'l1'), uses('v2', 'l2'), uses('l2', 'v1'), uses('v1', 'v2'), uses('solto', 'l1')],
+);
+const PANORAMA = { key: 'p', title: 'Panorama', notation: 'c4', level: 'landscape' };
+const summary = (model, spec = PANORAMA) => { const view = resolveView(model, spec); return { full: view, s: summarizeView(model, view, spec) }; };
+
+test('mapa: uma caixa por unidade e uma linha por par, com os dois sentidos somados', () => {
+  const { s } = summary(mini());
+  assert.equal(s.kind, 'map');
+  assert.equal(s.note, 'Mapa resumido: a visão completa tem 5 caixas e 5 ligações');
+  assert.deepEqual(s.view.nodes.map(n => [n.id, n.name, n.c4Label, n.description]), [
+    ['vendas', 'Vendas', 'Unidade de negócio', '2 sistemas'],
+    ['logistica', 'Logística', 'Unidade de negócio', '2 sistemas'],
+    [NO_UNIT, 'Sem unidade', 'Unidade de negócio', '1 sistema'],
+  ]);
+  assert.deepEqual(s.view.edges.map(e => [e.from, e.to, e.label, e.undirected]), [
+    ['vendas', 'logistica', '3 ligações', true],
+    ['logistica', NO_UNIT, '1 ligação', true],
+  ]);
+  assert.equal(s.view.key, 'p');
+  assert.equal(s.view.notation, 'c4');
+  assert.deepEqual(s.view.layout, { direction: 'auto' });
+  assert.deepEqual(s.view.summary, { nodes: 5, edges: 5 });
+  assert.deepEqual(structuredClone(s), s, 'atravessa um worker sem perder nada');
+});
+
+test('mapa: a soma das unidades bate com os sistemas da visão completa', () => {
+  const { full, s } = summary(mini());
+  assert.equal(s.units.reduce((t, u) => t + u.count, 0), full.nodes.filter(n => n.c4Kind === 'softwareSystem').length);
+  assert.ok(s.units.every(u => u.what === 'sistemas'));
+  assert.deepEqual(s.full, { nodes: full.nodes.length, edges: full.edges.length });
+});
+
+test('sem unidade vira caixa própria, sem recorte', () => {
+  const { s } = summary(mini());
+  const none = s.units.find(u => u.id === NO_UNIT);
+  assert.deepEqual(none, { id: NO_UNIT, name: 'Sem unidade', count: 1, what: 'sistemas', spec: null });
+  assert.deepEqual(s.units.find(u => u.id === 'vendas').spec.groups, { only: ['vendas'] });
+});
+
+test('base sem grouping, com uma unidade só ou com unidade vazia vira lista', () => {
+  const person = { id: 'ana', type: 'business-actor', name: 'Ana', c4: { kind: 'person' }, group: 'b' };
+  for (const [name, m] of Object.entries({
+    'sem grouping': base([system('x', 'X'), system('y', 'Y')], [uses('x', 'y')]),
+    'uma unidade': base([unit('a', 'A'), system('x', 'X', 'a'), system('y', 'Y')], [uses('x', 'y')]),
+    'unidade vazia': base([unit('a', 'A'), unit('b', 'B'), system('x', 'X', 'a'), system('y', 'Y', 'a')], [uses('x', 'y')]),
+    'unidade sem sistemas': base([unit('a', 'A'), unit('b', 'B'), system('x', 'X', 'a'), system('y', 'Y', 'a'), person], [uses('ana', 'x')]),
+  })) {
+    const { s } = summary(m);
+    assert.equal(s.kind, 'list', name);
+    assert.equal(s.view, null, name);
+    assert.equal(s.systems.length, 2, name);
+  }
+});
+
+test('systems: do mais ligado para o menos, empate por nome, cada um com o seu contexto C4', () => {
+  const { s } = summary(mini());
+  assert.deepEqual(s.systems.map(x => [x.name, x.links]), [['Loja', 3], ['CRM', 2], ['Estoque', 2], ['Frete', 2], ['Legado', 1]]);
+  assert.deepEqual(s.systems[0].spec, { notation: 'c4', level: 'context', scope: 'v1' });
+});
+
+test('systems: o contexto herda o filtro de status da visão, senão um sistema desativado não abriria', () => {
+  const m = base([system('x', 'X'), { ...system('y', 'Y'), status: 'retired' }], [uses('x', 'y')]);
+  const { s } = summary(m, { ...PANORAMA, status: ['active', 'retired'] });
+  assert.equal(resolveView(m, { key: 'y', ...s.systems.find(x => x.id === 'y').spec }).scope, 'y');
+});
+
+test('visão sem sistemas conta e lista elementos', () => {
+  const proc = (id, group) => ({ id, type: 'business-process', name: id, group });
+  const m = base([unit('a', 'A'), unit('b', 'B'), proc('p1', 'a'), proc('p2', 'b'), proc('p3', 'b')], [{ id: 'r', from: 'p1', to: 'p2', type: 'triggering' }]);
+  const { s } = summary(m, { key: 'n', notation: 'archimate', viewpoint: 'business' });
+  assert.deepEqual(s.units.map(u => [u.id, u.count, u.what]), [['a', 1, 'elementos'], ['b', 2, 'elementos']]);
+  assert.deepEqual(s.view.nodes.map(n => n.description), ['1 elemento', '2 elementos']);
+  assert.deepEqual(s.systems[0].spec, { notation: 'archimate', viewpoint: 'layered', anchor: 'p1', traverse: { mode: 'both', maxDepth: 2 } });
+});
+
+test('cutSpec preserva scope/anchor/viewpoint e troca o only existente', () => {
+  const spec = { key: 'k', title: 'Antes', notation: 'archimate', viewpoint: 'impact', anchor: 'v1', scope: 'v2', groups: { only: ['x', 'y'], crossOnly: true, frames: false } };
+  const before = structuredClone(spec);
+  assert.deepEqual(cutSpec(spec, ['vendas'], 'Depois'), {
+    key: 'k', title: 'Depois', notation: 'archimate', viewpoint: 'impact', anchor: 'v1', scope: 'v2', groups: { only: ['vendas'], frames: false },
+  });
+  assert.deepEqual(spec, before, 'não muda o original');
+});
+
+test('a matriz da visão continua no mapa', () => {
+  const { full, s } = summary(mini(), { key: 'i', notation: 'archimate', viewpoint: 'impact', anchor: 'l1' });
+  assert.equal(s.kind, 'map');
+  assert.ok(full.matrix.length);
+  assert.deepEqual(s.view.matrix, full.matrix);
+});
+
+test('o recorte de duas unidades resolve e traz as ligações entre elas', () => {
+  const m = mini();
+  const v = resolveView(m, cutSpec(PANORAMA, ['vendas', 'logistica'], 'Vendas e Logística'));
+  assert.deepEqual(v.nodes.map(n => n.id), ['v1', 'v2', 'l1', 'l2']);
+  assert.deepEqual(v.edges.map(e => e.id).sort(), ['l2->v1', 'v1->l1', 'v1->v2', 'v2->l2']);
+});
+
+const sized = (nodes, edges, extra = {}) => ({ notation: 'c4', nodes: Array.from({ length: nodes }, (_, i) => ({ id: `n${i}` })), edges: Array(edges).fill({}), ...extra });
+const layered = { notation: 'archimate', layers: ['business', 'application'] };
+
+test('fitsView: exatamente no limite cabe; um a mais não', () => {
+  for (const [name, extra] of Object.entries({ c4: {}, archimate: { notation: 'archimate', layers: ['business'] }, archimateFlat: layered })) {
+    const { nodes, edges } = LIMITS[name];
+    assert.equal(fitsView(sized(nodes, edges, extra)), true, name);
+    assert.equal(fitsView(sized(nodes + 1, edges, extra)), false, `${name}: caixas`);
+    assert.equal(fitsView(sized(nodes, edges + 1, extra)), false, `${name}: linhas`);
+  }
+});
+
+test('fitsView: molduras ou aninhamento tiram a visão em camadas do limite menor', () => {
+  const over = LIMITS.archimateFlat.nodes + 1;
+  assert.equal(fitsView(sized(over, 10, layered)), false);
+  assert.equal(fitsView(sized(over, 10, { ...layered, groups: [] })), false, 'lista vazia não é moldura');
+  assert.equal(fitsView(sized(over, 10, { ...layered, groups: [{ id: 'g' }] })), true);
+  const nested = sized(over, 10, layered);
+  nested.nodes[1].nestedIn = 'n0';
+  assert.equal(fitsView(nested), true);
+});
+
+test('os limites podem ser trocados por quem chama', () => {
+  const tight = { ...LIMITS, c4: { nodes: 1, edges: 1 } };
+  assert.equal(fitsView(sized(2, 1), tight), false);
+  assert.equal(isHeavy(sized(2, 1), tight), true);
+  assert.equal(isHeavy(sized(2, 1)), false);
+});
+
+test('isHeavy: C4 grande, ArchiMate com mais de 150 caixas ou visão que não cabe', () => {
+  assert.equal(isHeavy(sized(60, 120)), false);
+  assert.equal(isHeavy(sized(61, 0)), true);
+  assert.equal(isHeavy(sized(0, 121)), true);
+  assert.equal(isHeavy(sized(150, 0, layered)), false);
+  assert.equal(isHeavy(sized(151, 0, layered)), true);
+  assert.equal(isHeavy(sized(10, LIMITS.archimateFlat.edges + 1, layered)), true);
+});
+
+test('o HTML do mapa traz a nota e linhas sem ponta', async () => {
+  const m = mini();
+  const { s } = summary(m);
+  const laid = await layoutView(s.view);
+  const html = renderHtml({ title: 't', views: [laid], embed: false });
+  assert.match(html, /<div class="summary-note"[^>]*>Mapa resumido: a visão completa tem 5 caixas e 5 ligações<\/div>/);
+  const lines = html.match(/<path class="line"[^>]*>/g);
+  assert.equal(lines.length, 2);
+  for (const l of lines) assert.doesNotMatch(l, /marker-|data-m/);
+  assert.doesNotMatch(html, /consumidor → provedor<\/span><\/li><\/ul><button/, 'a legenda não fala de seta');
+  const embedded = renderHtml({ title: 't', views: [laid], embed: true });
+  assert.doesNotMatch(embedded, /summary-note"/, 'na GUI a nota é da interface');
+  const data = viewData(laid);
+  assert.deepEqual(data.summary, { nodes: 5, edges: 5 });
+  assert.equal(data.edges[0].help.sentence, 'Vendas e Logística: 3 ligações.');
+  assert.equal(data.edges[0].help.impact, '');
+
+  const plain = await layoutView(resolveView(m, PANORAMA));
+  assert.doesNotMatch(renderHtml({ title: 't', views: [plain] }), /summary-note|undirected/, 'uma visão comum não muda');
+  assert.equal('summary' in viewData(plain), false);
+});
+
+const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+test('o desenho do mapa usa a tela: caixas sem sobreposição e linhas que não passam sobre outras', async () => {
+  for (const n of [2, 3, 4, 5, 6, 9, 13, 30]) {
+    const units = Array.from({ length: n }, (_, i) => i);
+    const relationships = units.flatMap(i => units.slice(i + 1).map(j => uses(`s${i}`, `s${j}`)));
+    const m = base([...units.map(i => unit(`u${i}`, `Unidade ${i}`)), ...units.map(i => system(`s${i}`, `S${i}`, `u${i}`))], relationships);
+    const laid = await layoutView(summary(m).s.view);
+    assert.equal(laid.edges.length, n * (n - 1) / 2);
+    const ratio = laid.width / laid.height;
+    assert.ok(ratio > 1.3 && ratio < 2.4, `${n} unidades: proporção ${ratio.toFixed(2)}`);
+    for (const a of laid.nodes) {
+      assert.ok(a.x >= 0 && a.y >= 0 && a.x + a.w <= laid.width && a.y + a.h <= laid.height, `${n}: ${a.id} dentro da tela`);
+      for (const b of laid.nodes) if (a.id < b.id) assert.ok(!overlap(a, b), `${n}: ${a.id} sobre ${b.id}`);
+    }
+    for (const e of laid.edges) {
+      const [p0, p1, p2, p3] = e.points;
+      const at = (t, k) => (1 - t) ** 3 * p0[k] + 3 * (1 - t) ** 2 * t * p1[k] + 3 * (1 - t) * t * t * p2[k] + t ** 3 * p3[k];
+      for (const b of laid.nodes) {
+        if (b.id === e.from || b.id === e.to) continue;
+        for (let t = 0; t <= 1; t += 0.02) assert.ok(!overlap({ x: at(t, 'x'), y: at(t, 'y'), w: 0, h: 0 }, b), `${n}: ${e.id} passa sobre ${b.id}`);
+      }
+    }
+    if (n <= 6) assert.equal(laid.edgeLabels, true, `${n}: os rótulos cabem`);
+  }
+});
