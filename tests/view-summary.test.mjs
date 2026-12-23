@@ -28,9 +28,9 @@ test('mapa: uma caixa por unidade e uma linha por par, com os dois sentidos soma
   assert.equal(s.kind, 'map');
   assert.equal(s.note, 'Mapa resumido: a visão completa tem 5 caixas e 5 ligações');
   assert.deepEqual(s.view.nodes.map(n => [n.id, n.name, n.c4Label, n.description]), [
-    ['vendas', 'Vendas', 'Unidade de negócio', '2 sistemas'],
-    ['logistica', 'Logística', 'Unidade de negócio', '2 sistemas'],
-    [NO_UNIT, 'Sem unidade', 'Unidade de negócio', '1 sistema'],
+    ['vendas', 'Vendas', 'Agrupamento', '2 sistemas'],
+    ['logistica', 'Logística', 'Agrupamento', '2 sistemas'],
+    [NO_UNIT, 'Sem unidade', '', '1 sistema'],
   ]);
   assert.deepEqual(s.view.edges.map(e => [e.from, e.to, e.label, e.undirected]), [
     ['vendas', 'logistica', '3 ligações', true],
@@ -58,16 +58,15 @@ test('sem unidade vira caixa própria, sem recorte', () => {
 });
 
 test('base sem grouping, com uma unidade só ou com unidade vazia vira lista', () => {
-  const person = { id: 'ana', type: 'business-actor', name: 'Ana', c4: { kind: 'person' }, group: 'b' };
   for (const [name, m] of Object.entries({
     'sem grouping': base([system('x', 'X'), system('y', 'Y')], [uses('x', 'y')]),
     'uma unidade': base([unit('a', 'A'), system('x', 'X', 'a'), system('y', 'Y')], [uses('x', 'y')]),
     'unidade vazia': base([unit('a', 'A'), unit('b', 'B'), system('x', 'X', 'a'), system('y', 'Y', 'a')], [uses('x', 'y')]),
-    'unidade sem sistemas': base([unit('a', 'A'), unit('b', 'B'), system('x', 'X', 'a'), system('y', 'Y', 'a'), person], [uses('ana', 'x')]),
   })) {
     const { s } = summary(m);
     assert.equal(s.kind, 'list', name);
     assert.equal(s.view, null, name);
+    assert.equal(s.note, 'Visão grande demais para desenhar: 2 caixas e 1 ligação', name);
     assert.equal(s.systems.length, 2, name);
   }
 });
@@ -93,6 +92,44 @@ test('visão sem sistemas conta e lista elementos', () => {
   assert.deepEqual(s.systems[0].spec, { notation: 'archimate', viewpoint: 'layered', anchor: 'p1', traverse: { mode: 'both', maxDepth: 2 } });
 });
 
+// Containers nas visões: o sistema some, mas continua contado por eles.
+const child = (id, parent, kind = 'container') => ({ id, type: 'application-component', name: id, parent, c4: { kind } });
+const businessProcess = (id, group) => ({ id, type: 'business-process', name: id, ...(group ? { group } : {}) });
+const deep = () => base(
+  [unit('vendas', 'Vendas'), unit('logistica', 'Logística'), unit('fiscal', 'Fiscal'), unit('vazia', 'Vazia'),
+    system('loja', 'Loja', 'vendas'), child('loja.web', 'loja'), child('loja.api', 'loja'), child('loja.api.k', 'loja.api', 'component'),
+    system('crm', 'CRM', 'vendas'), system('frete', 'Frete', 'logistica'), child('frete.api', 'frete'),
+    businessProcess('apurar', 'fiscal'), businessProcess('avulso')],
+  [uses('loja.web', 'loja.api'), uses('loja.api', 'frete.api'), uses('crm', 'loja.api'), uses('apurar', 'frete.api'), uses('apurar', 'loja.api'), uses('avulso', 'frete.api')],
+);
+const crossUnit = v => { const g = new Map(v.nodes.map(n => [n.id, n.group])); return v.edges.filter(e => g.get(e.from) !== g.get(e.to)).length; };
+const drawn = s => s.view.edges.reduce((t, e) => t + e.count, 0);
+
+test('impact com containers: toda unidade da visão tem caixa e nenhuma ligação entre unidades se perde', () => {
+  const { full, s } = summary(deep(), { key: 'i', notation: 'archimate', viewpoint: 'impact', anchor: 'frete.api' });
+  assert.ok(full.nodes.some(n => n.c4Kind === 'container'));
+  assert.ok(!full.nodes.some(n => n.id === 'loja'), 'o sistema aberto não é nó');
+  assert.deepEqual(new Set(s.units.map(u => u.id)), new Set(full.nodes.map(n => n.group ?? NO_UNIT)));
+  assert.deepEqual(s.units.map(u => [u.id, u.count, u.what]), [
+    ['vendas', 2, 'sistemas'], ['logistica', 1, 'sistemas'], ['fiscal', 1, 'elementos'], [NO_UNIT, 1, 'elementos'],
+  ]);
+  assert.ok(crossUnit(full) > 0);
+  assert.equal(drawn(s), crossUnit(full));
+  const inside = new Set(['loja.web', 'loja.api', 'loja.api.k']);
+  const loja = s.systems.find(x => x.id === 'loja');
+  assert.equal(loja.links, full.edges.filter(e => inside.has(e.from) !== inside.has(e.to)).length);
+  assert.deepEqual(loja.spec, { notation: 'c4', level: 'context', scope: 'loja' });
+  assert.deepEqual(new Set(s.systems.map(x => x.id)), new Set(['loja', 'crm', 'frete']));
+});
+
+test('visão C4 de containers: o sistema aberto conta uma vez, e as ligações internas a ele não', () => {
+  const { full, s } = summary(deep(), { key: 'c', notation: 'c4', level: 'container', scope: 'loja' });
+  assert.deepEqual(full.nodes.map(n => n.id), ['loja.web', 'loja.api', 'crm', 'frete']);
+  assert.deepEqual(s.units.map(u => [u.id, u.count, u.what]), [['vendas', 2, 'sistemas'], ['logistica', 1, 'sistemas']]);
+  assert.deepEqual(s.systems.map(x => [x.id, x.links]), [['loja', 2], ['crm', 1], ['frete', 1]]);
+  assert.equal(drawn(s), crossUnit(full));
+});
+
 test('cutSpec preserva scope/anchor/viewpoint e troca o only existente', () => {
   const spec = { key: 'k', title: 'Antes', notation: 'archimate', viewpoint: 'impact', anchor: 'v1', scope: 'v2', groups: { only: ['x', 'y'], crossOnly: true, frames: false } };
   const before = structuredClone(spec);
@@ -107,6 +144,7 @@ test('a matriz da visão continua no mapa', () => {
   assert.equal(s.kind, 'map');
   assert.ok(full.matrix.length);
   assert.deepEqual(s.view.matrix, full.matrix);
+  assert.equal(s.view.summary.anchor, 'Frete', 'a matriz ainda diz de quem é');
 });
 
 test('o recorte de duas unidades resolve e traz as ligações entre elas', () => {
@@ -128,14 +166,15 @@ test('fitsView: exatamente no limite cabe; um a mais não', () => {
   }
 });
 
-test('fitsView: molduras ou aninhamento tiram a visão em camadas do limite menor', () => {
+test('fitsView: só molduras tiram a visão em camadas do limite menor; aninhar não', () => {
   const over = LIMITS.archimateFlat.nodes + 1;
   assert.equal(fitsView(sized(over, 10, layered)), false);
   assert.equal(fitsView(sized(over, 10, { ...layered, groups: [] })), false, 'lista vazia não é moldura');
   assert.equal(fitsView(sized(over, 10, { ...layered, groups: [{ id: 'g' }] })), true);
   const nested = sized(over, 10, layered);
   nested.nodes[1].nestedIn = 'n0';
-  assert.equal(fitsView(nested), true);
+  assert.equal(fitsView(nested), false);
+  assert.equal(fitsView({ ...nested, groups: [{ id: 'g' }] }), true);
 });
 
 test('os limites podem ser trocados por quem chama', () => {
@@ -174,6 +213,27 @@ test('o HTML do mapa traz a nota e linhas sem ponta', async () => {
   const plain = await layoutView(resolveView(m, PANORAMA));
   assert.doesNotMatch(renderHtml({ title: 't', views: [plain] }), /summary-note|undirected/, 'uma visão comum não muda');
   assert.equal('summary' in viewData(plain), false);
+});
+
+test('sem unidade não tem linha de rótulo, nem na legenda', async () => {
+  const laid = await layoutView(summary(mini()).s.view);
+  assert.deepEqual(laid.nodes.find(n => n.id === NO_UNIT).lines.meta, []);
+  const html = renderHtml({ title: 't', views: [laid] });
+  assert.doesNotMatch(html, />\[\]</);
+  assert.match(html, /<div class="legend" hidden><ul><li><i class="sw c4-system"><\/i>Agrupamento<\/li>/);
+});
+
+test('oitenta unidades todas ligadas saem em menos de 1,5 s', async () => {
+  const units = Array.from({ length: 80 }, (_, i) => i);
+  const m = base([...units.map(i => unit(`u${i}`, `Unidade ${i}`)), ...units.map(i => system(`s${i}`, `S${i}`, `u${i}`))],
+    units.flatMap(i => units.slice(i + 1).map(j => uses(`s${i}`, `s${j}`))));
+  const { view } = summary(m).s;
+  const t = performance.now();
+  const laid = await layoutView(view);
+  const ms = performance.now() - t;
+  assert.equal(laid.edges.length, 3160);
+  assert.equal(laid.edgeLabels, false);
+  assert.ok(ms < 1500, `${Math.round(ms)} ms`);
 });
 
 const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;

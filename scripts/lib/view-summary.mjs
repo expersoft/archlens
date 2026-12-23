@@ -1,15 +1,17 @@
 // Resumo de uma visão grande demais para desenhar: o mapa por unidade de negócio (agrupamento) e a lista de sistemas.
 // Funções puras; tudo que devolvem são dados simples, que atravessam um worker.
 import { ELEMENT_TYPES } from './registry.mjs';
+import { ancestors, c4KindOf } from './model.mjs';
 
 /** Caixa do que não está em nenhuma unidade. */
 export const NO_UNIT = 'summary:none';
 
 const counted = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const numbers = full => `${counted(full.nodes, 'caixa', 'caixas')} e ${counted(full.edges, 'ligação', 'ligações')}`;
 
-/** O aviso do resumo, com os números da visão completa ({ nodes, edges }). */
-export const summaryNote = full =>
-  `Mapa resumido: a visão completa tem ${counted(full.nodes, 'caixa', 'caixas')} e ${counted(full.edges, 'ligação', 'ligações')}`;
+/** O aviso do mapa, com os números da visão completa ({ nodes, edges }). */
+export const summaryNote = full => `Mapa resumido: a visão completa tem ${numbers(full)}`;
+const listNote = full => `Visão grande demais para desenhar: ${numbers(full)}`;
 
 /** A mesma visão recortada nas unidades dadas. Sem `crossOnly`: o recorte mostra a unidade inteira. */
 export function cutSpec(spec, unitIds, title) {
@@ -25,36 +27,66 @@ function itemSpec(id, isSystem, spec) {
   return spec.status ? { ...target, status: spec.status } : target;
 }
 
-/** Resume a visão resolvida `view` (de `spec`, sobre `model`). `kind: 'list'` quando não há duas unidades para mapear. */
+/** O sistema que um nó representa: ele mesmo ou, se é container ou componente, o sistema que o contém. */
+function systemOf(model, node) {
+  if (node.c4Kind === 'softwareSystem') return node.id;
+  if (node.c4Kind !== 'container' && node.c4Kind !== 'component') return null;
+  return ancestors(model, node.id).find(id => c4KindOf(model, model.elements.get(id)) === 'softwareSystem') ?? null;
+}
+
+/**
+ * Resume a visão resolvida `view` (de `spec`, sobre `model`). Toda unidade com nó na visão entra, contada em sistemas
+ * representados (os containers contam pelo sistema deles) ou, se não há nenhum, em elementos. Um sistema com containers
+ * em duas unidades conta nas duas. `kind: 'list'` quando não há duas unidades para mapear.
+ */
 export function summarizeView(model, view, spec) {
   const unitOf = new Map(view.nodes.map(n => [n.id, n.group ?? NO_UNIT]));
-  const systems = view.nodes.filter(n => n.c4Kind === 'softwareSystem');
-  const hasSystems = systems.length > 0;
-  const items = hasSystems ? systems : view.nodes;
-  const what = hasSystems ? 'sistemas' : 'elementos';
-
-  const counts = new Map();
-  for (const n of items) counts.set(unitOf.get(n.id), (counts.get(unitOf.get(n.id)) ?? 0) + 1);
-  const unitIds = [...model.elements.keys()].filter(id => counts.has(id));
+  const systemIn = new Map(view.nodes.map(n => [n.id, systemOf(model, n)]));
+  const members = new Map(); // unidade → { systems, elements }
+  for (const n of view.nodes) {
+    const unit = unitOf.get(n.id);
+    if (!members.has(unit)) members.set(unit, { systems: new Set(), elements: 0 });
+    const m = members.get(unit);
+    m.elements++;
+    if (systemIn.get(n.id)) m.systems.add(systemIn.get(n.id));
+  }
+  const unitIds = [...model.elements.keys()].filter(id => members.has(id));
   const isMap = unitIds.length >= 2;
-  if (counts.has(NO_UNIT)) unitIds.push(NO_UNIT);
+  if (members.has(NO_UNIT)) unitIds.push(NO_UNIT);
   const units = unitIds.map(id => {
     const name = id === NO_UNIT ? 'Sem unidade' : model.elements.get(id).name;
-    return { id, name, count: counts.get(id), what, spec: id === NO_UNIT ? null : cutSpec(spec, [id], `${view.title} — ${name}`) };
+    const { systems, elements } = members.get(id);
+    return {
+      id, name, count: systems.size || elements, what: systems.size ? 'sistemas' : 'elementos',
+      spec: id === NO_UNIT ? null : cutSpec(spec, [id], `${view.title} — ${name}`),
+    };
   });
 
-  const links = new Map();
-  for (const e of view.edges) for (const id of new Set([e.from, e.to])) links.set(id, (links.get(id) ?? 0) + 1);
   const full = { nodes: view.nodes.length, edges: view.edges.length };
   return {
     kind: isMap ? 'map' : 'list',
-    note: summaryNote(full),
+    note: isMap ? summaryNote(full) : listNote(full),
     full,
     units,
-    systems: items.map(n => ({ id: n.id, name: n.name, links: links.get(n.id) ?? 0, spec: itemSpec(n.id, hasSystems, spec) }))
-      .sort((a, b) => b.links - a.links || a.name.localeCompare(b.name, 'pt-BR')),
+    systems: listItems(model, view, systemIn, spec),
     view: isMap ? mapView(model, view, units, unitOf, full) : null,
   };
+}
+
+/** A lista: os sistemas representados na visão (sem nenhum, os elementos), do mais ligado para o menos. */
+function listItems(model, view, systemIn, spec) {
+  const systems = new Set([...systemIn.values()].filter(Boolean));
+  const hasSystems = systems.size > 0;
+  const itemOf = id => (hasSystems ? systemIn.get(id) : id);
+  const links = new Map();
+  for (const e of view.edges) {
+    const from = itemOf(e.from), to = itemOf(e.to);
+    if (from === to) continue; // interna ao sistema, ou de quem não está na lista
+    for (const id of [from, to]) if (id) links.set(id, (links.get(id) ?? 0) + 1);
+  }
+  return (hasSystems ? [...systems] : view.nodes.map(n => n.id))
+    .map(id => ({ id, name: model.elements.get(id).name, links: links.get(id) ?? 0, spec: itemSpec(id, hasSystems, spec) }))
+    .sort((a, b) => b.links - a.links || a.name.localeCompare(b.name, 'pt-BR'));
 }
 
 /** O mapa como visão: uma caixa por unidade e uma linha por par, que `layoutView` e `renderHtml` desenham. */
@@ -63,7 +95,7 @@ function mapView(model, view, units, unitOf, full) {
   const pairs = new Map();
   for (const e of view.edges) {
     const [a, b] = [order.get(unitOf.get(e.from)), order.get(unitOf.get(e.to))].sort((x, y) => x - y);
-    if (a === undefined || b === undefined || a === b) continue; // interna, ou de quem não está em nenhuma caixa
+    if (a === b) continue; // interna à unidade
     const key = a * units.length + b;
     pairs.set(key, (pairs.get(key) ?? 0) + 1);
   }
@@ -71,7 +103,9 @@ function mapView(model, view, units, unitOf, full) {
     key: view.key, notation: 'c4', level: 'landscape', title: view.title, description: view.description ?? '',
     scope: null, animation: 'trace', direction: 'RIGHT', layout: { direction: 'auto' },
     nodes: units.map(u => ({
-      id: u.id, name: u.name, type: 'grouping', layer: ELEMENT_TYPES.grouping.layer, c4Kind: 'softwareSystem', c4Label: 'Unidade de negócio',
+      id: u.id, name: u.name, c4Kind: 'softwareSystem',
+      // "Sem unidade" não é um agrupamento: não tem tipo nem rótulo
+      ...(u.id === NO_UNIT ? { c4Label: '' } : { type: 'grouping', layer: ELEMENT_TYPES.grouping.layer, c4Label: 'Agrupamento' }),
       technology: '', description: counted(u.count, u.what.slice(0, -1), u.what), tags: [], properties: {},
       boundary: null, status: model.elements.get(u.id)?.status ?? 'active',
     })),
@@ -81,6 +115,7 @@ function mapView(model, view, units, unitOf, full) {
     }),
     boundaries: [],
     matrix: view.matrix ?? null,
-    summary: full,
+    // a âncora não é caixa do mapa, mas a matriz a cita pelo nome
+    summary: { ...full, ...(view.anchor ? { anchor: model.elements.get(view.anchor).name } : {}) },
   };
 }

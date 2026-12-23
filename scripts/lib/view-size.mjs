@@ -2,8 +2,8 @@
 import { isLargeC4 } from './layout.mjs';
 
 /**
- * Maior visão que ainda cabe, por notação. `archimateFlat` é a ArchiMate de duas ou mais camadas sem molduras nem
- * aninhamento: no mesmo tamanho o ELK leva muito mais tempo nela (docs/desempenho/comparacao-archimate.md).
+ * Maior visão que ainda cabe, por notação. `archimateFlat` é a ArchiMate de duas ou mais camadas sem molduras, aninhada
+ * ou não: no mesmo tamanho o ELK leva muito mais tempo nela (docs/desempenho/comparacao-archimate.md).
  */
 export const LIMITS = {
   c4: { nodes: 150, edges: 350 },
@@ -14,7 +14,7 @@ const HEAVY_ARCHIMATE = 150;
 
 function limitOf(view, limits) {
   if (view.notation === 'c4') return limits.c4;
-  const flat = view.layers?.length >= 2 && !view.groups?.length && !view.nodes.some(n => n.nestedIn);
+  const flat = view.layers?.length >= 2 && !view.groups?.length;
   return flat ? limits.archimateFlat : limits.archimate;
 }
 

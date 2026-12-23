@@ -101,7 +101,7 @@ export const isLargeC4 = view => view.nodes.length > C4_FAST.nodes || view.edges
 function c4NodeBox(n, width = C4_W) {
   const inner = width - 32 - (n.queue ? 24 : 0);
   const title = wrap(n.name, FONT.title, inner, 3);
-  const metaText = `[${n.c4Label}${n.technology ? `: ${n.technology}` : ''}]`;
+  const metaText = n.c4Label === '' ? '' : `[${n.c4Label}${n.technology ? `: ${n.technology}` : ''}]`;
   const meta = wrap(metaText, FONT.meta, inner, 2);
   const desc = wrap(n.description, FONT.desc, inner, 3);
   const head = n.c4Kind === 'person' ? 56 : 0;
@@ -230,7 +230,7 @@ async function layoutC4(view) {
 
 // Quase todo par de unidades tem ligação, e em camadas (ELK) isso vira uma tira com uma caixa por camada. No mapa as caixas
 // ficam em volta da tela, e as linhas se curvam para o centro, sem passar sobre outra caixa.
-const MAP = { boxWidth: 230, gap: 44, radius: 330, growth: 1.05, labelRoom: 1.25, clearLabels: 60, pull: 0.4, pad: 24, minWidth: 1100 };
+const MAP = { boxWidth: 230, gap: 44, radius: 330, growth: 1.05, labelRoom: 1.25, clearLabels: 60, maxLabels: 200, pull: 0.4, pad: 24, minWidth: 1100 };
 // Onde tentar o rótulo ao longo da linha: do meio para as pontas.
 const LABEL_SPOTS = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75, 0.2, 0.8];
 
@@ -284,9 +284,10 @@ function mapEdges(edges, nodes) {
   // Pontos de cada linha, para o rótulo fugir das outras. Com linhas demais não há para onde fugir.
   const traces = edges.length <= MAP.clearLabels ? curves.map(c => Array.from({ length: 41 }, (_, i) => c.at(i / 40))) : [];
   const taken = [];
-  let allFit = true;
+  let allFit = edges.length <= MAP.maxLabels; // acima disso nem procura lugar: são linhas demais para ler, e a busca é cara
   const drawn = edges.map((e, i) => {
     const label = edgeLabel(e);
+    if (!allFit) return { ...e, curve: true, points: curves[i].points, labelBox: { ...curves[i].at(0.5), w: label.w, h: label.h }, labelLines: label.lines };
     const spots = LABEL_SPOTS.map(k => {
       const p = curves[i].at(k);
       return { p, area: { x: p.x - label.w / 2, y: p.y - label.h / 2, w: label.w, h: label.h } };
@@ -311,7 +312,7 @@ function layoutMap(view) {
   let edges = mapEdges(view.edges, nodes);
   // Um mapa um pouco maior pode dar lugar a todos os rótulos. Se não der, fica o menor, e eles só aparecem ao destacar a
   // linha (como na ArchiMate).
-  for (let r = radius * MAP.growth; !edges.allFit && r <= radius * MAP.labelRoom; r *= MAP.growth) {
+  for (let r = radius * MAP.growth; !edges.allFit && view.edges.length <= MAP.maxLabels && r <= radius * MAP.labelRoom; r *= MAP.growth) {
     const wider = ring(boxes, r), tried = mapEdges(view.edges, wider);
     if (tried.allFit) { nodes = wider; edges = tried; }
   }

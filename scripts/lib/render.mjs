@@ -141,7 +141,7 @@ function c4Node(n, i, prefix) {
   let t = textLines(L.title, cx, top, 20, 25, 'title', 700);
   t += textLines(L.meta, cx, top + L.title.length * 25 + 6, 15, 19, 'meta');
   if (L.desc.length) t += textLines(L.desc, cx, top + L.title.length * 25 + 6 + L.meta.length * 19 + 10, 15, 19, 'desc');
-  const tip = `${n.name} [${n.c4Label}${n.technology ? `: ${n.technology}` : ''}]${n.description ? `\n${n.description}` : ''}`;
+  const tip = `${n.name}${n.c4Label === '' ? '' : ` [${n.c4Label}${n.technology ? `: ${n.technology}` : ''}]`}${n.description ? `\n${n.description}` : ''}`;
   return `<g class="${cls}" data-node="${esc(n.id)}" style="--i:${i}" tabindex="0" role="button" aria-label="${esc(tip)}">${shape}${t}${decorations(n, prefix)}</g>`;
 }
 
@@ -267,7 +267,7 @@ function legend(v) {
   const items = [];
   if (v.notation === 'c4') {
     const kinds = new Map();
-    for (const n of v.nodes) kinds.set(n.external ? 'external' : n.c4Kind, n.external ? 'Externo' : n.c4Label);
+    for (const n of v.nodes) if (n.c4Label !== '') kinds.set(n.external ? 'external' : n.c4Kind, n.external ? 'Externo' : n.c4Label);
     for (const [k, l] of kinds) items.push(`<li><i class="sw c4-${k === 'softwareSystem' ? 'system' : k}"></i>${esc(l)}</li>`);
     if (v.nodes.some(n => n.queue)) items.push(`<li><svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><path d="M8,2 h48 a6,8 0 0,1 0,16 h-48 a6,8 0 0,1 0,-16 z M56,2 a6,8 0 0,0 0,16" fill="var(--c4-container)" stroke="var(--edge)" stroke-width="1.4"/></svg><span><b>fila / tópico</b> — mensageria (publica → tópico ← consome)</span></li>`);
     items.push(v.summary
@@ -295,6 +295,7 @@ function legend(v) {
       `<li>${markSample('m-removed', '−')}<span>removido ou desativado (riscado)</span></li>`,
       `<li>${markSample('m-pending', '?')}<span>decisão pendente no plano</span></li>`);
   }
+  if (v.summary) return `<ul>${items.join('')}</ul>`;
   return `<ul>${items.join('')}</ul><button class="linkish" data-act="glossary">Como ler as relações?</button>`;
 }
 
@@ -677,12 +678,12 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;paddi
 `;
 
 // Só nas páginas com mapa resumido: as demais ficam como sempre foram. As linhas do mapa não têm sentido, então o destaque
-// usa uma cor só, no lugar do azul/laranja de quem usa e quem é usado.
+// usa uma cor só, no lugar do laranja de quem é usado.
 const SUMMARY_CSS = `
 .summary-note{position:absolute;left:50%;top:12px;transform:translateX(-50%);max-width:calc(100% - 24px);background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--focus);border-radius:10px;padding:8px 14px;font-size:15px;font-weight:600;z-index:4}
 .view:has(.summary-note) svg.diagram{height:calc(100% - 64px);margin-top:64px}
 .view:has(.summary-note) .legend{top:64px;max-height:calc(100% - 76px)}
-.edge.undirected{--up:var(--c4-system);--down:var(--c4-system)}
+.edge.undirected{--down:var(--c4-system)}
 `;
 
 const JS = String.raw`
@@ -848,7 +849,7 @@ const JS = String.raw`
     return '<div class="hc-kind">' + escH(n.c4Label || n.typeLabel) + (n.technology ? ' · ' + escH(n.technology) : '') + '</div><p class="hc-sent">' + escH(n.name) + '</p>'
       + (n.description ? '<p>' + escH(n.description) + '</p>' : '')
       + (rels.length ? '<ul>' + rels.slice(0, 6).map(e => '<li>' + escH(e.help.sentence) + '</li>').join('') + (rels.length > 6 ? '<li>+' + (rels.length - 6) + ' relações</li>' : '') + '</ul>' : '')
-      + '<p class="hc-read">Clique para rastrear a cadeia completa.</p>';
+      + '<p class="hc-read">' + (v.summary ? 'Clique para destacar as ligações diretas.' : 'Clique para rastrear a cadeia completa.') + '</p>';
   }
   function placeCard(x, y) {
     card.hidden = false;
@@ -881,7 +882,7 @@ const JS = String.raw`
   function pinCard(id, x, y) {
     pinned = id;
     card.classList.add('pinned');
-    card.innerHTML = cardHtml('edge', id) + '<button class="linkish" data-act="glossary" data-type="' + escH(edgeById(id).type) + '">Como ler este tipo de relação?</button>';
+    card.innerHTML = cardHtml('edge', id) + (view().summary ? '' : '<button class="linkish" data-act="glossary" data-type="' + escH(edgeById(id).type) + '">Como ler este tipo de relação?</button>');
     placeCard(x, y);
   }
   function unpin() { pinned = null; card.hidden = true; card.classList.remove('pinned'); }
@@ -933,6 +934,10 @@ const JS = String.raw`
     return SUPPORTED_FIRST[e.type] ? [e.from, e.to] : [e.to, e.from];
   }
   function walk(start, dir) {
+    if (view().summary) { // lines of the summary map have no direction and do not chain: only the direct ones, all as 'down'
+      const direct = dir === 'down' ? view().edges.filter(e => e.from === start || e.to === start) : [];
+      return { nodes: new Set([start, ...direct.flatMap(e => [e.from, e.to])]), edges: new Set(direct.map(e => e.id)) };
+    }
     const seen = new Set([start]), out = new Set(); let frontier = [start];
     while (frontier.length) {
       const next = [];
@@ -1016,8 +1021,8 @@ const JS = String.raw`
     for (const [k, val] of Object.entries(n.properties || {})) h += '<dt>' + escH(k) + '</dt><dd>' + escH(val) + '</dd>';
     h += '</dl>';
     if (n.tags && n.tags.length) h += n.tags.map(t => '<span class="chip">' + escH(t) + '</span>').join('');
-    if (rels.length) h += '<h3>Relações</h3><ul>' + rels.map(e => '<li data-go="' + escH(e.from === id ? e.to : e.from) + '">' + rel(e) + '</li>').join('') + '</ul><button class="linkish" data-act="glossary">Como ler as relações?</button>';
-    h += '<p style="color:var(--muted);font-size:13px;margin-top:18px">' + (v.notation === 'c4' ? 'Laranja: o que ele usa (downstream) · Azul: quem o usa (upstream).' : 'Laranja: o que o sustenta · Azul: o que depende dele.') + ' <kbd>F</kbd> foca, <kbd>Esc</kbd> limpa.</p>';
+    if (rels.length) h += '<h3>Relações</h3><ul>' + rels.map(e => '<li data-go="' + escH(e.from === id ? e.to : e.from) + '">' + rel(e) + '</li>').join('') + '</ul>' + (v.summary ? '' : '<button class="linkish" data-act="glossary">Como ler as relações?</button>');
+    h += '<p style="color:var(--muted);font-size:13px;margin-top:18px">' + (v.summary ? 'Em destaque: as ligações diretas, nos dois sentidos.' : v.notation === 'c4' ? 'Laranja: o que ele usa (downstream) · Azul: quem o usa (upstream).' : 'Laranja: o que o sustenta · Azul: o que depende dele.') + ' <kbd>F</kbd> foca, <kbd>Esc</kbd> limpa.</p>';
     const docs = pageDocs(), doc = docs && docs[id];
     $('.drawer-body').innerHTML = doc ? '<div class="dtabs" role="tablist"><button role="tab" class="on" data-tab="details" aria-selected="true">Detalhes</button><button role="tab" data-tab="doc" aria-selected="false">Documentação</button></div><div class="dpane" data-pane="details">' + h + '</div><div class="dpane doc" data-pane="doc" data-id="' + escH(id) + '" hidden></div>' : h;
     $('.drawer').classList.add('open');
@@ -1098,7 +1103,8 @@ const JS = String.raw`
   function renderMatrix() {
     const v = view(); if (!v.matrix) return;
     const role = r => ({ dependent: 'depende', supporter: 'sustenta', both: 'ambos' }[r] || r);
-    const anchor = v.nodes[v.anchor]; // a "where" filter may leave the anchor out of the drawing
+    // a "where" filter may leave the anchor out of the drawing; the summary map has no such node and brings its name
+    const anchor = v.nodes[v.anchor] || (v.summary && v.summary.anchor ? { name: v.summary.anchor } : null);
     let h = '<p style="color:var(--muted)">' + (anchor ? 'Âncora: <b>' + escH(anchor.name) + '</b>. ' : '') + '"Depende": impactado se a âncora falhar. "Sustenta": a âncora precisa dele.</p><table><thead><tr><th>Elemento</th><th>Tipo</th><th>Camada</th><th>Relação</th><th>Dist.</th><th>Caminho</th></tr></thead><tbody>';
     for (const r of v.matrix) h += '<tr data-id="' + escH(r.id) + '"><td><b>' + escH(r.name) + '</b>' + (r.shown ? '' : ' <span class="chip">oculto na visão</span>') + '</td><td>' + escH(r.typeLabel) + '</td><td>' + escH(r.layerLabel) + '</td><td class="tag-' + r.role + '">' + role(r.role) + '</td><td>' + r.distance + '</td><td>' + r.path.map(p => escH(p.via) + ' → ' + escH(p.name)).join(' · ') + '</td></tr>';
     $('.sheet-body').innerHTML = h + '</tbody></table>';
