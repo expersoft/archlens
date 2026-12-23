@@ -216,8 +216,8 @@ export function resolveC4(model, spec) {
     ...(e.via && !e.direct ? { derived: true, via: e.via } : {}), ...(e.step ? { step: e.step } : {}),
   }));
 
-  const order = [...model.elements.keys()];
-  const outNodes = [...nodes].sort((a, b) => order.indexOf(a) - order.indexOf(b)).map(id => {
+  const pos = new Map([...model.elements.keys()].map((id, i) => [id, i]));
+  const outNodes = [...nodes].sort((a, b) => pos.get(a) - pos.get(b)).map(id => {
     const el = model.elements.get(id);
     const k = kind(el);
     const parent = el.parent ? model.elements.get(el.parent) : null;

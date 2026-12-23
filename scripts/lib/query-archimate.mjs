@@ -143,8 +143,8 @@ export function resolveArchimate(model, spec) {
   }
 
   const shownEdges = cutEdges(model, gs, edges);
-  const order = [...model.elements.keys()];
-  const nodes = [...kept].sort((a, b) => order.indexOf(a) - order.indexOf(b)).map(id => {
+  const pos = new Map([...model.elements.keys()].map((id, i) => [id, i]));
+  const nodes = [...kept].sort((a, b) => pos.get(a) - pos.get(b)).map(id => {
     const el = model.elements.get(id);
     const i = info.get(id);
     return {
