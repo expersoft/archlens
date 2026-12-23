@@ -712,3 +712,114 @@ test('rebuild cancelado: o resultado diz que os diagramas não foram refeitos', 
   assert.deepEqual(out, { available: false, problems: 0, results: [], summarized: [], failed: [], code: 'E_VIEW_CANCELLED',
     error: 'os diagramas não foram regenerados (o servidor foi encerrado); a base foi gravada' });
 });
+
+// --- A base relida enquanto a rota espera a vez. ---
+
+/**
+ * Registro da cópia em `dir` em que, depois de `arm(change)`, a primeira rota a pedir a vez espera uma releitura que traz
+ * `change()`. `stale` junta o que foi lido de um contexto que já não era o da base.
+ */
+function rereadRegistry(dir) {
+  const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6 });
+  const stale = [];
+  let change;
+  return {
+    stale,
+    arm(fn) { change = fn; },
+    current: () => real.get('loja'),
+    list: () => real.list(), close: () => real.close(), reload: id => real.reload(id),
+    get: id => new Proxy(real.get(id), { get(ctx, key) {
+      if (real.get(id) !== ctx) stale.push(key);
+      return Reflect.get(ctx, key);
+    } }),
+    async inTurn(id, fn) {
+      const pending = change;
+      change = undefined;
+      if (pending) { pending(); await real.reload(id); }
+      return real.inTurn(id, fn);
+    },
+  };
+}
+
+/** `fn(url, dir, registry, draft)` numa cópia do vault, com um rascunho aberto antes de a base mudar. */
+async function whileRereading(fn, options = {}) {
+  const copy = vaultCopy();
+  const registry = rereadRegistry(copy.dir);
+  try {
+    await withPlan(async url => {
+      const { draft, opsHash } = await opened(url, NEW);
+      await fn(url, copy.dir, registry, draft, opsHash);
+    }, { ...options, copy, registry: () => registry });
+  } finally { registry.close(); }
+}
+const rename = dir => () => writeFileSync(pageOf(dir), readFileSync(pageOf(dir), 'utf8').replace(/^title: .*$/m, 'title: Nome Relido'));
+const STALE_VERSION = /a base mudou desde este rascunho/;
+
+test('releitura durante a espera: /plan/open carimba a versão nova e avisa', () => whileRereading(async (url, dir, registry, draft) => {
+  registry.arm(rename(dir));
+  const out = await (await post(url, 'plan/open', { draft })).json();
+  assert.equal(out.draft.base.version, registry.current().version);
+  assert.match(out.warning, STALE_VERSION);
+  assert.equal(Object.hasOwn(out, 'ctx'), false);
+  assert.deepEqual(registry.stale, []);
+}));
+
+test('releitura durante a espera: /plan/element mostra o nome novo', () => whileRereading(async (url, dir, registry) => {
+  registry.arm(rename(dir));
+  const out = await (await post(url, 'plan/element', { id: DOC_ID })).json();
+  assert.equal(out.card.element.name, 'Nome Relido');
+  assert.deepEqual(registry.stale, []);
+}));
+
+test('releitura durante a espera: /plan conversa sobre a base nova', () => {
+  const provider = scripted([turn([['element_card', { id: DOC_ID }]]), turn([['reply', { text: 'ok' }]])]);
+  return whileRereading(async (url, dir, registry, draft) => {
+    registry.arm(rename(dir));
+    const evs = await lines(await post(url, 'plan', { draft, message: 'e aí?', history: [] }));
+    const result = evs.find(e => e.type === 'result');
+    assert.equal(result.draft.base.version, registry.current().version);
+    assert.match(result.reply.warning, STALE_VERSION);
+    assert.ok(JSON.stringify(provider.seen).includes('Nome Relido'));
+    assert.deepEqual(registry.stale, []);
+  }, { provider });
+});
+
+for (const [path, body] of [
+  ['plan/preview', {}],
+  ['plan/actions', { id: DOC_ID }],
+  ['plan/flip', { spec: { notation: 'c4', level: 'landscape' } }],
+  ['plan/notes', { notes: 'Nota nova.' }],
+]) {
+  test(`releitura durante a espera: /${path} usa só o contexto novo`, () => whileRereading(async (url, dir, registry, draft) => {
+    registry.arm(rename(dir));
+    assert.equal((await post(url, path, { draft, ...body })).status, 200);
+    assert.deepEqual(registry.stale, []);
+  }));
+}
+
+test('releitura durante a espera: /plan/edit aceita o nó que acabou de entrar na base', () => whileRereading(async (url, dir, registry, draft) => {
+  registry.arm(() => writeFileSync(join(dir, 'application-component/recem.md'), '---\nid: recem\ntype: application-component\ntitle: Recém\n---\n'));
+  const r = await post(url, 'plan/edit', { draft, edit: { op: 'properties', id: 'recem', properties: { dono: 'vendas' } } });
+  const out = await r.json();
+  assert.equal(r.status, 200, out.error);
+  assert.equal(out.draft.base.version, registry.current().version);
+  assert.deepEqual(registry.stale, []);
+}));
+
+test('releitura durante a espera: /plan/edit compara a documentação com a atual da base', () => whileRereading(async (url, dir, registry, draft) => {
+  registry.arm(() => setDoc(dir, 'Texto que acabou de chegar.'));
+  const out = await (await post(url, 'plan/edit', { draft, edit: { op: 'doc', id: DOC_ID, text: 'Texto que acabou de chegar.' } })).json();
+  assert.equal(out.draft.edits[DOC_ID], undefined, 'igual ao da base: não é uma edição');
+  assert.deepEqual(registry.stale, []);
+}));
+
+for (const stream of [false, true]) {
+  test(`releitura durante a espera: /plan/apply confere contra a base nova (${stream ? 'em fluxo' : 'resposta única'})`, () => withoutChromium(() => whileRereading(async (url, dir, registry, draft, opsHash) => {
+    registry.arm(rename(dir));
+    const r = await post(url, 'plan/apply', { draft, confirm: opsHash, ...(stream ? { stream } : {}) });
+    assert.equal(r.status, 200);
+    const out = stream ? (await lines(r)).find(e => e.type === 'result') : await r.json();
+    assert.deepEqual(out.entry.added, ['sistema-novo']);
+    assert.deepEqual(registry.stale, []);
+  })));
+}
