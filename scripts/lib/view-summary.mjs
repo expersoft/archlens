@@ -11,7 +11,8 @@ const numbers = full => `${counted(full.nodes, 'caixa', 'caixas')} e ${counted(f
 
 /** O aviso do mapa, com os números da visão completa ({ nodes, edges }). */
 export const summaryNote = full => `Mapa resumido: a visão completa tem ${numbers(full)}`;
-const listNote = full => `Visão grande demais para desenhar: ${numbers(full)}`;
+/** O aviso da visão que não cabe, com os números dela. */
+export const tooLargeNote = full => `Visão grande demais para desenhar: ${numbers(full)}`;
 
 /** A mesma visão recortada nas unidades dadas. Sem `crossOnly`: o recorte mostra a unidade inteira. */
 export function cutSpec(spec, unitIds, title) {
@@ -65,7 +66,7 @@ export function summarizeView(model, view, spec) {
   const full = { nodes: view.nodes.length, edges: view.edges.length };
   return {
     kind: isMap ? 'map' : 'list',
-    note: isMap ? summaryNote(full) : listNote(full),
+    note: isMap ? summaryNote(full) : tooLargeNote(full),
     full,
     units,
     systems: listItems(model, view, systemIn, spec),
