@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), getBases: vi.fn(), getCatalog: vi.fn(), getInfo: vi.fn(), getView: vi.fn(), getElement: vi.fn(), getActions: vi.fn(), flip: vi.fn(), find: vi.fn(), ask: vi.fn() }));
+vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), getBases: vi.fn(), getCatalog: vi.fn(), getInfo: vi.fn(), getView: vi.fn(), getElement: vi.fn(), getActions: vi.fn(), flip: vi.fn(), find: vi.fn(), ask: vi.fn(), planPreview: vi.fn(), planOpen: vi.fn() }));
 vi.mock('./bridge', async (orig) => ({ ...(await orig<typeof import('./bridge')>()), send: vi.fn() }));
 
 import * as api from './api';
@@ -29,7 +29,8 @@ const units: api.SummaryUnit[] = [
   { id: 'u1', name: 'Frete', count: 35, what: 'sistemas', spec: { ...PANORAMA, title: 'Panorama — Frete', groups: { only: ['u1'] } } },
   { id: 'summary:none', name: 'Sem unidade', count: 2, what: 'sistemas', spec: null },
 ];
-const systems = [{ id: 's1', name: 'Sistema 1', links: 2, spec: { notation: 'c4', level: 'context', scope: 's1' } }];
+const sys = (n: number, unit: string): api.SummarySystem => ({ id: `s${n}`, name: `Sistema ${n}`, links: 2, units: [unit], spec: { notation: 'c4', level: 'context', scope: `s${n}` } });
+const systems = [sys(1, 'summary:none'), sys(2, 'u0'), sys(3, 'summary:none')];
 const map = (over: Partial<api.ViewResult> = {}, sum: Partial<api.ViewSummary> = {}): api.ViewResult => ({
   ...whole('Panorama', PANORAMA), html: '<p>mapa</p>', data: { nodes: { u0: { name: 'Vendas' }, u1: { name: 'Frete' }, 'summary:none': { name: 'Sem unidade' } }, edges: [] },
   nodes: ['u0', 'u1', 'summary:none'], nest: { mode: 'edges', except: [], holders: ['u0'], open: [] },
@@ -60,10 +61,11 @@ beforeEach(() => {
   });
 });
 
+const settle = () => act(async () => { await new Promise((res) => setTimeout(res, 50)); });
 async function boot() {
   const r = render(<App />);
   await screen.findByRole('navigation', { name: 'Trilha' });
-  await act(async () => { await new Promise((res) => setTimeout(res, 50)); }); // o srcDoc do jsdom termina de carregar
+  await settle(); // o srcDoc do jsdom termina de carregar
   const post = (data: Record<string, unknown>) => act(() => {
     window.dispatchEvent(new MessageEvent('message', { data: { source: 'archlens', ...data }, source: r.container.querySelector('iframe')!.contentWindow, origin: 'null' }));
   });
@@ -89,7 +91,7 @@ describe('mapa resumido: navegar', () => {
     const { post } = await boot();
     post({ type: 'select', id: 'u0' });
     await waitFor(() => expect(trail()).toBe('Panorama › Panorama — Vendas'));
-    expect(getView).toHaveBeenLastCalledWith('b', units[0].spec);
+    expect(getView).toHaveBeenLastCalledWith('b', units[0].spec, { signal: expect.any(AbortSignal) });
     expect(getElement).not.toHaveBeenCalled();
     expect(steps()).toBe(2);
     await back();
@@ -103,7 +105,7 @@ describe('mapa resumido: navegar', () => {
     await check(/Frete/);
     await userEvent.click(screen.getByRole('button', { name: 'Abrir seleção' }));
     await waitFor(() => expect(trail()).toBe('Panorama › Panorama — Vendas e Frete'));
-    expect(getView).toHaveBeenLastCalledWith('b', { ...PANORAMA, title: 'Panorama — Vendas e Frete', groups: { only: ['u0', 'u1'] } });
+    expect(getView).toHaveBeenLastCalledWith('b', { ...PANORAMA, title: 'Panorama — Vendas e Frete', groups: { only: ['u0', 'u1'] } }, { signal: expect.any(AbortSignal) });
   });
 
   it('no mapa não há cartão de elemento, menu de contexto nem duplo clique', async () => {
@@ -139,7 +141,7 @@ describe('mapa resumido: navegar', () => {
     await userEvent.click(screen.getByRole('button', { name: /Sem unidade/ }));
     await userEvent.click(screen.getByRole('button', { name: /^Sistema 1/ }));
     await waitFor(() => expect(trail()).toBe('Panorama › s1'));
-    expect(getView).toHaveBeenLastCalledWith('b', systems[0].spec);
+    expect(getView).toHaveBeenLastCalledWith('b', systems[0].spec, { signal: expect.any(AbortSignal) });
   });
 
   it('visão sem mapa (html null): a lista é outra tela, com a trilha', async () => {
@@ -259,6 +261,41 @@ describe('mapa resumido: a completa que vem sozinha', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
+  it('a pergunta ao assistente não aborta o cálculo, que entra enquanto ela pensa', async () => {
+    vi.mocked(api.ask).mockReturnValue(new Promise(() => {}));
+    await boot();
+    await userEvent.type(screen.getByLabelText('Pergunta'), 'o que mudou?{Enter}');
+    expect(calls[0].signal.aborted).toBe(false);
+    await answer(calls[0], DONE);
+    expect(shown()).toContain('<p>Panorama</p>');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('navegação cancelada deixa o mapa e volta a pedir a completa', async () => {
+    const { post } = await boot();
+    getView.mockImplementationOnce(() => new Promise(() => {}));
+    post({ type: 'select', id: 'u0' });
+    const [,, o] = getView.mock.calls.at(-1)!;
+    expect(calls.map((c) => c.signal.aborted)).toEqual([true]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }));
+    expect(o!.signal!.aborted).toBe(true); // ninguém mais espera a visão da navegação
+    expect(shown()).toContain('mapa');
+    expect(calls.map((c) => c.signal.aborted)).toEqual([true, false]);
+    await answer(calls[1], DONE);
+    expect(shown()).toContain('<p>Panorama</p>');
+    expect(steps()).toBe(1);
+  });
+
+  it('a completa falha, "Desenhar tudo", Cancelar: a barra não diz que está desenhando, e o botão volta', async () => {
+    await boot();
+    await act(async () => { calls[0].reject(new Error('x')); });
+    await drawAll();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.getByRole('status').textContent).toBe(NOTE);
+    expect(screen.getByRole('button', { name: 'Desenhar tudo mesmo assim' })).toBeTruthy();
+    expect(calls.filter((c) => !c.signal.aborted && c.mode === 'force')).toEqual([]);
+  });
+
   it('quem está filtrando a lista continua nela, e abre a completa quando quiser', async () => {
     auto = () => list({ pending: true });
     await boot();
@@ -374,5 +411,174 @@ describe('mapa resumido: desenhar tudo', () => {
     expect(document.body.textContent).not.toContain('detalhe interno');
     await drawAll();
     expect(screen.getByRole('status').textContent).not.toContain('Erro ao desenhar');
+  });
+});
+
+describe('mapa resumido: fim do desenho pedido', () => {
+  const title = () => screen.getByRole('navigation', { name: 'Trilha' }).querySelector('b');
+  const announced = () => document.querySelector('[aria-live="polite"]')!.textContent;
+
+  it('com o foco ainda no botão, a barra fecha, o foco vai para o título e o fim é anunciado', async () => {
+    await boot();
+    await drawAll();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancelar' }));
+    await answer(calls[0], DONE);
+    expect(screen.queryByRole('region', { name: 'Visão resumida' })).toBeNull();
+    expect(document.activeElement).toBe(title());
+    expect(announced()).toBe('Visão completa desenhada');
+  });
+
+  it('também na lista: quem ficou no botão vê o diagrama', async () => {
+    auto = () => list();
+    await boot();
+    await drawAll();
+    await answer(calls[0], DONE);
+    expect(shown()).toContain('<p>Panorama</p>');
+    expect(document.activeElement).toBe(title());
+  });
+
+  it('quem já estava nas caixas de seleção fica nelas; Fechar leva o foco ao título', async () => {
+    await boot();
+    await drawAll();
+    await check(/Vendas/);
+    await answer(calls[0], DONE);
+    expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: /Vendas/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Fechar' }));
+    expect(document.activeElement).toBe(title());
+  });
+
+  it('com o foco fora da barra, ele não é mexido', async () => {
+    await boot();
+    await drawAll();
+    screen.getByLabelText('Buscar').focus();
+    await answer(calls[0], DONE);
+    expect(document.activeElement).toBe(screen.getByLabelText('Buscar'));
+    expect(announced()).toBe('Visão completa desenhada');
+  });
+
+  it('a pergunta ao assistente não aborta o desenho pedido; "Desenhar tudo" espera uma navegação', async () => {
+    vi.mocked(api.ask).mockReturnValue(new Promise(() => {}));
+    await boot();
+    await drawAll();
+    await userEvent.type(screen.getByLabelText('Pergunta'), 'o que mudou?{Enter}');
+    expect(calls[0].signal.aborted).toBe(false);
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.getByRole('button', { name: 'Desenhar tudo mesmo assim' }).matches(':disabled')).toBe(false);
+    getView.mockImplementationOnce(() => new Promise(() => {}));
+    await check(/Vendas/);
+    await userEvent.click(screen.getByRole('button', { name: 'Abrir seleção' }));
+    expect(screen.getByRole('button', { name: 'Desenhar tudo mesmo assim' }).matches(':disabled')).toBe(true);
+  });
+});
+
+describe('mapa resumido: lista de "Sem unidade"', () => {
+  it('traz só os sistemas sem unidade, com título que diz isso', async () => {
+    await boot();
+    await userEvent.click(screen.getByRole('button', { name: /Sem unidade/ }));
+    expect(screen.getByRole('heading', { name: 'Sistemas sem unidade (2)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Sistema 1/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Sistema 3/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Sistema 2/ })).toBeNull();
+  });
+
+  it('Voltar ao mapa devolve o foco a quem abriu a lista ou, se foi o mapa, ao título', async () => {
+    const { post } = await boot();
+    await userEvent.click(screen.getByRole('button', { name: /Sem unidade/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Voltar ao mapa' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Sem unidade/ }));
+    await settle();
+    post({ type: 'select', id: 'summary:none' });
+    await userEvent.click(screen.getByRole('button', { name: 'Voltar ao mapa' }));
+    expect(document.activeElement).toBe(screen.getByRole('navigation', { name: 'Trilha' }).querySelector('b'));
+  });
+});
+
+describe('mapa resumido: pedidos que ninguém mais espera', () => {
+  it('uma navegação nova, voltar pela trilha e trocar de base abortam o primeiro pedido da anterior', async () => {
+    await boot();
+    getView.mockImplementation(() => new Promise(() => {}));
+    const last = () => getView.mock.calls.at(-1)![2]!.signal!;
+    await check(/Vendas/);
+    const open = () => userEvent.click(screen.getByRole('button', { name: 'Abrir seleção' }));
+    await open();
+    const first = last();
+    expect(first.aborted).toBe(false);
+    await open();
+    expect(first.aborted).toBe(true);
+    const second = last();
+    await userEvent.click(within(screen.getByRole('list', { name: 'Histórico' })).getByRole('button'));
+    expect(second.aborted).toBe(true);
+    await open();
+    const third = last();
+    await userEvent.selectOptions(screen.getByLabelText('Base'), 'c');
+    expect(third.aborted).toBe(true);
+  });
+});
+
+describe('mapa resumido: com o Planejar aberto', () => {
+  const mode = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+  beforeEach(() => {
+    const draft = { 'archlens-draft': 1, base: { id: 'b', version: 'v' }, delta: { x: 1 }, plan: {} };
+    localStorage.setItem('archlens-gui-draft:b', JSON.stringify(draft));
+    vi.mocked(api.getInfo).mockResolvedValue({ ask: { enabled: false }, plan: { enabled: true, maxRounds: 8, timeoutMs: 1000 } });
+    vi.mocked(api.planOpen).mockResolvedValue({ draft });
+    // a prévia de verdade, também com um mapa: as mesmas barra e lista, na mesma página
+    vi.mocked(api.planPreview).mockResolvedValue({
+      views: [{ key: 'delta', title: 'O que muda', html: '<p>prévia</p>', kind: 'change', spec: { ...PANORAMA, key: 'delta' }, summary: map().summary }],
+      skipped: [], summary: '+1', changes: [], questions: [], report: null,
+    });
+  });
+  const previewBox = () => waitFor(() => {
+    const box = document.querySelector<HTMLInputElement>('.plan-host .summary-units input');
+    expect(box).toBeTruthy();
+    return box!;
+  });
+
+  it('ir para Planejar aborta "Desenhar tudo", que não recomeça ao voltar; nada é anunciado lá', async () => {
+    await boot();
+    await drawAll();
+    await mode('Planejar');
+    expect(calls[0].signal.aborted).toBe(true);
+    (await previewBox()).focus();
+    await answer(calls[0], DONE);
+    expect(document.body.textContent).not.toContain('Visão completa desenhada');
+    await mode('Navegar');
+    expect(shown()).toBeTruthy();
+    expect(calls).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Desenhar tudo mesmo assim' })).toBeTruthy();
+  });
+
+  it('a completa que vinha sozinha é abortada e pedida de novo ao voltar', async () => {
+    auto = () => map({ pending: true });
+    await boot();
+    await mode('Planejar');
+    expect(calls.map((c) => c.signal.aborted)).toEqual([true]);
+    await mode('Navegar');
+    expect(calls.map((c) => c.signal.aborted)).toEqual([true, false]);
+  });
+
+  it('o foco numa barra da prévia não segura a barra do Navegar', async () => {
+    auto = () => map({ pending: true });
+    await boot();
+    await mode('Planejar');
+    const box = await previewBox();
+    await mode('Navegar');
+    box.focus();
+    expect(document.activeElement).toBe(box);
+    await answer(calls.at(-1)!, DONE);
+    const own = [...document.querySelectorAll('.summary-bar')].filter((b) => !b.closest('.plan-host'));
+    expect(own).toEqual([]);
+  });
+
+  it('o que já foi anunciado não é anunciado de novo ao voltar do Planejar', async () => {
+    auto = () => map({ pending: true });
+    await boot();
+    await answer(calls[0], DONE);
+    expect(document.body.textContent).toContain('Visão completa desenhada');
+    await mode('Planejar');
+    expect(document.body.textContent).not.toContain('Visão completa desenhada');
+    await mode('Navegar');
+    expect(document.body.textContent).not.toContain('Visão completa desenhada');
   });
 });

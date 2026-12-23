@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { SystemList } from './SystemList';
 
 const systems = [
-  { id: 'a', name: 'Logística', links: 9, spec: { scope: 'a' } },
-  { id: 'b', name: 'Cobrança', links: 1, spec: { scope: 'b' } },
-  { id: 'c', name: 'Portal', links: 0, spec: { scope: 'c' } },
+  { id: 'a', name: 'Logística', links: 9, units: ['u'], spec: { scope: 'a' } },
+  { id: 'b', name: 'Cobrança', links: 1, units: ['u'], spec: { scope: 'b' } },
+  { id: 'c', name: 'Portal', links: 0, units: ['u'], spec: { scope: 'c' } },
 ];
 const names = () => screen.queryAllByRole('listitem').map((li) => li.textContent);
 
@@ -31,6 +31,12 @@ describe('SystemList', () => {
     await userEvent.type(box, 'zzz');
     expect(names()).toEqual([]);
     expect(screen.getByText('Nenhum nome com “zzz”.')).toBeTruthy();
+  });
+
+  it('sem nada para listar, diz o que há em vez de culpar o filtro', () => {
+    render(<SystemList systems={[]} title="Sistemas sem unidade (0)" empty="Nenhum sistema aqui." onOpen={vi.fn()} />);
+    expect(screen.getByText('Nenhum sistema aqui.')).toBeTruthy();
+    expect(screen.queryByText(/Nenhum nome com/)).toBeNull();
   });
 
   it('aberta a partir do mapa: o foco vai para o filtro e há volta', async () => {

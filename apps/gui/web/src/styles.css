@@ -411,8 +411,14 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .summary-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .summary-acts button,.system-find button{border:1px solid var(--line-strong);background:var(--bg);color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit;font-size:13px}
 .summary-acts button:disabled{opacity:.5;cursor:default}
+.summary-units:disabled,.system-list :disabled{opacity:.5}
+.summary-units:disabled *,.system-list :disabled{cursor:default}
+.trail b:focus-visible{outline-offset:-2px}
+/* só marca o que é do Navegar (o foco é conferido nele); não muda o layout */
+.browse-pane{display:contents}
 .summary-time{font-variant-numeric:tabular-nums}
 .system-list{flex:1;min-height:0;display:flex;flex-direction:column;width:100%;max-width:720px;padding:0 0 10px}
+.system-list h2{margin:0;padding:10px 10px 0;font-size:15px}
 .system-find{display:flex;align-items:center;gap:6px;padding:8px 10px}
 .system-find .xfilter{flex:1;min-width:0;margin:0}
 .system-list .hits{overflow:auto;min-height:0}

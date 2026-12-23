@@ -28,7 +28,7 @@ export interface NestState { mode: 'edges' | 'nested'; except: string[]; holders
 export interface AlertInfo { kind: 'size' | 'layout' | 'legibility'; text: string; nodes?: number; minFontPx?: number }
 /** Uma unidade do mapa resumido; `spec` é a visão recortada nela (null: "Sem unidade", que não se recorta). */
 export interface SummaryUnit { id: string; name: string; count: number; what: 'sistemas' | 'elementos'; spec: ViewSpec | null }
-export interface SummarySystem { id: string; name: string; links: number; spec: ViewSpec }
+export interface SummarySystem { id: string; name: string; links: number; /** Ids das unidades em que ele aparece; `summary:none` sem nenhuma. */ units: string[]; spec: ViewSpec }
 /** O resumo de uma visão que não foi desenhada inteira; `reason`: o desenho parou por isso. */
 export interface ViewSummary {
   /** list: não há unidades para um mapa. */

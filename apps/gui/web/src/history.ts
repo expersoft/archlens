@@ -9,10 +9,12 @@ export type Step = {
 };
 
 /** `pendingLabel`: o rótulo da espera (título ou ação), para o status "Carregando “…”". */
-export type HistoryState = { steps: Step[]; cur: number; pending: number | null; pendingLabel?: string; error?: string };
+export type HistoryState = { steps: Step[]; cur: number; pending: number | null; pendingLabel?: string; error?: string;
+  /** A espera é a de uma pergunta ao assistente, que pode nem abrir uma visão. */
+  asking?: boolean };
 
 export type HistoryAction =
-  | { type: 'request'; ticket: number; label?: string }
+  | { type: 'request'; ticket: number; label?: string; asking?: boolean }
   | { type: 'cancel'; ticket: number }
   | { type: 'loaded'; ticket: number; step: Step }
   | { type: 'failed'; ticket: number; error: string }
@@ -27,7 +29,7 @@ export const initialHistory: HistoryState = { steps: [], cur: -1, pending: null 
 export function reducer(state: HistoryState, a: HistoryAction): HistoryState {
   switch (a.type) {
     case 'request':
-      return { ...state, pending: a.ticket, pendingLabel: a.label, error: undefined };
+      return { ...state, pending: a.ticket, pendingLabel: a.label, asking: a.asking, error: undefined };
     case 'cancel': // o usuário desistiu da espera: fica a visão atual, sem erro
       return a.ticket === state.pending ? { ...state, pending: null, pendingLabel: undefined } : state;
     case 'loaded': {

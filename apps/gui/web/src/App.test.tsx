@@ -75,7 +75,7 @@ describe('App', () => {
     await waitFor(() => expect(trail()).toContain('menu'));
     await act(async () => { f.resolve({ spec: { k: 'flipped' } }); });
     expect(trail()).not.toContain('flipped');
-    expect(getView).not.toHaveBeenCalledWith('b', { k: 'flipped' });
+    expect(getView).not.toHaveBeenCalledWith('b', { k: 'flipped' }, expect.anything());
   });
 
   it('(c) getActions falho no duplo clique mostra erro na barra e mantém os passos', async () => {
@@ -204,7 +204,7 @@ describe('App', () => {
     getView.mockResolvedValueOnce(mkView('Nova'));
     await userEvent.selectOptions(sel, 'c');
     await waitFor(() => expect(trail()).toBe('Nova'));
-    expect(getView).toHaveBeenLastCalledWith('c', { level: 'landscape', z: 1 });
+    expect(getView).toHaveBeenLastCalledWith('c', { level: 'landscape', z: 1 }, { signal: expect.any(AbortSignal) });
   });
 
   it('(j) catálogo lento da base antiga não sobrescreve a base escolhida depois', async () => {
@@ -223,7 +223,7 @@ describe('App', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(trail()).toBe('Nova');
     expect((screen.getByLabelText('Base') as HTMLSelectElement).value).toBe('c');
-    expect(getView).not.toHaveBeenCalledWith('b', expect.anything());
+    expect(getView).not.toHaveBeenCalledWith('b', expect.anything(), expect.anything());
   });
   it('(k) carga em andamento: "Carregando…" na barra e aria-busy no diagrama, some ao chegar ou falhar', async () => {
     const { post } = await boot();
@@ -329,7 +329,7 @@ describe('App: aninhamento', () => {
     await boot();
     const bar = () => screen.getByRole('toolbar', { name: 'Ferramentas do diagrama' });
     await userEvent.click(within(bar()).getByRole('button', { name: 'Agrupar tudo' }));
-    await waitFor(() => expect(getView).toHaveBeenLastCalledWith('b', { ...spec, nesting: 'nested' }));
+    await waitFor(() => expect(getView).toHaveBeenLastCalledWith('b', { ...spec, nesting: 'nested' }, { signal: expect.any(AbortSignal) }));
     await screen.findByRole('button', { name: 'Desagrupar tudo' });
     expect(trail()).toBe('Inicial › Inicial');
     getView.mockClear();
@@ -573,6 +573,6 @@ describe('App: busca em texto', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Mostrar só uma camada' }));
     getView.mockClear();
     await userEvent.click(screen.getByRole('button', { name: 'Tecnologia' }));
-    await waitFor(() => expect(getView).toHaveBeenCalledWith('b', { level: 'landscape', layers: ['technology'] }));
+    await waitFor(() => expect(getView).toHaveBeenCalledWith('b', { level: 'landscape', layers: ['technology'] }, { signal: expect.any(AbortSignal) }));
   });
 });

@@ -3,7 +3,7 @@ import { ApiError, getView, planActions, planFlip, planPreview, type Action, typ
 import { Diagram } from '../Diagram';
 import { SummaryBar } from '../SummaryBar';
 import { SystemList } from '../SystemList';
-import { cutOf, reasonText } from '../summary';
+import { cutOf, listOf, reasonText, specKey } from '../summary';
 import { useWholeView } from '../wholeView';
 import { ContextMenu } from '../ContextMenu';
 import { send, type BridgeEvent } from '../bridge';
@@ -87,6 +87,11 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
   const [changeNotation, setChangeNotation] = useState<Notation | undefined>(undefined);
   // the view whose list of systems was opened from its map
   const [listing, setListing] = useState<string | null>(null);
+  const picker = useRef<HTMLSelectElement>(null);
+  const listOpener = useRef<HTMLElement | null>(null);
+  const openList = (id: string, from: HTMLElement | null) => { listOpener.current = from; setListing(id); };
+  // the focus was on what goes away: back to what opened the list, or to the title of the view (its picker)
+  const closeList = () => { setListing(null); (listOpener.current?.isConnected ? listOpener.current : picker.current)?.focus(); };
   const [menu, setMenu] = useState<Menu | null>(null);
   const [navError, setNavError] = useState<string | null>(null);
   const [wait, setWait] = useState<Wait | null>(null);
@@ -210,11 +215,14 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
   useEffect(() => { matrixSent.current = null; }, [current?.id, current?.html]);
 
   const nameIn = (id: string) => (current?.viewData as { nodes?: Record<string, { name?: string }> } | undefined)?.nodes?.[id]?.name ?? id;
-  /** A view opened from a summary has no key of its own: it gets one, to be listed with the asked ones. */
-  const openFrom = (sp: ViewSpec, key: string, title: string) => navigate({ ...sp, key: `resumo:${current?.key}:${key}`, title }, undefined, title);
+  /**
+   * A view opened from a summary has no key of its own: it gets one, to be listed with the asked ones. The key stands for the
+   * whole spec: the same unit under another draft or notation is another view.
+   */
+  const openFrom = (sp: ViewSpec, title: string) => { const spec = { ...sp, title }; navigate({ ...spec, key: specKey(spec) }, undefined, title); };
   const openCut = (ids: string[], of: ViewSummary) => {
     const cut = cutOf(current!.title, of.units.filter((u) => ids.includes(u.id)));
-    if (cut) openFrom(cut, ids.join('+'), String(cut.title));
+    if (cut) openFrom(cut, String(cut.title));
   };
   const onEvent = (e: BridgeEvent) => {
     if (!draft) return;
@@ -222,7 +230,7 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
     else if (current?.summary && e.type !== 'ready') {
       // the boxes of the map are units, not elements: a click opens one, and there is no menu
       if (e.type !== 'select' || e.id === null || waitRef.current) return;
-      if (current.summary.units.some((u) => u.id === e.id && !u.spec)) setListing(current.id);
+      if (current.summary.units.some((u) => u.id === e.id && !u.spec)) openList(current.id, null);
       else openCut([e.id], current.summary);
     }
     else if (waitRef.current && (e.type === 'context' || e.type === 'expand')) return; // a preview is being drawn
@@ -278,12 +286,13 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
 
   useEffect(() => {
     if (!wantsBase || !current) return;
-    let live = true;
-    getView(base, current.spec)
-      .then((view) => { if (live) setBaseView({ id: current.id, view }); })
+    const ctl = new AbortController();
+    const id = current.id;
+    getView(base, current.spec, { signal: ctl.signal })
+      .then((view) => { if (!ctl.signal.aborted) setBaseView({ id, view }); })
       // a refused spec (400) names something only the delta has; a drawing that broke is told as it is
-      .catch((e) => { if (live) setBaseView({ id: current.id, error: e instanceof ApiError && e.status >= 500 ? e.message : NO_BASE }); });
-    return () => { live = false; setBaseView(null); };
+      .catch((e) => { if (!ctl.signal.aborted) setBaseView({ id, error: e instanceof ApiError && e.status >= 500 ? e.message : NO_BASE }); });
+    return () => { ctl.abort(); setBaseView(null); };
   }, [base, wantsBase, current?.id, current?.spec]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const baseHere = wantsBase && baseView?.id === current?.id ? baseView : null;
@@ -301,8 +310,8 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
   const listed = !!sum && (current.html == null || listing === current.id);
   const withDelta = !current ? null : (
     <>
-      {sum && <SummaryBar key={current.id} summary={sum} pending={false} elapsedMs={0} drawing={false} error={null} onOpen={(ids) => openCut(ids, sum)} onList={() => setListing(current.id)} />}
-      {listed ? <SystemList key={current.id} systems={sum.systems} onOpen={(sp, name) => openFrom(sp, String(sp.scope ?? sp.anchor), name)} onBack={current.html != null ? () => setListing(null) : undefined} />
+      {sum && <SummaryBar key={current.id} summary={sum} pending={false} elapsedMs={0} drawing={false} error={null} onOpen={(ids) => openCut(ids, sum)} onList={(from) => openList(current.id, from)} disabled={!!wait} />}
+      {listed ? <SystemList key={current.id} {...listOf(sum)} disabled={!!wait} onOpen={openFrom} onBack={current.html != null ? closeList : undefined} />
         : current.html != null && <Diagram ref={frame} view={asView(current.html, current.alertInfo)} theme={theme} onThemeChange={onThemeChange} onEvent={onEvent} busy={!!wait} />}
     </>
   );
@@ -331,7 +340,7 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
             <button type="button" className="step" aria-label="Visão anterior" title="Visão anterior" disabled={!!wait || at <= 0} onClick={() => setPick(views[at - 1].id)}>«</button>
             <label className="view-pick">
               <span>Visão</span>
-              <select aria-label="Visão da prévia" disabled={!!wait} value={current?.id ?? ''} onChange={(e) => setPick(e.target.value)}>
+              <select ref={picker} aria-label="Visão da prévia" disabled={!!wait} value={current?.id ?? ''} onChange={(e) => setPick(e.target.value)}>
                 {GROUPS.map(([kind, label]) => {
                   const of = views.filter((v) => v.kind === kind);
                   return of.length ? (

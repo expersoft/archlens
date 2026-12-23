@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getView, type ViewResult } from './api';
 import { DRAW_FAILED, forceError } from './summary';
 
@@ -14,7 +14,7 @@ export interface WholeView {
 
 /**
  * O desenho completo de uma visão que veio resumida: com `pending`, pedido sozinho; com `drawAll`, pedido com o limite
- * longo. Sair da visão ou da base, ou começar a sair (`paused`), aborta o pedido; ao voltar, a completa que vinha sozinha
+ * longo. Sair da visão, da base ou da tela, ou começar a sair (`paused`), aborta o pedido; ao voltar, a completa que vinha sozinha
  * é pedida de novo. `onWhole` recebe a visão de onde o pedido partiu e o que tomar o lugar dela: a completa ou, se ela
  * parou no limite normal, o resumo com o motivo.
  */
@@ -23,6 +23,7 @@ export function useWholeView({ base, view, paused, onWhole }: {
 }): WholeView {
   const onWholeRef = useRef(onWhole);
   onWholeRef.current = onWhole;
+  const [waiting, setWaiting] = useState(false); // há um pedido `full` vivo
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(0);
   const [failure, setFailure] = useState<{ view: ViewResult; text: string } | null>(null);
@@ -33,16 +34,18 @@ export function useWholeView({ base, view, paused, onWhole }: {
     force.current = null;
     setStartedAt(null);
   }, []);
-  useEffect(() => {
+  // antes de pintar: a barra não chega a oferecer "Desenhar tudo" numa visão que já está sendo desenhada
+  useLayoutEffect(() => {
     const ctl = new AbortController();
     if (base && view?.pending && !paused) {
       setFailure(null);
+      setWaiting(true);
       getView(base, view.spec, { mode: 'full', signal: ctl.signal }).then(
         (got) => { if (!ctl.signal.aborted) onWholeRef.current(view, got); },
-        () => { if (!ctl.signal.aborted) setFailure({ view, text: DRAW_FAILED }); },
+        () => { if (!ctl.signal.aborted) { setWaiting(false); setFailure({ view, text: DRAW_FAILED }); } },
       );
     }
-    return () => { ctl.abort(); cancel(); }; // também o que `drawAll` começou nesta visão
+    return () => { ctl.abort(); setWaiting(false); cancel(); }; // também o que `drawAll` começou nesta visão
   }, [base, view, paused, cancel]);
 
   const drawing = startedAt !== null;
@@ -73,5 +76,5 @@ export function useWholeView({ base, view, paused, onWhole }: {
   };
 
   const error = failure && failure.view === view ? failure.text : null;
-  return { pending: !!view?.pending && !error, drawing, elapsedMs: startedAt === null ? 0 : Math.max(0, now - startedAt), error, drawAll, cancel };
+  return { pending: waiting, drawing, elapsedMs: startedAt === null ? 0 : Math.max(0, now - startedAt), error, drawAll, cancel };
 }

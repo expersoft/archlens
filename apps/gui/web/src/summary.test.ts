@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { SummaryUnit } from './api';
-import { cutOf, elapsedText, fold } from './summary';
+import type { SummaryUnit, ViewSummary } from './api';
+import { cutOf, elapsedText, fold, listOf, specKey } from './summary';
 
 const unit = (id: string, name: string): SummaryUnit => ({
   id, name, count: 2, what: 'sistemas', spec: { key: 'p', title: `Panorama — ${name}`, level: 'landscape', status: ['active'], groups: { frames: true, only: [id] } },
@@ -22,6 +22,28 @@ describe('cutOf', () => {
   });
   it('"Sem unidade" não tem recorte', () => {
     expect(cutOf('Panorama', [{ id: 'summary:none', name: 'Sem unidade', count: 1, what: 'sistemas', spec: null }])).toBeNull();
+  });
+});
+
+it('specKey: identifica o spec inteiro, qualquer que seja a ordem das chaves', () => {
+  const spec = { level: 'landscape', groups: { only: ['a'], frames: true } };
+  expect(specKey(spec)).toBe(specKey({ groups: { frames: true, only: ['a'] }, level: 'landscape' }));
+  for (const other of [{ ...spec, notation: 'c4' }, { ...spec, groups: { only: ['b'], frames: true } }, { ...spec, focus: ['x'] }]) expect(specKey(other)).not.toBe(specKey(spec));
+});
+
+describe('listOf', () => {
+  const none = (count: number, what: SummaryUnit['what']): SummaryUnit => ({ id: 'summary:none', name: 'Sem unidade', count, what, spec: null });
+  const systems = [{ id: 'x', name: 'X', links: 1, units: ['a', 'summary:none'], spec: {} }, { id: 'y', name: 'Y', links: 0, units: ['a'], spec: {} }];
+  const sum = (kind: ViewSummary['kind'], n: SummaryUnit): ViewSummary => ({ kind, note: '', full: { nodes: 2, edges: 0 }, units: [unit('a', 'A'), n], systems });
+  it('do mapa: só os sem unidade, com título', () => {
+    expect(listOf(sum('map', none(1, 'sistemas')))).toMatchObject({ systems: [systems[0]], title: 'Sistemas sem unidade (1)' });
+  });
+  it('sem mapa: todos, sem título', () => {
+    expect(listOf(sum('list', none(1, 'sistemas')))).toEqual({ systems });
+  });
+  it('quando o que está sem unidade não é sistema, diz o que é', () => {
+    const l = listOf({ ...sum('map', none(3, 'elementos')), systems: [systems[1]] });
+    expect(l).toEqual({ systems: [], title: 'Sistemas sem unidade (0)', empty: 'Nenhum sistema sem unidade; o que está sem unidade são 3 elementos de outros tipos.' });
   });
 });
 

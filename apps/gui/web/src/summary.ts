@@ -1,4 +1,4 @@
-import type { SummaryUnit, ViewSpec, ViewSummary } from './api';
+import type { SummarySystem, SummaryUnit, ViewSpec, ViewSummary } from './api';
 
 export const DRAW_FAILED = 'Erro ao desenhar';
 export const DRAW_TIMEOUT = 'Não deu para desenhar em 5 minutos';
@@ -22,6 +22,39 @@ export function cutOf(title: string, units: SummaryUnit[]): ViewSpec | null {
   const [a, b] = cuts;
   const names = cuts.length === 2 ? `${a.name} e ${b.name}` : `${a.name}, ${b.name} e mais ${cuts.length - 2}`;
   return { ...a.spec, title: `${title} — ${names}`, groups: { ...(a.spec.groups as object), only } };
+}
+
+/**
+ * O que a lista mostra: aberta a partir do mapa ("Sem unidade"), só o que não está em nenhuma; no lugar do mapa, tudo.
+ * `empty`: por que não há o que listar.
+ */
+export function listOf(summary: ViewSummary): { systems: SummarySystem[]; title?: string; empty?: string } {
+  const none = summary.units.find((u) => !u.spec);
+  if (summary.kind === 'list' || !none) return { systems: summary.systems };
+  const systems = summary.systems.filter((s) => s.units.includes(none.id));
+  // sem sistemas na visão inteira, a lista é de elementos
+  const what = none.what === 'elementos' && systems.length > 0 ? 'Elementos' : 'Sistemas';
+  const title = `${what} sem unidade (${systems.length})`;
+  if (systems.length > 0) return { systems, title };
+  return { systems, title, empty: `Nenhum sistema sem unidade; o que está sem unidade ${none.count === 1 ? 'é 1 elemento de outro tipo' : `são ${none.count} elementos de outros tipos`}.` };
+}
+
+const canonical = (v: unknown): string => {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (!v || typeof v !== 'object') return JSON.stringify(v) ?? 'null';
+  const o = v as Record<string, unknown>;
+  return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(',')}}`;
+};
+
+/** Uma chave curta (ela aparece em avisos) que identifica o spec inteiro: dois FNV-1a de 32 bits do JSON canônico. */
+export function specKey(spec: ViewSpec): string {
+  const text = canonical(spec);
+  const hash = (seed: number) => {
+    let h = seed;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+    return (h >>> 0).toString(16).padStart(8, '0');
+  };
+  return `resumo-${hash(0x811c9dc5)}${hash(0x9747b28c)}`;
 }
 
 /** "1:05" */
