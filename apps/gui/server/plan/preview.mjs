@@ -18,6 +18,8 @@ import { originOf } from './edits.mjs';
 import { actionsFor, currentOf, flipSpec, titleFor } from '../navigation.mjs';
 
 const TOUCHED = new Set(['added', 'changed', 'removed', 'retired']);
+/** The drawing broke, not the spec. */
+const DRAWING_FAILED = new Set(['E_VIEW_CRASH', 'E_VIEW_TIMEOUT', 'E_VIEW_MEMORY']);
 const planError = (message, code) => Object.assign(new Error(message), { code });
 
 // The draft's plan is made from the agent's delta with the screen edits on top: a draft with only screen edits has a
@@ -207,7 +209,7 @@ async function drawView(model, p, spec, kind, draw) {
 /**
  * The views of the preview, drawn by `draw` (the pool's). Without `specs`: the defaults (the change view that cannot be drawn
  * comes back with an `error`, a saved one goes to `skipped`). With `specs`: exactly those, drawn with the draft's change on
- * them; an invalid one is an error, and one whose drawing broke comes back with an `error`. A view that is too large, or was
+ * them; an invalid one is an error, and one whose drawing broke (its map included) comes back with an `error`. A view that is too large, or was
  * stopped by time or memory, comes back as its map, with `summary`. `signal`: the client gave up.
  */
 export async function buildPreview(ctx, draft, specs, { notation, draw, signal }) {
@@ -227,7 +229,7 @@ export async function buildPreview(ctx, draft, specs, { notation, draw, signal }
   if (specs) {
     for (const s of specs) {
       const { key = 'view', title = key } = s;
-      await attempt(s, 'asked', error => views.push({ kind: 'asked', key, title, error, spec: s }), e => e.code === 'E_VIEW_CRASH');
+      await attempt(s, 'asked', error => views.push({ kind: 'asked', key, title, error, spec: s }), e => DRAWING_FAILED.has(e.code));
     }
   } else {
     const [change, ...saved] = specsOf(model, p, notation);

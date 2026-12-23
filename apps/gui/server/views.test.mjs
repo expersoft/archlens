@@ -21,6 +21,13 @@ const LIST = { ...MAP, html: null, data: null, nodes: [], summary: { ...MAP.summ
 const settled = () => new Promise(done => { setImmediate(done); });
 const isPending = async p => Promise.race([p.then(() => false, () => false), settled().then(() => true)]);
 
+/** O contexto de uma base com duas unidades, cujo panorama tem mapa. */
+function chained(t) {
+  const own = createBaseRegistry({ port: 1, bases: [{ id: 'c', path: chainBase({ n: 6 }) }] }, { pollMs: 100000 });
+  t.after(() => own.close());
+  return own.get('c');
+}
+
 /** createViews sobre um pool em que o teste decide quando sai o mapa e a completa de cada cálculo. */
 function setup(t, { draw } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -157,11 +164,9 @@ test('falha por tempo ou memória: mapa com reason, guardado; só force recalcul
 });
 
 test('falha por tempo antes de haver mapa: o mapa é desenhado à parte', async t => {
-  const own = createBaseRegistry({ port: 1, bases: [{ id: 'c', path: chainBase({ n: 6 }) }] }, { pollMs: 100000 });
-  t.after(() => own.close());
   const drawn = [];
   const { jobs, ask } = setup(t, { draw: async job => { drawn.push(job.view); return { html: '<p>à parte</p>', data: { nodes: {} }, alertInfo: [] }; } });
-  const r = ask('full', { ctx: own.get('c') });
+  const r = ask('full', { ctx: chained(t) });
   jobs[0].mapFails(viewError('E_VIEW_MEMORY'));
   jobs[0].fail(viewError('E_VIEW_MEMORY'));
   const v = await r;
@@ -245,4 +250,51 @@ test('pending é recuperável: o full que vem em seguida entra no mesmo cálculo
   wire.postMessage('termine');
   assert.equal((await second).html, WHOLE.html);
   assert.equal(starts, 1);
+});
+
+test('force recalcula mesmo com a completa no cache', async t => {
+  const { jobs, ask } = setup(t);
+  const first = ask('auto');
+  jobs[0].finish(WHOLE);
+  await first;
+  const r = ask('force');
+  assert.equal(jobs.length, 2);
+  jobs[1].finish({ ...WHOLE, html: '<p>de novo</p>' });
+  assert.deepEqual([(await r).html, (await r).cached, (await ask('auto')).html], ['<p>de novo</p>', false, '<p>de novo</p>']);
+});
+
+test('tempo ou memória com o mapa reserva também falhando: o erro fica guardado, e só force recalcula', async t => {
+  for (const code of ['E_VIEW_TIMEOUT', 'E_VIEW_MEMORY']) {
+    await t.test(code, async t2 => {
+      let draws = 0;
+      const { jobs, ask } = setup(t2, { draw: async () => { draws++; throw viewError('E_VIEW_TIMEOUT'); } });
+      const ctx = chained(t2);
+      const r = ask('full', { ctx });
+      jobs[0].map(null);
+      const e = viewError(code);
+      jobs[0].fail(e);
+      await assert.rejects(r, e);
+      for (const mode of ['auto', 'full']) await assert.rejects(ask(mode, { ctx }), e);
+      assert.deepEqual([jobs.length, draws], [1, 1]);
+      const again = ask('force', { ctx });
+      jobs[1].finish(WHOLE);
+      await again;
+      assert.equal((await ask('auto', { ctx })).html, WHOLE.html);
+    });
+  }
+});
+
+test('quem divide um cálculo que falhou divide o mapa reserva e o log', async t => {
+  const logged = t.mock.method(console, 'error', () => {});
+  let draws = 0;
+  const cause = new Error('sem memória');
+  const e = viewError('E_VIEW_MEMORY', cause);
+  const full = Promise.reject(e);
+  full.catch(() => {});
+  const views = createViews({ pool: { view: () => ({ map: full, full, release() {} }), draw: async () => { draws++; return { html: '<p>à parte</p>', data: {}, alertInfo: [] }; } } });
+  const ctx = chained(t);
+  const both = await Promise.all(['auto', 'full'].map(mode => views.view(ctx, LAND, { mode })));
+  assert.deepEqual(both.map(v => v.summary.reason), ['memoria', 'memoria']);
+  assert.equal(draws, 1);
+  assert.equal(logged.mock.callCount(), 1);
 });

@@ -141,7 +141,7 @@ export function createViewPool({
   return {
     /**
      * Always pass `raw`: only the pool knows whether the worker that gets the job has this version. Equal requests share one
-     * calculation. `map`: the summary map, as soon as it is ready (null when the view is not heavy or the map failed); it
+     * calculation, and get the same promises. `map`: the summary map, as soon as it is ready (null when the view is not heavy or the map failed); it
      * stays valid when `full` rejects later. `release()` says this request no longer waits: with nobody waiting, a queued
      * calculation is cancelled and a running one gets `graceMs` for somebody to come back. The promises follow the
      * calculation, not the request: one that ends within the grace period still delivers its result.

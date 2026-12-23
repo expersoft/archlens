@@ -498,3 +498,15 @@ test('prévia: quem fecha a conexão não deixa as visões seguintes na fila', a
     assert.equal(drawn, 1);
   }, { base: chainBase({ n: 6 }), pool });
 });
+
+test('prévia com specs: visão cujo mapa também para por tempo ou memória volta com error, e as outras seguem', async () => {
+  const code = { tempo: 'E_VIEW_TIMEOUT', memoria: 'E_VIEW_MEMORY' };
+  const pool = poolWith(real => ({ draw: job => (code[job.view.key] ? Promise.reject(viewError(code[job.view.key])) : real.draw(job)) }));
+  await withPlan(async url => {
+    const draft = await draftWith(url, RENAME('Sistema Zero'));
+    const specs = ['tempo', 'memoria', 'boa'].map(key => ({ ...PERTO, key }));
+    const { status, body } = await previewOf(url, { draft, specs });
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.deepEqual(body.views.map(v => [v.key, v.error, !!v.html]), [['tempo', 'falhou: E_VIEW_TIMEOUT', false], ['memoria', 'falhou: E_VIEW_MEMORY', false], ['boa', undefined, true]]);
+  }, { base: chainBase({ n: 6 }), pool });
+});

@@ -86,7 +86,10 @@ export async function drawResolved(draw, model, view, spec, titles) {
       if (!reason) throw e;
     }
   }
-  return drawMap(draw, model, view, spec, { ...titles, reason });
+  try { return await drawMap(draw, model, view, spec, { ...titles, reason }); } catch (e) {
+    logCause(e);
+    throw e;
+  }
 }
 
 const LATE = Symbol('late');
@@ -115,6 +118,31 @@ export function createViews({ pool, cache = createViewCache(), waitMs = WAIT_MS 
     throw e;
   }
 
+  const calculations = new WeakMap(); // the pool's `full` promise, the same for all who share a calculation → { map, whole }
+
+  /** What comes out of a calculation, dressed and cached once, however many requests share it. */
+  function outcomeOf(job, ctx, spec, { wholeKey, mapKey }) {
+    const shared = calculations.get(job.full);
+    if (shared) return shared;
+    let extras;
+    const dress = built => ({ ...built, ...(extras ??= extrasOf(ctx, spec)), cached: false });
+    const map = job.map.then(built => {
+      if (!built) return null;
+      const result = dress(built);
+      if (!cache.get(mapKey)?.final) cache.set(mapKey, { result });
+      return result;
+    }).catch(() => null); // the failure of the calculation is told by `full`
+    const whole = job.full.then(built => {
+      const result = dress(built);
+      cache.set(wholeKey, result);
+      return result;
+    }, e => giveUp(e, { ctx, spec, map, mapKey, dress }));
+    whole.catch(() => {}); // it may end after the answer
+    const outcome = { map, whole };
+    calculations.set(job.full, outcome);
+    return outcome;
+  }
+
   return {
     /**
      * `auto`: the whole view if it is ready within `waitMs`, else the map with `pending: true` (then `full` joins the same
@@ -134,21 +162,7 @@ export function createViews({ pool, cache = createViewCache(), waitMs = WAIT_MS 
       }
 
       const job = pool.view({ baseId: ctx.id, version: ctx.version, raw: ctx.raw, spec, force: mode === 'force' });
-      let extras;
-      const dress = built => ({ ...built, ...(extras ??= extrasOf(ctx, spec)), cached: false });
-      const map = job.map.then(built => {
-        if (!built) return null;
-        const result = dress(built);
-        if (!cache.get(mapKey)?.final) cache.set(mapKey, { result });
-        return result;
-      }).catch(() => null); // the failure of the calculation is told by `full`
-      const whole = job.full.then(built => {
-        const result = dress(built);
-        cache.set(wholeKey, result);
-        return result;
-      }, e => giveUp(e, { ctx, spec, map, mapKey, dress }));
-      whole.catch(() => {}); // it may end after the answer
-
+      const { map, whole } = outcomeOf(job, ctx, spec, { wholeKey, mapKey });
       let timer;
       const auto = async () => {
         const late = new Promise(done => { timer = setTimeout(done, waitMs, LATE); });
