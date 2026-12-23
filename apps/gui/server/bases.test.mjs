@@ -98,7 +98,8 @@ test('loadConfig: valida id e path de cada base e recusa ids repetidos', () => {
   bad({}, /lista/);
 });
 
-test('base gbrain git: a conferência roda numa worker thread e recarrega quando o remoto muda', async () => {
+/** Um remoto git vazio, e quem o usa: `user(nome)` tem um clone e uma pasta de base gbrain que aponta para ele. */
+function gitSandbox() {
   const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' };
   Object.assign(process.env, env); // a worker herda o ambiente: git hermético, sem identidade global
   const sh = (cwd, ...args) => {
@@ -123,6 +124,11 @@ test('base gbrain git: a conferência roda numa worker thread e recarrega quando
     model: { elements: [{ id: 'vendas', type: 'application-component', name, c4: { kind: 'softwareSystem' } }], relationships: [] },
     changelog: [{ id: '2026-10-01-01', date: '2026-10-01', summary: 'início', added: [], changed: [], status: {}, removed: [], decisions: [] }],
   });
+  return { user, write, raw };
+}
+
+test('base gbrain git: a conferência roda numa worker thread e recarrega quando o remoto muda', async () => {
+  const { user, write, raw } = gitSandbox();
   const ana = user('ana'), bia = user('bia');
   write(ana.store(), raw('Vendas'));
   const reg = createBaseRegistry({ port: 1, bases: [{ id: 'g', path: bia.dir }] }, { pollMs: 100000, remotePollMs: 100000 });
@@ -297,25 +303,58 @@ test('reload depois de gravar continua lendo a versão nova', async () => {
 });
 
 test('a leitura local espera a gravação da GUI, e o modelo antigo segue servindo', async () => {
-  const dir = smallBase('markdown');
-  const reg = registryOf(dir);
+  const dir = smallBase('markdown'), other = smallBase('markdown');
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'b', path: dir }, { id: 'outra', path: other }] }, { pollMs: 100000 });
   try {
     await reg.refresh();
     let release;
     const write = reg.inTurn('b', () => new Promise(done => { release = done; }));
     edit(join(dir, SALES), 'Vendas', 'Compra');
+    edit(join(other, SALES), 'Vendas', 'Compra');
     let refreshed;
     const seen = await watching(dir, async () => {
       refreshed = reg.refresh();
-      await new Promise(done => setTimeout(done, 150));
+      await reg.reload('outra'); // espera o ciclo da outra, começado depois do desta, e lê outra vez
     });
-    assert.equal(seen.workers, 0);
+    assert.equal(reg.get('outra').model.elements.get('vendas').name, 'Compra');
+    assert.equal(seen.workers, 2, 'só as duas leituras da outra base');
     assert.equal(nameOf(reg, 'vendas'), 'Vendas');
     release();
     await write;
     await refreshed;
     assert.equal(nameOf(reg, 'vendas'), 'Compra');
   } finally { reg.close(); }
+});
+
+test('percorrer os arquivos não segura a fila da base', async () => {
+  const dir = smallBase('markdown');
+  const reg = registryOf(dir);
+  const { statSync: original } = fs;
+  const order = [];
+  try {
+    await reg.refresh();
+    edit(join(dir, SALES), 'Vendas', 'Compra');
+    let write;
+    // o pedido da GUI chega com o percurso no meio, e o percurso dá a vez logo depois
+    fs.statSync = (path, ...rest) => {
+      if (String(path).endsWith('vendas.md') && !write) {
+        write = reg.inTurn('b', () => order.push('gravação'));
+        const until = performance.now() + 20;
+        while (performance.now() < until);
+      }
+      if (String(path).startsWith(dir)) order.push('percurso');
+      return original(path, ...rest);
+    };
+    syncBuiltinESMExports();
+    await reg.refresh();
+    await write;
+    assert.ok(order.indexOf('gravação') < order.lastIndexOf('percurso'), order.join(' '));
+    assert.equal(nameOf(reg, 'vendas'), 'Compra');
+  } finally {
+    fs.statSync = original;
+    syncBuiltinESMExports();
+    reg.close();
+  }
 });
 
 test('base que deixa de ser lida aparece com erro e volta sozinha', async () => {
@@ -347,5 +386,71 @@ test('base trocada de conector: o contexto passa a usar o conector novo', async 
     await reg.refresh();
     assert.equal(reg.get('b').store.kind, 'markdown');
     assert.equal(nameOf(reg, 'vendas'), 'Vendas');
+  } finally { reg.close(); }
+});
+
+const manifestOf = dir => join(dir, 'archlens.json');
+const pointTo = (dir, store) => writeFileSync(manifestOf(dir), JSON.stringify({ ...JSON.parse(readFileSync(manifestOf(dir), 'utf8')), store }));
+
+test('base local que vai para o gbrain (mcp) e volta usa de novo o conector local', async () => {
+  const dir = smallBase('json');
+  const reg = registryOf(dir, { pollMs: 100000, remotePollMs: 100000 });
+  try {
+    await reg.refresh();
+    pointTo(dir, { kind: 'gbrain', mode: 'mcp', server: 'x' });
+    await reg.refresh();
+    assert.match(reg.list()[0].error, /E_REMOTE_STALE/); // o espelho ainda não existe
+    pointTo(dir, { kind: 'json' });
+    await reg.refresh();
+    assert.equal(reg.get('b').store.kind, 'json');
+    assert.equal(reg.get('b').store.remote, undefined);
+    assert.equal(nameOf(reg, 'vendas'), 'Vendas');
+    await reg.refresh(); // a primeira conferência depois da volta ainda não tem com o que comparar
+    const seen = await watching(dir, () => reg.refresh());
+    assert.equal(seen.workers, 0, 'volta a ser conferida como base local');
+  } finally { reg.close(); }
+});
+
+test('base local que vai para o gbrain (git) e volta, com o mesmo conteúdo, troca de conector nas duas', async () => {
+  const { user, write, raw } = gitSandbox();
+  const ana = user('ana'), bia = user('bia');
+  write(ana.store(), raw('Vendas'));
+  const { dir } = bia;
+  const gbrain = JSON.parse(readFileSync(manifestOf(dir), 'utf8')).store;
+  pointTo(dir, { kind: 'json' });
+  write(openStore(resolveBase(dir)), raw('Vendas'));
+  const reg = registryOf(dir, { pollMs: 100000, remotePollMs: 100000 });
+  try {
+    await reg.refresh();
+    const local = reg.get('b');
+    assert.equal(local.store.kind, 'json');
+    pointTo(dir, gbrain);
+    await reg.refresh();
+    const remote = reg.get('b');
+    assert.equal(remote.version, local.version);
+    assert.equal(remote.store.kind, 'gbrain');
+    pointTo(dir, { kind: 'json' });
+    await reg.refresh();
+    assert.equal(reg.get('b').version, local.version);
+    assert.equal(reg.get('b').store.kind, 'json');
+  } finally { reg.close(); }
+});
+
+test('base gbrain que muda de branch com o mesmo conteúdo passa a gravar na branch nova', async () => {
+  const { user, write, raw } = gitSandbox();
+  const ana = user('ana'), bia = user('bia');
+  const { store: main } = JSON.parse(readFileSync(manifestOf(ana.dir), 'utf8'));
+  write(ana.store(), raw('Vendas'));
+  pointTo(ana.dir, { ...main, branch: 'outra' });
+  write(ana.store(), raw('Vendas'));
+  const reg = registryOf(bia.dir, { pollMs: 100000, remotePollMs: 100000 });
+  try {
+    const before = reg.get('b');
+    pointTo(bia.dir, { ...JSON.parse(readFileSync(manifestOf(bia.dir), 'utf8')).store, branch: 'outra' });
+    await reg.refresh();
+    const { store, version } = reg.get('b');
+    assert.equal(version, before.version);
+    write(store, raw('Compra'));
+    assert.equal(ana.store().read().raw.model.elements[0].name, 'Compra');
   } finally { reg.close(); }
 });

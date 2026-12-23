@@ -1,10 +1,11 @@
 // Registry of the bases the GUI serves: loads each one, keeps its model, and reloads it when the store version changes.
 import { createHash } from 'node:crypto';
-import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
+import { openStore, resolveBase, MANIFEST } from '../../../scripts/lib/store/index.mjs';
+import { readJson } from '../../../scripts/lib/store/folder.mjs';
 import { contentVersion } from '../../../scripts/lib/store/ops.mjs';
 import { subgraphOf } from '../../../scripts/lib/store/contract.mjs';
 import { normalizeModel, c4KindOf } from '../../../scripts/lib/model.mjs';
@@ -33,9 +34,11 @@ export function navHelpers(model) {
 
 /**
  * The context of one snapshot of the base: `raw`, its `version` and the model the views use. `readDoc(id)` resolves to the
- * current documentation of a node, read with `readRemoteDoc` on a remote connector.
+ * current documentation of a node, read with `readRemoteDoc` on a remote connector; that waits for the turn of the base, so
+ * who already has it uses `readDocInTurn(id)`.
  */
-function contextOf(entry, store, raw, version, readRemoteDoc) {
+function contextOf(slot, raw, version, readRemoteDoc) {
+  const { entry, store } = slot;
   if (!raw) throw guiError('a base está vazia ou não existe');
   const model = normalizeModel(raw);
   const fmt = (model.issues ?? []).find(i => i.code === 'E_STORE_FORMAT');
@@ -45,8 +48,9 @@ function contextOf(entry, store, raw, version, readRemoteDoc) {
   // The documentation is the exception: it is not in `raw`, so `readDoc` asks the connector for the current text, and on a
   // remote one that runs git on this thread (`ctx.readDoc` does not).
   const snapshot = { read: () => ({ raw }), readSubgraph: q => subgraphOf(raw, q), history: () => raw.changelog ?? [], readDoc: id => store.readDoc(id) };
-  const readDoc = async id => (isRemote(store) ? readRemoteDoc(id) : snapshot.readDoc(id));
-  return { id: entry.id, name: entry.name ?? model.name ?? entry.id, store, raw, model, version, kind, systemOf, snapshot, readDoc };
+  const readDocInTurn = async id => (isRemote(store) ? readRemoteDoc(id) : snapshot.readDoc(id));
+  const readDoc = id => (isRemote(store) ? inTurn(slot, () => readDocInTurn(id)) : readDocInTurn(id));
+  return { id: entry.id, name: entry.name ?? model.name ?? entry.id, store, raw, model, version, kind, systemOf, snapshot, readDoc, readDocInTurn };
 }
 
 /** One read of the store: the version is that of the same snapshot. */
@@ -92,7 +96,17 @@ async function signatureOf(path) {
   return hash.digest('hex');
 }
 
-/** A read in a worker thread (see bases-worker.mjs): `data` is { path, known }, { locator, known } or { path, doc }. */
+/**
+ * The connector the manifest names now and its settings (gbrain: mode, repository, branch…): with others, the same content
+ * needs a new context, or a plan would be written to the old place.
+ */
+function connectorOf(locator) {
+  const store = openStore(locator);
+  const manifest = join(locator.path, MANIFEST);
+  return { store, settings: existsSync(manifest) ? JSON.stringify(readJson(manifest).store) : undefined };
+}
+
+/** A read in a worker thread (see bases-worker.mjs): `data` is { locator, known } or { locator, doc }. */
 function readOffThread(data, workers) {
   return new Promise((done, fail) => {
     const w = new Worker(new URL('./bases-worker.mjs', import.meta.url), { workerData: data });
@@ -119,19 +133,19 @@ const describe = e => hideMachinePaths(`${e.code ? `${e.code}: ` : ''}${e.messag
  * base nor a `git fetch` stalls the requests; until one ends, the model in memory goes on answering.
  */
 export function createBaseRegistry(config, { pollMs = 5000, remotePollMs = 30000 } = {}) {
-  const slots = new Map(); // id → { entry, store?, remote, ctx?, error?, busy?, turn?, signature? }
+  const slots = new Map(); // id → { entry, store?, remote, ctx?, error?, busy?, turn?, settings?, signature? }
   const workers = new Set();
   let closed = false;
   for (const entry of config.bases) slots.set(entry.id, { entry, remote: false });
 
-  const remoteDoc = slot => id => inTurn(slot, () => readOffThread({ path: slot.entry.path, doc: id }, workers)).then(m => m.text);
+  const remoteDoc = slot => async id => (await readOffThread({ locator: slot.store.locator, doc: id }, workers)).text;
 
   const load = slot => {
     try {
-      slot.store ??= openStore(resolveBase(slot.entry.path));
+      Object.assign(slot, connectorOf(resolveBase(slot.entry.path)));
       slot.remote = isRemote(slot.store);
       const { raw, version } = readStore(slot.store);
-      slot.ctx = contextOf(slot.entry, slot.store, raw, version, remoteDoc(slot));
+      slot.ctx = contextOf(slot, raw, version, remoteDoc(slot));
       slot.error = undefined;
     } catch (e) { slot.ctx = undefined; slot.error = describe(e); }
   };
@@ -139,34 +153,25 @@ export function createBaseRegistry(config, { pollMs = 5000, remotePollMs = 30000
   // The first load is synchronous (a remote one included), so list()/get() work right after creation.
   for (const slot of slots.values()) load(slot);
 
-  /** Takes a read into the slot: the same version keeps the context. */
-  const accept = (slot, known, { raw, version }) => {
-    if (slot.ctx && version === known) return;
-    slot.ctx = contextOf(slot.entry, slot.store, raw, version, remoteDoc(slot));
-    slot.error = undefined;
-  };
-
-  const checkRemote = async slot => {
-    const known = slot.ctx?.version;
-    accept(slot, known, await readOffThread({ path: slot.entry.path, known }, workers));
-  };
-
-  const checkLocal = async slot => {
-    const { locator } = slot.store;
-    // Taken before the read: what changes during it is seen in the next cycle.
-    const signature = await signatureOf(locator.path);
-    if (closed || (slot.ctx && signature !== null && signature === slot.signature)) return;
-    // The manifest may name another connector now: the same content then still needs a new context.
-    slot.store = openStore(locator);
-    slot.remote = isRemote(slot.store);
-    const known = slot.ctx?.store.kind === slot.store.kind ? slot.ctx.version : undefined;
-    accept(slot, known, await readOffThread({ locator, known }, workers));
-    slot.signature = signature;
-  };
-
   const check = async slot => {
     if (!slot.store) return load(slot);
-    return inTurn(slot, () => (slot.remote ? checkRemote(slot) : checkLocal(slot)));
+    const { locator } = slot.store;
+    // Taken before the read, so that what changes during it is seen in the next cycle, and out of the turn of the base: a
+    // long walk keeps nobody waiting. If it crosses a write of the GUI, the base is only read once more.
+    const signature = slot.remote ? null : await signatureOf(locator.path);
+    if (slot.ctx && signature !== null && signature === slot.signature) return;
+    await inTurn(slot, async () => {
+      if (closed) return;
+      const { store, settings } = connectorOf(locator);
+      const known = settings === slot.settings ? slot.ctx?.version : undefined;
+      Object.assign(slot, { store, settings, remote: isRemote(store) });
+      const { raw, version } = await readOffThread({ locator, known }, workers);
+      if (!slot.ctx || version !== known) {
+        slot.ctx = contextOf(slot, raw, version, remoteDoc(slot));
+        slot.error = undefined;
+      }
+      slot.signature = signature;
+    });
   };
   const refreshSlot = slot => (slot.busy ??= check(slot)
     .catch(e => { slot.ctx = undefined; slot.error = describe(e); })
