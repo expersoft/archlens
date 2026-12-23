@@ -4,7 +4,7 @@
 - **Brief:** `docs/superpowers/roadmap-produto/P05-performance-e-escala.md` (itens 6 e 9 do escopo e parte do 4)
 - **Números:** `docs/desempenho/medicao-1.md` (ciclo 1) e as sondas deste documento
 - **Linha:** v0 (`develop-v2`)
-- **Estado:** rascunho para aprovação do dono
+- **Estado:** aprovado pelo dono em 2026-12-23, com o método rápido só nas visões C4 grandes
 
 ## Intenção
 
@@ -52,12 +52,21 @@ caixas e linhas são as da visão; "tela" é o tamanho do desenho.
 
 ## 1. Layout mais rápido
 
-- **Posicionamento rápido só acima de um limiar** de caixas e linhas. Abaixo dele o desenho é idêntico ao de hoje. O
-  limiar sai de medição: o menor tamanho em que o posicionamento atual passa de 1 s.
-- **O `auto` deixa de testar `bands-flow` quando o roteamento seria caro.** O custo é estimado antes de rotear, por
-  linhas entre faixas × células da grade. Quem pede `bands-flow` na visão continua recebendo esse estilo.
-- **Contrapartida:** na matriz da pequena nada se perde, mas em outras visões o `auto` pode ficar com um desenho de mais
-  cruzamentos (5 696 contra 3 628 na unidade da grande). Por isso o limite fica no ponto em que `bands-flow` sozinho passaria de 5 s.
+Decisão do dono, depois de ver um protótipo lado a lado: **o posicionamento rápido vale só para visões C4 grandes**.
+
+- **C4 acima de 60 caixas ou 120 linhas** usa o posicionamento rápido. Abaixo disso o desenho é idêntico ao de hoje; os
+  exemplos do repositório têm no máximo 35 caixas e 43 linhas. Efeito aceito: o panorama da pequena passa a correr de cima
+  para baixo e fica mais largo (texto inicial de 2,2 para 1,5 px), com metade das dobras e os mesmos cruzamentos. Manter
+  o sentido antigo foi testado e saiu pior: o dobro da altura.
+- **ArchiMate mantém o posicionamento atual.** Nos exemplos, o rápido mudaria o estilo escolhido em 3 de 11 visões, sem
+  ganho de tempo relevante.
+- **O `auto` abandona `bands-flow` quando o roteamento seria caro.** O custo é linhas entre camadas × células da grade,
+  conhecido antes de rotear; o limite corresponde a cerca de 10 s de roteamento. Quem pede `bands-flow` na visão continua
+  recebendo esse estilo. A matriz da pequena não muda de desenho, porque `flow` já vence. A aplicação de uma unidade na
+  grande também não: tem uma camada só, sem linhas a rotear.
+- **Ainda não testado em tamanho grande:** camadas de negócio e tecnologia, visão em camadas completa, suporte ao produto,
+  aninhadas e com molduras. A regra só vale depois de comparar o desenho com e sem ela nessas visões. Se alguma piorar
+  de forma visível, o dono decide.
 - **Ordenação dos nós:** `scripts/lib/query-archimate.mjs` e `scripts/lib/query-c4.mjs` trocam o `indexOf` dentro do
   `sort` por um mapa de posições. Mesma ordem, sem custo quadrático. É o que domina o `ARCHITECTURE.md` na média.
 
@@ -66,7 +75,7 @@ caixas e linhas são as da visão; "tela" é o tamanho do desenho.
 ### Quando
 
 Antes do layout, um estimador olha o número de caixas e de linhas da visão e responde se ela **cabe**: se deve sair em até
-10 s na máquina de referência. Os limites ficam em constantes num só lugar, com a medição que os justifica. O panorama da
+20 s na máquina de referência. Os limites ficam em constantes num só lugar, com a medição que os justifica. O panorama da
 pequena precisa caber; o da média, pelas sondas, não.
 
 A estimativa pode errar, então o cálculo na GUI tem também **limite de tempo de 30 s**. Quem passa dele, estoura a pilha
@@ -112,8 +121,8 @@ origem, e conversa com a GUI só pela ponte.
 ## 4. Aplicar e gerar páginas
 
 - `renderViews` trata cada visão por si. Uma falha não impede as outras.
-- **Na página salva, a visão que não cabe entra como mapa resumido**, com o aviso. A que falhar por erro entra como um
-  cartão com o nome e o motivo.
+- **Na página salva, a visão que não cabe entra como mapa resumido**, com o aviso. A que falhar por erro sai da
+  página e é listada num aviso fixo, com o nome e o motivo.
 - O resultado do aplicar na GUI ganha a lista do que virou mapa e do que falhou, com o motivo. O servidor passa a
   registrar o erro original no log, sem expor caminhos da máquina na resposta.
 - **CLI:** `render`, `build` e `deliver` seguem a mesma regra e imprimem um aviso por visão resumida. `--full` força o
@@ -145,11 +154,11 @@ diagramas. A proposta separa a primeira resposta do resultado completo:
 | Abrir a GUI, pequena: panorama completo | 57 s | 10 s |
 | Abrir a GUI, média e grande: mapa | não aparece | 2 s na média, 5 s na grande |
 | Contexto do sistema central, média | 7,5 s | 5 s |
-| Matriz de impacto, pequena | ~2 min | 10 s |
+| Matriz de impacto, pequena | ~2 min | 20 s, com o mapa e a tabela em 2 s |
 | Matriz de impacto, média e grande: mapa e tabela | falha | 5 s na média, 10 s na grande |
-| Aplicação de uma unidade, grande | 10,3 s | 5 s, ou o mapa se não couber |
+| Aplicação de uma unidade, grande | 10,3 s | 15 s, com o mapa ou a lista em 5 s |
 | Editar e aplicar: base gravada | ~0,2 s de ~73 s | 2 s |
-| Editar e aplicar, pequena: `ARCHITECTURE.md` e diagramas | 73 s | 30 s, com a GUI utilizável |
+| Editar e aplicar, pequena: `ARCHITECTURE.md` e diagramas | 73 s | 60 s, com a GUI utilizável |
 | `apply` na CLI, média | 110 s | 15 s |
 | Pedido leve durante um cálculo pesado | não medido | 500 ms |
 
@@ -165,8 +174,8 @@ alcançado aparece no relatório com o número medido, sem afrouxar o limite em 
 - **Falhas:** visão que lança erro no meio de uma página, limite de tempo, memória esgotada no worker, cancelamento, base que
   muda durante o cálculo. Em todas, o servidor continua respondendo.
 - **GUI no navegador (e2e):** abrir a base média, ver o mapa, abrir uma unidade, abrir duas, desenhar tudo e cancelar.
-- **Aparência:** o dono vê, lado a lado, o panorama da pequena com os dois posicionamentos antes da troca. Se não aprovar,
-  o limiar sobe e o orçamento do panorama é revisto.
+- **Aparência:** comparação lado a lado do panorama, do contexto central e da matriz já vista e aceita pelo dono. Faltam as
+  visões ArchiMate grandes da seção 1.
 - **Medição 2:** o benchmark roda de novo nas três faixas e nos dois conectores, em `docs/desempenho/medicao-2.md`, ao lado
   da 1. O job de CI passa a incluir os gestos pesados que couberem no tempo dele.
 
@@ -174,14 +183,15 @@ alcançado aparece no relatório com o número medido, sem afrouxar o limite em 
 
 - **archlens-ask:** reavaliar no PR. A expectativa é "sem impacto", porque resolução de visões, specs e `query --format md`
   não mudam. `npm run check-ask` confere.
-- **GUI:** muda; `npm run gui:test` e o e2e. A ponte com o iframe ganha a seleção no mapa. Continuam proibidos
+- **GUI:** muda; `npm run gui:test` e o e2e. A ponte com o iframe não muda: a seleção de unidades
+  fica na barra da GUI. Continuam proibidos
   `allow-same-origin`, manipuladores `on*=` e recursos externos.
 - **CLI:** `--full` entra na documentação de comandos (`check-cli-doc`).
 - **Skills:** avaliar se `archlens-query` precisa citar o mapa resumido e o `--full`.
 
 ## Decisões minhas, para conferência
 
-- Limites de 10 s (cabe), 30 s (cálculo normal) e 5 min ("Desenhar tudo").
+- Limites de 20 s (cabe), 30 s (cálculo normal) e 5 min ("Desenhar tudo").
 - Na página salva, o mapa no lugar do diagrama antigo.
 - `--full` na CLI, e código de saída 1 só para erro, não para resumo.
 - "Sem unidade" leva à lista de sistemas, em vez de abrir como recorte.
