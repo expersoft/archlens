@@ -159,3 +159,64 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --test tests/launcher.test.mjs
+
+  desempenho:
+    name: Regressão de desempenho (P05)
+    # Só PR para develop-v2. Mede a base e o PR com o mesmo executor (o do PR) e falha acima de 25% na mediana fria.
+    if: github.event_name == 'pull_request' && github.base_ref == 'develop-v2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      BENCH_FLAGS: >-
+        --faixa pequena --faixa media --nivel 1 --repeticoes 3 --limite 60000
+        --excluir paisagem --excluir matriz-central --excluir editar-aplicar --excluir cli-build --excluir cli-apply
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/gui/package-lock.json
+      # o checkout de um PR é o merge ref: o primeiro pai é o destino no momento do merge (fetch-depth 0 traz o histórico)
+      - name: Checkout da base do PR em ../base
+        run: git worktree add ../base "$(git rev-parse HEAD^1)"
+      - name: Dependências (PR)
+        run: |
+          npm ci
+          npm --prefix apps/gui ci
+      - name: Dependências (base)
+        working-directory: ../base
+        run: |
+          npm ci
+          npm --prefix apps/gui ci
+      # Fora daqui, até o ciclo 2 do P05: os gestos pesados (paisagem, matriz-central, editar-aplicar, cli-build e cli-apply).
+      - name: Medir a base
+        run: node bench/run.mjs $BENCH_FLAGS --raiz ../base --out base.json
+      - name: Medir o PR
+        run: node bench/run.mjs $BENCH_FLAGS --raiz . --out pr.json
+      - name: Comparar
+        id: comparacao
+        continue-on-error: true
+        run: node bench/comparar.mjs base.json pr.json
+      # Ruído de máquina compartilhada: só falha o job a regressão que se repete numa segunda medição.
+      - name: Re-medir e confirmar a regressão
+        if: steps.comparacao.outcome == 'failure'
+        run: |
+          # ordem invertida (PR antes da base) para anular o viés de ordem da primeira medição
+          node bench/run.mjs $BENCH_FLAGS --raiz . --out pr2.json
+          node bench/run.mjs $BENCH_FLAGS --raiz ../base --out base2.json
+          node bench/comparar.mjs base.json pr.json --confirmar base2.json pr2.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desempenho
+          path: |
+            base.json
+            pr.json
+            base2.json
+            pr2.json
+          if-no-files-found: ignore

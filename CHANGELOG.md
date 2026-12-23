@@ -7,6 +7,9 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Medição de desempenho (P05).** `npm run bench` gera bases sintéticas de 50 a 1 000 sistemas, em `json` e
+  `markdown`, mede os gestos da GUI (no servidor e no navegador) contra os orçamentos e os da CLI, e grava o resultado em
+  `bench/resultados/`, com uma tabela do que estourou. Veja [Medir desempenho](CONTRIBUTING.md#medir-desempenho).
 - **Release em um passo e documentação por público (P14).** O workflow "Preparar versão" (Actions) sobe a versão,
   regrava os manifestos do plugin, regenera o archlens-ask, fecha esta seção do changelog e abre o PR; na promoção para a
   `main`, a tag e o release do GitHub saem sozinhos. O mesmo trabalho roda à mão com `npm run release`. O README ficou

@@ -50,11 +50,54 @@ Todo PR roda `.github/workflows/ci.yml`: lint (Biome), derivados em dia (`check-
 suíte e o build da GUI em Node 20, 22 e 24, os testes com Chromium (e2e da GUI e checagem visual, com relatório de
 cobertura no resumo do job) e os lançadores no Windows.
 
+Em PR para `develop-v2`, o job `Regressão de desempenho (P05)` mede a base e o PR (faixas `pequena` e `media`, nível 1, os dois conectores,
+3 repetições) com `bench/run.mjs`, compara com `bench/comparar.mjs` e falha se alguma mediana fria piorar mais de 25% (gestos
+abaixo de 50 ms nas duas medições não contam). Ficam de fora, até o ciclo 2 do P05, os gestos pesados (`paisagem`,
+`matriz-central`, `editar-aplicar`, `cli-build` e `cli-apply`), que demorariam demais no CI; os JSON sobem como artefato. Como a medição no runner compartilhado tem ruído, uma regressão
+na primeira comparação só falha o job se uma segunda medição (base e PR de novo, `--confirmar`) a confirmar. O job não é
+check obrigatório da proteção de branch. O bench importa módulos internos da árvore medida (`scripts/lib/query.mjs`,
+`scripts/lib/model.mjs`, `scripts/lib/store/index.mjs`, `apps/gui/server/ask/scripted.mjs`, `apps/gui/server/plan/draft.mjs` e a assinatura de
+`startServer`): um PR que os renomeia ou muda deve esperar gestos ausentes no lado da base do `desempenho`.
+
 A integração com um gbrain real (`.github/workflows/gbrain.yml`) roda à mão e uma vez por semana; não bloqueia PR.
 
 **Proteção de branch (configurar no GitHub, em `develop-v2` e `main`):** exigir PR, exigir os checks `Lint e derivados`,
 `Núcleo e CLI (Node 20)`, `(Node 22)`, `(Node 24)`, `GUI (Node 20)`, `(Node 22)`, `(Node 24)`,
 `Testes com Chromium (e2e e checagem visual)` e `Lançadores no Windows`, e exigir a branch em dia com o destino.
+
+## Medir desempenho
+
+`npm run bench` gera bases sintéticas (faixas `pequena`, `media` e `grande`, de 50 a 1 000 sistemas, nos conectores
+`json` e `markdown`), mede os gestos da GUI no servidor (nível 1), a CLI e, com o front construído
+(`npm run gui:build`) e o Chromium, os gestos no navegador (nível 2). Grava o resultado em
+`bench/resultados/<data>-<commit>.json` (fora do git) e imprime uma tabela com a mediana fria de cada gesto, o orçamento
+e o que estourou. Opções principais:
+
+- `--faixa`, `--conector` e `--nivel` (repetíveis) escolhem o que rodar; sem elas, roda tudo;
+- `--repeticoes N` (padrão 5) e `--excluir gesto` (repetível; nome desconhecido é recusado);
+- `--limite ms` (padrão 10 min): limite de cada rodada, não do gesto. Cada medição do servidor, da concorrência e do
+  navegador roda num processo filho, morto com tudo o que abriu (Chromium incluído) quando uma rodada passa do limite,
+  mesmo no meio de um render síncrono; cada comando da CLI também é morto. O gesto vira erro (`passou de N ms`) e a
+  medição segue no próximo. A concorrência inteira conta como uma rodada com o dobro do limite. O nível 2 usa um limite
+  fixo de 300 s por espera. Fora das rodadas (preparar e encerrar), cada trecho tem um limite fixo de 10 min;
+- `--raiz DIR` mede outro checkout do archlens; `--out arquivo.json` muda o destino; `--guardar-base DIR` guarda as
+  bases geradas para abrir com `archlens serve` (apaga e regrava as bases dentro dessa pasta).
+
+A cada gesto concluído, o que já foi medido é gravado ao lado do resultado, em `<resultado>.parcial.json` (com
+`"parcial": true`): se a máquina cair ou a medição for interrompida, ele fica. O arquivo de resultado só é escrito no fim,
+quando o parcial é apagado; até lá, um resultado anterior com o mesmo nome continua intacto. O parcial deixado por uma
+medição interrompida é guardado com outro nome quando a próxima começa. `bench/comparar.mjs` recusa um resultado parcial
+(sai com 2).
+
+Com `--excluir paisagem`, os gestos da CLI rodam numa base sem a paisagem salva e `cli-resolve` e `cli-render` usam a
+visão `contexto-comum`; o resultado registra isso em `cli` (`base` e `visao`) de cada execução do nível 1, e as opções da rodada
+em `opcoes`. Só compare gestos da CLI de rodadas com a mesma variante.
+
+No nível 2, `abrir` inclui a visão inicial da GUI, que numa base real é a paisagem inteira; por isso não há `paisagem` à
+parte no nível 2 (o gesto `paisagem` e `--excluir paisagem` valem para o nível 1 e a CLI).
+
+Por exemplo, `node bench/run.mjs --faixa pequena --nivel 1 --repeticoes 1`. A faixa `pequena` leva minutos; a `grande`,
+com as visões amplas, pode levar horas.
 
 ## Publicar uma versão
 

@@ -41,7 +41,7 @@ fechar o débito de latência já medido.
 
 ## Fora do escopo
 
-Leitura parcial da base pelo contrato do store (P04). Mudar o algoritmo de layout.
+Leitura parcial da base pelo contrato do store (P04). Mudar o algoritmo de layout. Trocar a visão inicial da GUI (P20).
 
 ## Critérios de aceite
 

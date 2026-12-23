@@ -7,3 +7,4 @@ node_modules/
 .archlens/
 apps/gui/dist/
 .env
+bench/resultados/

@@ -32,7 +32,8 @@
     "release": "node scripts/release.mjs",
     "cli-doc": "node scripts/gen-cli-doc.mjs",
     "check-cli-doc": "node scripts/gen-cli-doc.mjs --check",
-    "check-docs": "node scripts/check-docs.mjs"
+    "check-docs": "node scripts/check-docs.mjs",
+    "bench": "node bench/run.mjs"
   },
   "optionalDependencies": {
     "playwright-core": "1.63.0"
