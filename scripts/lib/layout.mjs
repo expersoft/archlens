@@ -92,6 +92,11 @@ export function legibility(laid, vw, vh) {
 
 const C4_W = 280;
 
+// Acima destes limites o NETWORK_SIMPLEX leva dezenas de segundos por chamada ao ELK; o BRANDES_KOEPF,
+// várias vezes mais rápido, só entra aí: até os limites o desenho não muda.
+export const C4_FAST = { nodes: 60, edges: 120 };
+export const isLargeC4 = view => view.nodes.length > C4_FAST.nodes || view.edges.length > C4_FAST.edges;
+
 function c4NodeBox(n) {
   const inner = C4_W - 32 - (n.queue ? 24 : 0);
   const title = wrap(n.name, FONT.title, inner, 3);
@@ -153,7 +158,7 @@ async function runElk(view, direction, ratio, layerGap = 120) {
       'elk.layered.spacing.edgeNodeBetweenLayers': '30',
       'elk.edgeLabels.placement': 'CENTER',
       'elk.layered.edgeLabels.centerLabelPlacementStrategy': 'MEDIAN_LAYER',
-      'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
+      'elk.layered.nodePlacement.strategy': isLargeC4(view) ? 'BRANDES_KOEPF' : 'NETWORK_SIMPLEX',
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
       'elk.json.edgeCoords': 'ROOT',
       'elk.json.shapeCoords': 'ROOT',

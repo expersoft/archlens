@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { wrap, layoutView, frameChipWidth } from '../scripts/lib/layout.mjs';
 import { normalizeModel } from '../scripts/lib/model.mjs';
 import { resolveView } from '../scripts/lib/query.mjs';
@@ -181,4 +182,41 @@ test('a nesting box is at least as wide as its title (plus the icon)', async () 
     assert.ok(p.isParent);
     assert.ok(p.w >= 14 + name.length * 17 * 0.56 + 44, `${style}: ${p.w}`);
   }
+});
+
+// ---------- posicionamento dos nós ----------
+
+// O mesmo módulo que o layout carrega: espiar o protótipo alcança a instância dele.
+const ELK = createRequire(import.meta.url)('../scripts/vendor/elk.bundled.js');
+
+/** Estratégia pedida ao ELK na primeira chamada; o espião interrompe ali, sem pagar o cálculo. */
+async function placementStrategy(t, view) {
+  const stop = new Error('espiado');
+  const spy = t.mock.method(ELK.prototype, 'layout', () => Promise.reject(stop));
+  await assert.rejects(layoutView(view), e => e === stop);
+  return spy.mock.calls[0].arguments[0].layoutOptions['elk.layered.nodePlacement.strategy'];
+}
+
+const viewOf = (notation, nodes, edges, extra = {}) => ({
+  notation,
+  nodes: Array.from({ length: nodes }, (_, i) => ({ id: `n${i}`, name: `N${i}`, type: 'application-component', layer: 'application', c4Label: 'Sistema', tags: [] })),
+  edges: Array.from({ length: edges }, (_, i) => ({ id: `e${i}`, from: `n${i % nodes}`, to: `n${(i + 1) % nodes}`, type: 'serving', label: '' })),
+  boundaries: [], ...extra,
+});
+
+test('C4 com 60 caixas e 120 linhas mantém NETWORK_SIMPLEX', async t => {
+  assert.equal(await placementStrategy(t, viewOf('c4', 60, 120)), 'NETWORK_SIMPLEX');
+});
+
+test('C4 com 61 caixas usa BRANDES_KOEPF', async t => {
+  assert.equal(await placementStrategy(t, viewOf('c4', 61, 1)), 'BRANDES_KOEPF');
+});
+
+test('C4 com 121 linhas usa BRANDES_KOEPF', async t => {
+  assert.equal(await placementStrategy(t, viewOf('c4', 2, 121)), 'BRANDES_KOEPF');
+});
+
+test('ArchiMate com 61 caixas mantém NETWORK_SIMPLEX', async t => {
+  const view = viewOf('archimate', 61, 121, { layers: ['application'], layout: { style: 'flow' } });
+  assert.equal(await placementStrategy(t, view), 'NETWORK_SIMPLEX');
 });
