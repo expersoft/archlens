@@ -173,9 +173,9 @@ async function medirGesto(gesto, { browser, staticDir, caminhoBase, raiz, alvos,
       let t0 = performance.now();
       await pagina.goto(srv.url, { waitUntil: 'commit' });
       // a GUI abre na página inicial; as raízes antigas abriam direto na visão inicial
-      const titulo1 = pagina.locator('.home h1');
-      await titulo1.or(pagina.locator(`${IFRAME}, .system-list li`)).first().waitFor();
-      const temInicio = await titulo1.count() > 0;
+      const h1Inicio = pagina.locator('.home h1');
+      await h1Inicio.or(pagina.locator(`${IFRAME}, .system-list li`)).first().waitFor();
+      const temInicio = await h1Inicio.count() > 0;
       const panorama = pagina.getByRole('button', { name: 'Panorama da empresa', exact: true });
       let semMedida = null;
       if (DA_ARVORE.has(gesto) && !(await pagina.getByRole('button', { name: 'Árvore da arquitetura', exact: true }).count())) semMedida = SEM_ARVORE;

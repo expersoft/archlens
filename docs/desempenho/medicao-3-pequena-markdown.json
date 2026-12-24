@@ -1,0 +1,182 @@
+{
+  "versao": 1,
+  "commit": "f7642f1",
+  "data": "2026-12-24T18:04:41.157Z",
+  "maquina": {
+    "cpu": "Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz",
+    "memoriaGb": 15.5,
+    "so": "Linux 6.18.58.1-microsoft-standard-WSL2"
+  },
+  "node": "v22.23.2",
+  "raiz": ".",
+  "opcoes": {
+    "repeticoes": 3,
+    "aquecimento": 1,
+    "limiteMs": 600000,
+    "excluir": []
+  },
+  "execucoes": [
+    {
+      "faixa": "pequena",
+      "conector": "markdown",
+      "nivel": 2,
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "mediana": 295.6,
+            "p95": 386.3,
+            "n": 3,
+            "amostras": [
+              386.3,
+              278.4,
+              295.6
+            ]
+          },
+          "apareceu": [
+            "inicio"
+          ],
+          "orcamento": 1000,
+          "memoriaMb": 236,
+          "passou": true
+        },
+        {
+          "gesto": "panorama",
+          "frio": {
+            "mediana": 2419.9,
+            "p95": 2425,
+            "n": 3,
+            "amostras": [
+              2425,
+              2418.5,
+              2419.9
+            ]
+          },
+          "apareceu": [
+            "mapa"
+          ],
+          "orcamento": 2000,
+          "memoriaMb": 338,
+          "passou": false
+        },
+        {
+          "gesto": "panorama-completo",
+          "frio": {
+            "mediana": 6694.7,
+            "p95": 6717,
+            "n": 3,
+            "amostras": [
+              6424.5,
+              6717,
+              6694.7
+            ]
+          },
+          "apareceu": [
+            "diagrama"
+          ],
+          "orcamento": 10000,
+          "memoriaMb": 393,
+          "passou": true
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 272.6,
+            "p95": 300.5,
+            "n": 3,
+            "amostras": [
+              300.5,
+              264.2,
+              272.6
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 298,
+          "passou": true
+        },
+        {
+          "gesto": "visao-central",
+          "frio": {
+            "mediana": 2583.7,
+            "p95": 2598.2,
+            "n": 3,
+            "amostras": [
+              2583.7,
+              2598.2,
+              2505.8
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 336,
+          "passou": false
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 609.9,
+            "p95": 627.8,
+            "n": 3,
+            "amostras": [
+              609.9,
+              627.8,
+              461.5
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 314,
+          "passou": true
+        },
+        {
+          "gesto": "interseccao",
+          "frio": {
+            "mediana": 299,
+            "p95": 301.4,
+            "n": 3,
+            "amostras": [
+              299,
+              301.4,
+              288
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 304,
+          "passou": true
+        },
+        {
+          "gesto": "arvore-abrir",
+          "frio": {
+            "mediana": 49.9,
+            "p95": 52.1,
+            "n": 3,
+            "amostras": [
+              44.9,
+              52.1,
+              49.9
+            ]
+          },
+          "orcamento": null,
+          "memoriaMb": 234,
+          "passou": null
+        },
+        {
+          "gesto": "arvore-filtrar",
+          "frio": {
+            "mediana": 23,
+            "p95": 26.3,
+            "n": 3,
+            "amostras": [
+              23,
+              26.3,
+              16.7
+            ]
+          },
+          "orcamento": null,
+          "memoriaMb": 234,
+          "passou": null
+        }
+      ],
+      "memoriaMb": 393,
+      "memoriaGesto": "panorama-completo"
+    }
+  ]
+}
