@@ -192,8 +192,8 @@ test('fitsView sem molduras: o limite de linhas cresce com as caixas; exatamente
     const room = n => Math.floor(base + perNode * n);
     assert.equal(fitsView(sized(200, room(200), extra)), true, name);
     assert.equal(fitsView(sized(200, room(200) + 1, extra)), false, `${name}: linhas`);
-    assert.equal(fitsView(sized(nodes, 10, extra)), true, name);
-    assert.equal(fitsView(sized(nodes + 1, 10, extra)), false, `${name}: caixas`);
+    assert.equal(fitsView(sized(nodes, 200, extra)), true, name);
+    assert.equal(fitsView(sized(nodes + 1, 200, extra)), false, `${name}: caixas`);
     if (edges < room(nodes)) assert.equal(fitsView(sized(nodes, edges + 1, extra)), false, `${name}: total de linhas`);
   }
 });
@@ -216,16 +216,34 @@ test('fitsView: em camadas sem molduras o limite é menor, e as linhas do elemen
 
 test('fitsView com molduras: contam o total e as linhas que saem de uma moldura', () => {
   for (const [name, extra] of Object.entries({ c4Framed: framed, archimateFramed: { ...layered, ...framed } })) {
-    const { nodes, edges, crossing } = LIMITS[name];
+    const { nodes, edges, crossing, base, perNode } = LIMITS[name];
     const inside = (n, e) => sized(n, e, { ...extra, group: () => 'a' });
     assert.equal(fitsView(inside(nodes, edges)), true, name);
     assert.equal(fitsView(inside(nodes + 1, edges)), false, `${name}: caixas`);
     assert.equal(fitsView(inside(nodes, edges + 1)), false, `${name}: linhas`);
+    assert.equal(fitsView(inside(200, base + perNode * 200)), true, name);
+    assert.equal(fitsView(inside(200, base + perNode * 200 + 1)), false, `${name}: linhas por caixa`);
     // n0 é a única caixa de b: só as linhas dela cruzam
     const across = hub => sized(300, 100, { ...extra, hub, group: i => (i ? 'a' : 'b') });
     assert.equal(fitsView(across(crossing)), true, name);
     assert.equal(fitsView(across(crossing + 1)), false, `${name}: linhas entre molduras`);
   }
+});
+
+test('fitsView: em ArchiMate, a visão com poucas linhas por caixa cabe acima do limite de caixas, até o limite dela', () => {
+  for (const [name, extra] of Object.entries({ archimate: am, archimateFramed: { ...am, ...framed, group: () => 'a' } })) {
+    const { nodes, sparse } = LIMITS[name];
+    const room = n => Math.floor(sparse.perNode * n);
+    for (const n of [nodes + 1, sparse.nodes]) {
+      assert.equal(fitsView(sized(n, room(n), extra)), true, `${name}: ${n}`);
+      assert.equal(fitsView(sized(n, room(n) + 1, extra)), false, `${name}: ${n}, linhas`);
+    }
+    assert.equal(fitsView(sized(sparse.nodes + 1, 0, extra)), false, `${name}: caixas`);
+  }
+  const { nodes, crossing } = LIMITS.archimateFramed;
+  const across = hub => sized(nodes + 1, 0, { ...am, ...framed, hub, group: i => (i ? 'a' : 'b') });
+  assert.equal(fitsView(across(crossing)), true);
+  assert.equal(fitsView(across(crossing + 1)), false, 'as linhas entre molduras contam também aqui');
 });
 
 test('fitsView: o tamanho das visões reais da calibração', () => {
@@ -235,6 +253,11 @@ test('fitsView: o tamanho das visões reais da calibração', () => {
   assert.equal(fitsView(sized(400, 545, { ...framed, group: i => (i < 200 ? 'a' : 'b') })), true, 'duas unidades da grande');
   assert.equal(fitsView(sized(340, 242, { ...layered, hub: 193 })), true, 'matriz de impacto da pequena');
   assert.equal(fitsView(sized(800, 1164, { ...am, ...framed, group: () => 'a' })), true, 'aplicação de uma unidade da grande');
+  assert.equal(fitsView(sized(2006, 0, am)), true, 'tecnologia da grande');
+  assert.equal(fitsView(sized(1200, 900, { ...am, ...framed, group: () => 'a' })), true, 'negócio de três unidades da grande');
+  assert.equal(fitsView(sized(1200, 900, am)), false, 'negócio de três unidades da grande, sem molduras');
+  assert.equal(fitsView(sized(882, 1343, { ...layered, ...framed, group: () => 'a' })), false, 'camadas de uma base de 60 sistemas');
+  assert.equal(fitsView(sized(1400, 1564, { ...layered, ...framed, group: () => 'a' })), false, 'camadas de uma unidade da grande');
 });
 
 test('fitsView: C4 de até 60 caixas e 120 linhas sempre cabe, com ou sem molduras', () => {
