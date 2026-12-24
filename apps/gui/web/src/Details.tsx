@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Action, Card, RelRef, ViewEdge, ViewNode } from './api';
 import { DocTab } from './DocTab';
 import { ChevronDownIcon, ChevronRightIcon } from './icons';
@@ -99,6 +99,16 @@ function Charts({ actions, onOpen }: NonNullable<DetailsProps['charts']>) {
 export const INVITE = 'Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.';
 
 export function Details({ card, viewNode: shownNode, inView, headerActions, invite = true, viewEdges, nodeId, onPick, onSelectInView, onGlossary, base, docsEnabled, layer, slots, actions, editing, charts }: DetailsProps) {
+  // Seguir uma relação troca o cartão, e o botão que tinha o foco some: o teclado continua no título do novo elemento.
+  const title = useRef<HTMLHeadingElement>(null);
+  const followed = useRef<string | null>(null);
+  useEffect(() => {
+    if (followed.current === nodeId && document.activeElement === document.body) title.current?.focus();
+    followed.current = null;
+  }, [nodeId]);
+  const follow = (id: string, pick: (id: string) => void, text: ReactNode) => (
+    <button type="button" className="go" onClick={() => { followed.current = id; pick(id); }}>{text}</button>
+  );
   if (!nodeId) {
     return (
       <div className="dp">
@@ -112,8 +122,8 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
   const rels = viewNode ? viewEdges.filter((x) => x.from === nodeId || x.to === nodeId) : [];
   const relList = (dir: 'out' | 'in', groups: Record<string, RelRef[]> | undefined) =>
     Object.entries(groups ?? {}).flatMap(([t, l]) => l.map((r, i) => (
-      <li key={`${dir}:${t}:${r.id}:${i}`} className="go" onClick={() => onPick(r.id)}>
-        {r.sentence ?? `${t}: ${r.name}`}{r.technology && <span className="chip">{r.technology}</span>}
+      <li key={`${dir}:${t}:${r.id}:${i}`}>
+        {follow(r.id, onPick, <>{r.sentence ?? `${t}: ${r.name}`}{r.technology && <> <span className="chip">{r.technology}</span></>}</>)}
       </li>
     )));
   const props = Object.entries(card?.properties ?? {});
@@ -126,9 +136,8 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
   const relItems = rels.map((r) => {
     const other = r.from === nodeId ? r.to : r.from;
     return (
-      <li key={r.id} className="go" onClick={() => onSelectInView(other)}>
-        {r.help?.sentence ?? `${r.type}: ${r.from} → ${r.to}`}
-        {r.technology && <span className="chip">{r.technology}</span>}
+      <li key={r.id}>
+        {follow(other, onSelectInView, <>{r.help?.sentence ?? `${r.type}: ${r.from} → ${r.to}`}{r.technology && <> <span className="chip">{r.technology}</span></>}</>)}
       </li>
     );
   });
@@ -137,7 +146,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
     <div className="dp">
       <header className="np-head" style={{ background: `var(--${lv})`, borderBottom: `1.5px solid var(--${lv}-s)` }}>
         <div className="np-head-row">
-          <h2>{viewNode?.name ?? e?.name ?? nodeId}</h2>
+          <h2 ref={title} tabIndex={-1}>{viewNode?.name ?? e?.name ?? nodeId}</h2>
           {headerActions && <div className="np-head-actions">{headerActions}</div>}
         </div>
         {(c4 || typeLabel) && <div className="np-type">{typeLine({ typeLabel, c4Label: c4 })}</div>}
@@ -190,7 +199,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
             {!viewNode && e.technology && <p><span className="chip">{e.technology}</span></p>}
             <dl>
               {!!e.aliases?.length && <><dt>Apelidos</dt><dd>{e.aliases.join(', ')}</dd></>}
-              {card.parent && <><dt>Pai</dt><dd className="go" onClick={() => onPick(card.parent!.id)}>{card.parent.name}</dd></>}
+              {card.parent && <><dt>Pai</dt><dd>{follow(card.parent.id, onPick, card.parent.name)}</dd></>}
               <dt>Id</dt><dd><code>{e.id}</code></dd>
               {e.status && <><dt>Status</dt><dd>{e.status}</dd></>}
             </dl>
@@ -198,7 +207,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
         )}
         {card && card.children.length > 0 && (
           <NodeCard id="children" title="Filhos" count={card.children.length} defaultOpen={false}>
-            <Capped items={card.children.map((c) => <li key={c.id} className="go" onClick={() => onPick(c.id)}>{c.name}</li>)} />
+            <Capped items={card.children.map((c) => <li key={c.id}>{follow(c.id, onPick, c.name)}</li>)} />
           </NodeCard>
         )}
         {card && (!!card.sources?.length || !!card.rounds?.length) && (

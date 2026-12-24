@@ -42,6 +42,7 @@ before(async () => {
     relacoes: [
       { id: 'r1', from: 'estoque', to: 'crediario', type: 'serving' },
       { id: 'r2', from: 'loja', to: 'crediario', type: 'serving' },
+      { id: 'r3', from: 'contratos', to: 'parecer', type: 'realization' },
     ],
     visoes: [{ key: 'panorama', title: 'Mapa da empresa', notation: 'c4', level: 'landscape' }],
   }, { conector: 'json', nome: 'início' });
@@ -130,7 +131,20 @@ test('página inicial ponta a ponta', async (t) => {
     assert.equal(visoes.length, 4);
   });
 
-  await t.test('6. nada foi barrado pela CSP nem deu erro no console', async () => {
+  await t.test('6. pelo teclado, uma relação do cartão leva ao outro elemento e ao título dele', async () => {
+    await inicio().click();
+    await page.getByRole('button', { name: 'Voltar para Abrir grupo em camadas: Jurídico' }).click();
+    await frame().locator('[data-node="contratos"]').click();
+    const cartao = page.getByTestId('side-right');
+    await cartao.getByRole('heading', { name: 'Gestão de contratos' }).waitFor();
+    const relacao = cartao.getByRole('button', { name: /Parecer/ }).first();
+    await relacao.focus();
+    await page.keyboard.press('Enter');
+    await cartao.getByRole('heading', { name: 'Parecer' }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Parecer');
+  });
+
+  await t.test('7. nada foi barrado pela CSP nem deu erro no console', async () => {
     assert.deepEqual(await page.evaluate(() => window.__csp), []);
     assert.deepEqual(await page.frames().find((f) => f !== page.mainFrame()).evaluate(() => window.__csp), []);
     assert.deepEqual(problems, []);

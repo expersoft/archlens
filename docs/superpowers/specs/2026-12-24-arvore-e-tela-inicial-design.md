@@ -41,7 +41,7 @@ página inicial virasse um painel de números.
 
 ### Faixa de ícones à esquerda
 
-Quatro botões, nesta ordem: **Início**, **Conversa**, **Visões**, **Árvore**. Início age sobre o centro; os outros três abrem ou fecham a lateral, como
+Quatro botões, nesta ordem: **Início**, **Árvore**, **Visões**, **Conversa** *(ordem pedida depois da implementação)*. Início age sobre o centro; os outros três abrem ou fecham a lateral, como
 hoje. Sem preferência guardada, a lateral abre na Árvore. `Ctrl+B` continua igual.
 
 ### Página inicial

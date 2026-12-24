@@ -210,9 +210,9 @@ export function Shell(p: ShellProps) {
         {!presenting && !planning && (
           <nav className="rail" aria-label="Painel esquerdo">
             {p.home && <button type="button" aria-label="Início" title="Início" aria-current={p.home.active ? 'page' : undefined} className={p.home.active ? 'on' : ''} onClick={p.home.onHome}><HomeIcon /></button>}
-            <button type="button" aria-label="Conversa e histórico" aria-expanded={left === 'chat'} title="Conversa e histórico (Ctrl+B)" className={left === 'chat' ? 'on' : ''} onClick={() => toggleLeft('chat')}><ChatIcon /></button>
-            <button type="button" aria-label="Visões" aria-expanded={left === 'views'} title="Visões (Ctrl+B)" className={left === 'views' ? 'on' : ''} onClick={() => toggleLeft('views')}><ViewsIcon /></button>
             <button type="button" aria-label="Árvore da arquitetura" aria-expanded={left === 'tree'} title="Árvore da arquitetura (Ctrl+B)" className={left === 'tree' ? 'on' : ''} onClick={() => toggleLeft('tree')}><TreeIcon /></button>
+            <button type="button" aria-label="Visões" aria-expanded={left === 'views'} title="Visões (Ctrl+B)" className={left === 'views' ? 'on' : ''} onClick={() => toggleLeft('views')}><ViewsIcon /></button>
+            <button type="button" aria-label="Conversa e histórico" aria-expanded={left === 'chat'} title="Conversa e histórico (Ctrl+B)" className={left === 'chat' ? 'on' : ''} onClick={() => toggleLeft('chat')}><ChatIcon /></button>
           </nav>
         )}
         <aside ref={side} className="side" data-testid={showLeft ? 'side-left' : undefined} hidden={!showLeft}>

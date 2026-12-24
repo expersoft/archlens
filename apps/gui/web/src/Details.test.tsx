@@ -49,6 +49,43 @@ describe('Details', () => {
     expect(onGl).toHaveBeenCalled();
   });
 
+  it('pelo teclado, relações, pai e filhos são botões: Enter e Espaço fazem o mesmo que o clique', async () => {
+    const onPick = vi.fn(); const onSel = vi.fn();
+    const { rerender } = render(<Details {...props} card={card} viewNode={node} inView viewEdges={edges} onPick={onPick} onSelectInView={onSel} />);
+    await userEvent.click(screen.getByRole('button', { name: /Na base/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Filhos/ }));
+    screen.getByRole('button', { name: `${edges[0].help!.sentence} REST` }).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(onSel.mock.calls).toEqual([['tele.app']]);
+    screen.getByRole('button', { name: 'Plataforma de Teleconsulta' }).focus();
+    await userEvent.keyboard(' ');
+    screen.getByRole('button', { name: 'Filho X' }).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(onPick.mock.calls).toEqual([['tele'], ['tele.api.x']]);
+    const out = { serving: [{ id: 'z', name: 'Z', sentence: 'API serve Z.', technology: 'gRPC' }] };
+    rerender(<Details {...props} card={{ ...card, outgoing: out }} viewNode={null} inView={false} viewEdges={[]} onPick={onPick} />);
+    screen.getByRole('button', { name: 'API serve Z. gRPC' }).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(onPick).toHaveBeenLastCalledWith('z');
+  });
+
+  it('seguir uma relação leva o foco ao título do novo elemento; seleção vinda de fora não puxa o foco', async () => {
+    const at = (id: string) => <><input aria-label="fora" /><Details {...props} nodeId={id} card={null} viewNode={{ ...node, name: id }} inView viewEdges={edges} /></>;
+    const { rerender } = render(at('tele.api'));
+    rerender(at('x'));
+    expect(document.activeElement).toBe(document.body);
+    rerender(at('tele.api'));
+    screen.getByRole('button', { name: /serve App do Paciente/ }).focus();
+    await userEvent.keyboard('{Enter}');
+    rerender(at('tele.app'));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'tele.app' }));
+    // recusada (editor aberto): a seleção não mudou; a próxima, vinda de outro lugar, deixa o foco onde está
+    await userEvent.click(screen.getByRole('button', { name: /serve App do Paciente/ }));
+    screen.getByLabelText('fora').focus();
+    rerender(at('tele.api'));
+    expect(document.activeElement).toBe(screen.getByLabelText('fora'));
+  });
+
   it('sem viewNode não mostra Nesta visão', () => {
     render(<Details {...props} card={card} viewNode={null} inView={false} viewEdges={edges} />);
     expect(screen.queryByText('Nesta visão')).toBeNull();

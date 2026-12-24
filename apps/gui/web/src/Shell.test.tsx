@@ -239,14 +239,14 @@ describe('Shell', () => {
     expect(within(screen.getByTestId('side-left')).getByText('conversa')).toBeTruthy();
   });
 
-  it('a faixa tem Conversa, Visões e Árvore, cada uma com a sua aba', async () => {
+  it('a faixa tem Árvore, Visões e Conversa, cada uma com a sua aba', async () => {
     setWidth(1600);
     const u = userEvent.setup();
     render(<Wrapped />);
     const rail = screen.getByRole('navigation', { name: 'Painel esquerdo' });
-    const names = ['Conversa e histórico', 'Visões', 'Árvore da arquitetura'];
+    const names = ['Árvore da arquitetura', 'Visões', 'Conversa e histórico'];
     expect(within(rail).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(names);
-    for (const [name, text] of [[names[0], 'conversa'], [names[1], 'visões'], [names[2], 'árvore']]) {
+    for (const [name, text] of [[names[2], 'conversa'], [names[1], 'visões'], [names[0], 'árvore']]) {
       await u.click(within(rail).getByRole('button', { name }));
       expect(visibleTabs()).toEqual([text]);
       expect(within(rail).getAllByRole('button').filter((b) => b.className === 'on').map((b) => b.getAttribute('aria-label'))).toEqual([name]);
@@ -368,7 +368,7 @@ describe('Shell, Início', () => {
     );
     const { rerender } = render(<W active />);
     const rail = screen.getByRole('navigation', { name: 'Painel esquerdo' });
-    expect([...rail.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Início', 'Conversa e histórico', 'Visões', 'Árvore da arquitetura']);
+    expect([...rail.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Início', 'Árvore da arquitetura', 'Visões', 'Conversa e histórico']);
     const home = screen.getByRole('button', { name: 'Início' });
     expect(home.getAttribute('aria-current')).toBe('page');
     await userEvent.click(home);

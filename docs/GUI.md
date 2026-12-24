@@ -51,7 +51,7 @@ O que não faz: **sem o modo Planejar ligado, só lê** e nunca grava a base (mu
 Há quatro caminhos para entender a arquitetura: a pergunta em texto, as visões prontas, o panorama de cima para baixo e a
 navegação pelos nós. A base abre numa **página inicial** que oferece os quatro, sem desenhar nenhum diagrama.
 
-A faixa de ícones à esquerda tem **Início**, **Conversa e histórico**, **Visões** e **Árvore da arquitetura**. Início age no
+A faixa de ícones à esquerda tem **Início**, **Árvore da arquitetura**, **Visões** e **Conversa e histórico**. Início age no
 centro; os outros três abrem ou fecham a lateral (`Ctrl+B`). Sem preferência guardada, a lateral abre na árvore.
 
 ### Página inicial
@@ -123,7 +123,8 @@ Quando o nó não tem o gráfico da tabela (ninguém depende dele, por exemplo),
 Uma unidade sem elementos ou aposentada não tem gráfico: a barra de cima diz por quê, e a tela não muda.
 
 O **cartão**, à direita, traz a seção **Gráficos**, com as mesmas ações do menu do nó no diagrama; o gráfico principal vem
-primeiro. O cartão também aparece sobre a página inicial.
+primeiro. O cartão também aparece sobre a página inicial. As relações, o pai e os filhos listados nele são botões: com `Tab` e `Enter`
+você passa de um elemento ao outro sem o mouse, e o foco vai para o título do novo elemento.
 
 ### O que cruza entre unidades
 
