@@ -1,0 +1,592 @@
+{
+  "versao": 1,
+  "commit": "335310a",
+  "data": "2026-12-24T04:03:57.903Z",
+  "maquina": {
+    "cpu": "Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz",
+    "memoriaGb": 15.5,
+    "so": "Linux 6.18.58.1-microsoft-standard-WSL2"
+  },
+  "node": "v22.23.2",
+  "raiz": "/home/rodrigo/repos/github.com/expersoft/archlens/.claude/worktrees/p05-medicao",
+  "opcoes": {
+    "repeticoes": 3,
+    "aquecimento": 1,
+    "limiteMs": 600000,
+    "excluir": []
+  },
+  "execucoes": [
+    {
+      "faixa": "pequena",
+      "conector": "markdown",
+      "nivel": 1,
+      "cli": {
+        "base": "completa",
+        "visao": "paisagem"
+      },
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "mediana": 215.7,
+            "p95": 233.6,
+            "n": 3,
+            "amostras": [
+              233.6,
+              215.7,
+              202.5
+            ]
+          },
+          "orcamento": 1000,
+          "memoriaMb": 195,
+          "passou": true
+        },
+        {
+          "gesto": "buscar",
+          "frio": {
+            "mediana": 12.8,
+            "p95": 14.3,
+            "n": 3,
+            "amostras": [
+              12.8,
+              14.3,
+              11.3
+            ]
+          },
+          "orcamento": 300,
+          "memoriaMb": 193,
+          "passou": true
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 55.4,
+            "p95": 79.1,
+            "n": 3,
+            "amostras": [
+              79.1,
+              55.4,
+              48.3
+            ]
+          },
+          "quente": {
+            "mediana": 5.7,
+            "p95": 5.8,
+            "n": 3,
+            "amostras": [
+              5.8,
+              5.7,
+              5.3
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 241,
+          "passou": true
+        },
+        {
+          "gesto": "visao-central",
+          "frio": {
+            "mediana": 1957.6,
+            "p95": 1993.9,
+            "n": 3,
+            "amostras": [
+              1957.6,
+              1993.9,
+              1951.4
+            ]
+          },
+          "quente": {
+            "mediana": 8.1,
+            "p95": 8.6,
+            "n": 3,
+            "amostras": [
+              8.1,
+              8.6,
+              7.8
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 312,
+          "passou": true
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 217.3,
+            "p95": 262.1,
+            "n": 3,
+            "amostras": [
+              262.1,
+              217.3,
+              201.6
+            ]
+          },
+          "quente": {
+            "mediana": 7.9,
+            "p95": 8,
+            "n": 3,
+            "amostras": [
+              7.9,
+              8,
+              5.7
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 276,
+          "passou": true
+        },
+        {
+          "gesto": "aplicacao-mapa",
+          "frio": {
+            "mediana": 808.1,
+            "p95": 822.3,
+            "n": 3,
+            "amostras": [
+              822.3,
+              808.1,
+              731.9
+            ]
+          },
+          "orcamento": null,
+          "apareceu": [
+            "diagrama"
+          ],
+          "memoriaMb": 310,
+          "passou": null
+        },
+        {
+          "gesto": "aplicacao-unidade",
+          "frio": {
+            "mediana": 820.9,
+            "p95": 829.8,
+            "n": 3,
+            "amostras": [
+              829.8,
+              820.9,
+              733.9
+            ]
+          },
+          "quente": {
+            "mediana": 16.3,
+            "p95": 16.5,
+            "n": 3,
+            "amostras": [
+              15.4,
+              16.5,
+              16.3
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 330,
+          "passou": true
+        },
+        {
+          "gesto": "interseccao",
+          "frio": {
+            "mediana": 105.8,
+            "p95": 132.7,
+            "n": 3,
+            "amostras": [
+              132.7,
+              105.8,
+              97.6
+            ]
+          },
+          "quente": {
+            "mediana": 5.6,
+            "p95": 5.7,
+            "n": 3,
+            "amostras": [
+              5.6,
+              5.7,
+              5.1
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 260,
+          "passou": true
+        },
+        {
+          "gesto": "paisagem-mapa",
+          "frio": {
+            "mediana": 2006.8,
+            "p95": 2007.1,
+            "n": 3,
+            "amostras": [
+              2006.8,
+              2006.8,
+              2007.1
+            ]
+          },
+          "orcamento": 2000,
+          "apareceu": [
+            "mapa"
+          ],
+          "memoriaMb": 459,
+          "passou": false
+        },
+        {
+          "gesto": "paisagem",
+          "frio": {
+            "mediana": 4613.7,
+            "p95": 4631.7,
+            "n": 3,
+            "amostras": [
+              4631.7,
+              4613.7,
+              4552.2
+            ]
+          },
+          "quente": {
+            "mediana": 14.9,
+            "p95": 19.8,
+            "n": 3,
+            "amostras": [
+              14.9,
+              19.8,
+              12.9
+            ]
+          },
+          "orcamento": 10000,
+          "memoriaMb": 420,
+          "passou": true
+        },
+        {
+          "gesto": "matriz-mapa",
+          "frio": {
+            "mediana": 2017.9,
+            "p95": 2019.3,
+            "n": 3,
+            "amostras": [
+              2019.3,
+              2017.9,
+              2017.2
+            ]
+          },
+          "orcamento": 2000,
+          "apareceu": [
+            "mapa"
+          ],
+          "memoriaMb": 560,
+          "passou": false
+        },
+        {
+          "gesto": "matriz-central",
+          "frio": {
+            "mediana": 15881.7,
+            "p95": 16477.1,
+            "n": 3,
+            "amostras": [
+              15881.7,
+              13876.3,
+              16477.1
+            ]
+          },
+          "quente": {
+            "mediana": 50.9,
+            "p95": 57.1,
+            "n": 3,
+            "amostras": [
+              50.9,
+              57.1,
+              50.5
+            ]
+          },
+          "orcamento": 20000,
+          "memoriaMb": 569,
+          "passou": true
+        },
+        {
+          "gesto": "editar-aplicar",
+          "frio": {
+            "mediana": 20922.2,
+            "p95": 22373.5,
+            "n": 3,
+            "amostras": [
+              22373.5,
+              19930.9,
+              20922.2
+            ]
+          },
+          "orcamento": 60000,
+          "passos": {
+            "check": 1182,
+            "write": 993.4,
+            "views": 16053.1
+          },
+          "visoes": {
+            "mapa": 0,
+            "falhou": 0
+          },
+          "memoriaMb": 625,
+          "passou": true
+        },
+        {
+          "gesto": "editar-gravar",
+          "frio": {
+            "mediana": 2172.2,
+            "p95": 2191.7,
+            "n": 3,
+            "amostras": [
+              1772.4,
+              2191.7,
+              2172.2
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 625,
+          "passou": false
+        },
+        {
+          "gesto": "cli-validate",
+          "frio": {
+            "mediana": 707.7,
+            "p95": 715.5,
+            "n": 3,
+            "amostras": [
+              715.5,
+              699.6,
+              707.7
+            ]
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "cli-resolve",
+          "frio": {
+            "mediana": 785.2,
+            "p95": 1254.5,
+            "n": 3,
+            "amostras": [
+              709.7,
+              785.2,
+              1254.5
+            ]
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "cli-render",
+          "frio": {
+            "mediana": 9541.6,
+            "p95": 16916.7,
+            "n": 3,
+            "amostras": [
+              16916.7,
+              9541.6,
+              7778.2
+            ]
+          },
+          "orcamento": null,
+          "mapas": 0,
+          "passou": null
+        },
+        {
+          "gesto": "cli-build",
+          "frio": {
+            "mediana": 20642.5,
+            "p95": 28977,
+            "n": 3,
+            "amostras": [
+              20642.5,
+              20424.9,
+              28977
+            ]
+          },
+          "orcamento": null,
+          "mapas": 0,
+          "passou": null
+        },
+        {
+          "gesto": "cli-plan",
+          "frio": {
+            "mediana": 1401.1,
+            "p95": 1460.9,
+            "n": 3,
+            "amostras": [
+              1401.1,
+              1392.8,
+              1460.9
+            ]
+          },
+          "orcamento": null,
+          "passou": null
+        },
+        {
+          "gesto": "cli-apply",
+          "frio": {
+            "mediana": 3078.7,
+            "p95": 3155,
+            "n": 3,
+            "amostras": [
+              3078.7,
+              3155,
+              3050.2
+            ]
+          },
+          "orcamento": null,
+          "passou": null
+        }
+      ],
+      "memoriaMb": 625,
+      "memoriaGesto": "editar-aplicar",
+      "concorrencia": {
+        "ampla": {
+          "ms": 7702.668648000001,
+          "veio": "diagrama"
+        },
+        "pedidos": [
+          {
+            "gesto": "catalogo",
+            "orcamento": 500,
+            "n": 16,
+            "mediana": 12.1,
+            "p95": 88.2,
+            "pior": 88.2,
+            "fora": 0
+          },
+          {
+            "gesto": "buscar",
+            "orcamento": 500,
+            "n": 16,
+            "mediana": 12,
+            "p95": 67.3,
+            "pior": 67.3,
+            "fora": 0
+          },
+          {
+            "gesto": "visao-comum",
+            "orcamento": 500,
+            "n": 16,
+            "mediana": 40.3,
+            "p95": 738.5,
+            "pior": 738.5,
+            "fora": 1
+          },
+          {
+            "gesto": "unidade",
+            "orcamento": 2000,
+            "n": 16,
+            "mediana": 242,
+            "p95": 550.7,
+            "pior": 550.7,
+            "fora": 0
+          }
+        ]
+      }
+    },
+    {
+      "faixa": "pequena",
+      "conector": "markdown",
+      "nivel": 2,
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "mediana": 2658,
+            "p95": 3064.8,
+            "n": 3,
+            "amostras": [
+              2618.8,
+              2658,
+              3064.8
+            ]
+          },
+          "apareceu": [
+            "mapa"
+          ],
+          "orcamento": 2000,
+          "memoriaMb": 323,
+          "passou": false
+        },
+        {
+          "gesto": "abrir-completo",
+          "frio": {
+            "mediana": 7686.3,
+            "p95": 18911.5,
+            "n": 3,
+            "amostras": [
+              18911.5,
+              7686.3,
+              7198.7
+            ]
+          },
+          "apareceu": [
+            "diagrama"
+          ],
+          "orcamento": 10000,
+          "memoriaMb": 393,
+          "passou": true
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 286.6,
+            "p95": 319.4,
+            "n": 3,
+            "amostras": [
+              286.6,
+              319.4,
+              258.4
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 290,
+          "passou": true
+        },
+        {
+          "gesto": "visao-central",
+          "frio": {
+            "mediana": 2809.5,
+            "p95": 2928.6,
+            "n": 3,
+            "amostras": [
+              2809.5,
+              2928.6,
+              2693.3
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 332,
+          "passou": false
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 613.9,
+            "p95": 621.3,
+            "n": 3,
+            "amostras": [
+              537.9,
+              621.3,
+              613.9
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 315,
+          "passou": true
+        },
+        {
+          "gesto": "interseccao",
+          "frio": {
+            "mediana": 329.7,
+            "p95": 356.8,
+            "n": 3,
+            "amostras": [
+              356.8,
+              329.5,
+              329.7
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 301,
+          "passou": true
+        }
+      ],
+      "memoriaMb": 393,
+      "memoriaGesto": "abrir-completo"
+    }
+  ]
+}
