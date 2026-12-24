@@ -133,6 +133,15 @@ test('GET elements: id com ponto; id desconhecido codificado dá 400', () => wit
   assert.equal((await bad.json()).code, 'E_UNKNOWN_REF');
 }));
 
+test('POST elements/:id/actions com {notation}: vale a notação escolhida, sem visão na tela; valor inválido dá 400', () => withServer(async url => {
+  const rota = `${url}/api/bases/telemedicina/elements/tele/actions`;
+  const principal = async body => (await (await post(rota, body)).json()).actions.find(a => a.main)?.label;
+  assert.equal(await principal({}), 'Contexto (C4)');
+  assert.equal(await principal({ notation: 'c4' }), 'Contexto (C4)');
+  assert.equal(await principal({ notation: 'archimate' }), 'Ver em ArchiMate (camadas)');
+  assert.equal((await post(rota, { notation: 'uml' })).status, 400);
+}));
+
 test('GET elements/:id/actions: só as ações; id desconhecido dá 400', () => withServer(async url => {
   const r = await fetch(`${url}/api/bases/telemedicina/elements/${encodeURIComponent('tele.api')}/actions`);
   assert.equal(r.status, 200);

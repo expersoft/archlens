@@ -299,13 +299,14 @@ export async function startServer({ config, staticDir, registry, provider, apply
       if (!ctx.model.elements.has(id)) throw httpError(400, `"${id}" não existe na base`, 'E_UNKNOWN_REF');
       return { actions: actionsFor(ctx, id) };
     }],
-    // The same, knowing the view on screen: its notation is kept by the actions.
+    // The same, knowing the view on screen: its notation is kept by the actions. Sem visão na tela, vale só a `notation`.
     ['POST', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)\/actions$/, async (req, [b, id]) => {
-      const { spec } = await readJson(req);
+      const { spec, notation } = await readJson(req);
       if (spec !== undefined && (!spec || typeof spec !== 'object' || Array.isArray(spec))) throw httpError(400, 'spec deve ser uma visão');
+      if (notation !== undefined && !['archimate', 'c4'].includes(notation)) throw httpError(400, 'notation deve ser archimate ou c4');
       const ctx = registry.get(b);
       if (!ctx.model.elements.has(id)) throw httpError(400, `"${id}" não existe na base`, 'E_UNKNOWN_REF');
-      return { actions: actionsFor(ctx, id, spec ? currentOf(ctx.model, spec) : undefined) };
+      return { actions: actionsFor(ctx, id, spec ? currentOf(ctx.model, spec) : notation && { spec: { notation } }) };
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/crossing$/, async (req, [b]) => {
       const body = await readJson(req);

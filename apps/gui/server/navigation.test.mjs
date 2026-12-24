@@ -192,6 +192,11 @@ test('gráfico principal por tipo, sem mudar a ação primária', () => {
   });
   const am = got({ spec: { notation: 'archimate' } });
   assert.deepEqual(am.u, ['Abrir grupo em camadas (aninhado)', 'Abrir grupo em camadas (aninhado)']);
-  assert.deepEqual(am.s, ['Contexto (C4)', 'Abrir em camadas (aninhado)']);
-  assert.deepEqual(am['s.c'], ['Containers do sistema, foco aqui (C4)', 'Abrir em camadas (aninhado)']);
+  // a notação em uso prevalece: sistema, container e componente não saem de ArchiMate, e o C4 continua na lista
+  assert.deepEqual(am.s, ['Ver em ArchiMate (camadas)', 'Abrir em camadas (aninhado)']);
+  assert.deepEqual(am['s.c'], ['Ver em ArchiMate (camadas)', 'Abrir em camadas (aninhado)']);
+  assert.deepEqual(am['s.c.k'], ['Ver em ArchiMate (camadas)', undefined]);
+  assert.ok(actionsFor(ctx, 's', { spec: { notation: 'archimate' } }).some(a => a.label === 'Contexto (C4)' && !a.main));
+  for (const id of ['no', 'predio', 'proc', 'folha', 'ilha']) assert.deepEqual(am[id], got()[id]);
+  assert.deepEqual(got({ spec: { notation: 'c4' } }), got());
 });

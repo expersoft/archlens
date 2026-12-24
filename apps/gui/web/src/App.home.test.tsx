@@ -315,6 +315,30 @@ describe('Início: sem diagrama', () => {
     expect(buttons()).toEqual([true, true]);
   });
 
+  it('na página, os gráficos seguem a notação da última visão, na árvore e na busca; em base nova não há notação', async () => {
+    getView.mockImplementation(async (_b, spec) => mkView(spec.level ? 'Inicial' : String(spec.k), { ...spec, notation: 'archimate' }));
+    getActions.mockImplementation(async (_b, id) => ({ actions: [
+      { label: 'Contexto (C4)', spec: { notation: 'c4', k: `ctx ${id}` } },
+      { label: 'Ver em ArchiMate (camadas)', spec: { notation: 'archimate', k: `am ${id}` }, main: true },
+    ] }));
+    await boot();
+    await openPanorama();
+    await goHome();
+    await click('Sistemas 2');
+    await userEvent.dblClick(item('Elem B')!);
+    expect(getActions.mock.calls.filter((c) => c[1] === 'B').slice(0, 2)).toEqual([['b', 'B', 'archimate'], ['b', 'B', 'archimate']]);
+    await waitFor(() => expect(getView.mock.lastCall?.[1]).toMatchObject({ notation: 'archimate', k: 'am B' }));
+    await goHome();
+    vi.mocked(api.find).mockResolvedValue([{ id: 'A', name: 'Elem A', type: 'application-component' } as api.FindHit]);
+    await userEvent.type(screen.getByLabelText('Buscar'), 'Elem A{Enter}');
+    await waitFor(() => expect(getView.mock.lastCall?.[1]).toMatchObject({ notation: 'archimate', k: 'am A' }));
+    await userEvent.selectOptions(screen.getByLabelText('Base'), 'c');
+    await homeOf('c');
+    getActions.mockClear();
+    await userEvent.click(item('Elem A') ?? (await click('Sistemas 2'), item('Elem A')!));
+    await waitFor(() => expect(getActions).toHaveBeenLastCalledWith('c', 'A', undefined));
+  });
+
   it('escolher um nó na árvore mostra o cartão com os gráficos sobre a página, sem falar com diagrama nenhum', async () => {
     await boot();
     await openPanorama();

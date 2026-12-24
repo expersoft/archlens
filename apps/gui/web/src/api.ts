@@ -131,8 +131,10 @@ export async function getView(base: string, spec: ViewSpec, { mode, signal }: { 
 export const getElement = (base: string, id: string) => call<ElementDetail>(`${b(base)}/elements/${encodeURIComponent(id)}`);
 export const getDoc = (base: string, id: string) => call<{ text: string | null }>(`${b(base)}/elements/${encodeURIComponent(id)}/doc`);
 /** Só as ações (menu de contexto, cliques duplos, gráficos do cartão), sem o cartão. */
-export const getActions = (base: string, id: string, spec?: ViewSpec) =>
-  call<{ actions: Action[] }>(`${b(base)}/elements/${encodeURIComponent(id)}/actions`, spec ? { spec } : undefined);
+/** `current`: a visão na tela ou, sem visão, só a notação a manter. */
+export const getActions = (base: string, id: string, current?: ViewSpec | Notation) =>
+  call<{ actions: Action[] }>(`${b(base)}/elements/${encodeURIComponent(id)}/actions`,
+    typeof current === 'string' ? { notation: current } : current ? { spec: current } : undefined);
 export const flip = (base: string, spec: ViewSpec) => call<{ spec: ViewSpec }>(`${b(base)}/flip`, { spec });
 
 export const getCrossing = (base: string, units: string[]) => call<Crossing>(`${b(base)}/crossing`, { units });

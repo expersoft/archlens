@@ -120,6 +120,9 @@ sobre a página inicial.
 | Tecnologia e física | Quem depende |
 | Os demais | Do que depende |
 
+A notação em uso prevalece *(pedido depois da implementação)*: com uma visão ArchiMate na tela, ou como última visão aberta quando se está na página
+inicial, o principal de sistema, container e componente é **Ver em ArchiMate (camadas)**. Os gráficos em C4 continuam no cartão.
+
 Sem o gráfico da tabela (ninguém depende, por exemplo), vale "Ver em ArchiMate (camadas)". Isso não muda o clique duplo no diagrama.
 
 ### O que cruza

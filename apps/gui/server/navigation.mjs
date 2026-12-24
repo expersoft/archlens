@@ -82,7 +82,7 @@ function unitActions(ctx, id, current) {
 
 /**
  * Actions of the context menu. `current` ({ spec, nodes? }) is the view on screen: its notation is kept by the actions.
- * Uma única ação com `spec` leva `main`: o gráfico principal do nó (dois cliques na árvore).
+ * Uma única ação com `spec` leva `main`: o gráfico principal do nó (dois cliques na árvore), também na notação de `current`.
  */
 export function actionsFor(ctx, id, current) {
   const e = ctx.model.elements.get(id);
@@ -117,7 +117,9 @@ export function actionsFor(ctx, id, current) {
   const layered = { label: 'Ver em ArchiMate (camadas)', spec: { notation: 'archimate', viewpoint: 'layered', anchor: id,
     traverse: { mode: 'both', maxDepth: 2 }, granularity: 'container' } };
   out.push(layered);
-  // Sistema, container e componente têm o gráfico principal em C4; nos demais, a camada decide a travessia.
+  // A notação em uso prevalece: numa visão ArchiMate, o principal de sistema, container e componente é o de camadas.
+  if (am) main = layered;
+  // Eles têm um gráfico em cada notação; nos demais, só há ArchiMate, e a camada decide a travessia.
   let mainMode;
   if (!['softwareSystem', 'container', 'component'].includes(k)) {
     mainMode = ['technology', 'physical'].includes(e.layer) ? 'dependents' : 'supporters';

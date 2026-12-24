@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ask as askApi, find, flip, getActions, getBases, getCatalog, getCrossing, getElement, getInfo, getView, type Action, type AskEvent, type Info, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec, type ViewSummary } from './api';
+import { ask as askApi, find, flip, getActions, getBases, getCatalog, getCrossing, getElement, getInfo, getView, type Action, type AskEvent, type Info, type Notation, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec, type ViewSummary } from './api';
 import { Diagram } from './Diagram';
 import { barFocus, SummaryBar } from './SummaryBar';
 import { SystemList } from './SystemList';
@@ -42,6 +42,14 @@ const DISCARD_EDIT = 'Descartar a edição não confirmada?';
 /** The properties the screen layer of the draft already sets on the node: a new edit keeps them. */
 const screenProps = (d: Draft | null, id: string) =>
   ((d?.edits as Record<string, { properties?: Record<string, PropValue | null> }> | undefined)?.[id]?.properties) ?? {};
+
+/** A notação em uso: a da visão ou, sem visão na tela, a que veio no lugar dela. */
+const notationOf = (current?: ViewSpec | Notation) => {
+  const n = typeof current === 'string' ? current : (current as { notation?: string } | undefined)?.notation;
+  return n === 'archimate' || n === 'c4' ? n : undefined;
+};
+/** O que decide os gráficos de um nó: a visão na tela; na página inicial, só a notação da última visão. */
+const currentFor = (step?: Step, last?: Step) => step?.view.spec ?? notationOf(last?.view.spec);
 
 export function App() {
   const [theme, setTheme] = useTheme();
@@ -346,7 +354,7 @@ export function App() {
 
   // os gráficos do elemento selecionado, na notação da visão mostrada; ao trocar só a visão, os de antes ficam até os
   // novos chegarem (o cartão não pisca)
-  const shownSpec = view?.spec;
+  const shownSpec = currentFor(step, last);
   useEffect(() => {
     if (!base || !selected) { setCharts(null); return; }
     let dead = false;
@@ -425,12 +433,12 @@ export function App() {
     choose(id);
     if (inView(id)) { tell(id, true); return; }
     const t = reserve(nameOf(id));
-    const shown = stateRef.current.step?.view.spec;
+    const shown = currentFor(stateRef.current.step, stateRef.current.last);
     getActions(b, id, shown).then((d) => {
       if (t !== ticket.current) return;
       const withSpec = d.actions.filter((a) => a.spec);
-      // Só numa visão com notation 'archimate' a escolha fica em ArchiMate; nas demais abre o Contexto.
-      const keep = (shown as { notation?: string } | undefined)?.notation === 'archimate'
+      // Só com a notação em uso 'archimate' a escolha fica em ArchiMate; nas demais abre o Contexto.
+      const keep = notationOf(shown) === 'archimate'
         ? withSpec.find((x) => x.label === 'Ver em ArchiMate (camadas)') ?? withSpec.find((x) => (x.spec as { notation?: string }).notation === 'archimate' && !x.matrix)
         : undefined;
       const a = keep ?? withSpec.find((x) => /^(Contexto|Containers do sistema|Componentes do container)/.test(x.label)) ?? withSpec[0];
@@ -457,7 +465,7 @@ export function App() {
     const b = stateRef.current.base;
     if (!b || !selectOnly(id)) return;
     const t = reserve(nameOf(id));
-    getActions(b, id, stateRef.current.step?.view.spec).then((d) => {
+    getActions(b, id, currentFor(stateRef.current.step, stateRef.current.last)).then((d) => {
       if (t !== ticket.current) return;
       const main = mainOf(d.actions, id);
       if (!main) { dispatch({ type: 'failed', ticket: t, error: noChart(id) }); return; }

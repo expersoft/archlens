@@ -88,7 +88,8 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 - **GUI: a base não abre mais no panorama.** Abre na página inicial, e o panorama fica a um clique, em **Panorama da empresa**.
 - **GUI: o Explorador deu lugar a duas abas, Visões e Árvore da arquitetura.** Um clique num elemento da árvore seleciona e
-  mostra o cartão, sem trocar o diagrama; o diagrama abre com dois cliques, `Enter` ou pela seção **Gráficos**.
+  mostra o cartão, sem trocar o diagrama; o diagrama abre com dois cliques, `Enter` ou pela seção **Gráficos**. O gráfico
+  principal respeita a notação em uso: em ArchiMate, um sistema abre em camadas, e não no Contexto (C4).
 - **GUI: as relações, o pai e os filhos no cartão são botões.** Dá para ir de um elemento ao outro só com o teclado, e nomes longos quebram
   a linha em vez de sair do cartão.
 - **Cada visão é desenhada por si (P05).** Em `render`, `deliver`, `build` e no **Aplicar** da GUI, uma visão que falha fica fora da página, com um aviso

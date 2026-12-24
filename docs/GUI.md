@@ -108,16 +108,17 @@ deixa escolher uma: aí ficam só as camadas, com os elementos dela.
 | `↑` `↓`, `Home`, `End` | Anda pela árvore |
 | `Espaço` | O mesmo que um clique; numa unidade, também marca ou desmarca |
 
-O **gráfico principal** depende do nó:
+O **gráfico principal** depende do nó e respeita a notação em uso: a da visão na tela ou, na página inicial, a da última visão
+aberta. Numa base recém-aberta, vale C4.
 
-| Nó | Gráfico |
-|---|---|
-| Unidade | Abrir grupo (em ArchiMate, "em camadas (aninhado)") |
-| Unidade sem sistema nem pessoa | Abrir grupo em camadas, nas duas notações |
-| Sistema | Contexto (C4) |
-| Container ou componente | O do pai, com foco no nó |
-| Tecnologia e física | Quem depende |
-| Os demais | Do que depende |
+| Nó | Em C4 | Em ArchiMate |
+|---|---|---|
+| Unidade | Abrir grupo | Abrir grupo em camadas (aninhado) |
+| Unidade sem sistema nem pessoa | Abrir grupo em camadas | Abrir grupo em camadas |
+| Sistema | Contexto (C4) | Ver em ArchiMate (camadas) |
+| Container ou componente | O do pai, com foco no nó | Ver em ArchiMate (camadas) |
+| Tecnologia e física | Quem depende (só existe em ArchiMate) | Quem depende |
+| Os demais | Do que depende (só existe em ArchiMate) | Do que depende |
 
 Quando o nó não tem o gráfico da tabela (ninguém depende dele, por exemplo), abre **Ver em ArchiMate (camadas)**.
 Uma unidade sem elementos ou aposentada não tem gráfico: a barra de cima diz por quê, e a tela não muda.
