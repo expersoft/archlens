@@ -516,6 +516,22 @@ describe('mapa resumido: pedidos que ninguém mais espera', () => {
   });
 });
 
+it('voltar pela trilha vence um clique duplo cujas ações ainda não chegaram', async () => {
+  const { post } = await boot();
+  post({ type: 'select', id: 'u0' });
+  await waitFor(() => expect(trail()).toBe('Panorama › Panorama — Vendas'));
+  await settle();
+  let arrive!: (r: { actions: api.Action[] }) => void;
+  getActions.mockReturnValue(new Promise((ok) => { arrive = ok; }));
+  post({ type: 'expand', id: 's1' });
+  expect(getActions).toHaveBeenCalled();
+  await back();
+  const asked = getView.mock.calls.length;
+  await act(async () => { arrive({ actions: [{ label: 'Abrir', primary: true, spec: { scope: 's1' } }] }); });
+  expect(getView.mock.calls.length).toBe(asked);
+  expect(trail()).toBe('Panorama');
+});
+
 describe('mapa resumido: com o Planejar aberto', () => {
   const mode = (name: string) => userEvent.click(screen.getByRole('button', { name }));
   beforeEach(() => {

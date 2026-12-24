@@ -416,7 +416,8 @@ export function App() {
     dispatch({ type: 'loaded', ticket: t, step: { kind: 'Pergunta', label: turn.question, view: v, ms: totalMs(v) } });
   };
 
-  const goStep = (index: number) => { nav.current?.abort(); cancelAsk(); dispatch({ type: 'go', index }); };
+  // avança o ticket: o que ainda resolve para onde ir (as ações de um clique duplo, a troca de notação) não tira a pessoa do passo
+  const goStep = (index: number) => { ticket.current++; nav.current?.abort(); cancelAsk(); dispatch({ type: 'go', index }); };
   /** Desiste da espera: invalida o ticket (a resposta tardia não entra) e fica a visão atual. */
   const cancelLoad = () => {
     const t = hist.pending;
