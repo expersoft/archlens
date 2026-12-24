@@ -31,7 +31,7 @@ O que faz:
   no diagrama) são escolhidos em separado; o painel esquerdo (`Ctrl+B`) e o direito (`Ctrl+Alt+B` ou `Ctrl+Shift+B`) seguem o seu gosto.
 - **Cartão** do elemento: **Gráficos**, "Nesta visão" (tipo C4 e ArchiMate, papel, distância, relações como frases) e "Na base"
   (apelidos, pai, filhos, propriedades, fontes e rodadas). Em base `markdown` ou `gbrain`, o cartão Documentação do painel do nó traz o
-  texto do nó.
+  texto do nó; em base `json`, ele avisa que a base não guarda documentação.
 - **Mostra um mapa resumido** quando a visão é grande demais para desenhar; veja [Visões grandes](#visões-grandes-o-mapa-resumido).
 - **Busca por nome** (`Ctrl+K`), seletor de base, e a troca de base reinicia o histórico e abre a página inicial da outra.
 
@@ -339,7 +339,7 @@ cabeçalho na cor da camada; o Navegar usa o mesmo painel, só leitura.
 - **Propriedades:** `Editar` no cartão abre uma linha por propriedade, onde você altera valores, adiciona outras e
   remove. O tipo original (número, booleano, lista) é preservado; uma lista se edita como texto separado por vírgula.
   `Confirmar` põe a edição no rascunho, `Cancelar` descarta.
-- **Documentação** (base `markdown` ou `gbrain`; em base `json` o cartão não aparece): `Editar` abre uma caixa de
+- **Documentação** (base `markdown` ou `gbrain`; em base `json` o cartão só avisa que a base não guarda documentação): `Editar` abre uma caixa de
   markdown redimensionável, com `Tela cheia`, que abre o **editor ampliado**: sumário dos títulos (clicar leva à seção e
   a destaca), **Lado a lado** (texto e prévia) como padrão, ou só Escrever ou só Prévia, barra de formatação que insere
   markdown (título, negrito, itálico, listas, citação, código, link, tabela), `Esc` fecha devolvendo o texto à caixa,

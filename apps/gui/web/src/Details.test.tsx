@@ -175,10 +175,17 @@ describe('Details', () => {
     expect(screen.getByRole('button', { name: /Nesta visão/ }).getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('base JSON: sem cartão Documentação', () => {
-    render(<Details {...props} card={card} viewNode={null} inView={false} viewEdges={edges} base="b" docsEnabled={false} />);
+  it('base JSON: o cartão Documentação diz por que não há texto; antes de o elemento chegar, não diz nada', () => {
+    const view = { viewNode: null, inView: false, viewEdges: edges, base: 'b' };
+    const { rerender } = render(<Details {...props} {...view} card={null} docsEnabled={false} />);
     expect(screen.queryByText('Documentação')).toBeNull();
-    expect(screen.queryByRole('tab')).toBeNull();
+    rerender(<Details {...props} {...view} card={card} docsEnabled={false} />);
+    expect(screen.getByRole('button', { name: 'Documentação' })).toBeTruthy();
+    expect(screen.getByText('Esta base não guarda documentação. Só as bases em Markdown ou gbrain guardam.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Editar/ })).toBeNull();
+    expect(getDoc).not.toHaveBeenCalled();
+    rerender(<Details {...props} {...view} card={card} />);
+    expect(screen.queryByText('Documentação')).toBeNull();
   });
 
   it('documentação só é buscada com o cartão aberto', async () => {

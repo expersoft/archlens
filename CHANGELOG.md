@@ -92,6 +92,7 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   principal respeita a notação em uso: em ArchiMate, um sistema abre em camadas, e não no Contexto (C4).
 - **GUI: as relações, o pai e os filhos no cartão são botões.** Dá para ir de um elemento ao outro só com o teclado, e nomes longos quebram
   a linha em vez de sair do cartão.
+- **GUI: em base JSON, o cartão Documentação diz por que não há texto.** Antes a seção sumia sem explicação.
 - **Cada visão é desenhada por si (P05).** Em `render`, `deliver`, `build` e no **Aplicar** da GUI, uma visão que falha fica fora da página, com um aviso
   que diz qual e por quê, e não impede as outras. A CLI sai com código 1 nesse caso. Com `--strict`, a página incompleta é recusada: código 3, e a
   anterior fica no lugar.

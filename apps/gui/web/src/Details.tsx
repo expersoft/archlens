@@ -26,7 +26,7 @@ export interface DetailsProps {
   onSelectInView: (id: string) => void;
   onGlossary: () => void;
   base?: string | null;
-  /** A base guarda documentação dos nós: mostra o cartão Documentação. */
+  /** A base guarda documentação dos nós? Com `false`, o cartão Documentação diz que não; sem valor, ele não aparece. */
   docsEnabled?: boolean;
   /** Camada ArchiMate do nó, para a cor do cabeçalho; sem ela vem do nó na visão ou do cartão. */
   layer?: string;
@@ -170,6 +170,11 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
         {showDoc && (
           <NodeCard id="doc" title="Documentação" actions={actions?.doc} forceOpen={editing === 'doc'}>
             {slots?.doc ?? <DocTab base={base!} id={nodeId} max title={`Documentação · ${viewNode?.name ?? e?.name ?? nodeId}`} layer={layer ?? viewNode?.layer ?? e?.layer} labels={[c4, typeLabel && `ArchiMate ${typeLabel}`].filter((x): x is string => !!x)} />}
+          </NodeCard>
+        )}
+        {docsEnabled === false && base && card && (
+          <NodeCard id="doc" title="Documentação">
+            <p className="muted">Esta base não guarda documentação. Só as bases em Markdown ou gbrain guardam.</p>
           </NodeCard>
         )}
         {inView === false && <p className="muted np-out">Não aparece nesta visão</p>}
