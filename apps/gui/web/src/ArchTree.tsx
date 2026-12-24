@@ -1,6 +1,6 @@
 // A aba Árvore: filtro, seletor de unidade, "o que cruza" e a árvore (padrão `tree` da ARIA). Só as linhas à vista
 // vão para o DOM; o que é a árvore está em `tree.ts`.
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
 import type { Catalog } from './api';
 import { buildTree, filterElements, INITIAL_OPEN, openTo, visibleRows, type Row } from './tree';
 import { ChevronDownIcon, ChevronRightIcon } from './icons';
@@ -35,10 +35,12 @@ function indexAt(rows: Row[], key: string | null) {
 
 /** Outra base é outra árvore: o que estava aberto, marcado e filtrado começa de novo. */
 export function ArchTree(props: ArchTreeProps) {
-  return <Tree key={props.catalog.id} {...props} />;
+  // fica fora da árvore que se recria: um `reveal` já atendido não vale de novo na base nova
+  const revealed = useRef<number>();
+  return <Tree key={props.catalog.id} {...props} revealed={revealed} />;
 }
 
-function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote }: ArchTreeProps) {
+function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote, revealed }: ArchTreeProps & { revealed: MutableRefObject<number | undefined> }) {
   const [open, setOpen] = useState(() => new Set(INITIAL_OPEN));
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
   const [filter, setFilter] = useState('');
@@ -50,6 +52,8 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote 
   /** Pedido de rolar até a linha ativa: um objeto novo a cada pedido. */
   const [jump, setJump] = useState<{ to: 'top' | 'nearest' } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  /** A linha do primeiro clique: o duplo só abre o gráfico se cair nela. */
+  const clicked = useRef<string | null>(null);
   const prefix = useId();
 
   // montar a árvore custa caro numa base grande: só quando muda a base ou a unidade
@@ -96,7 +100,8 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote 
   // depois do efeito de rolagem: o pedido só é atendido com as linhas novas
   // biome-ignore lint/correctness/useExhaustiveDependencies: só um `n` novo abre de novo, mesmo que o objeto mude
   useLayoutEffect(() => {
-    if (!reveal) return;
+    if (!reveal || revealed.current === reveal.n) return;
+    revealed.current = reveal.n;
     setFilter('');
     setChosen('');
     setOpen((o) => new Set([...o, ...openTo(reveal.key)]));
@@ -192,18 +197,22 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote 
         aria-selected={!!row.id && row.id === selected}
         aria-checked={markable ? marked.has(row.id as string) : undefined}
         // o segundo clique de um duplo não repete o primeiro
-        onClick={(ev) => { if (ev.detail < 2) pick(row); }}
-        onDoubleClick={() => { if (row.id) onOpen(row.id); }}
+        onClick={(ev) => {
+          if (ev.detail > 1) return;
+          clicked.current = row.key;
+          pick(row);
+        }}
+        onDoubleClick={() => { if (row.id && clicked.current === row.key) onOpen(row.id); }}
       >
         <span
           className="at-tg"
           aria-hidden="true"
-          onClick={(ev) => { if (!row.expandable) return; ev.stopPropagation(); toggle(row); }}
+          onClick={(ev) => { if (!row.expandable) return; ev.stopPropagation(); clicked.current = null; toggle(row); }}
           onDoubleClick={(ev) => { if (row.expandable) ev.stopPropagation(); }}
         >
           {row.expandable && (row.open ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />)}
         </span>
-        {row.kind === 'unit' && !found && (
+        {row.kind === 'unit' && (
           // para o leitor de tela, quem diz se está marcada é o aria-checked da linha
           <input
             type="checkbox"
@@ -215,7 +224,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote 
             onChange={() => { setActive(row.key); mark(row.id as string); }}
             // o foco fica na árvore
             onMouseDown={(ev) => { ev.preventDefault(); box.current?.focus(); }}
-            onClick={(ev) => ev.stopPropagation()}
+            onClick={(ev) => { ev.stopPropagation(); clicked.current = null; }}
             onDoubleClick={(ev) => ev.stopPropagation()}
           />
         )}

@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -96,6 +97,22 @@ describe('ArchTree: clique', () => {
     expect(props.onSelect).not.toHaveBeenCalled();
   });
 
+  it('dois cliques só abrem o gráfico se os dois caíram na mesma linha', () => {
+    const { props } = setup();
+    // a pasta fecha, a lista encolhe e outra linha vai parar sob o ponteiro
+    fireEvent.click(item('Sistemas'), { detail: 1 });
+    fireEvent.click(item('Varejo'), { detail: 2 });
+    fireEvent.dblClick(item('Varejo'));
+    expect(props.onOpen).not.toHaveBeenCalled();
+    // o primeiro clique na seta ou na caixa também não conta
+    for (const start of [() => arrow('Varejo'), () => box('Varejo')]) {
+      fireEvent.click(item('Atacado'), { detail: 1 });
+      fireEvent.click(start(), { detail: 1 });
+      fireEvent.dblClick(item('Atacado'));
+    }
+    expect(props.onOpen).not.toHaveBeenCalled();
+  });
+
   it('fechar a pasta que contém a linha ativa passa a ativa para ela', async () => {
     const { user } = setup();
     await user.click(item('Sistemas'));
@@ -173,6 +190,22 @@ describe('ArchTree: filtro e unidade', () => {
     expect(active()).toBe(item('ERP'));
   });
 
+  it('na lista filtrada a unidade também tem a caixa', async () => {
+    const { user } = setup();
+    await user.type(filterBox(), 've'); // Velha
+    expect(box('Velha').disabled).toBe(true);
+    await user.clear(filterBox());
+    await user.type(filterBox(), 'vare');
+    tree().focus();
+    await user.keyboard(' ');
+    expect(box('Varejo').checked).toBe(true);
+    await user.click(box('Varejo'));
+    expect(box('Varejo').checked).toBe(false);
+    await user.click(box('Varejo'));
+    await user.clear(filterBox());
+    expect(box('Varejo').checked).toBe(true);
+  });
+
   it('diz quantos ficaram de fora', async () => {
     const many = Array.from({ length: 103 }, (_, i) => el(`s${i}`, 'application-component', `Sistema ${i}`));
     const { user } = setup({ catalog: { ...catalog, elements: many } });
@@ -248,6 +281,20 @@ describe('ArchTree: reveal e troca de base', () => {
     // a janela foi junto: as linhas do começo saíram do DOM e as vizinhas da pasta estão nele
     expect(labels()).not.toContain('Negócio');
     expect(labels()).toContain('ERP');
+  });
+
+  it('um reveal já atendido não volta a valer na base nova; o da montagem vale, também no StrictMode', () => {
+    const reveal = { key: 'layer/application/systems', n: 1 };
+    const props = { catalog, selected: null, onSelect: vi.fn(), onOpen: vi.fn(), onCross: vi.fn() };
+    const ui = (extra: Partial<ArchTreeProps>) => <StrictMode><ArchTree {...props} {...extra} /></StrictMode>;
+    const r = render(ui({ reveal }));
+    expect(active()).toBe(item('Sistemas'));
+    expect(item('Sistemas').getAttribute('aria-expanded')).toBe('true');
+    r.rerender(ui({ reveal, catalog: { ...catalog, id: 'outra' } }));
+    expect(labels()).toEqual(START);
+    expect(active()).toBe(item('Unidades de negócio'));
+    r.rerender(ui({ reveal: { ...reveal, n: 2 }, catalog: { ...catalog, id: 'outra' } }));
+    expect(item('Sistemas').getAttribute('aria-expanded')).toBe('true');
   });
 
   it('mesma base mantém o estado; outra base zera tudo', async () => {
