@@ -12,6 +12,12 @@ const layer = t => ELEMENT_TYPES[t]?.layer;
 export function explainEdge(edge, nodes, notation) {
   const A = nodes[edge.from]?.name ?? edge.from;
   const B = nodes[edge.to]?.name ?? edge.to;
+  if (edge.undirected) { // linha do mapa resumido: um par de unidades, não uma relação
+    return {
+      title: 'ligações entre unidades', sentence: `${A} e ${B}: ${edge.label}.`, meaning: 'Soma das ligações da visão completa entre as duas, nos dois sentidos.',
+      reading: 'Linha sem ponta: não indica quem usa quem.', impact: '', c4: '', derived: '',
+    };
+  }
   const ta = nodes[edge.from]?.type, tb = nodes[edge.to]?.type;
   const g = GLOSSARY.types[edge.type] ?? GLOSSARY.types.association;
   let sentence, meaning = g.meaning, reading = g.reading, c4 = '';

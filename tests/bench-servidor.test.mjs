@@ -62,10 +62,14 @@ test('gestos do servidor: frio sem cache, quente com cache, recorte menor que a 
 });
 
 test('editar-aplicar: tempo total e das etapas check, write e views', async () => {
-  const [g] = await gestosServidor({ caminhoBase: baseLeve, raiz: ROOT, faixa: 'pequena', alvos, repeticoes: 1, aquecimento: 0, gestos: ['editar-aplicar'] });
+  const [g, gravar] = await gestosServidor({ caminhoBase: baseLeve, raiz: ROOT, faixa: 'pequena', alvos, repeticoes: 1, aquecimento: 0, gestos: ['editar-aplicar'] });
   assert.equal(g.gesto, 'editar-aplicar');
   assert.ok(!g.frio.erro, g.frio.erro);
-  assert.equal(g.orcamento, 2000);
+  assert.equal(g.orcamento, 60000);
+  assert.deepEqual(g.visoes, { mapa: 0, falhou: 0 });
+  assert.deepEqual([gravar.gesto, gravar.orcamento, gravar.frio.n], ['editar-gravar', 2000, 1]);
+  assert.ok(gravar.frio.mediana < g.frio.mediana);
+  assert.ok(Math.abs(gravar.frio.mediana - g.passos.check - g.passos.write) < 1);
   assert.ok(g.passos.check >= 0 && g.passos.write >= 0 && g.passos.views >= 0);
 });
 
@@ -75,12 +79,13 @@ test('gesto desconhecido é recusado', async () => {
 
 test('gestos do servidor: todos presentes, na ordem (lento)', { skip: !process.env.ARCHLENS_BENCH_LENTO && 'defina ARCHLENS_BENCH_LENTO=1' }, async () => {
   const gestos = await gestosServidor({ caminhoBase, raiz: ROOT, faixa: 'pequena', alvos, repeticoes: 1, aquecimento: 0 });
-  assert.deepEqual(gestos.map((g) => g.gesto), GESTOS);
-  assert.deepEqual(GESTOS, ['abrir', 'buscar', 'visao-comum', 'visao-central', 'unidade', 'aplicacao-unidade', 'interseccao', 'paisagem', 'matriz-central', 'editar-aplicar']);
+  assert.deepEqual(gestos.map((g) => g.gesto), [...GESTOS, 'editar-gravar']);
+  assert.deepEqual(GESTOS, ['abrir', 'buscar', 'visao-comum', 'visao-central', 'unidade', 'aplicacao-mapa', 'aplicacao-unidade', 'interseccao', 'paisagem-mapa', 'paisagem', 'matriz-mapa', 'matriz-central', 'editar-aplicar']);
   for (const g of gestos) assert.ok(!g.frio.erro, `${g.gesto}: ${g.frio.erro}`);
   const porGesto = Object.fromEntries(gestos.map((g) => [g.gesto, g]));
-  assert.equal(porGesto.paisagem.orcamento, 2000);
-  assert.equal(porGesto['matriz-central'].orcamento, null);
+  assert.equal(porGesto.paisagem.orcamento, 10000);
+  assert.equal(porGesto['matriz-central'].orcamento, 20000);
+  assert.deepEqual(porGesto['paisagem-mapa'].apareceu, ['mapa']);
   assert.ok(porGesto['editar-aplicar'].passos.write >= 0);
 });
 

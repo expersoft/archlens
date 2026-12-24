@@ -72,6 +72,8 @@ Opções
   --answers P         plan, merge --plan: pré-preenche as respostas do plano P (gere de novo após responder "same")
   --title T           título da página
   --shots DIR         pasta dos screenshots (deliver; padrão: <out>.shots/)
-  --strict            deliver: não substitui a saída se alguma checagem falhar
+  --full              render, deliver, build: desenha por inteiro também a visão grande demais, que sem isso vira mapa
+                      resumido (pode levar minutos)
+  --strict            deliver, build: não substitui a saída se alguma checagem ou visão falhar (código 3)
   --open              abre o HTML no navegador ao final
 ```

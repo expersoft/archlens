@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, cpSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { isDeepStrictEqual } from 'node:util';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startServer } from './app.mjs';
@@ -9,6 +10,7 @@ import { createBaseRegistry } from './bases.mjs';
 import { rebuild } from './plan/routes.mjs';
 import { scripted } from './ask/scripted.mjs';
 import { newDraft, hashOps } from './plan/draft.mjs';
+import { poolWith } from './test-bases.mjs';
 import { openStore, resolveBase, storeError } from '../../../scripts/lib/store/index.mjs';
 import { plan as planDelta } from '../../../scripts/lib/api.mjs';
 import { applyAndDocument } from '../../../scripts/lib/apply-flow.mjs';
@@ -30,11 +32,11 @@ function lojaCopy() {
   return { top, dir };
 }
 
-async function withPlan(fn, { provider = scripted([]), plan = true, registry, copy = lojaCopy(), applyWorker } = {}) {
+async function withPlan(fn, { provider = scripted([]), plan = true, registry, copy = lojaCopy(), applyWorker, pool } = {}) {
   const { top, dir } = copy;
   const cfg = { port: 0, bases: [{ id: 'loja', path: dir }], llm: { provider: 'anthropic' },
     ...(plan ? { plan: { maxRounds: 8, timeoutMs: 20000, maxTokens: 100000 } } : {}) };
-  const srv = await startServer({ config: cfg, provider, registry: registry?.(dir), applyWorker });
+  const srv = await startServer({ config: cfg, provider, registry: registry?.(dir), applyWorker, pool });
   try { await fn(srv.url, dir, top); } finally { await srv.close(); }
 }
 const post = (url, path, body) => fetch(`${url}/api/bases/loja/${path}`, { method: 'POST', headers: json, body: JSON.stringify(body) });
@@ -292,15 +294,53 @@ test('apply recusa plano aberto', () => withPlan(async (url, dir) => {
   assert.notEqual(elementOf(dir, 'loja.pedidos').description, 'Descrição nova para o teste de apply');
 }));
 
-test('build que falha depois do apply: available false e erro sem caminhos', async () => {
+/** Roda `fn` com o console.error calado; devolve o resultado e o que foi para o log. */
+async function withLog(fn) {
+  const saved = console.error, log = [];
+  console.error = (...a) => log.push(a);
+  try { return { out: await fn(), log }; } finally { console.error = saved; }
+}
+
+test('build que falha depois do apply: available false, erro sem caminhos e o original no log', async () => {
   const { dir } = lojaCopy();
   const store = openStore(resolveBase(dir));
-  const crash = async () => { throw Object.assign(new Error(`visão "x": ${dir}/views.json quebrado`), { code: 'E_BUILD_VIEW' }); };
-  const out = await rebuild(store, crash);
+  const error = Object.assign(new Error(`visão "x": ${dir}/views.json quebrado`), { code: 'E_BUILD_VIEW', failed: [{ key: 'x', title: 'X', reason: `${dir}/views.json quebrado` }] });
+  const { out, log } = await withLog(() => rebuild(store, async () => { throw error; }));
   assert.equal(out.available, false);
   assert.equal(out.code, 'E_BUILD_VIEW');
   assert.match(out.error, /não foram regenerados.*a base foi gravada/);
-  assert.ok(!out.error.includes(dir) && !PATHS.test(out.error));
+  assert.deepEqual(out.summarized, []);
+  assert.deepEqual(out.failed, [{ key: 'x', title: 'X', reason: 'views.json quebrado' }]);
+  assert.ok(!PATHS.test(JSON.stringify(out)));
+  assert.ok(log.flat().includes(error));
+});
+
+test('rebuild: devolve summarized e failed sem caminho da máquina, e registra o erro original no log', async () => {
+  const { dir } = lojaCopy();
+  const store = openStore(resolveBase(dir));
+  const error = Object.assign(new Error(`E_VIEW_CRASH: ${dir}/worker.mjs parou`), { code: 'E_VIEW_CRASH' });
+  const late = Object.assign(new Error('E_VIEW_TIMEOUT: 30 s'), { code: 'E_VIEW_TIMEOUT' });
+  const views = store.read().raw.views;
+  const [first, second] = views;
+  const drawn = [];
+  const { layoutView } = await import('../../../scripts/lib/layout.mjs');
+  const draw = async view => {
+    drawn.push(view.key);
+    if (view.key === first.key) throw error;
+    if (view.key === second.key) throw late;
+    return layoutView(view);
+  };
+  const { out, log } = await withLog(() => withoutChromium(() => rebuild(store, undefined, { draw })));
+  assert.deepEqual(drawn, views.map(v => v.key), 'draw chega ao renderViews');
+  assert.equal(out.error, undefined);
+  assert.equal(out.failed[0].key, first.key);
+  assert.equal(out.failed[0].reason, 'erro inesperado ao desenhar a visão');
+  assert.match([...out.summarized, ...out.failed].find(v => v.key === second.key).reason, /tempo/);
+  assert.ok(!PATHS.test(JSON.stringify(out)));
+  assert.ok(log.flat().includes(error) && log.flat().includes(late));
+  const page = readFileSync(join(dir, 'diagrams', 'architecture.html'), 'utf8');
+  assert.match(page, /class="failed-views"/);
+  assert.ok(!page.includes(dir) && !page.includes('E_VIEW_CRASH'), 'a página gravada também não');
 });
 
 test('apply com documento alheio → 409 com mensagem da GUI, base intocada', () => withPlan(async (url, dir, top) => {
@@ -619,3 +659,167 @@ test('/plan/edit na documentação que o chat escreveu não abre aviso e deixa a
   assert.deepEqual(out.screenConflicts, []);
   assert.match(out.opsHash, /^[0-9a-f]{64}$/);
 }, 'Texto original.'));
+
+test('aplicar: os diagramas são calculados pelo pool e o servidor responde durante o cálculo', () => withoutChromium(async () => {
+  for (const stream of [false, true]) {
+    const laid = [];
+    let started, go;
+    const first = new Promise(done => { started = done; }), gate = new Promise(done => { go = done; });
+    const pool = poolWith(real => ({ layout: async view => { laid.push(view.key); started(); await gate; return real.layout(view); } }));
+    await withPlan(async (url, dir) => {
+      const { draft, opsHash } = await opened(url, NEW);
+      const applying = post(url, 'plan/apply', { draft, confirm: opsHash, ...(stream ? { stream } : {}) }).then(r => r.text());
+      await first;
+      assert.ok((await (await fetch(`${url}/api/bases/loja/find?q=pedidos`)).json()).length, 'responde com um layout em andamento');
+      go();
+      const out = JSON.parse((await applying).trim().split('\n').at(-1));
+      assert.deepEqual([out.build.error, out.build.failed, out.build.summarized], [undefined, [], []]);
+      assert.deepEqual(laid, openStore(resolveBase(dir)).read().raw.views.map(v => v.key));
+      assert.match(readFileSync(join(dir, 'diagrams', 'architecture.html'), 'utf8'), /Sistema Novo Zeta/);
+    }, { pool });
+  }
+}));
+
+test('fechar o servidor no meio da regeração: a página de antes e a pasta ficam como estavam, com a base aplicada', () => withoutChromium(async () => {
+  for (const stream of [false, true]) {
+    const copy = lojaCopy();
+    const folder = join(copy.dir, 'diagrams');
+    const state = () => readdirSync(folder, { recursive: true }).sort().map(f => (f.endsWith('.html') ? [f, readFileSync(join(folder, f), 'utf8')] : [f]));
+    const before = state();
+    assert.ok(before.length, 'o exemplo traz a página');
+    let second, calls = 0;
+    const atSecond = new Promise(done => { second = done; });
+    const pool = poolWith(real => ({ layout: view => { const r = real.layout(view); if (++calls === 2) second(); return r; } }));
+    const { log } = await withLog(async () => {
+      await withPlan(async (url) => {
+        const { draft, opsHash } = await opened(url, NEW);
+        post(url, 'plan/apply', { draft, confirm: opsHash, stream }).then(r => r.text()).catch(() => {});
+        await atSecond;
+      }, { pool, copy }); // sai fechando o servidor
+      await new Promise(done => { setTimeout(done, 500); }); // o processo demora a sair: nada pode ser gravado depois
+    });
+    assert.ok(isDeepStrictEqual(state(), before), 'a página ou a pasta mudou');
+    assert.equal(calls, 2, 'nenhuma visão a mais depois do cancelamento');
+    assert.equal(elementOf(copy.dir, 'sistema-novo').name, 'Sistema Novo Zeta');
+    assert.ok(log.flat().some(e => e?.code === 'E_VIEW_CANCELLED'));
+  }
+}));
+
+test('rebuild cancelado: o resultado diz que os diagramas não foram refeitos', async () => {
+  const { dir } = lojaCopy();
+  const cancelled = Object.assign(new Error('o desenho foi cancelado'), { code: 'E_VIEW_CANCELLED' });
+  const { out } = await withLog(() => rebuild(openStore(resolveBase(dir)), undefined, { draw: async () => { throw cancelled; } }));
+  assert.deepEqual(out, { available: false, problems: 0, results: [], summarized: [], failed: [], code: 'E_VIEW_CANCELLED',
+    error: 'os diagramas não foram regenerados (o servidor foi encerrado); a base foi gravada' });
+});
+
+// --- A base relida enquanto a rota espera a vez. ---
+
+/**
+ * Registro da cópia em `dir` em que, depois de `arm(change)`, a primeira rota a pedir a vez espera uma releitura que traz
+ * `change()`. `stale` junta o que foi lido de um contexto que já não era o da base.
+ */
+function rereadRegistry(dir) {
+  const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6 });
+  const stale = [];
+  let change;
+  return {
+    stale,
+    arm(fn) { change = fn; },
+    current: () => real.get('loja'),
+    list: () => real.list(), close: () => real.close(), reload: id => real.reload(id),
+    get: id => new Proxy(real.get(id), { get(ctx, key) {
+      if (real.get(id) !== ctx) stale.push(key);
+      return Reflect.get(ctx, key);
+    } }),
+    async inTurn(id, fn) {
+      const pending = change;
+      change = undefined;
+      if (pending) { pending(); await real.reload(id); }
+      return real.inTurn(id, fn);
+    },
+  };
+}
+
+/** `fn(url, dir, registry, draft)` numa cópia do vault, com um rascunho aberto antes de a base mudar. */
+async function whileRereading(fn, options = {}) {
+  const copy = vaultCopy();
+  const registry = rereadRegistry(copy.dir);
+  try {
+    await withPlan(async url => {
+      const { draft, opsHash } = await opened(url, NEW);
+      await fn(url, copy.dir, registry, draft, opsHash);
+    }, { ...options, copy, registry: () => registry });
+  } finally { registry.close(); }
+}
+const rename = dir => () => writeFileSync(pageOf(dir), readFileSync(pageOf(dir), 'utf8').replace(/^title: .*$/m, 'title: Nome Relido'));
+const STALE_VERSION = /a base mudou desde este rascunho/;
+
+test('releitura durante a espera: /plan/open carimba a versão nova e avisa', () => whileRereading(async (url, dir, registry, draft) => {
+  registry.arm(rename(dir));
+  const out = await (await post(url, 'plan/open', { draft })).json();
+  assert.equal(out.draft.base.version, registry.current().version);
+  assert.match(out.warning, STALE_VERSION);
+  assert.equal(Object.hasOwn(out, 'ctx'), false);
+  assert.deepEqual(registry.stale, []);
+}));
+
+test('releitura durante a espera: /plan/element mostra o nome novo', () => whileRereading(async (url, dir, registry) => {
+  registry.arm(rename(dir));
+  const out = await (await post(url, 'plan/element', { id: DOC_ID })).json();
+  assert.equal(out.card.element.name, 'Nome Relido');
+  assert.deepEqual(registry.stale, []);
+}));
+
+test('releitura durante a espera: /plan conversa sobre a base nova', () => {
+  const provider = scripted([turn([['element_card', { id: DOC_ID }]]), turn([['reply', { text: 'ok' }]])]);
+  return whileRereading(async (url, dir, registry, draft) => {
+    registry.arm(rename(dir));
+    const evs = await lines(await post(url, 'plan', { draft, message: 'e aí?', history: [] }));
+    const result = evs.find(e => e.type === 'result');
+    assert.equal(result.draft.base.version, registry.current().version);
+    assert.match(result.reply.warning, STALE_VERSION);
+    assert.ok(JSON.stringify(provider.seen).includes('Nome Relido'));
+    assert.deepEqual(registry.stale, []);
+  }, { provider });
+});
+
+for (const [path, body] of [
+  ['plan/preview', {}],
+  ['plan/actions', { id: DOC_ID }],
+  ['plan/flip', { spec: { notation: 'c4', level: 'landscape' } }],
+  ['plan/notes', { notes: 'Nota nova.' }],
+]) {
+  test(`releitura durante a espera: /${path} usa só o contexto novo`, () => whileRereading(async (url, dir, registry, draft) => {
+    registry.arm(rename(dir));
+    assert.equal((await post(url, path, { draft, ...body })).status, 200);
+    assert.deepEqual(registry.stale, []);
+  }));
+}
+
+test('releitura durante a espera: /plan/edit aceita o nó que acabou de entrar na base', () => whileRereading(async (url, dir, registry, draft) => {
+  registry.arm(() => writeFileSync(join(dir, 'application-component/recem.md'), '---\nid: recem\ntype: application-component\ntitle: Recém\n---\n'));
+  const r = await post(url, 'plan/edit', { draft, edit: { op: 'properties', id: 'recem', properties: { dono: 'vendas' } } });
+  const out = await r.json();
+  assert.equal(r.status, 200, out.error);
+  assert.equal(out.draft.base.version, registry.current().version);
+  assert.deepEqual(registry.stale, []);
+}));
+
+test('releitura durante a espera: /plan/edit compara a documentação com a atual da base', () => whileRereading(async (url, dir, registry, draft) => {
+  registry.arm(() => setDoc(dir, 'Texto que acabou de chegar.'));
+  const out = await (await post(url, 'plan/edit', { draft, edit: { op: 'doc', id: DOC_ID, text: 'Texto que acabou de chegar.' } })).json();
+  assert.equal(out.draft.edits[DOC_ID], undefined, 'igual ao da base: não é uma edição');
+  assert.deepEqual(registry.stale, []);
+}));
+
+for (const stream of [false, true]) {
+  test(`releitura durante a espera: /plan/apply confere contra a base nova (${stream ? 'em fluxo' : 'resposta única'})`, () => withoutChromium(() => whileRereading(async (url, dir, registry, draft, opsHash) => {
+    registry.arm(rename(dir));
+    const r = await post(url, 'plan/apply', { draft, confirm: opsHash, ...(stream ? { stream } : {}) });
+    assert.equal(r.status, 200);
+    const out = stream ? (await lines(r)).find(e => e.type === 'result') : await r.json();
+    assert.deepEqual(out.entry.added, ['sistema-novo']);
+    assert.deepEqual(registry.stale, []);
+  })));
+}

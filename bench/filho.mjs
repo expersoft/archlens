@@ -12,6 +12,7 @@ const enviar = (mensagem) => new Promise((ok) => process.send(mensagem, () => ok
 const vigia = {
   inicio: (limiteMs, detalhe) => enviar({ tipo: 'inicio', limiteMs, detalhe }),
   fim: (erro) => enviar({ tipo: 'fim', erro }),
+  parcial: (valor) => enviar({ tipo: 'parcial', valor }),
 };
 
 // o executor morreu sem poder matar este processo (SIGKILL): sai assim que o trabalho em curso deixar

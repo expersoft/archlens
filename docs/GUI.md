@@ -31,6 +31,7 @@ O que faz:
 - **Detalhes** do elemento: "Nesta visão" (tipo C4 e ArchiMate, papel, distância, relações como frases) e "Na base"
   (apelidos, pai, filhos, propriedades, fontes e rodadas). Em base `markdown` ou `gbrain`, o cartão Documentação do painel do nó traz o
   texto do nó.
+- **Mostra um mapa resumido** quando a visão é grande demais para desenhar; veja [Visões grandes](#visões-grandes-o-mapa-resumido).
 - **Busca por nome** (`Ctrl+K`), seletor de base, e a troca de base reinicia o histórico.
 
 - **Agrupar e desagrupar** (visões ArchiMate com elementos aninháveis): os botões `Agrupar tudo` e `Desagrupar tudo`
@@ -43,6 +44,39 @@ O que faz:
 O que não faz: **sem o modo Planejar ligado, só lê** e nunca grava a base (mudanças continuam em `archlens-plan` e
 `archlens-apply`); veja "Planejar pela GUI" abaixo. O teste ponta a ponta, em Chromium real, é
 `npm --prefix apps/gui run test:e2e`.
+
+## Visões grandes: o mapa resumido
+
+Uma visão com centenas de caixas pode levar minutos para ser desenhada, ou nem terminar. No lugar dela, a GUI mostra um **mapa
+resumido**: uma caixa por unidade (os agrupamentos da base), com o número de sistemas, e uma linha entre duas unidades com o número de
+ligações entre elas. A barra acima do diagrama diz que é um resumo e dá os números da visão completa: `Mapa resumido: a visão completa tem 406 caixas e 865
+ligações`. O mapa aparece em dois casos:
+
+- **A visão não cabe.** O archlens calcula isso pelo tamanho, antes de desenhar: cabe a que deve sair em até 20 s. Os limites e as
+  medidas estão em [calibracao-limites.md](desempenho/calibracao-limites.md).
+- **A visão cabe, mas é pesada e passa de 2 s.** O mapa ocupa a tela enquanto a completa é desenhada, e o diagrama toma o lugar dele sozinho. Se o
+  desenho passar de 30 s ou da memória, o mapa fica e a barra diz o motivo.
+
+O que dá para fazer no mapa:
+
+- **Abrir uma unidade:** clique na caixa dela. A visão abre recortada naquela unidade e entra no histórico.
+- **Quando a visão tem um elemento em foco** (**Focar no selecionado**, a visão "O que muda"), a unidade abre junto com ele, porque ela mostra só o
+  que se liga ao foco. A barra diz o que vem junto.
+- **Abrir várias:** marque as unidades na barra e clique em **Abrir seleção**, para ver as unidades e as ligações entre elas.
+- **Sem unidade:** o que não pertence a nenhuma fica numa caixa própria. Ela não se marca: clicar nela abre a lista dos sistemas
+  sem unidade.
+- **Desenhar tudo mesmo assim:** tenta a visão completa por até 5 minutos, com o tempo decorrido e o botão **Cancelar**. Se outro desenho desses
+  estiver na frente, este espera a vez, e a espera não conta nos 5 minutos. O mapa continua utilizável; abrir
+  outra visão, trocar de base ou ir para o Planejar cancela o desenho. Se não der, a barra diz se faltou tempo ou memória, ou se houve erro.
+- **Matriz de impacto:** a tabela continua no botão **Matriz** da barra do diagrama.
+
+**Quando não há unidades para mapear** (nenhuma, ou uma só), aparece no lugar a **lista de sistemas** da visão, do mais ligado para o menos, com filtro por
+nome. Clicar num sistema abre o contexto dele. Numa visão sem sistemas, a lista traz os elementos.
+
+Na prévia do Planejar o mapa também aparece quando a visão não cabe, com as unidades e a lista. **Desenhar tudo mesmo assim** só existe no Navegar.
+
+Ao **Aplicar**, os diagramas salvos seguem a mesma regra, e o resultado diz quais visões entraram como mapa resumido e quais ficaram fora da página. Para gravá-los
+por inteiro, use `archlens build --full` (veja o [guia](GUIA.md#visões-grandes-demais)).
 
 ## Busca em texto (LLM)
 

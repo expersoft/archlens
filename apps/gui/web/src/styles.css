@@ -398,3 +398,29 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .doc-win-act button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid var(--sel-line);outline-offset:2px}
 :root[data-theme="dark"] .menu,:root[data-theme="dark"] .alert-panel,:root[data-theme="dark"] .side.card.float,:root[data-theme="dark"] .apply-dialog,:root[data-theme="dark"] .doc-win{box-shadow:0 12px 32px rgba(0,0,0,.45)}
+
+/* Visão resumida (SummaryBar) e a lista de sistemas (SystemList). As unidades rolam: nem 30 empurram o mapa para fora. */
+.sr-only{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.summary-bar{flex:none;margin:0;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel);font-size:13px}
+.summary-note,.summary-along{margin:0}
+.summary-err{padding:1px 6px;margin-left:6px;border-radius:4px;background:var(--warn-bg);color:var(--warn)}
+.summary-units{min-width:0;margin:0;border:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;max-height:80px;overflow:auto;padding:2px}
+.summary-units label{display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+.summary-units input{margin:0;accent-color:var(--ink)}
+.summary-units .linkish{border:0;background:none;color:var(--ink);padding:0;cursor:pointer;font:inherit;text-decoration:underline}
+.summary-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.summary-acts button,.system-find button{border:1px solid var(--line-strong);background:var(--bg);color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit;font-size:13px}
+.summary-acts button:disabled{opacity:.5;cursor:default}
+.summary-units:disabled,.system-list :disabled{opacity:.5}
+.summary-units:disabled *,.system-list :disabled{cursor:default}
+.trail b:focus-visible{outline-offset:-2px}
+/* só marca o que é do Navegar (o foco é conferido nele); não muda o layout */
+.browse-pane{display:contents}
+.summary-time{font-variant-numeric:tabular-nums}
+.system-list{flex:1;min-height:0;display:flex;flex-direction:column;width:100%;max-width:720px;padding:0 0 10px}
+.system-list h2{margin:0;padding:10px 10px 0;font-size:15px}
+.system-find{display:flex;align-items:center;gap:6px;padding:8px 10px}
+.system-find .xfilter{flex:1;min-width:0;margin:0}
+.system-list .hits{overflow:auto;min-height:0}
+.system-list .hits button:hover{background:var(--seg)}
+.system-list>.muted{margin:0;padding:4px 18px}

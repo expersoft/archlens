@@ -1152,3 +1152,65 @@ test('render e deliver de um vault com texto levam o bloco da documentação; ba
   assert.ok([0, 3].includes(d.status), d.stderr);
   assert.match(docsOf(join(dir, 'deliver.html'))['loja.api'], /<strong>da API<\/strong>/);
 });
+
+/** Uma base com `views`, sem Chromium à vista: o build só grava a página. */
+const buildSetup = (raw, views) => {
+  const dir = mkdtempSync(join(tmpdir(), 'archlens-'));
+  saveFolder(join(dir, 'architecture'), asBase({ ...raw, views }), { notes: {} });
+  return dir;
+};
+const runNoBrowser = (args, cwd) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(cwd, 'sem-navegador') } });
+const pageOf = dir => join(dir, 'architecture', 'diagrams', 'architecture.html');
+const GOOD = { key: 'boa', notation: 'c4', level: 'context', scope: 'loja' };
+
+test('CLI build: página com falha é gravada, o aviso nomeia a visão e a saída é 1', () => {
+  const dir = buildSetup(shop(), [GOOD, { ...GOOD, key: 'velha', level: 'container', scope: 'cliente' }]);
+  const r = runNoBrowser(['build', 'architecture'], dir);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /aviso: visão "velha" ficou fora da página: E_VIEW_SCOPE/);
+  assert.match(readFileSync(pageOf(dir), 'utf8'), /class="failed-views"/);
+  assert.equal(runNoBrowser(['render', 'architecture', '--out', 'r.html'], dir).status, 1);
+  assert.ok(existsSync(join(dir, 'r.html')));
+  assert.equal(runNoBrowser(['deliver', 'architecture', '--out', 'd.html'], dir).status, 1);
+  assert.ok(existsSync(join(dir, 'd.html')));
+  const none = runNoBrowser(['render', 'architecture', '--view', 'velha', '--out', 'n.html'], dir);
+  assert.equal(none.status, 2);
+  assert.ok(!existsSync(join(dir, 'n.html')));
+});
+
+test('CLI --strict: visão que falhou não substitui a página boa e a saída é 3', () => {
+  const dir = buildSetup(shop(), [GOOD, { ...GOOD, key: 'velha', level: 'container', scope: 'cliente' }]);
+  mkdirSync(join(dir, 'architecture', 'diagrams'), { recursive: true });
+  const build = pageOf(dir), deliver = join(dir, 'd.html');
+  // sem Chromium não há checagem visual, mas a visão que falhou já basta para recusar
+  for (const [out, args] of [[build, ['build', 'architecture']], [deliver, ['deliver', 'architecture', '--out', 'd.html']]]) {
+    writeFileSync(out, 'página boa');
+    const r = runNoBrowser([...args, '--strict'], dir);
+    assert.equal(r.status, 3, r.stderr);
+    assert.match(r.stderr, /1 visão\(ões\) fora da página; saída anterior mantida \(--strict\)/);
+    assert.equal(readFileSync(out, 'utf8'), 'página boa');
+    assert.match(readFileSync(out.replace('.html', '.rejected.html'), 'utf8'), /class="failed-views"/);
+  }
+  const withBrowser = run(['deliver', 'architecture', '--out', 'd.html', '--strict'], dir);
+  assert.equal(withBrowser.status, 3, withBrowser.stderr);
+  assert.equal(readFileSync(deliver, 'utf8'), 'página boa');
+});
+
+test('CLI build: visão resumida avisa e sai com 0 ou 3, como hoje', () => {
+  // 160 sistemas em duas unidades, cada um ligado aos três anteriores: linhas acima do limite da C4, e rápido de desenhar com --full
+  const elements = [{ id: 'u0', type: 'grouping', name: 'Vendas' }, { id: 'u1', type: 'grouping', name: 'Frete' },
+    ...Array.from({ length: 160 }, (_, i) => ({ id: `s${i}`, type: 'application-component', name: `S${i}`, group: `u${i % 2}`, c4: { kind: 'softwareSystem' } }))];
+  const relationships = [1, 2, 3].flatMap(step => Array.from({ length: 160 - step }, (_, i) => ({ id: `r${i}-${step}`, from: `s${i + step}`, to: `s${i}`, type: 'serving' })));
+  const dir = buildSetup({ name: 'Grande', model: { elements, relationships } }, [{ key: 'tudo', notation: 'c4', level: 'landscape' }]);
+  const r = run(['build', 'architecture'], dir);
+  assert.ok([0, 3].includes(r.status), r.stderr);
+  assert.match(r.stderr, /aviso: "tudo": Mapa resumido: a visão completa tem 160 caixas e 474 ligações.*--full/);
+  assert.match(readFileSync(pageOf(dir), 'utf8'), /class="summary-note"/);
+  for (const [out, args] of [[join(dir, 'f.html'), ['render', 'architecture', '--out', 'f.html']],
+    [join(dir, 'g.html'), ['deliver', 'architecture', '--out', 'g.html']], [pageOf(dir), ['build', 'architecture']]]) {
+    const full = runNoBrowser([...args, '--full'], dir);
+    assert.equal(full.status, 0, full.stderr);
+    assert.doesNotMatch(full.stderr, /Mapa resumido/);
+    assert.match(readFileSync(out, 'utf8'), /data-node="s159"/, args[0]);
+  }
+});

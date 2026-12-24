@@ -93,7 +93,9 @@ Opções
   --answers P         plan, merge --plan: pré-preenche as respostas do plano P (gere de novo após responder "same")
   --title T           título da página
   --shots DIR         pasta dos screenshots (deliver; padrão: <out>.shots/)
-  --strict            deliver: não substitui a saída se alguma checagem falhar
+  --full              render, deliver, build: desenha por inteiro também a visão grande demais, que sem isso vira mapa
+                      resumido (pode levar minutos)
+  --strict            deliver, build: não substitui a saída se alguma checagem ou visão falhar (código 3)
   --open              abre o HTML no navegador ao final
 `;
 
@@ -199,8 +201,8 @@ async function rendered(promise) {
   }
 }
 
-async function buildHtml(raw, specs, title, preview, docs) {
-  const res = await rendered(renderViews(raw, specs, { title, preview, docs }));
+async function buildHtml(raw, specs, opts) {
+  const res = await rendered(renderViews(raw, specs, opts));
   printWarnings(res.warnings);
   return res;
 }
@@ -211,10 +213,11 @@ function openFile(path) {
   try { spawn(cmd, a, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch { /* ignore */ }
 }
 
-/** The options of deliverHtml / buildDiagrams from the command line (--title, --shots, --strict). */
-const deliverOpts = (args, preview, docs) => ({ title: args.title, preview, docs: preview ? undefined : docs, shots: args.shots && args.shots !== true ? args.shots : true, strict: !!args.strict });
+/** The options of deliverHtml / buildDiagrams from the command line (--title, --shots, --strict, --full). */
+const deliverOpts = (args, preview, docs) => ({ title: args.title, preview, docs: preview ? undefined : docs, shots: args.shots && args.shots !== true ? args.shots : true, strict: !!args.strict, full: !!args.full });
 
-/** Prints a delivery (rendering lines, quality table, result) and returns its problem count; exits 3 when --strict refused it. */
+/** Prints a delivery (rendering lines, quality table, result) and returns the exit code: 1 when a view was left out, 3 with quality
+ *  problems; exits 3 when --strict refused it. */
 async function deliver(delivery, args) {
   const res = await rendered(delivery);
   printWarnings(res.warnings);
@@ -229,10 +232,13 @@ async function deliver(delivery, args) {
     }
     console.log(`  screenshots em ${res.shots}/`);
   }
-  if (res.rejected) fail(`${res.problems} checagem(ns) falharam; saída anterior mantida (--strict)`, 3);
+  if (res.rejected) {
+    const why = [res.problems && `${res.problems} checagem(ns) falharam`, res.failed.length && `${res.failed.length} visão(ões) fora da página`].filter(Boolean);
+    fail(`${why.join(' e ')}; saída anterior mantida (--strict)`, 3);
+  }
   console.log(`✓ ${res.out}${res.problems ? ` (com ${res.problems} alerta(s) de qualidade)` : ''}`);
   if (args.open) openFile(res.out);
-  return res.problems;
+  return res.failed.length ? 1 : res.problems ? 3 : 0;
 }
 
 /** Preview mode (--delta / --plan): the model with the delta applied, never written; exits on bad input. */
@@ -530,18 +536,18 @@ async function main() {
       const raw = load();
       const model = normalizeModel(raw);
       if (!args.out || args.out === true) fail('informe --out arquivo.html');
-      const { html } = await buildHtml(raw, specsOf(model), args.title, preview, preview ? undefined : base.docs);
+      const { html, failed } = await buildHtml(raw, specsOf(model), { title: args.title, preview, docs: preview ? undefined : base.docs, full: !!args.full });
       atomicWrite(args.out, html);
       console.log(`✓ ${args.out}`);
       if (args.open) openFile(args.out);
+      process.exitCode = failed.length ? 1 : 0;
       break;
     }
     case 'deliver': {
       const raw = load();
       const model = normalizeModel(raw);
       if (!args.out || args.out === true) fail('informe --out arquivo.html');
-      const problems = await deliver(deliverHtml(raw, specsOf(model), args.out, deliverOpts(args, preview, base?.docs)), args);
-      process.exitCode = problems ? 3 : 0;
+      process.exitCode = await deliver(deliverHtml(raw, specsOf(model), args.out, deliverOpts(args, preview, base?.docs)), args);
       break;
     }
     case 'build': {
@@ -555,9 +561,8 @@ async function main() {
       }
       if (!preview) console.log('… Regerando as visões salvas');
       const onCheck = ({ done, total, key, viewport }) => console.log(`  visão ${done} de ${total}: ${key} ${viewport}`);
-      const problems = await deliver(buildDiagrams(store, raw, { onCheck, dir: args['out-dir'] && args['out-dir'] !== true ? args['out-dir'] : undefined,
+      process.exitCode = await deliver(buildDiagrams(store, raw, { onCheck, dir: args['out-dir'] && args['out-dir'] !== true ? args['out-dir'] : undefined,
         name: args.name && args.name !== true ? args.name : undefined, specs: specsOf(model), ...deliverOpts(args, preview) }), args);
-      process.exitCode = problems ? 3 : 0;
       break;
     }
     case 'migrate': {

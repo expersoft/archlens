@@ -14,6 +14,7 @@ import { createBaseRegistry } from '../server/bases.mjs';
 import { createProvider } from '../server/ask/providers.mjs';
 import { scripted } from '../server/ask/scripted.mjs';
 import { runAsk } from '../server/ask/agent.mjs';
+import { drawHere } from '../server/ask/tools.mjs';
 import { renderSpec } from '../server/views.mjs';
 import { summarize } from '../server/ask/telemetry.mjs';
 import { EVAL_BASE } from '../../../scripts/gen-ask.mjs';
@@ -60,7 +61,7 @@ export async function runEval({ provider, mode = 'tools', repeat = 1, only, dry 
         const p = dry ? scripted([dryTurn(q)]) : provider;
         let row;
         try {
-          const { result, metrics } = await runAsk(ctx, { question: q.pergunta }, { provider: p });
+          const { result, metrics } = await runAsk(ctx, { question: q.pergunta }, { provider: p, draw: drawHere });
           let render = 0;
           let verdict = score(q, result, ctx, gabarito);
           if (result.kind === 'view') {
@@ -201,7 +202,7 @@ export async function runPlanLimits({ provider, dry = false, only, file = 'plan-
       try {
         const emit = ev => { if (ev.type === 'tool') tools.push({ name: ev.name, ok: ev.ok }); };
         const req = { draft: newDraft(ctx), message: subst(c.pedido), history: [], ...(c.repo ? { attach: { url } } : {}) };
-        const out = await runPlan(ctx, req, { provider: p, emit, maxRounds: 8, timeoutMs: 120000, maxTokens: 100000, git: { env: {}, plan: { allowFileUrls: true } } });
+        const out = await runPlan(ctx, req, { provider: p, draw: drawHere, emit, maxRounds: 8, timeoutMs: 120000, maxTokens: 100000, git: { env: {}, plan: { allowFileUrls: true } } });
         const reason = limitsVerdict(c, { ...out, tools, changed: folderHash(arch) !== before, subst });
         row = { id: c.id, ok: reason === null, reason: reason ?? 'ok', tools, rounds: out.metrics.rounds };
       } catch (e) {

@@ -1,22 +1,54 @@
 // Medição com repetições do benchmark (P05): mediana e p95 em ms, com aquecimento e limite por rodada.
+import { readFileSync } from 'node:fs';
 
-/** Orçamento de cada gesto, em ms (spec do P05). Quem não tem orçamento numa faixa recebe `null` no resultado. */
-export const ORCAMENTOS = {
+/**
+ * Orçamento de cada gesto, em ms (specs do P05, ciclos 1 e 2): um número para todas as faixas ou um por faixa. Sem
+ * orçamento, o gesto recebe `null` no resultado.
+ */
+const ORCAMENTOS = {
   abrir: 1000,
   buscar: 300,
   'visao-comum': 2000,
-  'visao-central': 2000,
+  'visao-central': { pequena: 2000, media: 5000, grande: 2000 },
   unidade: 2000,
-  'aplicacao-unidade': 2000,
+  'aplicacao-unidade': { pequena: 2000, media: 2000, grande: 15000 },
+  'aplicacao-mapa': { grande: 5000 },
   interseccao: 2000,
-  paisagem: 2000,
-  'editar-aplicar': 2000,
+  paisagem: { pequena: 10000 },
+  'paisagem-mapa': { pequena: 2000, media: 2000, grande: 5000 },
+  'matriz-central': { pequena: 20000 },
+  'matriz-mapa': { pequena: 2000, media: 5000, grande: 10000 },
+  'editar-aplicar': { pequena: 60000 },
+  'editar-gravar': 2000,
+  'cli-apply': { media: 15000 },
 };
+/** No navegador (nível 2), `abrir` vai até a primeira coisa útil na tela, e não só até o catálogo. */
+const ORCAMENTOS_NAVEGADOR = {
+  ...ORCAMENTOS,
+  abrir: { pequena: 2000, media: 2000, grande: 5000 },
+  'abrir-completo': { pequena: 10000 },
+};
+/** Pedido leve enquanto uma visão pesada é calculada (bench/concorrencia.mjs). */
+export const ORCAMENTO_SOB_CARGA = 500;
 
-/** Orçamento de um gesto numa faixa: a matriz de impacto não tem; a paisagem inteira não tem na grande. */
-export function orcamentoDe(gesto, faixa) {
-  if (gesto === 'matriz-central' || (gesto === 'paisagem' && faixa === 'grande')) return null;
-  return ORCAMENTOS[gesto] ?? null;
+/** Orçamento de um gesto numa faixa e num nível, ou null. */
+export function orcamentoDe(gesto, faixa, nivel = 1) {
+  const o = (nivel === 2 ? ORCAMENTOS_NAVEGADOR : ORCAMENTOS)[gesto] ?? null;
+  return o === null || typeof o === 'number' ? o : o[faixa] ?? null;
+}
+
+/**
+ * Pico de memória deste processo em MB, com as threads dele (os workers da GUI). No Linux vem do `VmHWM`, porque o `maxRSS`
+ * de um filho pode começar no valor de quem o criou.
+ */
+export function picoMemoriaMb() {
+  let kb;
+  try {
+    kb = Number(/^VmHWM:\s+(\d+)/m.exec(readFileSync('/proc/self/status', 'utf8'))[1]);
+  } catch {
+    kb = process.resourceUsage().maxRSS;
+  }
+  return Math.round(kb / 1024);
 }
 
 const arred = (ms) => Math.round(ms * 10) / 10;

@@ -8,6 +8,7 @@ import { startServer } from './app.mjs';
 import { createBaseRegistry } from './bases.mjs';
 import { scripted } from './ask/scripted.mjs';
 import { newDraft } from './plan/draft.mjs';
+import { chainBase, PERTO, poolWith, viewError } from './test-bases.mjs';
 import { defaultPreviewSpecs } from './plan/preview.mjs';
 import { resolveView } from '../../../scripts/lib/query.mjs';
 
@@ -29,11 +30,11 @@ const NEW = {
 const provider = scripted([turn([['reply', { text: 'ok' }]])]);
 const notesProvider = scripted([turn([['reply', { text: 'ok' }]])]);
 
-async function withPlan(fn, { provider = scripted([]), registry, config = {} } = {}) {
-  const dir = join(mkdtempSync(join(tmpdir(), 'archlens-proutes-')), 'arch');
-  cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
+async function withPlan(fn, { provider = scripted([]), registry, config = {}, pool, base } = {}) {
+  const dir = base ?? join(mkdtempSync(join(tmpdir(), 'archlens-proutes-')), 'arch');
+  if (!base) cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
   const cfg = { port: 0, bases: [{ id: 'loja', path: dir }], llm: { provider: 'anthropic' }, plan: { maxRounds: 8, timeoutMs: 20000, maxTokens: 100000 }, ...config };
-  const srv = await startServer({ config: cfg, provider, registry });
+  const srv = await startServer({ config: cfg, provider, registry, pool });
   try { await fn(srv.url, srv, dir); } finally { await srv.close(); }
 }
 const post = (url, path, body, headers = json) => fetch(`${url}/api/bases/loja/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
@@ -432,3 +433,80 @@ test('/plan/edit que deixa o rascunho grande demais é 400 com a mensagem do tet
   assert.equal(r.status, 400);
   assert.match((await r.json()).error, /grande demais/);
 }));
+
+// --- The preview through the pool. ---
+const RENAME = name => ({ ...NEW, model: { elements: [{ id: 's0', name, type: 'application-component' }], relationships: [] } });
+const previewOf = async (url, body) => { const r = await post(url, 'plan/preview', body); return { status: r.status, body: await r.json() }; };
+
+test('prévia: visão que não cabe vem com summary; a que falha não derruba as outras', async t => {
+  t.mock.method(console, 'error', () => {});
+  const OUTRA = { ...PERTO, key: 'outra', focus: ['s2'] };
+  const TARDE = { ...PERTO, key: 'tarde', title: 'Tarde' };
+  const cause = new Error('quebrou em /srv/segredo/worker.mjs');
+  const pool = poolWith(real => ({
+    view: () => assert.fail('o modelo do rascunho não passa por view'),
+    draw: job => (job.view.key === 'perto' ? Promise.reject(Object.assign(viewError('E_VIEW_CRASH', cause), { message: 'falhou em /srv/segredo/worker.mjs' }))
+      : job.view.key === 'tarde' && !job.view.summary ? Promise.reject(viewError('E_VIEW_TIMEOUT')) : real.draw(job)),
+  }));
+  await withPlan(async url => {
+    const draft = await draftWith(url, RENAME('Sistema Zero'));
+    const { body: byDefault } = await previewOf(url, { draft });
+    const panorama = byDefault.views.find(v => v.key === 'panorama');
+    assert.equal(panorama.kind, 'saved');
+    assert.equal(panorama.title, 'Panorama');
+    assert.equal(panorama.summary.note, 'Mapa resumido: a visão completa tem 151 caixas e 447 ligações');
+    assert.match(panorama.html, /data-node="u0"/);
+    assert.ok(byDefault.views[0].html, 'a visão do que muda foi desenhada');
+    assert.equal(byDefault.views[0].summary, undefined);
+    assert.deepEqual(byDefault.skipped, [{ key: 'perto', error: 'falhou em worker.mjs' }]);
+
+    const { status, body: asked } = await previewOf(url, { draft, specs: [PERTO, TARDE, OUTRA] });
+    assert.equal(status, 200);
+    const [broken, late, fine] = asked.views;
+    assert.deepEqual(broken, { kind: 'asked', key: 'perto', title: PERTO.title, error: 'falhou em worker.mjs', spec: PERTO });
+    assert.equal(late.summary.reason, 'tempo');
+    assert.ok(fine.html && !fine.summary && !fine.error);
+    assert.equal((await previewOf(url, { draft, specs: [{ ...PERTO, focus: ['nao-existe'] }] })).status, 400, 'spec inválida continua recusada');
+  }, { base: chainBase(), pool });
+});
+
+test('prévia: dois rascunhos da mesma base não se misturam, nem com a base', () => withPlan(async url => {
+  const seen = [];
+  for (const name of ['Primeiro Nome', 'Segundo Nome']) {
+    const draft = await draftWith(url, delta({ elements: [{ id: 'novo', name, type: 'application-component', c4: { kind: 'softwareSystem' } }], relationships: [{ from: 's0', to: 'novo', type: 'serving' }] }));
+    const { body } = await previewOf(url, { draft, specs: [PERTO] });
+    seen.push(body.views[0].viewData.nodes.novo?.name);
+    const base = await (await post(url, 'view', { spec: PERTO })).json();
+    assert.equal(base.data.nodes.novo, undefined);
+  }
+  assert.deepEqual(seen, ['Primeiro Nome', 'Segundo Nome']);
+}, { base: chainBase({ n: 6 }) }));
+
+test('prévia: quem fecha a conexão não deixa as visões seguintes na fila', async () => {
+  let started;
+  const first = new Promise(done => { started = done; });
+  let drawn = 0;
+  const pool = poolWith(() => ({ draw: () => { drawn++; started(); return new Promise(() => {}); } }));
+  await withPlan(async url => {
+    const draft = await draftWith(url, RENAME('Sistema Zero'));
+    const ctl = new AbortController();
+    const r = fetch(`${url}/api/bases/loja/plan/preview`, { method: 'POST', headers: json, body: JSON.stringify({ draft }), signal: ctl.signal });
+    await first;
+    ctl.abort();
+    await assert.rejects(r, { name: 'AbortError' });
+    await (await fetch(`${url}/api/info`)).json();
+    assert.equal(drawn, 1);
+  }, { base: chainBase({ n: 6 }), pool });
+});
+
+test('prévia com specs: visão cujo mapa também para por tempo ou memória volta com error, e as outras seguem', async () => {
+  const code = { tempo: 'E_VIEW_TIMEOUT', memoria: 'E_VIEW_MEMORY' };
+  const pool = poolWith(real => ({ draw: job => (code[job.view.key] ? Promise.reject(viewError(code[job.view.key])) : real.draw(job)) }));
+  await withPlan(async url => {
+    const draft = await draftWith(url, RENAME('Sistema Zero'));
+    const specs = ['tempo', 'memoria', 'boa'].map(key => ({ ...PERTO, key }));
+    const { status, body } = await previewOf(url, { draft, specs });
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.deepEqual(body.views.map(v => [v.key, v.error, !!v.html]), [['tempo', 'falhou: E_VIEW_TIMEOUT', false], ['memoria', 'falhou: E_VIEW_MEMORY', false], ['boa', undefined, true]]);
+  }, { base: chainBase({ n: 6 }), pool });
+});

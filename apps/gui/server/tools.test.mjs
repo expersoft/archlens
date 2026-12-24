@@ -6,8 +6,9 @@ import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createBaseRegistry } from './bases.mjs';
 import { resolveView } from '../../../scripts/lib/query.mjs';
-import { ALL_TOOLS, QUERY_TOOLS, FINAL_TOOLS, DOC_LLM_MAX, runTool, finalize } from './ask/tools.mjs';
+import { ALL_TOOLS, QUERY_TOOLS, FINAL_TOOLS, DOC_LLM_MAX, drawHere, runTool, finalize } from './ask/tools.mjs';
 import { runPlanTool } from './plan/tools.mjs';
+import { chainBase, PANORAMA, PERTO, viewError } from './test-bases.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const open = () => {
@@ -24,7 +25,7 @@ test('tool order is stable', () => {
 test('try_view summarises without JSON', async () => {
   const { registry, ctx } = open();
   try {
-    const r = await runTool(ctx, 'try_view', { spec: SUPORTE });
+    const r = await runTool(ctx, 'try_view', { spec: SUPORTE }, { draw: drawHere });
     assert.ok(r.ok, r.content);
     assert.ok(r.content.includes('nós:') && r.content.includes('Aplicação'));
     assert.ok(!r.content.includes('{"'));
@@ -35,7 +36,7 @@ test('try_view summarises without JSON', async () => {
 test('try_view answers an empty where without failing', async () => {
   const { registry, ctx } = open();
   try {
-    const r = await runTool(ctx, 'try_view', { spec: { notation: 'c4', level: 'landscape', where: { owner: 'ninguém' } } });
+    const r = await runTool(ctx, 'try_view', { spec: { notation: 'c4', level: 'landscape', where: { owner: 'ninguém' } } }, { draw: drawHere });
     assert.ok(r.ok, r.content);
     assert.ok(r.content.includes('Nenhum nó desta visão tem esse valor'));
     assert.equal(r.best, undefined);
@@ -46,7 +47,7 @@ test('where sem resultado na visão diz o que há fora dela', async () => {
   const { registry, ctx } = vaultWith('');
   try {
     const spec = { notation: 'c4', level: 'landscape', where: { squad: 'Checkout' } };
-    const tried = await runTool(ctx, 'try_view', { spec });
+    const tried = await runTool(ctx, 'try_view', { spec }, { draw: drawHere });
     assert.ok(tried.ok, tried.content);
     assert.match(tried.content, /Fora dela, 3 nós têm o valor: /);
     const out = finalize(ctx, 'show_view', { spec });
@@ -59,7 +60,7 @@ test('try_view counts where results apart from their frames', async () => {
   const { registry, ctx } = open();
   try {
     const spec = { notation: 'archimate', viewpoint: 'application', include: ['loja.pedidos'], where: { owner: 'ninguém' } };
-    const r = await runTool(ctx, 'try_view', { spec });
+    const r = await runTool(ctx, 'try_view', { spec }, { draw: drawHere });
     assert.ok(r.ok, r.content);
     const lines = r.content.split('\n');
     assert.ok(lines.includes('nós: 1'), r.content);
@@ -80,7 +81,7 @@ test('try_view warns that a dynamic view ignores where', async () => {
   const { registry, ctx } = open();
   try {
     const steps = [{ from: 'loja.pedidos', to: 'loja.web', description: 'x' }];
-    const r = await runTool(ctx, 'try_view', { spec: { notation: 'c4', level: 'dynamic', scope: 'loja', steps, where: { owner: 'x' } } });
+    const r = await runTool(ctx, 'try_view', { spec: { notation: 'c4', level: 'dynamic', scope: 'loja', steps, where: { owner: 'x' } } }, { draw: drawHere });
     assert.ok(r.ok, r.content);
     assert.ok(r.content.includes('ignora "where"'));
   } finally { registry.close(); }
@@ -89,7 +90,7 @@ test('try_view warns that a dynamic view ignores where', async () => {
 test('try_view reports core errors', async () => {
   const { registry, ctx } = open();
   try {
-    const r = await runTool(ctx, 'try_view', { spec: { notation: 'archimate', viewpoint: 'layered', anchor: 'nao-existe' } });
+    const r = await runTool(ctx, 'try_view', { spec: { notation: 'archimate', viewpoint: 'layered', anchor: 'nao-existe' } }, { draw: drawHere });
     assert.equal(r.ok, false);
     assert.ok(r.content.includes('nao-existe'));
   } finally { registry.close(); }
@@ -246,5 +247,40 @@ test('cancelar a busca solta o cartão que espera a documentação', async () =>
       setImmediate(() => stop.abort());
       assert.ok((await pending).content.includes('[documentação indisponível: leitura cancelada]'));
     }
+  } finally { registry.close(); }
+});
+
+const chained = () => {
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'c', path: chainBase() }] }, { pollMs: 1e6 });
+  return { registry, ctx: registry.get('c') };
+};
+
+test('try_view não calcula layout do que não cabe; devolve o alerta de tamanho', async () => {
+  const { registry, ctx } = chained();
+  try {
+    const draw = async () => assert.fail('calculou o layout');
+    for (const run of [() => runTool(ctx, 'try_view', { spec: PANORAMA }, { draw }),
+      () => runPlanTool(ctx, { previews: [] }, 'try_view', { spec: PANORAMA }, { draw }),
+      () => runPlanTool(ctx, { previews: [] }, 'add_preview', { spec: PANORAMA }, { draw })]) {
+      const r = await run();
+      assert.ok(r.ok, r.content);
+      assert.match(r.content, /nós: 151/);
+      assert.match(r.content, /- Visão grande demais para desenhar: 151 caixas e 447 ligações; o usuário veria só o mapa resumido/);
+      assert.match(r.content, /tem 151 nós; considere focus\/depth/);
+    }
+  } finally { registry.close(); }
+});
+
+test('try_view: o que cabe é desenhado por draw; tempo esgotado vira alerta, outra falha é erro', async () => {
+  const { registry, ctx } = chained();
+  try {
+    const seen = [];
+    const ok = await runTool(ctx, 'try_view', { spec: PERTO }, { draw: async ({ view }) => { seen.push(view.key); return { alertInfo: [{ kind: 'layout', text: 'um aviso' }] }; } });
+    assert.deepEqual(seen, ['perto']);
+    assert.match(ok.content, /alertas:\n- um aviso/);
+    const late = await runTool(ctx, 'try_view', { spec: PERTO }, { draw: async () => { throw viewError('E_VIEW_TIMEOUT'); } });
+    assert.ok(late.ok);
+    assert.match(late.content, /só o mapa resumido/);
+    assert.equal((await runTool(ctx, 'try_view', { spec: PERTO }, { draw: async () => { throw viewError('E_VIEW_CRASH'); } })).ok, false);
   } finally { registry.close(); }
 });

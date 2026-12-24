@@ -1,19 +1,26 @@
 // Suggest views the model can answer, so a knowledge base can be mined for new diagrams.
-import { c4KindOf, childrenOf } from './model.mjs';
+import { c4KindOf } from './model.mjs';
 import { CORE_LAYERS } from './registry.mjs';
 
 export function suggestViews(model) {
   const els = [...model.elements.values()];
   const kind = e => c4KindOf(model, e);
+  const children = new Map(); // parent → its elements, in model order: one pass, not one per system
+  for (const e of els) {
+    if (!e.parent) continue;
+    const siblings = children.get(e.parent);
+    if (siblings) siblings.push(e); else children.set(e.parent, [e]);
+  }
+  const childrenOf = id => children.get(id) ?? [];
   const out = [];
   const systems = els.filter(e => kind(e) === 'softwareSystem');
   if (systems.length > 1) out.push({ key: 'landscape', notation: 'c4', level: 'landscape', why: 'todos os sistemas e pessoas' });
   for (const s of systems.filter(s => !s.c4?.external)) {
     out.push({ key: `context-${s.id}`, notation: 'c4', level: 'context', scope: s.id, why: `contexto de ${s.name}` });
-    const containers = childrenOf(model, s.id).filter(c => kind(c) === 'container');
+    const containers = childrenOf(s.id).filter(c => kind(c) === 'container');
     if (containers.length) out.push({ key: `containers-${s.id}`, notation: 'c4', level: 'container', scope: s.id, why: `${containers.length} containers de ${s.name}` });
     for (const c of containers) {
-      const comps = childrenOf(model, c.id).filter(x => kind(x) === 'component');
+      const comps = childrenOf(c.id).filter(x => kind(x) === 'component');
       if (comps.length) out.push({ key: `components-${c.id}`, notation: 'c4', level: 'component', scope: c.id, why: `${comps.length} componentes de ${c.name}` });
     }
   }

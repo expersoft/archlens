@@ -8,6 +8,7 @@ import { createBaseRegistry } from './bases.mjs';
 import { newDraft } from './plan/draft.mjs';
 import { runPlan } from './plan/agent.mjs';
 import { scripted } from './ask/scripted.mjs';
+import { drawHere } from './ask/tools.mjs';
 import { openQuestions } from '../../../scripts/lib/merge.mjs';
 import { plan as planDelta } from '../../../scripts/lib/api.mjs';
 
@@ -31,7 +32,7 @@ function withBase(fn) {
 const U = { input: 10, output: 5, cacheRead: 0 };
 const turn = (calls, usage = U) => ({ text: '', calls: calls.map((c, i) => ({ id: `c${i}`, ...c })), usage, ms: 1 });
 const call = (name, input = {}) => ({ name, input });
-const opts = (provider, extra = {}) => ({ provider, maxRounds: 8, timeoutMs: 5000, maxTokens: 100000, ...extra });
+const opts = (provider, extra = {}) => ({ provider, draw: drawHere, maxRounds: 8, timeoutMs: 5000, maxTokens: 100000, ...extra });
 const req = (ctx, extra = {}) => ({ draft: newDraft(ctx), message: 'adicione o cliente', history: [], ...extra });
 
 const dupKey = ctx => openQuestions(planDelta(ctx.store, DUP).plan)[0].key;

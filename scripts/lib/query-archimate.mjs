@@ -27,6 +27,7 @@ const VIEWPOINT_TITLES = {
   layered: 'Visão em Camadas', impact: 'Matriz de Impacto', 'product-support': 'Suporte ao Produto', custom: 'Visão Personalizada',
 };
 const DEFAULT_VIA = ['composition', 'aggregation', 'assignment', 'realization', 'serving', 'access', 'influence'];
+const DEFAULT_DEPTH = 12;
 const DEFAULT_MODE = { impact: 'both', 'product-support': 'supporters' };
 const DEFAULT_GRANULARITY = { impact: 'container', 'product-support': 'container' };
 
@@ -50,11 +51,12 @@ export function resolveArchimate(model, spec) {
     const mode = spec.traverse?.mode ?? DEFAULT_MODE[viewpoint] ?? 'supporters';
     if (!['supporters', 'dependents', 'both'].includes(mode)) throw viewError('E_VIEW_TRAVERSE', `modo "${mode}" inválido`, 'use supporters | dependents | both');
     const via = new Set(spec.traverse?.via ?? (viewpoint === 'impact' ? [...DEFAULT_VIA, 'flow'] : DEFAULT_VIA));
-    const maxDepth = spec.traverse?.maxDepth ?? 12;
+    const maxDepth = spec.traverse?.maxDepth ?? DEFAULT_DEPTH;
     const hierarchy = spec.traverse?.hierarchy ?? true;
     info.set(anchor.id, { distance: 0, role: 'anchor' });
-    const s = mode !== 'dependents' ? traverse(model, anchor.id, 'supporters', via, maxDepth, hierarchy) : new Map();
-    const t = mode !== 'supporters' ? traverse(model, anchor.id, 'dependents', via, maxDepth, hierarchy) : new Map();
+    const index = supportIndex(model, via, hierarchy);
+    const s = mode !== 'dependents' ? traverse(model, index, anchor.id, 'supporters', maxDepth) : new Map();
+    const t = mode !== 'supporters' ? traverse(model, index, anchor.id, 'dependents', maxDepth) : new Map();
     for (const [id, i] of s) info.set(id, i);
     for (const [id, i] of t) {
       const prev = info.get(id);
@@ -143,8 +145,8 @@ export function resolveArchimate(model, spec) {
   }
 
   const shownEdges = cutEdges(model, gs, edges);
-  const order = [...model.elements.keys()];
-  const nodes = [...kept].sort((a, b) => order.indexOf(a) - order.indexOf(b)).map(id => {
+  const pos = new Map([...model.elements.keys()].map((id, i) => [id, i]));
+  const nodes = [...kept].sort((a, b) => pos.get(a) - pos.get(b)).map(id => {
     const el = model.elements.get(id);
     const i = info.get(id);
     return {
@@ -277,37 +279,56 @@ export function nestElements(kept, edges, model, { depth, mode = 'nested', excep
   return { nestedIn, replaced, tips, level };
 }
 
-/**
- * BFS from `start` along support edges. Nesting counts as composition: a part supports its whole.
- * Moving to the whole for context is always allowed, but after an upward hop we never descend
- * again, so the siblings of a part do not leak into the result.
- * @returns Map<id, { distance, role, pred, moveType }>
- */
-function traverse(model, start, mode, via, maxDepth, hierarchy) {
-  const sup = new Map(); // supported → [{ id, type }]
-  const dep = new Map(); // supporter → [{ id, type }]
-  const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+/** What `traverse` walks: the support edges of `via` in both directions and, with `hierarchy`, the parts of each whole. */
+function supportIndex(model, via, hierarchy) {
+  const supporters = new Map(); // supported → [{ id, type }]
+  const dependents = new Map(); // supporter → [{ id, type }]
+  const push = (m, k, v) => { const list = m.get(k); if (list) list.push(v); else m.set(k, [v]); };
   for (const r of model.relationships) {
     if (!via.has(r.type)) continue;
     const d = supportDirection(r);
     if (!d) continue;
-    push(sup, d[1], { id: d[0], type: r.type });
-    push(dep, d[0], { id: d[1], type: r.type });
+    push(supporters, d[1], { id: d[0], type: r.type });
+    push(dependents, d[0], { id: d[1], type: r.type });
   }
   const children = new Map();
   if (hierarchy) for (const e of model.elements.values()) if (e.parent) push(children, e.parent, e.id);
+  return { supporters, dependents, children, hierarchy };
+}
 
+/**
+ * The supporters and the dependents of any element of `model`, as an anchored view with the default traversal finds them, for
+ * who asks about many: the model is indexed once.
+ * @returns (id) => { supporters, dependents }, each a Map<id, { distance, role, pred, moveType }>
+ */
+export function supportReach(model) {
+  const index = supportIndex(model, new Set(DEFAULT_VIA), true);
+  return id => ({
+    supporters: traverse(model, index, id, 'supporters', DEFAULT_DEPTH),
+    dependents: traverse(model, index, id, 'dependents', DEFAULT_DEPTH),
+  });
+}
+
+/**
+ * BFS from `start` along the support edges of `index` (see supportIndex). Nesting counts as composition: a part supports its whole.
+ * Moving to the whole for context is always allowed, but after an upward hop we never descend
+ * again, so the siblings of a part do not leak into the result.
+ * @returns Map<id, { distance, role, pred, moveType }>
+ */
+function traverse(model, index, start, mode, maxDepth) {
+  const { children, hierarchy } = index;
+  const linked = index[mode];
   const role = mode === 'supporters' ? 'supporter' : 'dependent';
   const found = new Map();
-  const expanded = new Set();
+  const expanded = new Set(); // reached by a way that may still descend
+  const expandedUp = new Set(); // reached by an upward hop
   let frontier = [{ id: start, cameUp: false }];
   for (let d = 1; d <= maxDepth && frontier.length; d++) {
     const next = [];
     for (const { id, cameUp } of frontier) {
-      const key = `${id}|${cameUp}`;
-      if (expanded.has(key) || (cameUp && expanded.has(`${id}|false`))) continue;
-      expanded.add(key);
-      const moves = ((mode === 'supporters' ? sup : dep).get(id) || []).map(n => ({ id: n.id, type: n.type, up: false }));
+      if (expanded.has(id) || (cameUp && expandedUp.has(id))) continue;
+      (cameUp ? expandedUp : expanded).add(id);
+      const moves = (linked.get(id) || []).map(n => ({ id: n.id, type: n.type, up: false }));
       const parent = model.elements.get(id).parent;
       if (hierarchy && parent) moves.push({ id: parent, type: 'composition', up: true });
       if (hierarchy && !cameUp) for (const c of children.get(id) || []) moves.push({ id: c, type: 'composition', up: false });

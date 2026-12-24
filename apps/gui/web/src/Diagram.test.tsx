@@ -1,10 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Diagram } from './Diagram';
-import type { ViewResult } from './api';
+import { Diagram, type DiagramProps } from './Diagram';
 
-const view = { html: '<p>x</p>', alerts: [] } as unknown as ViewResult;
+const view = { html: '<p>x</p>', alerts: [] } as DiagramProps['view'];
 
 it('Apresentar pede fullscreen no host e não manda act:present', async () => {
   const { container } = render(<Diagram view={view} theme="light" onEvent={() => {}} />);
@@ -41,7 +40,7 @@ it('repete no window do host os atalhos da GUI e o Escape que o diagrama manda p
 
 it('o iframe não tem allow-same-origin e nasce com o tema marcado, sem recarregar ao trocar de tema', () => {
   const html = '<!doctype html>\n<html lang="pt-BR"><body>x</body></html>';
-  const v = { html, alerts: [] } as unknown as ViewResult;
+  const v = { html, alerts: [] } as DiagramProps['view'];
   const { container, rerender } = render(<Diagram view={v} theme="dark" onEvent={() => {}} />);
   const frame = container.querySelector('iframe')!;
   expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-downloads');
@@ -61,7 +60,7 @@ it('os botões de alternância voltam a desligado a cada nova visão (ready)', (
   post({ type: 'state', flowing: true, labels: true, legend: false, matrix: false });
   const fluxo = () => screen.getByRole('button', { name: 'Fluxo' }).getAttribute('aria-pressed');
   expect(fluxo()).toBe('true');
-  rerender(<Diagram view={{ ...view, html: '<p>y</p>' } as ViewResult} theme="light" onEvent={() => {}} />);
+  rerender(<Diagram view={{ ...view, html: '<p>y</p>' }} theme="light" onEvent={() => {}} />);
   expect(fluxo()).toBe('false');
   post({ type: 'state', flowing: true, labels: false, legend: false, matrix: false });
   expect(fluxo()).toBe('true');
@@ -113,14 +112,14 @@ it('trilha na barra', () => {
 });
 
 it('o diagrama não mostra mais a faixa de avisos', () => {
-  const v = { html: '<p>x</p>', alerts: ['texto antigo'], alertInfo: [] } as unknown as ViewResult;
+  const v = { html: '<p>x</p>', alerts: ['texto antigo'], alertInfo: [] } as DiagramProps['view'];
   render(<Diagram view={v} theme="light" onEvent={() => {}} />);
   expect(screen.queryByText('texto antigo')).toBeNull();
   expect(screen.queryByRole('status')).toBeNull();
 });
 
 it('com avisos, a barra do diagrama mostra o selo e Apresentar com zoom pede fullscreen', async () => {
-  const v = { html: '<p>x</p>', alerts: ['a'], alertInfo: [{ kind: 'legibility', text: 'a', nodes: 50, minFontPx: 8 }] } as unknown as ViewResult;
+  const v = { html: '<p>x</p>', alerts: ['a'], alertInfo: [{ kind: 'legibility', text: 'a', nodes: 50, minFontPx: 8 }] } as DiagramProps['view'];
   const { container } = render(<Diagram view={v} theme="light" onEvent={() => {}} />);
   const frame = container.querySelector('iframe')!;
   const rf = vi.fn(() => Promise.resolve());

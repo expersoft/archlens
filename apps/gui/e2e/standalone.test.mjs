@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -109,4 +109,83 @@ test('HTML autônomo em file://: todas as funções com a CSP ligada', async (t)
     assert.ok(got.csp.some((v) => v.startsWith('script-src')), JSON.stringify(got.csp));
     assert.ok(got.csp.some((v) => v.startsWith('connect-src') || v.startsWith('default-src')), JSON.stringify(got.csp));
   });
+});
+
+test('mapa resumido: clicar numa caixa destaca só as ligações diretas, e a matriz diz a âncora', async (t) => {
+  if (skip) return t.skip(skip);
+  const lib = (f) => import(pathToFileURL(resolve(ROOT, 'scripts/lib', f)).href);
+  const [{ normalizeModel }, { resolveView }, { layoutView }, { renderHtml }, { summarizeView }] =
+    await Promise.all(['model.mjs', 'query.mjs', 'layout.mjs', 'render.mjs', 'view-summary.mjs'].map(lib));
+  // quatro unidades em cadeia: a — b — c — d
+  const ids = ['a', 'b', 'c', 'd'];
+  const model = normalizeModel({
+    archlens: '2.0', name: 'Cadeia', model: {
+      elements: ids.flatMap((u) => [
+        { id: `u-${u}`, type: 'grouping', name: u.toUpperCase() },
+        { id: u, type: 'application-component', name: `Sistema ${u}`, group: `u-${u}`, c4: { kind: 'softwareSystem' } },
+      ]),
+      relationships: ids.slice(1).map((u, i) => ({ id: `r${i}`, from: u, to: ids[i], type: 'serving' })),
+    },
+  });
+  const spec = { key: 'm', notation: 'archimate', viewpoint: 'impact', anchor: 'b' };
+  const { view } = summarizeView(model, resolveView(model, spec), spec);
+  const out = join(mkdtempSync(join(tmpdir(), 'archlens-e2e-mapa-')), 'mapa.html');
+  writeFileSync(out, renderHtml({ title: 'Mapa', views: [await layoutView(view)] }));
+
+  const p = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 1600, height: 900 } });
+  t.after(() => p.close());
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(String(e)));
+  p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await p.goto(pathToFileURL(out).href);
+  assert.match(await p.locator('.summary-note').textContent(), /^Mapa resumido: a visão completa tem 4 caixas/);
+  await p.locator('.node[data-node="u-b"]').click();
+  assert.deepEqual((await p.locator('.node.lit').evaluateAll((ns) => ns.map((n) => n.dataset.node))).sort(), ['u-a', 'u-b', 'u-c']);
+  assert.equal(await p.locator('.edge.down').count(), 2);
+  assert.equal(await p.locator('.edge.up').count(), 0);
+  const drawer = await p.locator('.drawer-body').textContent();
+  assert.match(drawer, /ligações diretas/);
+  assert.doesNotMatch(drawer, /\busa\b|downstream|upstream/);
+  await p.keyboard.press('m');
+  assert.match(await p.locator('.sheet-body').textContent(), /Âncora: Sistema b\./);
+  // o glossário explica relações ArchiMate, que o mapa não tem: G não abre nada e a ajuda traz só os atalhos
+  await p.keyboard.press('g');
+  assert.equal(await p.locator('.help').isVisible(), false);
+  await p.keyboard.press('?');
+  assert.equal(await p.locator('.help').isVisible(), true);
+  assert.equal(await p.locator('#glossary').isVisible(), false);
+  assert.deepEqual(errors, []);
+});
+
+test('página com visão que falhou: o aviso fixo lista nome e motivo, e as outras visões abrem', async (t) => {
+  if (skip) return t.skip(skip);
+  const { renderViews } = await import(pathToFileURL(resolve(ROOT, 'scripts/lib/build.mjs')).href);
+  const raw = { archlens: '2.0', name: 'Falha', model: {
+    elements: ['a', 'b'].map((id) => ({ id, type: 'application-component', name: `Sistema ${id}`, c4: { kind: 'softwareSystem' } })),
+    relationships: [{ id: 'r', from: 'b', to: 'a', type: 'serving' }],
+  } };
+  const { html } = await renderViews(raw, [
+    { key: 'ok', title: 'Boa', notation: 'c4', level: 'landscape' },
+    { key: 'ruim', title: 'Ruim <img src=x>', notation: 'c4', level: 'context', scope: 'sumiu' },
+  ]);
+  const out = join(mkdtempSync(join(tmpdir(), 'archlens-e2e-falha-')), 'falha.html');
+  writeFileSync(out, html);
+  const p = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 1600, height: 900 } });
+  t.after(() => p.close());
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(String(e)));
+  p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await p.goto(pathToFileURL(out).href);
+  const notice = p.locator('.failed-views');
+  assert.equal(await notice.isVisible(), true);
+  assert.match(await notice.textContent(), /1 visão ficou fora desta página.*Ruim <img src=x>: .*sumiu/s);
+  assert.equal(await notice.locator('img').count(), 0);
+  assert.equal(await p.locator('.node[data-node="a"]').isVisible(), true);
+  await p.keyboard.press('g');
+  assert.equal(await p.locator('#glossary').isVisible(), true);
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('p');
+  await p.waitForSelector('body.presenting');
+  assert.equal(await notice.isVisible(), false, 'o aviso não aparece na apresentação');
+  assert.deepEqual(errors, []);
 });

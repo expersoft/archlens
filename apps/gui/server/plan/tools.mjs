@@ -120,8 +120,8 @@ function setNote(_ctx, session, { text }) {
   return { ok: true, content: 'nota guardada' };
 }
 
-async function addPreview(ctx, session, { spec }) {
-  const r = await tryViewTool(ctx, { spec });
+async function addPreview(ctx, session, { spec }, opts) {
+  const r = await tryViewTool(ctx, { spec }, opts);
   if (!r.ok) return r;
   session.previews.push(spec);
   return { ok: true, content: `prévia ${session.previews.length} adicionada\n${external('base', r.content)}` };
@@ -233,7 +233,7 @@ const RUN = {
   find_elements: (ctx, _s, i) => fromBase(findTool(ctx, i)),
   element_card: async (ctx, _s, i, opts) => fromBase(await cardTool(ctx, i, opts)),
   relations: (ctx, _s, i) => fromBase(relationsTool(ctx, i)),
-  try_view: async (ctx, _s, i) => fromBase(await tryViewTool(ctx, i)),
+  try_view: async (ctx, _s, i, opts) => fromBase(await tryViewTool(ctx, i, opts)),
   read_reference: readReference, set_delta: setDelta, plan_draft: planDraftTool, show_plan: showPlan, set_note: setNote,
   add_preview: addPreview, ask_decision: askDecision, ask_user: askUser, reply, draft_notes: draftNotes, read_notes: readNotes, read_doc: readDoc,
   scan_repo: scanRepo, read_file: readFileTool, grep: grepTool,

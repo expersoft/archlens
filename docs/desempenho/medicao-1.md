@@ -266,5 +266,10 @@ Falhas primeiro, depois estouros. Entre as falhas pesam a menor faixa em que oco
 - **Editar, aplicar, matriz e aplicação de uma unidade no navegador.** Só há o tempo do servidor.
 - **Outras máquinas, sistemas e bases reais.** É uma máquina só, com bases sintéticas; gbrain ficou fora do ciclo.
 - **A pequena com a versão atual do benchmark**, por inteiro.
-- **Pendente: a prova de que o CI pega uma regressão.** Falta o PR de demonstração, não mesclado, que deixa um gesto
-  mais lento de propósito e faz o job falhar. É critério de aceite do ciclo e só pode ser feito depois do merge.
+
+## Prova do job de CI
+
+O PR de demonstração [expersoft/archlens#47](https://github.com/expersoft/archlens/pull/47), fechado sem merge, deixou
+cada busca 150 ms mais lenta de propósito. O job `Regressão de desempenho (P05)` acusou `buscar` nas faixas pequena e
+média, com json e markdown (de 8 a 24 ms para 157 a 167 ms), confirmou na segunda medição e falhou. Nenhum outro gesto foi
+acusado, e o job levou 8 min.

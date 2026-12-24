@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createBaseRegistry } from './bases.mjs';
 import { newDraft, DRAFT_MAX_BYTES } from './plan/draft.mjs';
 import { PLAN_TOOLS, runPlanTool, external } from './plan/tools.mjs';
+import { drawHere } from './ask/tools.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const SPEC = { notation: 'archimate', viewpoint: 'layered', anchor: 'bp-checkout', traverse: { mode: 'supporters' }, granularity: 'container' };
@@ -104,10 +105,10 @@ test('set_note guarda a nota', () => withBase(async ctx => {
 
 test('add_preview valida a spec e acumula', () => withBase(async ctx => {
   const s = sessionOf(ctx);
-  const r = await runPlanTool(ctx, s, 'add_preview', { spec: SPEC });
+  const r = await runPlanTool(ctx, s, 'add_preview', { spec: SPEC }, { draw: drawHere });
   assert.ok(r.ok && !r.final, r.content);
   assert.deepEqual(s.previews, [SPEC]);
-  const bad = await runPlanTool(ctx, s, 'add_preview', { spec: { ...SPEC, anchor: 'nao-existe' } });
+  const bad = await runPlanTool(ctx, s, 'add_preview', { spec: { ...SPEC, anchor: 'nao-existe' } }, { draw: drawHere });
   assert.equal(bad.ok, false);
   assert.equal(s.previews.length, 1);
 }));
@@ -238,7 +239,7 @@ test('plan_draft e add_preview só levam texto da base dentro da marca externa',
   assert.match(c.content, /conflict/, c.content);
   only(c.content);
   const spec = { notation: 'archimate', viewpoint: 'layered', anchor: cli.id, traverse: { mode: 'supporters' }, granularity: 'container' };
-  const v = await runPlanTool(ctx, s, 'add_preview', { spec });
+  const v = await runPlanTool(ctx, s, 'add_preview', { spec }, { draw: drawHere });
   assert.ok(v.ok, v.content);
   only(v.content);
 }));

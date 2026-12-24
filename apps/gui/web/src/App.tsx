@@ -1,7 +1,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ask as askApi, find, flip, getActions, getBases, getCatalog, getElement, getInfo, getView, type Action, type AskEvent, type Info, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec } from './api';
+import { ask as askApi, find, flip, getActions, getBases, getCatalog, getElement, getInfo, getView, type Action, type AskEvent, type Info, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec, type ViewSummary } from './api';
 import { pickInitialView } from './pick';
 import { Diagram } from './Diagram';
+import { barFocus, SummaryBar } from './SummaryBar';
+import { SystemList } from './SystemList';
+import { cutOf, listOf } from './summary';
+import { useWholeView } from './wholeView';
 import type { AlertAction } from './AlertBadge';
 import { alertActions } from './alertActions';
 import { Shell } from './Shell';
@@ -134,11 +138,16 @@ export function App() {
     setTurns((ts) => ts.map((x) => (x.id === cur.id && x.status === 'running' ? { ...x, status: 'canceled', stage: undefined } : x)));
   }, []);
 
+  // O pedido da visão que está carregando: abortado quando ninguém mais a espera.
+  const nav = useRef<AbortController | null>(null);
+  useEffect(() => () => nav.current?.abort(), []);
+
   /** Reserva o ticket de forma síncrona, antes de qualquer espera; `label` é o que o status mostra enquanto carrega. */
-  const reserve = useCallback((label?: string) => {
+  const reserve = useCallback((label?: string, asking?: boolean) => {
+    nav.current?.abort();
     cancelAsk(); // qualquer navegação nova vence a pergunta em andamento
     const t = ++ticket.current;
-    dispatch({ type: 'request', ticket: t, label });
+    dispatch({ type: 'request', ticket: t, label, asking });
     setNotice(null);
     return t;
   }, [cancelAsk]);
@@ -146,13 +155,72 @@ export function App() {
     dispatch({ type: 'failed', ticket: t, error: e instanceof Error ? e.message : String(e) });
 
   const run = useCallback(async (t: number, b: string, spec: ViewSpec, kind: Step['kind'], label: string, matrix?: boolean) => {
+    const ctl = new AbortController();
+    nav.current = ctl;
     try {
-      const r = await getView(b, spec);
+      const r = await getView(b, spec, { signal: ctl.signal });
       dispatch({ type: 'loaded', ticket: t, step: { kind, label, view: r, ms: totalMs(r), matrix } });
     } catch (e) {
       dispatch({ type: 'failed', ticket: t, error: e instanceof Error ? e.message : String(e) });
     }
   }, []);
+
+  const planEnabled = info?.plan?.enabled === true;
+  const planning = planEnabled && mode === 'plan';
+
+  // O resumo de uma visão grande. `listing`: a visão cuja lista de sistemas está aberta. `kept`: a completa que chegou
+  // enquanto a pessoa escolhia unidades ou usava a lista, que ficam (com o foco e a seleção) até ela as fechar.
+  // `arrived`: a que tomou o lugar do resumo de vez, para ser anunciada.
+  const [listing, setListing] = useState<ViewResult | null>(null);
+  const [kept, setKept] = useState<{ view: ViewResult; summary: ViewSummary } | null>(null);
+  const [arrived, setArrived] = useState<ViewResult | null>(null);
+  const pane = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLElement>(null);
+  // O foco vai para o título do diagrama depois do próximo desenho da tela (o de agora pode ter outro título).
+  const toTitle = useRef(false);
+  useEffect(() => {
+    if (!toTitle.current) return;
+    toTitle.current = false;
+    title.current?.focus();
+  });
+  const listOpener = useRef<HTMLElement | null>(null);
+  const openList = (v: ViewResult, from: HTMLElement | null) => { listOpener.current = from; setListing(v); };
+  const closeList = () => {
+    setListing(null);
+    if (listOpener.current?.isConnected) listOpener.current.focus(); else toTitle.current = true;
+  };
+  // Uma pergunta não tira a pessoa da visão: o desenho continua enquanto o assistente pensa.
+  const leaving = loading && !hist.asking;
+  const whole = useWholeView({
+    base, view, paused: leaving || planning,
+    onWhole: (from, got) => {
+      const at = document.activeElement;
+      const focus = barFocus(pane.current, at);
+      const inList = listing === from || (!!at && !!pane.current?.contains(at) && !!at.closest('.system-list'));
+      if (got.summary || !from.summary) {
+        if (listing === from) setListing(got);
+      } else if (focus !== 'draw' && (inList || focus === 'pick')) {
+        if (inList) setListing(got);
+        setKept({ view: got, summary: from.summary });
+      } else {
+        setArrived(got);
+        if (focus === 'draw') toTitle.current = true; // o botão some com a barra
+      }
+      dispatch({ type: 'replace', from, view: got, ms: totalMs(got) });
+    },
+  });
+  // Quem sai dessa visão (ou vai para o Planejar) e volta a encontra como qualquer outra: sem a barra e sem novo anúncio.
+  useEffect(() => { setKept((k) => (!planning && k?.view === view ? k : null)); setArrived((v) => (!planning && v === view ? v : null)); }, [view, planning]);
+  const closeKept = () => { setKept(null); setListing(null); toTitle.current = true; };
+  const summary = view?.summary ?? (kept && kept.view === view ? kept.summary : null);
+  const listOpen = !!view && !!summary && (view.html === null || listing === view);
+  const openCut = (ids: string[], of: ViewSummary, title: string) => {
+    const b = stateRef.current.base;
+    const cut = cutOf(title, of.units.filter((u) => ids.includes(u.id)));
+    if (!b || !cut) return;
+    const label = String(cut.title ?? title);
+    void run(reserve(label), b, cut, 'Visão', label);
+  };
 
   // uma vez por carga do iframe: ao trocar o passo mostrado, o próximo `ready` reenvia a matriz
   useEffect(() => { matrixSent.current = null; }, [step]);
@@ -205,6 +273,7 @@ export function App() {
     setMenu(null);
     cancelAsk();
     setTurns([]);
+    nav.current?.abort();
     ticket.current++; // invalida qualquer pedido em voo da base anterior
     dispatch({ type: 'reset' });
     setSelected(null);
@@ -263,6 +332,8 @@ export function App() {
     if (!b) return;
     if (id !== stateRef.current.selected && !leaveBrowseEdit()) return;
     setHits([]);
+    const cur = stateRef.current.step?.view;
+    if (cur?.summary && inView(id)) { openCut([id], cur.summary, cur.title); return; } // uma caixa do mapa
     setSelected(id);
     if (inView(id)) { send(frame.current, { type: 'select', id, focus: true }); return; }
     const t = reserve(nameOf(id));
@@ -286,9 +357,10 @@ export function App() {
     if (!b) return;
     const keep = info?.ask.enabled ? info.ask.maxHistory ?? 4 : 4;
     const history = (keep > 0 ? turnsRef.current.filter((x) => x.status === 'done').slice(-keep) : []).map((x) => ({ question: x.question, title: x.view?.title }));
-    const nodes = Object.keys((cur?.view.data as ViewData | null)?.nodes ?? {});
+    // as caixas do mapa são unidades da base, menos "Sem unidade"
+    const nodes = Object.keys((cur?.view.data as ViewData | null)?.nodes ?? {}).filter((id) => !cur?.view.summary || cur.view.summary.units.some((u) => u.id === id && u.spec));
     const context = cur ? { spec: cur.view.spec, ...(nodes.length ? { nodes } : {}), ...(sel ? { selected: sel } : {}) } : undefined;
-    const t = reserve(question); // cancela a anterior e reserva o ticket
+    const t = reserve(question, true); // cancela a anterior e reserva o ticket
     const id = ++turnSeq.current;
     const ctl = new AbortController();
     const startedAt = Date.now();
@@ -344,12 +416,14 @@ export function App() {
     dispatch({ type: 'loaded', ticket: t, step: { kind: 'Pergunta', label: turn.question, view: v, ms: totalMs(v) } });
   };
 
-  const goStep = (index: number) => { cancelAsk(); dispatch({ type: 'go', index }); };
+  // avança o ticket: o que ainda resolve para onde ir (as ações de um clique duplo, a troca de notação) não tira a pessoa do passo
+  const goStep = (index: number) => { ticket.current++; nav.current?.abort(); cancelAsk(); dispatch({ type: 'go', index }); };
   /** Desiste da espera: invalida o ticket (a resposta tardia não entra) e fica a visão atual. */
   const cancelLoad = () => {
     const t = hist.pending;
     if (t == null) return;
     ticket.current++;
+    nav.current?.abort();
     cancelAsk();
     dispatch({ type: 'cancel', ticket: t });
   };
@@ -373,6 +447,12 @@ export function App() {
     const { base: b, step: cur } = stateRef.current;
     if (e.type === 'theme') setDiagramTheme(e.theme); // T dentro do diagrama: só o diagrama muda
     else if (stateRef.current.loading && (e.type === 'context' || e.type === 'expand')) return; // a visão está carregando
+    else if (cur?.view.summary && e.type !== 'ready') {
+      // as caixas do mapa são unidades, não elementos: o clique abre, e não há cartão nem menu
+      if (e.type !== 'select' || e.id === null || stateRef.current.loading) return;
+      if (cur.view.summary.units.some((u) => u.id === e.id && !u.spec)) openList(cur.view, null);
+      else openCut([e.id], cur.view.summary, cur.view.title);
+    }
     else if (e.type === 'select') {
       menuTicket.current++;
       setMenu(null);
@@ -391,7 +471,7 @@ export function App() {
       setSelected(e.id);
     } else if (e.type === 'ready') {
       const sel = stateRef.current.selected;
-      if (sel && (cur?.view.data as ViewData | null)?.nodes?.[sel]) send(frame.current, { type: 'select', id: sel });
+      if (sel && !cur?.view.summary && (cur?.view.data as ViewData | null)?.nodes?.[sel]) send(frame.current, { type: 'select', id: sel });
       if (cur?.matrix && matrixSent.current !== cur) {
         matrixSent.current = cur;
         send(frame.current, { type: 'act', act: 'matrix' });
@@ -436,7 +516,7 @@ export function App() {
       .catch((err) => { if (t === ticket.current) fail(t, err); });
   };
 
-  const nest = view?.nest ?? null;
+  const nest = view?.summary ? null : view?.nest ?? null; // o mapa não tem o que agrupar
   const onNestAll = () => {
     if (!base || !view || !nest) return;
     void run(reserve(allLabel(nest)), base, toggleAll(view.spec, nest), 'Visão', allLabel(nest));
@@ -450,13 +530,11 @@ export function App() {
   const viewData = (view?.data ?? null) as ViewData | null;
   const layersHere = [...new Set(Object.values(viewData?.nodes ?? {}).map((n) => n.layer).filter((l): l is string => !!l))];
   const alertActs: AlertAction[] = base && view ? alertActions({
-    spec: view.spec, nest, selected, selectedName: selected ? nameOf(selected) : '', layers: layersHere, notation,
+    spec: view.spec, nest, selected: view.summary ? null : selected, selectedName: selected ? nameOf(selected) : '', layers: view.summary ? [] : layersHere, notation,
     nestAll: onNestAll, runSpec: (sp, label) => void run(reserve(label), base, sp, 'Visão', label),
   }) : [];
-  const planEnabled = info?.plan?.enabled === true;
   const brandName = info?.brand?.name;
   useEffect(() => { document.title = brandName ? `${brandName} · archlens` : 'archlens'; }, [brandName]);
-  const planning = planEnabled && mode === 'plan';
 
   // Editing the node in Navegar (Planejar on): the node as the saved draft leaves it, read again when Planejar gets
   // free, re-reads the draft or the GUI comes back from Planejar; the edit goes into the draft and the GUI moves to
@@ -574,6 +652,21 @@ export function App() {
     : lateLoading ? { label: hist.pendingLabel ?? 'visão', onCancel: cancelLoad } : null;
   const shownStatus = hist.error ?? notice ?? (view && catalog ? '' : status);
 
+  const trailNav = (
+    <nav className="trail" aria-label="Trilha">
+      <span className="trail-in">
+        {trail.map((s, i) => (
+          <span key={i}>
+            {i > 0 && ' › '}
+            {i === trail.length - 1
+              ? <b ref={title} tabIndex={-1}>{s.view.title}</b>
+              : <button type="button" onClick={() => goStep(i)}>{s.view.title}</button>}
+          </span>
+        ))}
+      </span>
+    </nav>
+  );
+
   return (
     <Shell
       theme={theme}
@@ -596,7 +689,7 @@ export function App() {
       askEnabled={info?.ask.enabled === true}
       chatRequest={chatRequest}
       rightRequest={rightRequest}
-      card={{ pinned: cardPinned, selection: selected, notice: browseNotice?.base === base }}
+      card={{ pinned: cardPinned, selection: selected, notice: browseNotice?.base === base, hidden: (!!view?.summary || listOpen) && !mine && browseNotice?.base !== base }}
       leftContent={{
         chat: (
           <>
@@ -661,23 +754,40 @@ export function App() {
     >
       {planEnabled && base && planOpened && <div className="plan-host" hidden={!planning}><PlanView key={base} theme={diagramTheme} onThemeChange={setDiagramTheme} base={base} active={planning} onNav={setPlanNav} onBusy={onPlanBusy} reload={planReload} focusNode={planFocus?.base === base ? planFocus : undefined} onUnsaved={onPlanUnsaved} externalLock={browseWriting === base} canBuild={info?.plan?.enabled ? info.plan.build !== false : true} onApplied={() => { void loadBase(base); }} /></div>}
       {planning ? null : view ? (
-        <>
-          <Diagram ref={frame} trail={(
-            <nav className="trail" aria-label="Trilha">
-              <span className="trail-in">
-                {trail.map((s, i) => (
-                  <span key={i}>
-                    {i > 0 && ' › '}
-                    {i === trail.length - 1
-                      ? <b>{s.view.title}</b>
-                      : <button type="button" onClick={() => goStep(i)}>{s.view.title}</button>}
-                  </span>
-                ))}
-              </span>
-            </nav>
-          )} view={view} theme={diagramTheme} onThemeChange={setDiagramTheme} onEvent={onEvent} busy={loading} alertActions={alertActs} canPresent={leaveBrowseEdit} nest={nest && !planning ? { label: allLabel(nest), onToggle: onNestAll, disabled: loading, hint: LOADING_VIEW } : undefined} />
-        </>
+        <div className="browse-pane" ref={pane}>
+          {summary && (
+            <SummaryBar
+              key={`${base}:${hist.cur}`}
+              summary={summary}
+              pending={whole.pending}
+              elapsedMs={whole.elapsedMs}
+              drawing={whole.drawing}
+              error={whole.error}
+              onOpen={(ids) => openCut(ids, summary, view.title)}
+              onDrawAll={whole.drawAll}
+              onCancel={whole.cancel}
+              onList={(from) => openList(view, from)}
+              drawLocked={leaving}
+              done={view.summary ? undefined : { label: listOpen ? 'Ver a visão completa' : 'Fechar', onClose: closeKept }}
+            />
+          )}
+          {listOpen && summary ? (
+            <div className="diagram" aria-busy={loading || undefined}>
+              <div className="toolbar"><div className="bar-trail">{trailNav}</div></div>
+              {loading && <div className="busy" aria-hidden="true" />}
+              <SystemList
+                key={`${base}:${hist.cur}`}
+                {...listOf(summary)}
+                onOpen={(spec, name) => { if (base) void run(reserve(name), base, spec, 'Visão', name); }}
+                onBack={view.summary && view.html !== null ? closeList : undefined}
+              />
+            </div>
+          ) : view.html !== null && (
+            <Diagram ref={frame} trail={trailNav} view={{ html: view.html, alertInfo: view.alertInfo }} theme={diagramTheme} onThemeChange={setDiagramTheme} onEvent={onEvent} busy={loading} alertActions={alertActs} canPresent={leaveBrowseEdit} nest={nest ? { label: allLabel(nest), onToggle: onNestAll, disabled: loading, hint: LOADING_VIEW } : undefined} />
+          )}
+        </div>
       ) : <div className="empty">{shownStatus}</div>}
+      <p className="sr-only" aria-live="polite">{!planning && arrived && arrived === view ? 'Visão completa desenhada' : ''}</p>
       {menu && <ContextMenu at={menu.at} title={menu.title} items={menu.items} onPick={(a) => openAction(a, menu.id, 'Menu')} onClose={closeMenu} nest={nest} nodeId={menu.id} onNest={onNestOne} />}
     </Shell>
   );

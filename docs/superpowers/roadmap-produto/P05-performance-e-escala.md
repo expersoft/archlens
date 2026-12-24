@@ -1,6 +1,6 @@
 # P05 — Performance e escala
 
-**Linha:** v0 para a medição e o débito da CLI; v1 para o modo remoto · **Tamanho:** M · **Depende de:** P01
+**Situação (2026-12-24):** medição (ciclo 1) e visões grandes (ciclo 2) feitas; ver [Andamento](#andamento) · **Linha:** v0 para a medição e o débito da CLI; v1 para o modo remoto · **Tamanho:** M · **Depende de:** P01
 
 ## Objetivo
 
@@ -38,6 +38,24 @@ fechar o débito de latência já medido.
    latência simulada, para conferir as metas de sobrecarga do P17. A linha de base local é medida aqui, antes.
 8. **Orçamento por gesto de edição** na GUI (P15): tempo entre o gesto e a prévia atualizada.
 9. **Corrigir o que a medição apontar** como gargalo real com bases grandes. Não otimizar o que não foi medido.
+
+## Andamento
+
+| Item do escopo | Estado |
+|---|---|
+| 1 a 3. Base sintética, benchmarks, orçamentos e job de CI | feito no ciclo 1 ([medição 1](../../desempenho/medicao-1.md)); gestos de mapa e carga, no ciclo 2. Faixas de 50, 200 e 1 000 sistemas |
+| 4. Latência da CLI | C4 em parte: o `auto` pula `bands-flow` quando é caro. C1, C2, C3 e C5 (Chromium) em aberto |
+| 5. Latência do lado do modelo (M1 a M4) | em aberto |
+| 6. GUI: reler só o que mudou e layout fora da thread principal | feito no ciclo 2 |
+| 7. Modo remoto | linha v1, com o P17 |
+| 8. Orçamento por gesto de edição | em parte: gravar tem meta de 2 s, que markdown não cumpre; a prévia depois de cada gesto não foi medida |
+| 9. Corrigir o que a medição apontar | ciclo 2 feito ([medição 2](../../desempenho/medicao-2.md)): mapa resumido, layout, documento e releitura |
+
+**O que ficou fora da meta** está na medição 2, com a causa e o tamanho provável de cada correção. O maior é gravar uma edição numa base markdown grande: 28,2 s, porque a base
+inteira é lida cinco vezes. Baixar até a meta depende da leitura parcial (P04).
+
+**Decisões em aberto, do dono:** resumir a tabela de dependências do `ARCHITECTURE.md`, que chega a 246 MB na faixa grande, e o que fazer com as unidades sem ligação, que o desenho
+empilha numa coluna só.
 
 ## Fora do escopo
 

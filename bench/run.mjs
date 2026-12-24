@@ -3,7 +3,7 @@
 // Cada medição roda num processo à parte, morto ao passar do limite; o que já foi medido fica num
 // `<out>.parcial.json`, regravado a cada gesto; `<out>` só é escrito no fim.
 // Uso: node bench/run.mjs [--faixa pequena|media|grande]… [--conector json|markdown]… [--nivel 1|2]… [--repeticoes N]
-//      [--limite ms] [--excluir gesto]… [--raiz DIR] [--out arquivo.json] [--guardar-base DIR]
+//      [--limite ms] [--excluir [faixa:]gesto]… [--raiz DIR] [--out arquivo.json] [--guardar-base DIR]
 import { execFileSync } from 'node:child_process';
 import { closeSync, cpSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir, totalmem, type as tipoSo, release } from 'node:os';
@@ -11,6 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gravarBase } from './base.mjs';
 import { GESTOS_CLI, gestosCli } from './cli.mjs';
+import { resumirConcorrencia } from './concorrencia.mjs';
 import { FAIXAS, VISAO_ABERTURA, gerarModelo } from './gerar.mjs';
 import { medirIsolado } from './isolado.mjs';
 import { orcamentoDe } from './medir.mjs';
@@ -25,8 +26,11 @@ const DEZ_MINUTOS = 600000;
 const EXCLUIVEIS = new Set([...GESTOS, ...GESTOS_CLI, ...GESTOS_NAVEGADOR, 'concorrencia']);
 
 function conferirExclusoes(excluir) {
-  const desconhecido = excluir.find((g) => !EXCLUIVEIS.has(g));
-  if (desconhecido) throw new Error(`gesto desconhecido em --excluir: ${desconhecido} (use ${[...EXCLUIVEIS].join(', ')})`);
+  for (const item of excluir) {
+    const [gesto, faixa] = item.split(':').reverse();
+    if (faixa !== undefined && !FAIXAS[faixa]) throw new Error(`faixa desconhecida em --excluir: ${faixa} (use ${Object.keys(FAIXAS).join(', ')})`);
+    if (!EXCLUIVEIS.has(gesto)) throw new Error(`gesto desconhecido em --excluir: ${gesto} (use ${[...EXCLUIVEIS].join(', ')})`);
+  }
 }
 
 /** As visões salvas da base leve (depois da `abertura`, a inicial da GUI): as que os gestos clicam, sem a paisagem (e sem as outras unidades, pesadas na grande). */
@@ -88,8 +92,8 @@ const git = (raiz, args) => {
   }
 };
 
-/** `passou`: null sem orçamento ou com erro; senão, se a mediana fria cabe no orçamento. */
-const comPassou = (g) => ({ ...g, passou: g.orcamento === null || g.frio?.erro ? null : g.frio.mediana <= g.orcamento });
+/** `passou`: null sem orçamento, sem medida ou com erro; senão, se a mediana fria cabe no orçamento. */
+const comPassou = (g) => ({ ...g, passou: g.orcamento === null || !g.frio || g.frio.erro ? null : g.frio.mediana <= g.orcamento });
 
 const ms = (v) => (typeof v === 'number' ? String(Math.round(v)) : '-');
 
@@ -97,6 +101,8 @@ const ms = (v) => (typeof v === 'number' ? String(Math.round(v)) : '-');
 export function tabela(resultado) {
   const linhas = [];
   let estouros = 0;
+  let pedidos = 0;
+  let pedidosFora = 0;
   const grupos = new Map();
   for (const e of resultado.execucoes) {
     const chave = `${e.faixa} · ${e.conector}`;
@@ -118,28 +124,40 @@ export function tabela(resultado) {
       linhas.push(`  nível ${e.nivel}`, `    ${linha(['gesto', 'frio (ms)', 'quente', 'orçamento', 'situação'])}`);
       for (const g of e.gestos) {
         let situacao = '-';
-        if (g.frio?.erro) situacao = `erro: ${g.frio.erro}`;
+        if (g.naoMedido) situacao = `não medido: ${g.naoMedido}`;
+        else if (g.frio?.erro) situacao = `erro: ${g.frio.erro}`;
         else if (g.passou !== null) {
           situacao = g.passou ? 'ok' : 'ESTOUROU';
           const valeNoN2 = e.nivel === 1 && noNavegador.has(g.gesto);
           if (!g.passou && !valeNoN2) estouros++;
           if (e.nivel === 1) situacao += valeNoN2 ? ' · vale o nível 2' : ' · só servidor';
         }
+        if (g.apareceu?.length) situacao += ` · veio ${g.apareceu.join(' e ')}`;
         linhas.push(`    ${linha([g.gesto, ms(g.frio?.mediana), ms(g.quente?.mediana), ms(g.orcamento), situacao])}`);
       }
       const c = e.concorrencia;
       if (c) {
         if (c.erro) linhas.push(`    concorrência: erro: ${c.erro}`);
         else {
-          const violacoes = c.pedidos.filter((p) => !p.passou).length;
-          estouros += violacoes;
-          linhas.push(`    concorrência: ampla ${c.ampla.erro ? `erro: ${c.ampla.erro}` : `${ms(c.ampla.ms)} ms`}; ${c.pedidos.length} pedidos, ${violacoes} fora do orçamento`);
+          linhas.push(`    concorrência: ampla ${c.ampla.erro ? `erro: ${c.ampla.erro}` : `${ms(c.ampla.ms)} ms, veio ${c.ampla.veio}${c.ampla.motivo ? ` (${c.ampla.motivo})` : ''}`}`);
+          for (const p of c.pedidos) {
+            if (p.naoMedido) {
+              linhas.push(`      ${p.gesto}: não medido: ${p.naoMedido}`);
+              continue;
+            }
+            if (p.mediana > p.orcamento || p.erros) estouros++;
+            pedidos += p.n;
+            pedidosFora += p.fora;
+            linhas.push(`      ${p.gesto}: mediana ${ms(p.mediana)} ms, pior ${ms(p.pior)} ms, ${p.fora} de ${p.n} fora de ${p.orcamento} ms`);
+          }
         }
       }
+      const semMemoria = e.memoriaSem ? `; não inclui ${e.memoriaSem.join(', ')} (morto pelo limite ou com erro)` : '';
+      if (e.memoriaMb || semMemoria) linhas.push(`    pico de memória do servidor: ${e.memoriaMb ? `${e.memoriaMb} MB (${e.memoriaGesto})` : 'não medido'}${semMemoria}`);
     }
   }
   if (resultado.parcial) linhas.push('', 'RESULTADO PARCIAL: a medição foi interrompida antes do fim.');
-  linhas.push('', `${estouros} estouro${estouros === 1 ? '' : 's'} de orçamento.`);
+  linhas.push('', `${estouros} estouro${estouros === 1 ? '' : 's'} de orçamento, pelas medianas.${pedidos ? ` Na concorrência, ${pedidosFora} de ${pedidos} pedidos passaram do orçamento.` : ''}`);
   return linhas.join('\n');
 }
 
@@ -163,8 +181,8 @@ function gravarJson(destino, dados) {
 
 /**
  * Roda o benchmark e grava o resultado em `out`. Por faixa e conector: grava a base (fora do tempo), nível 1 (um
- * gesto do servidor por vez, editar-aplicar por último), CLI, concorrência (só grande), nível 2. Cada parte usa uma
- * cópia nova da base gerada. `excluir` tira gestos pelo nome em todos os níveis; sem a paisagem, a CLI roda na base
+ * gesto do servidor por vez, editar-aplicar por último), CLI, concorrência, nível 2. Cada parte usa uma
+ * cópia nova da base gerada. `excluir` tira gestos pelo nome em todos os níveis (`faixa:gesto`: só naquela faixa); sem a paisagem, a CLI roda na base
  * leve (sem a paisagem salva) com cli-resolve e cli-render na visão contexto-comum. Servidor, concorrência e navegador
  * rodam cada um num processo filho (`medirIsolado`): o que passa do limite é morto e vira erro, e a medição segue. O
  * que já foi medido é regravado a cada gesto em `<out sem .json>.parcial.json`, com `parcial: true`; `out` só é escrito
@@ -183,9 +201,8 @@ export async function executar({
   const semExtensao = destino.replace(/\.json$/, '');
   const arqParcial = `${semExtensao}.parcial.json`;
   const fora = new Set(excluir);
-  const mede = (g) => !fora.has(g);
   const progresso = (texto) => { if (!silencioso) process.stderr.write(`${texto}\n`); };
-  const resumo = (g) => (g.frio?.erro ? `erro: ${g.frio.erro}` : `${ms(g.frio?.mediana)} ms`);
+  const resumo = (g) => (g.naoMedido ? `não medido: ${g.naoMedido}` : g.frio?.erro ? `erro: ${g.frio.erro}` : `${ms(g.frio?.mediana)} ms`);
   const opcoes = { repeticoes, aquecimento, limiteMs };
   const tmp = mkdtempSync(join(tmpdir(), 'archlens-bench-'));
   const execucoes = [];
@@ -201,6 +218,14 @@ export async function executar({
     opcoes: { repeticoes, aquecimento, limiteMs, excluir: [...excluir] },
     execucoes,
   });
+  /** Guarda na execução o maior pico de memória entre os processos dos gestos, e o gesto em que ele apareceu. */
+  const anotarMemoria = (execucao, gesto, memoriaMb) => {
+    if (memoriaMb > (execucao.memoriaMb ?? 0)) Object.assign(execucao, { memoriaMb, memoriaGesto: gesto });
+  };
+  /** O gesto acabou sem dizer a memória (processo morto): o pico da execução não o inclui. */
+  const semMemoria = (execucao, gesto) => {
+    execucao.memoriaSem = [...(execucao.memoriaSem ?? []), gesto];
+  };
   const salvarParcial = () => {
     try {
       gravarJson(arqParcial, resultado(true));
@@ -219,6 +244,7 @@ export async function executar({
     for (const faixa of faixas) {
       const { alvos, ...modelo } = gerarModelo(faixa);
       const leves = new Set(visoesLeves(alvos));
+      const mede = (g) => !fora.has(g) && !fora.has(`${faixa}:${g}`);
       for (const conector of conectores) {
         const rotulo = `${faixa}/${conector}`;
         const pasta = guardarBase ? resolve(guardarBase) : tmp;
@@ -258,6 +284,7 @@ export async function executar({
           const registrar = (g) => {
             const r = comPassou(g);
             gestos.push(r);
+            anotarMemoria(execucao, r.gesto, r.memoriaMb);
             salvarParcial();
             progresso(`[${rotulo} n1] ${r.gesto}: ${resumo(r)}`);
           };
@@ -267,38 +294,43 @@ export async function executar({
           for (const gesto of GESTOS.filter(mede)) {
             try {
               if (erroBase) falhaBase();
-              const [r] = await medirIsolado('servidor', { caminhoBase: caminhoN1, raiz, faixa, alvos, ...opcoes, gestos: [gesto] }, { silencioso });
-              registrar(r);
+              // editar-aplicar traz também o editar-gravar
+              for (const r of await medirIsolado('servidor', { caminhoBase: caminhoN1, raiz, faixa, alvos, ...opcoes, gestos: [gesto] }, { silencioso })) registrar(r);
             } catch (e) {
+              if (!erroBase) semMemoria(execucao, gesto);
               registrar({ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: orcamentoDe(gesto, faixa) });
+              if (e?.parcial) registrar(e.parcial);
             }
           }
           const caminhoCli = erroBase ? null : copia(comPaisagem ? completa : leve);
           for (const gesto of GESTOS_CLI.filter(mede)) {
             try {
               if (erroBase) falhaBase();
-              const [r] = await gestosCli({ caminhoBase: caminhoCli, raiz, ...opcoes, visao, gestos: [gesto] });
+              const [r] = await gestosCli({ caminhoBase: caminhoCli, raiz, faixa, ...opcoes, visao, gestos: [gesto] });
               registrar(r);
             } catch (e) {
-              registrar({ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: null });
+              registrar({ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: orcamentoDe(gesto, faixa) });
             }
           }
-          if (faixa === 'grande' && mede('concorrencia')) {
+          if (mede('concorrencia')) {
             try {
               if (erroBase) falhaBase();
-              execucao.concorrencia = await medirIsolado('concorrencia', { caminhoBase: copia(completa), raiz, alvos, limiteMs }, { silencioso });
+              const { memoriaMb, ...c } = resumirConcorrencia(await medirIsolado('concorrencia', { caminhoBase: copia(completa), raiz, alvos, limiteMs }, { silencioso }));
+              execucao.concorrencia = c;
+              anotarMemoria(execucao, 'concorrencia', memoriaMb);
             } catch (e) {
+              if (!erroBase) semMemoria(execucao, 'concorrencia');
               execucao.concorrencia = { erro: e?.message ?? String(e) };
             }
             salvarParcial();
             const c = execucao.concorrencia;
-            progresso(`[${rotulo} n1] concorrência: ${c.erro ?? (c.ampla.erro ? `ampla com erro: ${c.ampla.erro}` : `ampla ${ms(c.ampla.ms)} ms, ${c.pedidos.length} pedidos`)}`);
+            progresso(`[${rotulo} n1] concorrência: ${c.erro ?? (c.ampla.erro ? `ampla com erro: ${c.ampla.erro}` : `ampla ${ms(c.ampla.ms)} ms, veio ${c.ampla.veio}`)}`);
           }
         }
 
         if (niveis.includes(2)) {
           // abrir na base completa (a visão inicial é a paisagem, medida a frio); as outras visões na leve, que não abre na paisagem
-          const naCompleta = new Set(['abrir']);
+          const naCompleta = new Set(['abrir', 'abrir-completo']);
           const pedidos = GESTOS_NAVEGADOR.filter(mede);
           const caminhos = {};
           const execucao = { faixa, conector, nivel: 2, gestos: [] };
@@ -318,7 +350,8 @@ export async function executar({
               // só o primeiro gesto diz se o nível 2 roda: depois dele, o Chromium que não abre é erro do gesto
               if (r.pulado && execucao.gestos.length) throw new Error(r.pulado);
             } catch (e) {
-              r = [{ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: orcamentoDe(gesto, faixa) }];
+              if (!erroBase) semMemoria(execucao, gesto);
+              r = [{ gesto, frio: { erro: e?.message ?? String(e) }, orcamento: orcamentoDe(gesto, faixa, 2) }];
             }
             if (r.pulado) {
               pulado = r.pulado;
@@ -326,6 +359,7 @@ export async function executar({
             }
             const g = comPassou(r[0]);
             execucao.gestos.push(g);
+            anotarMemoria(execucao, g.gesto, g.memoriaMb);
             salvarParcial();
             progresso(`[${rotulo} n2] ${g.gesto}: ${resumo(g)}`);
           }
