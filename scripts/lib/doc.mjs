@@ -1,7 +1,8 @@
 // ARCHITECTURE.md: the human-readable knowledge-base document, generated from the base folder (never read back).
 import { normalizeModel, c4KindOf, childrenOf, c4Orientation } from './model.mjs';
 import { plainWikilinks, demoteHeadings } from './node-doc.mjs';
-import { resolveView } from './query.mjs';
+import { filterByStatus, resolveView } from './query.mjs';
+import { supportReach } from './query-archimate.mjs';
 import { ELEMENT_TYPES, LAYER_ORDER, LAYER_LABELS, C4_LABELS, STORE_TAGS } from './registry.mjs';
 
 /** Hand-written notes of a knowledge base (architecture/notes/<name>.md). */
@@ -43,6 +44,25 @@ const cell = v => (v === undefined || v === null || v === '' ? '—' : String(v)
 const table = (head, rows) => rows.length
   ? [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map(r => `| ${r.map(cell).join(' | ')} |`)].join('\n')
   : '_Nenhum._';
+
+/**
+ * What depends on an application and what sustains it: (id) => { business, technology }, lists of names in the order of the
+ * model. The same answer as the layered view anchored on it (tests/doc-dependencies.test.mjs), without resolving one per application.
+ */
+export function appDependencies(model) {
+  const visible = filterByStatus(model);
+  const reach = supportReach(visible);
+  const order = new Map([...visible.elements.keys()].map((id, i) => [id, i]));
+  const names = (found, layers) => [...found.keys()]
+    .filter(id => { const e = visible.elements.get(id); return e.type !== 'grouping' && layers.includes(e.layer); })
+    .sort((a, b) => order.get(a) - order.get(b)).map(id => visible.elements.get(id).name);
+  return id => {
+    // an application hidden by its status is no anchor: the view says so, with its error
+    if (!visible.elements.has(id)) resolveView(model, { key: `imp-${id}`, notation: 'archimate', viewpoint: 'layered', anchor: id });
+    const { supporters, dependents } = reach(id);
+    return { business: names(dependents, ['business', 'strategy']), technology: names(supporters, ['technology', 'physical']) };
+  };
+}
 
 export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } = {}) {
   const model = normalizeModel(raw);
@@ -164,11 +184,11 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } 
   }
   const apps = els.filter(e => e.type === 'application-component' && ['softwareSystem', 'container'].includes(kind(e)) && !e.c4?.external);
   if (apps.length) {
+    const dependenciesOf = appDependencies(model);
     out.push('### Dependências por aplicação', '');
     out.push(table(['Aplicação', 'Negócio que depende dela', 'Tecnologia que a sustenta'], apps.map(a => {
-      const v = resolveView(model, { key: `imp-${a.id}`, notation: 'archimate', viewpoint: 'layered', anchor: a.id, traverse: { mode: 'both' } });
-      const pick = (roles, layers) => v.nodes.filter(n => roles.includes(n.role) && layers.includes(n.layer)).map(n => n.name).join(', ');
-      return [a.name, pick(['dependent', 'both'], ['business', 'strategy']), pick(['supporter', 'both'], ['technology', 'physical'])];
+      const { business, technology } = dependenciesOf(a.id);
+      return [a.name, business.join(', '), technology.join(', ')];
     })), '');
   }
 
