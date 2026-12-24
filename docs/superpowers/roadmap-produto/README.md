@@ -286,8 +286,9 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
    1. **Ciclo 2 do P05:** corrigir e otimizar o que o relatório apontar como pior, a começar pela falha do panorama na
       base média. *Feito (2026-12-24):* [segundo relatório](../../desempenho/medicao-2.md); o estado item a item está no [P05](P05-performance-e-escala.md#andamento).
    2. **P20:** tela inicial sem o panorama e árvore da arquitetura, como exceção à regra "v0 só recebe correção". As
-      decisões de desenho continuam para o brainstorm dele.
-   3. **P10, só os defeitos de visão** já registrados, para a v1 não ter de refazê-los depois de reorganizar o código.
+      decisões de desenho continuam para o brainstorm dele. *Feito (2026-12-24):*
+      [spec](../specs/2026-12-24-arvore-e-tela-inicial-design.md) e [terceiro relatório](../../desempenho/medicao-3.md).
+   3. **P10, só os defeitos de visão** (o próximo) já registrados, para a v1 não ter de refazê-los depois de reorganizar o código.
    4. **Lançar uma versão 0.x** com isso, para dar à v1 um ponto de partida estável.
 2. **Abertura da v1:** P00 (branch, forward-merge, política).
 3. **Fase 1, fundação da v1:** P02 → P04 → P03, com o corte 2 do P19 (lente no diagrama) logo depois do P03.

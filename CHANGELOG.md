@@ -7,6 +7,12 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **GUI: página inicial e árvore da arquitetura (P20).** A base abre numa página com quatro portas: a pergunta em texto (e até
+  duas perguntas prontas), o panorama com as unidades, as pastas da árvore e as visões prontas. A aba **Árvore da arquitetura**
+  organiza a base por unidade de negócio (com **Usa de outras unidades**) e por camada, com filtro, seletor de unidade e
+  teclado; dois cliques abrem o gráfico principal do nó. O cartão do elemento ganha a seção **Gráficos**. Com duas ou mais
+  unidades marcadas, **Ver o que cruza** mostra o que as liga e o que depende de duas delas, só por relações diretas. Veja o
+  [guia da GUI](docs/GUI.md#entender-a-base-página-inicial-árvore-e-visões) e a [medição](docs/desempenho/medicao-3.md).
 - **Mapa resumido para visões grandes (P05).** Uma visão grande demais para desenhar aparece como mapa: uma caixa por unidade e
   o número de ligações entre elas. Na GUI, dá para abrir uma unidade ou várias juntas, e **Desenhar tudo mesmo assim** tenta a visão completa por
   até 5 minutos, com **Cancelar**. Sem unidades para mapear, aparece a lista de sistemas. Uma visão que demora mais de 2 s mostra o mapa
@@ -28,7 +34,7 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   GUI envia CSP e cabeçalhos de segurança em toda resposta. Nenhum uso mudou: tema, exportações, apresentação e
   atalhos seguem iguais. Novo [`SECURITY.md`](SECURITY.md) e [modelo de ameaças](docs/modelo-de-ameacas.md).
 - **GUI: Agrupar na barra, notação estável, espera por visão e etapas do Aplicar.** O diagrama ganha **Agrupar** na
-  barra. A notação fica estável: o menu, o clique duplo e o Explorador respeitam a notação da visão, e o clique duplo
+  barra. A notação fica estável: o menu e o clique duplo respeitam a notação da visão, e o clique duplo
   em ArchiMate abre camadas aninhadas. Enquanto uma visão carrega, a barra e a linha de status mostram a espera (com
   **Cancelar**) e a edição fica em pausa; o texto em edição é preservado, e a visão nova não desmarca mais o nó. O
   **Aplicar** da GUI abre uma janela com o checklist das etapas e grava num worker. Na CLI, `archlens apply` imprime
@@ -80,6 +86,9 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Mudado
 
+- **GUI: a base não abre mais no panorama.** Abre na página inicial, e o panorama fica a um clique, em **Panorama da empresa**.
+- **GUI: o Explorador deu lugar a duas abas, Visões e Árvore da arquitetura.** Um clique num elemento da árvore seleciona e
+  mostra o cartão, sem trocar o diagrama; o diagrama abre com dois cliques, `Enter` ou pela seção **Gráficos**.
 - **Cada visão é desenhada por si (P05).** Em `render`, `deliver`, `build` e no **Aplicar** da GUI, uma visão que falha fica fora da página, com um aviso
   que diz qual e por quê, e não impede as outras. A CLI sai com código 1 nesse caso. Com `--strict`, a página incompleta é recusada: código 3, e a
   anterior fica no lugar.
