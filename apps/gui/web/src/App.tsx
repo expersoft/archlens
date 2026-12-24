@@ -17,7 +17,7 @@ import { ViewsTab } from './ViewsTab';
 import { ArchTree } from './ArchTree';
 import { mainChart } from './mainChart';
 import { Details } from './Details';
-import { initialHistory, reducer, type Step } from './history';
+import { initialHistory, reducer, type Pair, type Step } from './history';
 import { useDiagramTheme, useTheme } from './theme';
 import { send, type BridgeEvent } from './bridge';
 import { typeHint } from './labels';
@@ -132,8 +132,8 @@ export function App() {
   const view = step?.view ?? null;
 
   const loading = hist.pending != null;
-  const stateRef = useRef({ base, catalog, selected, step, loading });
-  stateRef.current = { base, catalog, selected, step, loading };
+  const stateRef = useRef({ base, catalog, selected, step, last, loading });
+  stateRef.current = { base, catalog, selected, step, last, loading };
   const matrixSent = useRef<Step | null>(null);
 
   useEffect(() => {
@@ -164,12 +164,13 @@ export function App() {
     const t = ++ticket.current;
     dispatch({ type: 'request', ticket: t, label, asking });
     setNotice(null);
+    setCrossNote(null);
     return t;
   }, [cancelAsk]);
   const fail = (t: number, e: unknown) =>
     dispatch({ type: 'failed', ticket: t, error: e instanceof Error ? e.message : String(e) });
 
-  const run = useCallback(async (t: number, b: string, spec: ViewSpec, kind: Step['kind'], label: string, matrix?: boolean, pair?: Step['pair']) => {
+  const run = useCallback(async (t: number, b: string, spec: ViewSpec, kind: Step['kind'], label: string, matrix?: boolean, pair?: Pair) => {
     const ctl = new AbortController();
     nav.current = ctl;
     try {
@@ -258,23 +259,28 @@ export function App() {
     }
   }, []);
 
+  // O último passo de quando um plano foi aplicado: enquanto não for redesenhado, voltar a ele pede a visão de novo.
+  const stale = useRef(new WeakSet<ViewResult>());
   /** O plano mudou a base na tela: o catálogo é lido de novo, e a visão aberta, redesenhada no lugar. */
   const refreshBase = async (b: string) => {
     if (b !== stateRef.current.base) return; // o plano terminou de ser aplicado depois da troca de base
     const gen = baseGen.current;
-    const stale = () => gen !== baseGen.current;
+    const left = () => gen !== baseGen.current;
+    setCrossNote(null);
+    const shown = stateRef.current.last?.view;
+    if (shown) stale.current.add(shown);
     let what = 'A lista de elementos e visões';
     try {
       const cat = await getCatalog(b);
-      if (stale()) return;
+      if (left()) return;
       setCatalog(cat);
       const from = stateRef.current.step?.view;
       if (!from) return;
       what = 'A visão aberta';
       const got = await getView(b, from.spec);
-      if (!stale()) dispatch({ type: 'replace', from, view: got, ms: totalMs(got) });
+      if (!left()) dispatch({ type: 'replace', from, view: got, ms: totalMs(got) });
     } catch (e) {
-      if (!stale()) setNotice(`${what} não foi atualizada: ${e instanceof Error ? e.message : String(e)}`);
+      if (!left()) setNotice(`${what} não foi atualizada: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
@@ -357,7 +363,14 @@ export function App() {
     return () => window.removeEventListener('blur', on);
   }, []);
 
-  const nameOf = (id: string) => stateRef.current.catalog?.elements.find((e) => e.id === id)?.name ?? id;
+  const elementOf = (id: string) => stateRef.current.catalog?.elements.find((e) => e.id === id);
+  const nameOf = (id: string) => elementOf(id)?.name ?? id;
+  /** O servidor não ofereceu nenhum gráfico do elemento: por quê. */
+  const noChart = (id: string) => {
+    const e = elementOf(id);
+    if (e?.type !== 'grouping') return `sem visão para ${nameOf(id)}`;
+    return e.status === 'retired' ? 'Unidade aposentada: não há gráfico.' : 'Esta unidade ainda não tem elementos.';
+  };
 
   const openAction = (a: Action, id: string, kind: Step['kind']) => {
     const b = stateRef.current.base;
@@ -421,7 +434,7 @@ export function App() {
         ? withSpec.find((x) => x.label === 'Ver em ArchiMate (camadas)') ?? withSpec.find((x) => (x.spec as { notation?: string }).notation === 'archimate' && !x.matrix)
         : undefined;
       const a = keep ?? withSpec.find((x) => /^(Contexto|Containers do sistema|Componentes do container)/.test(x.label)) ?? withSpec[0];
-      if (!a) { dispatch({ type: 'failed', ticket: t, error: `sem visão para ${nameOf(id)}` }); return; }
+      if (!a) { dispatch({ type: 'failed', ticket: t, error: noChart(id) }); return; }
       return run(t, b, a.spec!, 'Busca', `${nameOf(id)}: ${a.label}`, a.matrix);
     }).catch((err) => { if (t === ticket.current) fail(t, err); });
   };
@@ -447,15 +460,19 @@ export function App() {
     getActions(b, id, stateRef.current.step?.view.spec).then((d) => {
       if (t !== ticket.current) return;
       const main = mainOf(d.actions, id);
-      if (!main) { dispatch({ type: 'failed', ticket: t, error: `sem visão para ${nameOf(id)}` }); return; }
+      if (!main) { dispatch({ type: 'failed', ticket: t, error: noChart(id) }); return; }
       return run(t, b, main.spec, kind, main.label, main.matrix);
     }).catch((err) => { if (t === ticket.current) fail(t, err); });
   };
-  /** O que cruza entre as unidades marcadas; sem nada a mostrar, a visão fica e a árvore diz. */
+  /**
+   * O que cruza entre as unidades marcadas; sem nada a mostrar, a visão fica e a árvore diz. A seleção de antes sai já no
+   * clique: o cartão dela cobriria o resultado.
+   */
   const openCrossing = (units: string[]) => {
-    const b = stateRef.current.base;
-    if (!b) return;
-    setCrossNote(null);
+    const { base: b, selected: prev, step: cur } = stateRef.current;
+    if (!b || !leaveBrowseEdit()) return;
+    if (prev !== null && !cur?.view.summary && inView(prev)) tell(null);
+    choose(null);
     const t = reserve('O que cruza');
     getCrossing(b, units).then(({ title, archimate, c4 }) => {
       if (t !== ticket.current) return;
@@ -531,7 +548,26 @@ export function App() {
   };
 
   // avança o ticket: o que ainda resolve para onde ir (as ações de um clique duplo, a troca de notação) não tira a pessoa do passo
-  const goStep = (index: number) => { ticket.current++; nav.current?.abort(); cancelAsk(); dispatch({ type: 'go', index }); };
+  const goStep = (index: number) => {
+    const b = stateRef.current.base;
+    const to = hist.steps[index];
+    if (b && to && stale.current.has(to.view)) { void reopen(b, index, to); return; }
+    ticket.current++;
+    nav.current?.abort();
+    cancelAsk();
+    setCrossNote(null);
+    dispatch({ type: 'go', index });
+  };
+  /** Um passo desenhado antes de um plano: só aparece com a visão nova, no mesmo lugar do histórico. */
+  const reopen = async (b: string, at: number, to: Step) => {
+    const t = reserve(to.view.title);
+    const ctl = new AbortController();
+    nav.current = ctl;
+    try {
+      const view = await getView(b, to.view.spec, { signal: ctl.signal });
+      dispatch({ type: 'loaded', ticket: t, step: { ...to, view, ms: totalMs(view) }, at });
+    } catch (e) { fail(t, e); }
+  };
   /** A página inicial: cancela o que estiver em andamento e limpa a seleção; os passos do histórico ficam. */
   const goHome = () => {
     if (!leaveBrowseEdit()) return;
@@ -547,9 +583,7 @@ export function App() {
   const openFolder = (key: string) => setReveal({ key, n: ++revealSeq.current });
   /** Desiste da espera: invalida o ticket (a resposta tardia não entra) e fica a visão atual. */
   const cancelLoad = () => {
-    const t = hist.pending;
-    if (t == null) return;
-    ticket.current++;
+    const t = ticket.current++; // a espera, se há uma, é a do último ticket
     nav.current?.abort();
     cancelAsk();
     dispatch({ type: 'cancel', ticket: t });
@@ -670,11 +704,13 @@ export function App() {
   };
 
   const viewData = (view?.data ?? null) as ViewData | null;
-  const boxed = !!view?.summary && !!selected && !!viewData?.nodes?.[selected];
+  // uma unidade da visão: a caixa do mapa resumido ou a moldura
+  const asUnit = !!selected && !!((view?.summary && viewData?.nodes?.[selected]) || viewData?.frames?.[selected]);
   const layersHere = [...new Set(Object.values(viewData?.nodes ?? {}).map((n) => n.layer).filter((l): l is string => !!l))];
   const alertActs: AlertAction[] = base && view ? alertActions({
     spec: view.spec, nest, selected: view.summary ? null : selected, selectedName: selected ? nameOf(selected) : '', layers: view.summary ? [] : layersHere, notation,
-    nestAll: onNestAll, runSpec: (sp, label) => void run(reserve(label), base, sp, 'Visão', label),
+    pair: step?.pair, layerOf: (id) => elementOf(id)?.layer,
+    nestAll: onNestAll, runSpec: (sp, label, pair) => void run(reserve(label), base, sp, 'Visão', label, false, pair),
   }) : [];
   const brandName = info?.brand?.name;
   useEffect(() => { document.title = brandName ? `${brandName} · archlens` : 'archlens'; }, [brandName]);
@@ -711,7 +747,7 @@ export function App() {
     closeBrowseEdit();
     menuTicket.current++;
     setMenu(null);
-    cancelAsk();
+    cancelLoad();
     setPlanOpened(true);
     setPlanReload((n) => n + 1);
     setPlanFocus((f) => ({ base: b, id, n: (f?.n ?? 0) + 1 }));
@@ -779,7 +815,7 @@ export function App() {
     menuTicket.current++;
     setMenu(null);
     if (m === 'plan' && !leaveBrowseEdit()) return;
-    cancelAsk();
+    cancelLoad(); // no Planejar ninguém espera a visão nem a resposta: na volta não sobra "Carregando…"
     if (m === 'plan') setPlanOpened(true);
     else setBrowseRev((n) => n + 1);
     setMode(m);
@@ -825,7 +861,7 @@ export function App() {
       progress={progress}
       notation={planning ? planNav?.notation ?? undefined : notation}
       onNotation={planning ? (planNav?.notation && !planWait ? planNav.flip : undefined) : base && view && !loading && !noPair ? onNotation : undefined}
-      notationHint={(planning ? planWait : loading) ? LOADING_VIEW : !planning && !view ? 'Abra uma visão para escolher a notação' : !planning && noPair ? 'Nenhum sistema nem pessoa cruza: não há o que mostrar em C4' : undefined}
+      notationHint={(planning ? planWait : loading) ? LOADING_VIEW : !planning && !view ? 'Abra uma visão para escolher a notação' : !planning && noPair ? step?.pair?.noC4 ?? 'Nenhum sistema nem pessoa cruza: não há o que mostrar em C4' : undefined}
       bases={bases}
       base={base}
       onBase={onBase}
@@ -870,7 +906,7 @@ export function App() {
           />
         ),
         tree: catalog && (
-          <ArchTree catalog={catalog} selected={selected} reveal={reveal} onSelect={selectOnly} onOpen={openMain} onCross={openCrossing} crossNote={crossNote} />
+          <ArchTree catalog={catalog} selected={selected} reveal={reveal} onSelect={selectOnly} onOpen={openMain} onCross={openCrossing} onMarks={() => setCrossNote(null)} crossNote={crossNote} />
         ),
       }}
       rightContent={(
@@ -887,8 +923,8 @@ export function App() {
             editing={mine}
             charts={charts && charts.base === base && charts.id === selected ? { actions: charts.actions, onOpen: (a) => openChart(a, charts.id, charts.actions) } : undefined}
             viewNode={selected ? viewData?.nodes?.[selected] ?? null : null}
-            // a caixa do mapa é um resumo da unidade, e no Início não há visão: nem "Nesta visão", nem "Não aparece nesta visão"
-            inView={boxed || !view ? undefined : !!selected && !!viewData?.nodes?.[selected]}
+            // a unidade está na visão sem ser um nó dela, e no Início não há visão: nem "Nesta visão", nem "Não aparece nesta visão"
+            inView={asUnit || !view ? undefined : !!selected && !!viewData?.nodes?.[selected]}
             invite={!noted}
             headerActions={(
               <>

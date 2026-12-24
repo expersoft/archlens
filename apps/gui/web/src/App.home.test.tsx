@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
   getBases: vi.fn(), getCatalog: vi.fn(), getInfo: vi.fn(), getView: vi.fn(), getElement: vi.fn(), getActions: vi.fn(),
-  find: vi.fn(), flip: vi.fn(), ask: vi.fn(), getDoc: vi.fn(), planElement: vi.fn(),
+  find: vi.fn(), flip: vi.fn(), getCrossing: vi.fn(), ask: vi.fn(), getDoc: vi.fn(), planElement: vi.fn(),
 }));
 vi.mock('./bridge', async (orig) => ({ ...(await orig<typeof import('./bridge')>()), send: vi.fn() }));
 // só o que interessa aqui: o Planejar avisa que aplicou o plano, às vezes depois de sair da tela
@@ -116,7 +116,7 @@ describe('Início: abrir', () => {
   it('base vazia, sem unidades nem landscape: a página abre e não pede nada', async () => {
     getCatalog.mockImplementation(async (id) => (id === 'b' ? catalogOf(id, { elements: [], views: [] }) : catalogOf(id, { elements: [system('A')], views: [] })));
     await boot();
-    expect(screen.getByText('Esta base ainda não tem elementos.')).toBeTruthy();
+    expect(within(screen.getByRole('main')).getByText('Esta base ainda não tem elementos.')).toBeTruthy();
     await userEvent.selectOptions(screen.getByLabelText('Base'), 'c');
     await homeOf('c');
     expect(screen.queryByRole('button', { name: 'Panorama da empresa' })).toBeNull();
@@ -160,6 +160,35 @@ describe('Início: as portas', () => {
     await boot();
     await click('Ver todas');
     expect(document.querySelectorAll('.explorer .views .vt')).toHaveLength(2);
+  });
+
+  it('o foco do teclado vai para a árvore, na pasta pedida, e para a lista de visões, também com a lateral fechada', async () => {
+    localStorage.setItem('archlens-left', 'null');
+    await boot();
+    expect(screen.queryByTestId('side-left')).toBeNull();
+    await click('Sistemas 2');
+    expect(document.activeElement).toBe(tree());
+    expect(document.getElementById(tree().getAttribute('aria-activedescendant')!)).toBe(item('Sistemas'));
+    await click('Ver todas');
+    expect(document.activeElement).toBe(document.querySelector('.explorer .views button'));
+    await click('Sistemas 2');
+    expect(document.activeElement).toBe(tree());
+  });
+
+  it('uma unidade sem gráfico, vazia ou aposentada: dois cliques dizem por quê e nada se abre', async () => {
+    getCatalog.mockImplementation(async (id) => catalogOf(id, { elements: [system('A'),
+      { id: 'u1', name: 'Atacado', type: 'grouping', layer: 'other', empty: true },
+      { id: 'u2', name: 'Velha', type: 'grouping', layer: 'other', status: 'retired' }] }));
+    getActions.mockResolvedValue({ actions: [] });
+    await boot();
+    expect(screen.queryByRole('button', { name: 'Atacado' })).toBeNull();
+    await userEvent.dblClick(item('Atacado')!);
+    await waitFor(() => expect(status()).toBe('Esta unidade ainda não tem elementos.'));
+    expect(screen.getByTestId('side-right').querySelector('.np-charts')).toBeNull();
+    await userEvent.dblClick(item('Velha')!);
+    await waitFor(() => expect(status()).toBe('Unidade aposentada: não há gráfico.'));
+    expect(getView).not.toHaveBeenCalled();
+    expect(atHome()).toBe(true);
   });
 
   it('uma unidade abre o gráfico principal dela', async () => {
@@ -401,6 +430,87 @@ describe('Início e Planejar', () => {
     await waitFor(() => expect(status()).toBe('A visão aberta não foi atualizada: elemento não existe'));
     await click('Navegar');
     expect(trail()).toBe('Inicial');
+  });
+
+  it('aplicado no Início, "Voltar para" pede a visão de novo antes de mostrá-la, uma vez, no mesmo passo', async () => {
+    await boot();
+    await openPanorama();
+    await goHome();
+    await toPlan();
+    grown();
+    await click('aplicar o plano');
+    await click('Navegar');
+    expect(await screen.findByText('3 sistemas')).toBeTruthy();
+    expect(getView).toHaveBeenCalledTimes(1); // no Início nada é pedido
+    const late = deferred<api.ViewResult>();
+    getView.mockReturnValueOnce(late.promise);
+    await click('Voltar para Inicial');
+    expect(getView).toHaveBeenLastCalledWith('b', START, { signal: expect.any(AbortSignal) });
+    expect(atHome()).toBe(true); // o estado de antes do plano não aparece
+    await act(async () => { late.resolve(mkView('Inicial', START, 'com o plano')); });
+    expect(trail()).toBe('Inicial');
+    expect(document.querySelector('iframe')!.getAttribute('srcdoc')).toContain('com o plano');
+    await goHome();
+    await click('Voltar para Inicial');
+    expect(trail()).toBe('Inicial');
+    expect(getView).toHaveBeenCalledTimes(2);
+  });
+
+  it('aplicar um plano apaga o aviso de que nada cruza', async () => {
+    getCatalog.mockImplementation(async (id) => { const cat = catalogOf(id); return { ...cat, elements: [...cat.elements, { id: 'u2', name: 'Varejo', type: 'grouping', layer: 'other' }] }; });
+    vi.mocked(api.getCrossing).mockResolvedValue({ title: 'x', archimate: null, c4: null });
+    await boot();
+    for (const n of ['Atacado', 'Varejo']) await userEvent.click(item(n)!.querySelector('input')!);
+    await click('Ver o que cruza (2 unidades)');
+    expect(await screen.findByText('Nada cruza entre Atacado e Varejo')).toBeTruthy();
+    await toPlan();
+    await click('aplicar o plano');
+    await click('Navegar');
+    expect(screen.queryByText(/^Nada cruza/)).toBeNull();
+  });
+
+  it('se a visão não existe mais, "Voltar para" diz o erro e fica no Início', async () => {
+    await boot();
+    await openPanorama();
+    await goHome();
+    await toPlan();
+    await click('aplicar o plano');
+    await click('Navegar');
+    getView.mockRejectedValue(new Error('elemento não existe'));
+    await click('Voltar para Inicial');
+    await waitFor(() => expect(status()).toBe('elemento não existe'));
+    expect(atHome()).toBe(true);
+  });
+
+  it('ir ao Planejar com uma visão carregando a cancela: na volta nada ficou esperando', async () => {
+    await boot();
+    const late = deferred<api.ViewResult>();
+    getView.mockReturnValueOnce(late.promise);
+    await click('Panorama da empresa');
+    await waitFor(() => expect(status()).toBe('Carregando “Inicial”…'));
+    await toPlan();
+    expect(getView.mock.calls[0][2]?.signal?.aborted).toBe(true);
+    await click('Navegar');
+    await act(async () => { late.resolve(mkView('Tarde')); await new Promise((r) => setTimeout(r, 350)); });
+    expect(status()).toBe('');
+    expect(atHome()).toBe(true);
+    await openPanorama();
+    expect(trail()).toBe('Inicial');
+  });
+
+  it('ir ao Planejar com uma pergunta em andamento a cancela', async () => {
+    vi.mocked(api.getInfo).mockResolvedValue({ ...planOn, ...askOn });
+    let signal!: AbortSignal;
+    vi.mocked(api.ask).mockImplementation((_b, _req, _on, s) => { signal = s!; return new Promise<void>(() => {}); });
+    await boot();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Pergunte sobre a arquitetura' }), 'quem usa?{Enter}');
+    await waitFor(() => expect(status()).toBe('Carregando “quem usa?”…'));
+    await toPlan();
+    expect(signal.aborted).toBe(true);
+    await click('Navegar');
+    await act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+    expect(status()).toBe('');
+    expect(screen.getByText('cancelada')).toBeTruthy();
   });
 
   it('trocar de base antes de o catálogo voltar não traz a base anterior', async () => {

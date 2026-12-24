@@ -1,13 +1,16 @@
 import type { ViewResult, ViewSpec } from './api';
 
+/** O mesmo assunto nas duas notações (null: não há visão nessa); `noC4`: por que não há em C4, quando não é o de sempre. */
+export type Pair = { archimate: ViewSpec | null; c4: ViewSpec | null; noC4?: string };
+
 export type Step = {
   kind: 'Visão' | 'Menu' | 'Clique duplo' | 'Notação' | 'Árvore' | 'Busca' | 'Pergunta';
   label: string;
   view: ViewResult;
   ms: number;
   matrix?: boolean;
-  /** O que cruza entre unidades vem pronto nas duas notações: o seletor troca entre elas (null: não há visão nessa). */
-  pair?: { archimate: ViewSpec | null; c4: ViewSpec | null };
+  /** O que cruza entre unidades vem pronto nas duas notações: o seletor troca entre elas. */
+  pair?: Pair;
 };
 
 /** `pendingLabel`: o rótulo da espera (título ou ação), para o status "Carregando “…”". */
@@ -20,7 +23,8 @@ export type HistoryState = { steps: Step[]; cur: number;
 export type HistoryAction =
   | { type: 'request'; ticket: number; label?: string; asking?: boolean }
   | { type: 'cancel'; ticket: number }
-  | { type: 'loaded'; ticket: number; step: Step }
+  /** `at`: a visão pedida de novo toma o lugar desse passo, em vez de virar um passo novo. */
+  | { type: 'loaded'; ticket: number; step: Step; at?: number }
   | { type: 'failed'; ticket: number; error: string }
   | { type: 'settle'; ticket: number }
   | { type: 'go'; index: number }
@@ -39,8 +43,9 @@ export function reducer(state: HistoryState, a: HistoryAction): HistoryState {
       return a.ticket === state.pending ? { ...state, pending: null, pendingLabel: undefined } : state;
     case 'loaded': {
       if (a.ticket !== state.pending) return state;
-      const steps = [...state.steps.slice(0, state.cur + 1), a.step];
-      return { steps, cur: steps.length - 1, home: false, pending: null, pendingLabel: undefined };
+      const { at } = a;
+      const steps = at === undefined ? [...state.steps.slice(0, state.cur + 1), a.step] : state.steps.map((s, i) => (i === at ? a.step : s));
+      return { steps, cur: at ?? steps.length - 1, home: false, pending: null, pendingLabel: undefined };
     }
     case 'failed':
       if (a.ticket !== state.pending) return state;
@@ -50,7 +55,7 @@ export function reducer(state: HistoryState, a: HistoryAction): HistoryState {
     case 'go':
       if (a.index < 0 || a.index >= state.steps.length) return state;
       // a escolha do usuário vence: uma resposta tardia não o tira deste passo
-      return { ...state, cur: a.index, home: false, pending: null, pendingLabel: undefined };
+      return { ...state, cur: a.index, home: false, pending: null, pendingLabel: undefined, error: undefined };
     case 'home': // os passos ficam: dá para voltar a eles
       return { ...state, home: true, pending: null, pendingLabel: undefined, error: undefined };
     case 'replace':

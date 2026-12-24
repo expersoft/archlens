@@ -39,6 +39,16 @@ describe('history reducer', () => {
     expect(s.steps.map((x) => x.label)).toEqual(['a', 'b']);
     expect(s.cur).toBe(0);
   });
+  it('ir a um passo apaga o erro de antes', () => {
+    const a = run({ type: 'request', ticket: 1 }, { type: 'loaded', ticket: 1, step: step('a') }, { type: 'request', ticket: 2 }, { type: 'failed', ticket: 2, error: 'x' });
+    expect(reducer(a, { type: 'go', index: 0 }).error).toBeUndefined();
+  });
+  it('loaded com `at` troca o passo no lugar e vai a ele: nada se empilha nem se corta', () => {
+    const s = run({ type: 'request', ticket: 1 }, { type: 'loaded', ticket: 1, step: step('a') }, { type: 'request', ticket: 2 }, { type: 'loaded', ticket: 2, step: step('b') },
+      { type: 'home' }, { type: 'request', ticket: 3 }, { type: 'loaded', ticket: 3, step: step('a de novo'), at: 0 });
+    expect(s.steps.map((x) => x.label)).toEqual(['a de novo', 'b']);
+    expect(s).toMatchObject({ cur: 0, home: false, pending: null });
+  });
   it('settle libera o pedido pendente sem passo novo, só se o ticket é o atual', () => {
     const s = run({ type: 'request', ticket: 1 });
     expect(reducer(s, { type: 'settle', ticket: 0 }).pending).toBe(1);

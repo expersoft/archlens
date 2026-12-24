@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -27,6 +28,37 @@ describe('Shell', () => {
   it('placeholder sem LLM', () => {
     render(<Wrapped askEnabled={false} />);
     expect(screen.getByLabelText('Buscar').getAttribute('placeholder')).toBe('Buscar elemento pelo nome (Ctrl+K)');
+  });
+
+  it('o status é uma região só, que fica montada e só muda de texto; digitar na busca não mexe nele', async () => {
+    const ui = (p: Partial<ComponentProps<typeof Shell>>) => (
+      <Shell leftContent={{ chat: null, views: null, tree: null }} rightContent={null} card={{ pinned: false, selection: null }} onSearch={() => {}} {...p}><p>centro</p></Shell>
+    );
+    const { rerender } = render(ui({ status: '' }));
+    const region = screen.getByRole('status');
+    expect(region.textContent).toBe('');
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => seen.push(region.textContent ?? ''));
+    watch.observe(region, { childList: true, characterData: true, subtree: true });
+    await userEvent.type(screen.getByLabelText('Buscar'), 'pix');
+    expect(seen).toEqual([]);
+    rerender(ui({ status: '', progress: { label: 'Panorama', onCancel: () => {} } }));
+    expect(region.textContent).toBe('Carregando “Panorama”…');
+    rerender(ui({ status: 'não deu' }));
+    expect(region.textContent).toBe('não deu');
+    expect(screen.getByRole('status')).toBe(region);
+    watch.disconnect();
+  });
+
+  it('os botões da faixa dizem se a aba deles está aberta', async () => {
+    setWidth(1600);
+    render(<Wrapped />);
+    const open = () => ['Conversa e histórico', 'Visões', 'Árvore da arquitetura'].map((name) => screen.getByRole('button', { name }).getAttribute('aria-expanded'));
+    expect(open()).toEqual(['false', 'false', 'true']);
+    await userEvent.click(screen.getByRole('button', { name: 'Visões' }));
+    expect(open()).toEqual(['false', 'true', 'false']);
+    await userEvent.click(screen.getByRole('button', { name: 'Visões' }));
+    expect(open()).toEqual(['false', 'false', 'false']);
   });
 
   it('Ctrl+B fecha e abre a esquerda; Ctrl+Alt+B a direita', async () => {

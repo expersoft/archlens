@@ -150,6 +150,21 @@ describe('árvore: um clique', () => {
     expect(item('Elem B').getAttribute('aria-selected')).toBe('false');
   });
 
+  it('a unidade emoldurada na visão está nela: o cartão não diz que não aparece', async () => {
+    getView.mockImplementation(async (_b, spec) => {
+      const v = mkView('Inicial', spec, ['A']);
+      return { ...v, data: { ...(v.data as api.ViewData), frames: { u1: { name: 'Atacado' } } } };
+    });
+    await boot();
+    await userEvent.click(item('Atacado'));
+    expect(await screen.findByRole('heading', { name: 'Elem u1' })).toBeTruthy();
+    expect(within(card()!).queryByText('Não aparece nesta visão')).toBeNull();
+    expect(within(card()!).queryByText('Nesta visão')).toBeNull();
+    await userEvent.click(item('Varejo'));
+    expect(await screen.findByRole('heading', { name: 'Elem u2' })).toBeTruthy();
+    expect(within(card()!).getByText('Não aparece nesta visão')).toBeTruthy();
+  });
+
   it('A e logo B: a resposta atrasada de A não aparece no cartão de B', async () => {
     await boot();
     const ea = deferred<api.ElementDetail>(); const aa = deferred<{ actions: api.Action[] }>();
@@ -402,6 +417,23 @@ describe('árvore: com o editor do cartão sujo', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(value()).toBe('novo');
   });
+
+  it('o que cruza pergunta: recusar mantém tudo e não abre; aceitar abre sem cartão', async () => {
+    await dirty();
+    const spec = { notation: 'archimate', title: 'Cruza' };
+    getCrossing.mockResolvedValue({ title: 'Cruza', archimate: spec, c4: null });
+    for (const n of ['Atacado', 'Varejo']) await userEvent.click(item(n).querySelector('input')!);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const go = () => userEvent.click(screen.getByRole('button', { name: /^Ver o que cruza/ }));
+    await go();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(getCrossing).not.toHaveBeenCalled();
+    expect(value()).toBe('novo');
+    confirm.mockReturnValue(true);
+    await go();
+    await waitFor(() => expect(trail()).toBe('Inicial › Cruza'));
+    expect(card()).toBeNull();
+  });
 });
 
 describe('árvore: o que cruza', () => {
@@ -458,6 +490,115 @@ describe('árvore: o que cruza', () => {
     await userEvent.click(notation('ArchiMate'));
     await waitFor(() => expect(getView).toHaveBeenLastCalledWith('b', { ...archimate, nesting: 'nested' }, { signal: expect.any(AbortSignal) }));
     expect(flip).not.toHaveBeenCalled();
+  });
+
+  it('limpa a seleção de antes e o destaque dela no diagrama', async () => {
+    getCrossing.mockResolvedValue({ title: TITLE, archimate, c4 });
+    const { post } = await boot();
+    await userEvent.click(item('Elem A'));
+    expect(card()).toBeTruthy();
+    await mark('Atacado', 'Varejo');
+    await cross();
+    expect(card()).toBeNull();
+    expect(selects()).toEqual([{ type: 'select', id: 'A' }, { type: 'select', id: null }]);
+    await waitFor(() => expect(trail()).toBe(`Inicial › ${TITLE}`));
+    post({ type: 'ready' });
+    expect(card()).toBeNull();
+    expect(item('Elem A').getAttribute('aria-selected')).toBe('false');
+  });
+
+  describe('ações do selo de avisos', () => {
+    const crossed = { ...archimate, layers: [], include: ['A', 'B', 'P'], derive: false };
+    const crossedC4 = { ...c4, focus: ['A', 'B'] };
+    const open = async (pair: Pick<api.Crossing, 'archimate' | 'c4'>) => {
+      vi.mocked(api.getCatalog).mockImplementation(async (id) => { const cat = catalogOf(id); return { ...cat, elements: [...cat.elements, { id: 'P', name: 'Elem P', type: 'product', layer: 'business' }] }; });
+      getCrossing.mockResolvedValue({ title: TITLE, ...pair });
+      getView.mockImplementation(async (_b, spec) => ({
+        ...mkView(String(spec.title ?? 'Inicial'), spec),
+        data: { nodes: { A: { name: 'Elem A', layer: 'application' }, P: { name: 'Elem P', layer: 'business' } }, edges: [] },
+        alertInfo: [{ kind: 'size', text: 'grande', nodes: 70 }],
+      }));
+      const r = await boot();
+      await mark('Atacado', 'Varejo');
+      await cross();
+      await waitFor(() => expect(trail()).toBe(`Inicial › ${TITLE}`));
+      return r;
+    };
+    const badge = () => userEvent.click(document.querySelector('.alert-badge button, button.alert-badge')!);
+    const last = () => getView.mock.lastCall![1];
+    const focusOnA = async (post: (d: Record<string, unknown>) => void) => {
+      post({ type: 'select', id: 'A' });
+      await badge();
+      await userEvent.click(screen.getByRole('button', { name: 'Focar no selecionado' }));
+    };
+
+    it('focar no selecionado mantém o par nas duas notações, sem flip', async () => {
+      const { post } = await open({ archimate: crossed, c4: crossedC4 });
+      await focusOnA(post);
+      const focused = { ...crossed, focus: ['A'], depth: 1 };
+      await waitFor(() => expect(last()).toEqual(focused));
+      await waitFor(() => expect(notation('C4').disabled).toBe(false));
+      await userEvent.click(notation('C4'));
+      await waitFor(() => expect(last()).toEqual(crossedC4));
+      await waitFor(() => expect(notation('C4').className).toBe('on'));
+      await focusOnA(post);
+      await waitFor(() => expect(last()).toEqual({ ...crossedC4, focus: ['A'], depth: 1 }));
+      await waitFor(() => expect(notation('ArchiMate').disabled).toBe(false));
+      await userEvent.click(notation('ArchiMate'));
+      await waitFor(() => expect(last()).toEqual(focused));
+      expect(flip).not.toHaveBeenCalled();
+    });
+
+    it('sem par em C4, focar deixa o C4 desabilitado', async () => {
+      const { post } = await open({ archimate: crossed, c4: null });
+      await focusOnA(post);
+      await waitFor(() => expect(last()).toMatchObject({ focus: ['A'] }));
+      await waitFor(() => expect(document.querySelector('.diagram')!.getAttribute('aria-busy')).not.toBe('true'));
+      expect(notation('C4').disabled).toBe(true);
+    });
+
+    it('mostrar só uma camada fica no que cruza; em C4, só os sistemas e pessoas dela', async () => {
+      await open({ archimate: crossed, c4: crossedC4 });
+      const only = async (layer: string) => {
+        await badge();
+        await userEvent.click(screen.getByRole('button', { name: 'Mostrar só uma camada' }));
+        await userEvent.click(screen.getByRole('button', { name: layer }));
+      };
+      await only('Aplicação');
+      await waitFor(() => expect(last()).toEqual({ ...crossed, include: ['A', 'B'] }));
+      await waitFor(() => expect(notation('C4').disabled).toBe(false));
+      await userEvent.click(notation('C4'));
+      await waitFor(() => expect(last()).toEqual(crossedC4));
+      await waitFor(() => expect(notation('C4').className).toBe('on'));
+      await userEvent.click(notation('ArchiMate'));
+      await waitFor(() => expect(notation('C4').disabled).toBe(false));
+      await waitFor(() => expect(notation('ArchiMate').className).toBe('on'));
+      await userEvent.click(within(screen.getByRole('navigation', { name: 'Trilha' })).getAllByRole('button', { name: TITLE })[0]);
+      await only('Negócio');
+      await waitFor(() => expect(last()).toEqual({ ...crossed, include: ['P'] }));
+      await waitFor(() => expect(notation('C4').title).toBe('Nenhum sistema nem pessoa nesta camada: não há o que mostrar em C4'));
+      expect(notation('C4').disabled).toBe(true);
+      expect(flip).not.toHaveBeenCalled();
+    });
+  });
+
+  it('o aviso de que nada cruza some quando as marcas mudam e quando um gráfico é aberto', async () => {
+    getCrossing.mockResolvedValue({ title: TITLE, archimate: null, c4: null });
+    await boot();
+    await mark('Atacado', 'Varejo');
+    await cross();
+    expect(await screen.findByText(/^Nada cruza/)).toBeTruthy();
+    await mark('Zona franca');
+    expect(screen.queryByText(/^Nada cruza/)).toBeNull();
+    await cross();
+    expect(await screen.findByText(/^Nada cruza/)).toBeTruthy();
+    await userEvent.dblClick(item('Elem B'));
+    await waitFor(() => expect(trail()).toBe('Inicial › Contexto (C4): Elem B'));
+    expect(screen.queryByText(/^Nada cruza/)).toBeNull();
+    await cross();
+    expect(await screen.findByText(/^Nada cruza/)).toBeTruthy();
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Trilha' })).getByRole('button', { name: 'Inicial' }));
+    expect(screen.queryByText(/^Nada cruza/)).toBeNull();
   });
 
   it('nada cruza: nenhuma visão abre e a árvore diz; o aviso some ao começar outro e ao trocar de base', async () => {

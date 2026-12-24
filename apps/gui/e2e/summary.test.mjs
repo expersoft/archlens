@@ -52,7 +52,7 @@ test('mapa resumido: escolher duas unidades, abrir e voltar; clicar numa caixa a
   if (skip) return t.skip(skip);
   await abrirPanorama(page, srv.url);
   await frame().locator('[data-node="u0"]').waitFor();
-  assert.match(await page.getByRole('status').textContent(), /^Mapa resumido: a visão completa tem 160 caixas e 467 ligações/);
+  assert.match(await page.getByRole('main').getByRole('status').textContent(), /^Mapa resumido: a visão completa tem 160 caixas e 467 ligações/);
 
   await page.getByRole('checkbox', { name: /Vendas/ }).check();
   await page.getByRole('checkbox', { name: /Frete/ }).check();

@@ -84,7 +84,7 @@ const drawAll = () => userEvent.click(screen.getByRole('button', { name: 'Desenh
 describe('mapa resumido: navegar', () => {
   it('a barra aparece com a nota, sem agrupar/desagrupar', async () => {
     await boot();
-    expect(screen.getByRole('status').textContent).toContain(NOTE);
+    expect(within(screen.getByRole('main')).getByRole('status').textContent).toContain(NOTE);
     expect(shown()).toContain('mapa');
     expect(screen.queryByRole('button', { name: /grupar tudo/ })).toBeNull();
   });
@@ -150,7 +150,7 @@ describe('mapa resumido: navegar', () => {
     auto = (_b, spec) => (spec.scope ? whole('s1', spec) : list());
     await boot();
     expect(document.querySelector('iframe')).toBeNull();
-    expect(screen.getByRole('status').textContent).toContain('Visão grande demais para desenhar');
+    expect(within(screen.getByRole('main')).getByRole('status').textContent).toContain('Visão grande demais para desenhar');
     expect(screen.queryByRole('button', { name: 'Voltar ao mapa' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /^Sistema 1/ }));
     await waitFor(() => expect(trail()).toBe('Panorama › s1'));
@@ -225,7 +225,7 @@ describe('mapa resumido: a completa que vem sozinha', () => {
   it('parou por tempo: o mapa fica, com a frase, e não pede de novo', async () => {
     await boot();
     await answer(calls[0], map({}, { reason: 'tempo' }));
-    expect(screen.getByRole('status').textContent).toContain('O desenho completo passou do tempo');
+    expect(within(screen.getByRole('main')).getByRole('status').textContent).toContain('O desenho completo passou do tempo');
     expect(screen.getByRole('button', { name: 'Desenhar tudo mesmo assim' })).toBeTruthy();
     expect(calls).toHaveLength(1);
   });
@@ -233,8 +233,8 @@ describe('mapa resumido: a completa que vem sozinha', () => {
   it('erro no cálculo: a frase, sem repetir o pedido', async () => {
     await boot();
     await act(async () => { calls[0].reject(new Error('x')); });
-    expect(screen.getByRole('status').textContent).toContain('Erro ao desenhar');
-    expect(screen.getByRole('status').textContent).not.toContain('sendo desenhada');
+    expect(within(screen.getByRole('main')).getByRole('status').textContent).toContain('Erro ao desenhar');
+    expect(within(screen.getByRole('main')).getByRole('status').textContent).not.toContain('sendo desenhada');
     expect(calls).toHaveLength(1);
   });
 
@@ -247,7 +247,7 @@ describe('mapa resumido: a completa que vem sozinha', () => {
     expect(shown()).toContain('<p>Panorama</p>');
     expect(document.activeElement).toBe(box);
     expect(box.checked).toBe(true);
-    expect(screen.getByRole('status').textContent).toContain('Visão completa desenhada');
+    expect(within(screen.getByRole('main')).getByRole('status').textContent).toContain('Visão completa desenhada');
     await userEvent.click(screen.getByRole('button', { name: 'Fechar' }));
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(shown()).toContain('<p>Panorama</p>');
@@ -294,7 +294,7 @@ describe('mapa resumido: a completa que vem sozinha', () => {
     await act(async () => { calls[0].reject(new Error('x')); });
     await drawAll();
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
-    expect(screen.getByRole('status').textContent).toBe(NOTE);
+    expect(within(screen.getByRole('main')).getByRole('status').textContent).toBe(NOTE);
     expect(screen.getByRole('button', { name: 'Desenhar tudo mesmo assim' })).toBeTruthy();
     expect(calls.filter((c) => !c.signal.aborted && c.mode === 'force')).toEqual([]);
   });
@@ -369,7 +369,7 @@ describe('mapa resumido: desenhar tudo', () => {
     expect(calls[0].signal.aborted).toBe(true);
     await act(async () => { calls[0].reject(new DOMException('cancelado', 'AbortError')); });
     expect(shown()).toContain('mapa');
-    expect(screen.getByRole('status').textContent).toBe(NOTE);
+    expect(within(screen.getByRole('main')).getByRole('status').textContent).toBe(NOTE);
     expect(screen.getByRole('button', { name: 'Desenhar tudo mesmo assim' })).toBeTruthy();
   });
 
@@ -401,7 +401,7 @@ describe('mapa resumido: desenhar tudo', () => {
     await boot();
     await drawAll();
     await answer(calls[0], map({}, { reason }));
-    expect(screen.getByRole('status').textContent).toContain(text);
+    expect(within(screen.getByRole('main')).getByRole('status').textContent).toContain(text);
     expect(screen.getByRole('button', { name: 'Desenhar tudo mesmo assim' })).toBeTruthy();
     expect(shown()).toContain('mapa');
   });
@@ -410,10 +410,10 @@ describe('mapa resumido: desenhar tudo', () => {
     await boot();
     await drawAll();
     await act(async () => { calls[0].reject(new api.ApiError('detalhe interno', 'E_VIEW_CRASH', 200)); });
-    expect(screen.getByRole('status').textContent).toContain('Erro ao desenhar');
+    expect(within(screen.getByRole('main')).getByRole('status').textContent).toContain('Erro ao desenhar');
     expect(document.body.textContent).not.toContain('detalhe interno');
     await drawAll();
-    expect(screen.getByRole('status').textContent).not.toContain('Erro ao desenhar');
+    expect(within(screen.getByRole('main')).getByRole('status').textContent).not.toContain('Erro ao desenhar');
   });
 });
 

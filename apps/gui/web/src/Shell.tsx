@@ -48,9 +48,9 @@ export interface ShellProps {
   askEnabled?: boolean;
   /** Cada incremento abre a aba Conversa (ex.: lista de resultados da busca). */
   chatRequest?: number;
-  /** Cada incremento abre a aba Visões. */
+  /** Cada incremento abre a aba Visões e leva o foco à lista. */
   viewsRequest?: number;
-  /** Cada incremento abre a aba Árvore. */
+  /** Cada incremento abre a aba Árvore e leva o foco a ela. */
   treeRequest?: number;
   /** Cada incremento mostra o cartão do elemento (ex.: o achado por uma pergunta). */
   rightRequest?: number;
@@ -118,8 +118,17 @@ export function Shell(p: ShellProps) {
 
   useEffect(() => { if (left) setLastLeft(left); }, [left, setLastLeft]);
   useEffect(() => { if (p.chatRequest) openLeftRef.current('chat'); }, [p.chatRequest]);
-  useEffect(() => { if (p.viewsRequest) openLeftRef.current('views'); }, [p.viewsRequest]);
-  useEffect(() => { if (p.treeRequest) openLeftRef.current('tree'); }, [p.treeRequest]);
+  // Quem pede a aba Visões ou a Árvore pela página inicial continua nela pelo teclado; o foco espera a lateral aparecer.
+  const side = useRef<HTMLElement>(null);
+  const [toFocus, setToFocus] = useState<{ tab: 'views' | 'tree' } | null>(null);
+  const openAndFocus = (tab: 'views' | 'tree') => { openLeftRef.current(tab); setToFocus({ tab }); };
+  const openAndFocusRef = useRef(openAndFocus);
+  openAndFocusRef.current = openAndFocus;
+  useEffect(() => { if (p.viewsRequest) openAndFocusRef.current('views'); }, [p.viewsRequest]);
+  useEffect(() => { if (p.treeRequest) openAndFocusRef.current('tree'); }, [p.treeRequest]);
+  useEffect(() => {
+    if (toFocus) side.current?.querySelector<HTMLElement>(toFocus.tab === 'tree' ? '[role="tree"]' : '.explorer button')?.focus();
+  }, [toFocus]);
   useEffect(() => { if (p.rightRequest) setRight(true); }, [p.rightRequest, setRight]);
   const selection = p.card.selection;
   useEffect(() => { if (selection !== null) setRight(true); }, [selection, setRight]);
@@ -184,13 +193,14 @@ export function Shell(p: ShellProps) {
             <button className={p.notation !== 'c4' ? 'on' : ''} disabled={!p.onNotation} title={!p.onNotation ? p.notationHint : undefined} onClick={() => p.notation === 'c4' && p.onNotation?.('archimate')}>ArchiMate</button>
             <button className={p.notation === 'c4' ? 'on' : ''} disabled={!p.onNotation} title={!p.onNotation ? p.notationHint : undefined} onClick={() => p.notation !== 'c4' && p.onNotation?.('c4')}>C4</button>
           </div>
-          {p.progress ? (
+          {/* sempre o mesmo elemento: o leitor de tela anuncia o texto quando ele muda */}
+          <span className="status" role="status">{p.progress ? `Carregando “${p.progress.label}”…` : p.status}</span>
+          {p.progress && (
             <>
-              <span className="status">Carregando “{p.progress.label}”…</span>
               {p.progress.onCancel && <button type="button" className="cancel" onClick={p.progress.onCancel}>Cancelar</button>}
               <div className="progress" role="progressbar" aria-label="Carregando" />
             </>
-          ) : <span className="status">{p.status}</span>}
+          )}
           <button className="icon" aria-label={`Tema da interface: ${theme === 'dark' ? 'escuro' : 'claro'}`} title="Tema da interface (o diagrama tem o seu, no canto do diagrama)" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
             {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
           </button>
@@ -200,12 +210,12 @@ export function Shell(p: ShellProps) {
         {!presenting && !planning && (
           <nav className="rail" aria-label="Painel esquerdo">
             {p.home && <button type="button" aria-label="Início" title="Início" aria-current={p.home.active ? 'page' : undefined} className={p.home.active ? 'on' : ''} onClick={p.home.onHome}><HomeIcon /></button>}
-            <button aria-label="Conversa e histórico" title="Conversa e histórico (Ctrl+B)" className={left === 'chat' ? 'on' : ''} onClick={() => toggleLeft('chat')}><ChatIcon /></button>
-            <button type="button" aria-label="Visões" title="Visões (Ctrl+B)" className={left === 'views' ? 'on' : ''} onClick={() => toggleLeft('views')}><ViewsIcon /></button>
-            <button type="button" aria-label="Árvore da arquitetura" title="Árvore da arquitetura (Ctrl+B)" className={left === 'tree' ? 'on' : ''} onClick={() => toggleLeft('tree')}><TreeIcon /></button>
+            <button type="button" aria-label="Conversa e histórico" aria-expanded={left === 'chat'} title="Conversa e histórico (Ctrl+B)" className={left === 'chat' ? 'on' : ''} onClick={() => toggleLeft('chat')}><ChatIcon /></button>
+            <button type="button" aria-label="Visões" aria-expanded={left === 'views'} title="Visões (Ctrl+B)" className={left === 'views' ? 'on' : ''} onClick={() => toggleLeft('views')}><ViewsIcon /></button>
+            <button type="button" aria-label="Árvore da arquitetura" aria-expanded={left === 'tree'} title="Árvore da arquitetura (Ctrl+B)" className={left === 'tree' ? 'on' : ''} onClick={() => toggleLeft('tree')}><TreeIcon /></button>
           </nav>
         )}
-        <aside className="side" data-testid={showLeft ? 'side-left' : undefined} hidden={!showLeft}>
+        <aside ref={side} className="side" data-testid={showLeft ? 'side-left' : undefined} hidden={!showLeft}>
           {showLeft && left === 'chat' && p.leftContent.chat}
           {showLeft && left === 'views' && p.leftContent.views}
           <div className="side-tree" hidden={left !== 'tree'}>{p.leftContent.tree}</div>
