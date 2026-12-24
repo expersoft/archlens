@@ -29,10 +29,10 @@ function traversalCounts(ctx, id, mode) {
   return counts;
 }
 
-/** The view behind "Todos" of "Quem depende" and "Do que depende". */
+/** A visão do "Todos" de "Quem depende" e de "Do que depende". */
 const allSpec = (id, mode) => ({ notation: 'archimate', viewpoint: 'layered', anchor: id, traverse: { mode }, granularity: 'container' });
 
-/** `model` cut to the relationships of `id`, their ends and the ancestors of these (which the status filter reads). */
+/** `model` recortado nas relações de `id`, nas pontas delas e nos ancestrais das pontas (que o filtro de status lê). */
 function neighbourhood(model, id) {
   const relationships = model.relationships.filter(r => r.from === id || r.to === id);
   const elements = new Map();
@@ -43,8 +43,8 @@ function neighbourhood(model, id) {
 }
 
 /**
- * The spec of that "Todos", or null when the menu has no such action, without traversing the whole model: what is found
- * in the neighbourhood is also found there; only when nothing is does the whole model answer.
+ * O spec desse "Todos", ou null quando o menu não tem a ação, sem percorrer o modelo inteiro: o que se acha na
+ * vizinhança também se acha nele; só quando ela não acha nada é o modelo inteiro que responde.
  */
 export function traversalSpec(ctx, id, mode) {
   const has = model => Object.keys(traversalCounts({ model }, id, mode)).length > 0;
