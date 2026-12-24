@@ -119,6 +119,20 @@ describe('Home: de cima para baixo', () => {
   });
 });
 
+describe('Home: unidades sem nada para abrir', () => {
+  it('uma unidade vazia fica fora da lista, mas conta no total e em "Pelos nós"', () => {
+    show(catalogOf([unit(1), unit(2, { empty: true }), unit(3, { status: 'retired' })]));
+    expect(rows('De cima para baixo')).toEqual(['Unidade 1']);
+    expect(screen.getByText('3 unidades')).toBeTruthy();
+    expect(rows('Pelos nós')).toEqual(['Unidades de negócio 3']);
+  });
+
+  it('só com unidades vazias, a coluna some', () => {
+    show(catalogOf([unit(1, { empty: true })]));
+    expect(screen.queryByRole('heading', { name: 'De cima para baixo' })).toBeNull();
+  });
+});
+
 describe('Home: pelos nós e visões prontas', () => {
   it('lista as pastas da árvore com a contagem e abre a escolhida', async () => {
     const { on } = show(catalogOf([unit(1), system('s1'), system('s2'), el('p', 'product', 'business')]));

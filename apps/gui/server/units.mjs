@@ -1,4 +1,5 @@
-// Unidades de negócio (os "grouping" da base): o que cada uma usa das outras. Não importa navigation.mjs, que importa este.
+// Unidades de negócio (os "grouping" da base): o que cada uma usa das outras e o que as visões mostram dela. Não importa navigation.mjs, que importa este.
+import { filterByStatus } from '../../../scripts/lib/query.mjs';
 import { supportDirection } from '../../../scripts/lib/registry.mjs';
 import { groupOf } from '../../../scripts/lib/query-groups.mjs';
 
@@ -27,5 +28,22 @@ export function unitsOf(model) {
   const order = new Map([...model.elements.keys()].map((id, i) => [id, i]));
   const uses = Object.fromEntries([...used].map(([unit, ids]) => [unit, [...ids].sort((a, b) => order.get(a) - order.get(b))]));
   byModel.set(model, out = { uses, supports });
+  return out;
+}
+
+const membersByModel = new WeakMap();
+
+/** Por unidade, os elementos dela que as visões mostram (fora os aposentados); sem nenhum, a unidade não está no mapa. */
+export function membersOf(model) {
+  let out = membersByModel.get(model);
+  if (out) return out;
+  out = new Map();
+  const live = filterByStatus(model);
+  for (const e of live.elements.values()) {
+    const unit = e.type === 'grouping' ? null : groupOf(live, e.id);
+    if (!unit) continue;
+    if (out.has(unit)) out.get(unit).push(e); else out.set(unit, [e]);
+  }
+  membersByModel.set(model, out);
   return out;
 }

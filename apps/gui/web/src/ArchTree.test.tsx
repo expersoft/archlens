@@ -66,6 +66,27 @@ describe('ArchTree: linhas', () => {
   });
 });
 
+describe('ArchTree: etiqueta e contagem', () => {
+  const one = (extra: Partial<ElementEntry>) => ({ ...catalog, elements: [el('u', 'grouping', 'Varejo'), el('s', 'application-component', 'Um sistema de nome comprido', extra)] });
+
+  it('a dica do nome traz também a etiqueta, que pode não caber na linha', async () => {
+    const { user } = setup({ catalog: one({ unit: 'u', external: true, status: 'retired' }) });
+    await user.click(item('Sistemas'));
+    const row = item('Um sistema de nome comprido');
+    expect([...row.querySelectorAll('.at-tag')].map((t) => t.textContent)).toEqual(['aposentado, Varejo, externo']);
+    for (const c of ['.at-label', '.at-tag']) expect(row.querySelector(c)!.getAttribute('title')).toBe('Um sistema de nome comprido (aposentado, Varejo, externo)');
+    expect(item('Sistemas').querySelector('.at-label')!.getAttribute('title')).toBe('Sistemas');
+  });
+
+  it('a contagem usa o ponto de milhar, como na página inicial', async () => {
+    const many = Array.from({ length: 1234 }, (_, i) => el(`s${i}`, 'application-component', `Sistema ${i}`));
+    const { user } = setup({ catalog: { ...catalog, elements: many } });
+    expect(item('Sistemas').querySelector('.at-n')!.textContent).toBe('1.234');
+    await user.type(filterBox(), 'sistema');
+    expect(screen.getByText('Mais 1.134 elementos')).toBeTruthy();
+  });
+});
+
 describe('ArchTree: clique', () => {
   it('um clique seleciona na hora; dois cliques selecionam uma vez e abrem uma vez', async () => {
     const { user, props } = setup();
@@ -174,6 +195,22 @@ describe('ArchTree: teclado', () => {
     expect(box('Atacado').checked).toBe(false);
   });
 
+  it('as teclas que não trocam a linha ativa também rolam até ela', () => {
+    const many = Array.from({ length: 300 }, (_, i) => el(`p${i}`, 'product', `Oferta ${i}`));
+    setup({ catalog: { ...catalog, elements: [...many, ...elements.filter((e) => e.type === 'application-component')] }, reveal: { key: 'layer/business/offers', n: 1 } });
+    fireEvent.keyDown(tree(), { key: 'End' }); // a pasta Sistemas, fechada
+    expect(active()).toBe(item('Sistemas'));
+    const at = tree().scrollTop;
+    expect(at).toBeGreaterThan(5000);
+    for (const key of ['ArrowRight', 'ArrowLeft', 'Enter', ' ']) {
+      fireEvent.scroll(tree(), { target: { scrollTop: 0 } }); // a pessoa rolou pela mão
+      expect(labels()).not.toContain('Oferta 299');
+      fireEvent.keyDown(tree(), { key });
+      expect(tree().scrollTop, key).toBeGreaterThanOrEqual(at);
+      expect(labels(), key).toContain('Oferta 299');
+    }
+  });
+
   it('não toma as teclas com Ctrl', async () => {
     const { user } = setup();
     tree().focus();
@@ -227,6 +264,28 @@ describe('ArchTree: filtro e unidade', () => {
     expect(screen.queryAllByRole('treeitem')).toHaveLength(0);
   });
 
+  it('a árvore vazia diz por quê, na unidade e na base', async () => {
+    const { user, again } = setup();
+    expect(screen.getByRole('status').textContent).toBe('');
+    await user.selectOptions(unitSelect(), 'u-vel');
+    expect(screen.getByRole('status').textContent).toBe('Nenhum elemento nesta unidade.');
+    again({ catalog: { ...catalog, id: 'nova', elements: [] } });
+    expect(screen.getByRole('status').textContent).toBe('Esta base ainda não tem elementos.');
+  });
+
+  it('a região dos avisos é sempre a mesma: só o texto dela muda', async () => {
+    const { user, again } = setup();
+    const region = screen.getByRole('status');
+    await user.type(filterBox(), 'zzz');
+    expect(region.textContent).toBe('Nenhum elemento com esse nome.');
+    await user.clear(filterBox());
+    again({ crossNote: 'Nada cruza entre Atacado e Varejo' });
+    expect(region.textContent).toBe('Nada cruza entre Atacado e Varejo');
+    again({ crossNote: null });
+    expect(region.textContent).toBe('');
+    expect(screen.getByRole('status')).toBe(region);
+  });
+
   it('o seletor começa em "Todas as unidades" e recorta a árvore', async () => {
     const { user } = setup();
     expect(within(unitSelect()).getAllByRole('option').map((o) => o.textContent)).toEqual(['Todas as unidades', 'Atacado', 'Varejo', 'Velha']);
@@ -253,6 +312,17 @@ describe('ArchTree: o que cruza', () => {
     expect(props.onCross).toHaveBeenCalledWith(['u-ata', 'u-var']);
     expect(props.onSelect).not.toHaveBeenCalled();
     expect(box('Velha').disabled).toBe(true);
+  });
+
+  it('avisa quando as marcas mudam, pela caixa e pelo teclado', async () => {
+    const onMarks = vi.fn();
+    const { user } = setup({ onMarks });
+    await user.click(box('Varejo'));
+    expect(onMarks).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(tree(), { key: ' ' });
+    expect(onMarks).toHaveBeenCalledTimes(2);
+    await user.click(item('Varejo')); // selecionar não marca
+    expect(onMarks).toHaveBeenCalledTimes(2);
   });
 
   it('mostra a resposta do cruzamento sem resultado', () => {

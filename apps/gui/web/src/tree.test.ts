@@ -154,6 +154,7 @@ describe('filterElements', () => {
     expect(filterElements(c, 'rot').rows[0]).toMatchObject({ tag: 'Sistema de software, Logística', level: 1, expandable: false, setSize: 1, posInSet: 1 });
     expect(filterElements(c, 'correios').rows[0]?.tag).toBe('Sistema de software, externo');
     expect(filterElements(c, 'separa').rows[0]?.tag).toBe('Processo de negócio');
+    expect(filterElements(c, 'logist').rows[0]?.tag).toBe('Unidade de negócio');
   });
 
   it('com unidade, só os dela', () => {
@@ -228,9 +229,8 @@ describe('tempo na base grande', () => {
   const uses = Object.fromEntries(units.map((u, i) => [u.id, Array.from({ length: 37 }, (_, k) => `sys-${(i + 1 + k * 11) % 1000}`)]));
   const big = cat(elements, uses);
 
-  const best = (name: string, run: () => unknown) => {
+  const best = (run: () => unknown) => {
     const times = Array.from({ length: 5 }, () => { const t = performance.now(); run(); return performance.now() - t; });
-    console.log(`${name}: ${times.map((t) => t.toFixed(1)).join(', ')} ms`);
     return Math.min(...times);
   };
 
@@ -243,9 +243,9 @@ describe('tempo na base grande', () => {
   it('monta, lista e filtra a tempo', () => {
     let tree: TreeNode[] = [];
     // catálogo novo a cada vez: mede também a ordenação, que fica guardada por catálogo
-    expect(best('buildTree', () => { tree = buildTree({ ...big }); })).toBeLessThan(300);
+    expect(best(() => { tree = buildTree({ ...big }); })).toBeLessThan(300);
     const open = new Set(all(tree).filter((n) => n.kind === 'folder').map((n) => n.key));
-    expect(best('visibleRows', () => visibleRows(tree, open))).toBeLessThan(100);
-    expect(best('filterElements', () => filterElements(big, 'servico'))).toBeLessThan(100);
+    expect(best(() => visibleRows(tree, open))).toBeLessThan(100);
+    expect(best(() => filterElements(big, 'servico'))).toBeLessThan(100);
   });
 });

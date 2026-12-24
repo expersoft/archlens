@@ -21,6 +21,8 @@ export interface ElementEntry {
   /** A unidade do elemento (dele ou herdada do pai); null sem nenhuma. */
   unit?: string | null;
   status?: string; external?: boolean;
+  /** Uma unidade sem nenhum elemento que as visões mostrem: não há o que abrir. */
+  empty?: boolean;
 }
 export interface Catalog {
   id: string; name: string; views: ViewEntry[]; elements: ElementEntry[];
@@ -79,7 +81,7 @@ export interface ViewEdge {
   id: string; from: string; to: string; type: string; label?: string | null; technology?: string | null; derived?: boolean;
   help?: { sentence?: string };
 }
-export interface ViewData { nodes: Record<string, ViewNode>; edges: ViewEdge[] }
+export interface ViewData { nodes: Record<string, ViewNode>; edges: ViewEdge[]; /** As unidades emolduradas na visão. */ frames?: Record<string, { name?: string }> }
 export interface Ref { id: string; name: string; type?: string }
 export interface RelRef extends Ref { label?: string | null; technology?: string | null; sentence?: string }
 export interface Card {

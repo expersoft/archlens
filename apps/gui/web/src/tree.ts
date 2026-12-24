@@ -222,6 +222,7 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** O tipo em pt-BR, o do C4 quando houver. */
 const typeName = (e: ElementEntry) => {
+  if (e.type === 'grouping') return 'Unidade de negócio'; // como na pasta delas
   const hint = typeHint(e);
   return capital(C4_PT[hint] ?? ARCHIMATE_PT[hint] ?? hint);
 };

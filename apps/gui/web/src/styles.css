@@ -434,6 +434,8 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .at-unit{margin:0 10px 8px;font:inherit;padding:5px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg);color:var(--ink)}
 .at-cross{margin:0 10px 8px;font:inherit;font-weight:700;padding:5px 8px;border:1px solid var(--ink);border-radius:6px;background:var(--ink);color:var(--panel);cursor:pointer}
 .at-note{margin:0 12px 8px;font-size:13px;color:var(--muted)}
+.at-note:empty{margin:0}
+.at-note span{display:block}
 .at-tree{flex:1;min-height:0;overflow:auto;margin:0 4px 8px}
 .at-tree:focus-visible{outline-offset:-2px}
 .at-rows{position:relative;overflow:hidden}
@@ -443,11 +445,11 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .at-tree:focus-visible .at-row.active{outline:2px solid var(--sel-line);outline-offset:-2px}
 .at-tg{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:100%;color:var(--muted)}
 .at-row input{flex:none;margin:0 2px 0 0;accent-color:var(--sel-line)}
-.at-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.at-label{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .at-n,.at-tag{font-size:11.5px;color:var(--muted)}
 .at-n{flex:none}
-.at-tag{flex:0 10 auto;min-width:0;margin-left:auto;overflow:hidden;text-overflow:ellipsis}
-.at-tag+.at-tag{margin-left:0}
+/* a etiqueta fica só com a sobra: o nome é cortado apenas quando sozinho já não cabe */
+.at-tag{flex:1 1 0;min-width:0;overflow:hidden;text-align:right;text-overflow:ellipsis}
 /* página inicial: a coluna de portas se ajusta à largura do centro, que muda com a lateral e o cartão */
 .home{flex:1;min-height:0;overflow:auto;container-type:inline-size}
 .home-in{min-width:280px;max-width:1020px;margin:0 auto;padding:40px 28px 32px}

@@ -47,6 +47,10 @@ export const C4_PT: Record<string, string> = {
   'Deployment Node': 'nó de implantação', 'Infrastructure Node': 'nó de infraestrutura',
 };
 
+/** Números como na página inicial: "1.234". */
+const numbers = new Intl.NumberFormat('pt-BR');
+export const numberText = (n: number) => numbers.format(n);
+
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Linha de tipo do cartão: "Componente de aplicação, sistema de software no C4" (rótulo sem tradução fica como veio). */

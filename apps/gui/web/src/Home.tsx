@@ -2,6 +2,7 @@
 import { forwardRef, useMemo, useState, type ReactNode, type Ref } from 'react';
 import type { Catalog, ViewSpec } from './api';
 import { pickInitialView } from './pick';
+import { numberText } from './labels';
 import { buildTree, doors } from './tree';
 
 export interface HomeProps {
@@ -20,7 +21,6 @@ export interface HomeProps {
 
 const MAX_UNITS = 8;
 const MAX_VIEWS = 6;
-const number = new Intl.NumberFormat('pt-BR');
 const list = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
 
 /** "5 unidades, 5 ofertas e 17 sistemas", sem o que for zero. */
@@ -33,15 +33,16 @@ function totalsOf({ elements }: Catalog) {
     else if (e.type === 'product' || e.type === 'contract') offers++;
     if (e.kind === 'softwareSystem') systems++;
   }
-  const count = (n: number, one: string, many: string) => (n ? [`${number.format(n)} ${n === 1 ? one : many}`] : []);
+  const count = (n: number, one: string, many: string) => (n ? [`${numberText(n)} ${n === 1 ? one : many}`] : []);
   return list.format([...count(units, 'unidade', 'unidades'), ...count(offers, 'oferta', 'ofertas'), ...count(systems, 'sistema', 'sistemas')]);
 }
 
 /** O que a página mostra do catálogo; numa base grande, custa: só quando ele muda. */
 function contentOf(catalog: Catalog) {
   const initial = pickInitialView(catalog.views);
-  // as visões recusam uma unidade aposentada: não há o que abrir (na árvore ela aparece, com a etiqueta)
-  const units = (buildTree(catalog).find((n) => n.key === 'units')?.children ?? []).filter((u) => u.status !== 'retired');
+  // numa unidade vazia ou aposentada não há o que abrir: ela só conta no total e aparece na árvore
+  const closed = new Set(catalog.elements.filter((e) => e.type === 'grouping' && (e.empty || e.status === 'retired')).map((e) => e.id));
+  const units = (buildTree(catalog).find((n) => n.key === 'units')?.children ?? []).filter((u) => !closed.has(u.id as string));
   return {
     totals: totalsOf(catalog),
     panorama: initial?.spec.level === 'landscape' ? initial : undefined,
@@ -109,7 +110,7 @@ export const Home = forwardRef<HTMLElement, HomeProps>(function Home({ catalog, 
           )}
           {folders.length > 0 && (
             <Column title="Pelos nós" note="Siga as dependências, de um elemento ao outro.">
-              {folders.map((f) => <li key={f.key}><button type="button" onClick={() => onFolder(f.key)}>{f.label}{' '}<span>{number.format(f.count)}</span></button></li>)}
+              {folders.map((f) => <li key={f.key}><button type="button" onClick={() => onFolder(f.key)}>{f.label}{' '}<span>{numberText(f.count)}</span></button></li>)}
             </Column>
           )}
           {views.length > 0 && (

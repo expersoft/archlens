@@ -1,8 +1,9 @@
-// Navigation of the GUI: context-menu actions per element, notation flip and view titles. Pure functions over a BaseContext.
+// Navigation of the GUI: context-menu actions per element, the crossing view between units, notation flip and view titles.
+// Pure functions over a BaseContext.
 import { filterByStatus, resolveView } from '../../../scripts/lib/query.mjs';
 import { groupOf } from '../../../scripts/lib/query-groups.mjs';
 import { ELEMENT_TYPES } from '../../../scripts/lib/registry.mjs';
-import { unitsOf } from './units.mjs';
+import { membersOf, unitsOf } from './units.mjs';
 
 const TYPE_LABEL = {
   'business-process': 'Processos de negócio', 'business-service': 'Serviços de negócio', product: 'Produtos',
@@ -59,12 +60,34 @@ export function currentOf(model, spec) {
 }
 
 /**
+ * As ações de uma unidade; a primeira é a principal, também no clique duplo do diagrama. Só entra a que mostra alguma
+ * coisa: a unidade vazia e a aposentada não têm nenhuma, e a que não tem sistema nem pessoa (o que a paisagem C4
+ * desenha) abre em camadas, com tudo o que é dela.
+ */
+function unitActions(ctx, id, current) {
+  const members = membersOf(ctx.model).get(id);
+  if (!members) return [];
+  const groups = { only: [id], frames: true };
+  const layers = { label: 'Abrir grupo em camadas', spec: { notation: 'archimate', viewpoint: 'layered', groups } };
+  const inLandscape = members.some(e => !e.parent && ['softwareSystem', 'person'].includes(ctx.kind(e)));
+  const landscape = { notation: 'c4', level: 'landscape', groups };
+  let out = [layers];
+  if (inLandscape && current?.spec?.notation === 'archimate') {
+    const nested = { label: 'Abrir grupo em camadas (aninhado)', spec: { notation: 'archimate', viewpoint: 'application', groups, nesting: { mode: 'nested', depth: 1 } } };
+    out = [members.some(e => e.layer === 'application') ? nested : layers, { label: 'Abrir grupo (C4)', spec: landscape }];
+  } else if (inLandscape) out = [{ label: 'Abrir grupo', spec: landscape }];
+  Object.assign(out[0], { primary: true, main: true });
+  return out;
+}
+
+/**
  * Actions of the context menu. `current` ({ spec, nodes? }) is the view on screen: its notation is kept by the actions.
  * Uma única ação com `spec` leva `main`: o gráfico principal do nó (dois cliques na árvore).
  */
 export function actionsFor(ctx, id, current) {
   const e = ctx.model.elements.get(id);
   if (!e) return [];
+  if (e.type === 'grouping') return unitActions(ctx, id, current);
   const k = ctx.kind(e);
   const kids = [...ctx.model.elements.values()].filter(x => x.parent === id);
   const am = current?.spec?.notation === 'archimate';
@@ -89,16 +112,6 @@ export function actionsFor(ctx, id, current) {
     if (sys) out.push(main = { label: 'Containers do sistema, foco aqui (C4)', spec: { notation: 'c4', level: 'container', scope: sys, focus: [id], depth: 1 } });
   } else if (k === 'component') {
     if (e.parent) out.push(main = { label: 'Componentes do container (C4)', spec: { notation: 'c4', level: 'component', scope: e.parent, focus: [id], depth: 1 } });
-  } else if (e.type === 'grouping') {
-    if (am) {
-      out.push({ label: 'Abrir grupo em camadas (aninhado)', primary: true, spec: { notation: 'archimate', viewpoint: 'application',
-        groups: { only: [id], frames: true }, nesting: { mode: 'nested', depth: 1 } } });
-    }
-    out.push(c4('Abrir grupo', { notation: 'c4', level: 'landscape', groups: { only: [id], frames: true } }));
-  }
-  if (e.type === 'grouping') {
-    out[0].main = true; // abrir o grupo, na notação da visão
-    return out;
   }
 
   const layered = { label: 'Ver em ArchiMate (camadas)', spec: { notation: 'archimate', viewpoint: 'layered', anchor: id,

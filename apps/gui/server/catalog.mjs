@@ -1,10 +1,11 @@
 // What the GUI lists for a base: its views (saved and suggested) and its elements; plus search by name.
 import { suggestViews } from '../../../scripts/lib/suggest.mjs';
+import { filterByStatus } from '../../../scripts/lib/query.mjs';
 import { similarity } from '../../../scripts/lib/match.mjs';
 import { groupOf } from '../../../scripts/lib/query-groups.mjs';
 import { ELEMENT_TYPES, C4_LABELS } from '../../../scripts/lib/registry.mjs';
 import { traversalSpec } from './navigation.mjs';
-import { unitsOf } from './units.mjs';
+import { membersOf, unitsOf } from './units.mjs';
 
 /**
  * Display labels of an element, from the same core tables the diagram uses: the ArchiMate type name
@@ -15,7 +16,10 @@ export function labelsOf(ctx, e) {
   return { layer: ELEMENT_TYPES[e.type]?.layer, typeLabel: ELEMENT_TYPES[e.type]?.label ?? e.type, c4Label: k ? C4_LABELS[k] ?? k : null };
 }
 
-/** Relações diretas por elemento; as de um descendente contam também para o sistema dele (uma vez cada). */
+/**
+ * Relações diretas por elemento; as de um descendente contam também para o sistema dele (uma vez cada). As aposentadas e
+ * as que têm uma ponta aposentada não contam, como nas visões.
+ */
 function relationCounts(ctx) {
   const counts = new Map();
   const systems = new Map();
@@ -24,8 +28,7 @@ function relationCounts(ctx) {
     return systems.get(id);
   };
   const add = id => counts.set(id, (counts.get(id) ?? 0) + 1);
-  for (const r of ctx.model.relationships) {
-    if (r.status === 'retired') continue;
+  for (const r of filterByStatus(ctx.model).relationships) {
     add(r.from);
     add(r.to);
     // o sistema de cada ponta, quando não é a própria ponta; uma vez só se as duas são do mesmo
@@ -65,9 +68,12 @@ export function catalog(ctx) {
   const keys = new Set(saved.map(v => v.key));
   const suggested = suggestViews(model).filter(v => !keys.has(v.key))
     .map(({ why, ...spec }) => ({ key: spec.key, title: why, spec, saved: false }));
+  const members = membersOf(model);
+  // `empty`: a unidade não tem nenhum elemento que as visões mostrem
   const elements = [...model.elements.values()].map(e => ({
     id: e.id, name: e.name, type: e.type, layer: e.layer, kind: ctx.kind(e), ...labelsOf(ctx, e), parent: e.parent, group: e.group,
     unit: groupOf(model, e.id), status: e.status, external: !!e.c4?.external,
+    ...(e.type === 'grouping' && e.status !== 'retired' && !members.has(e.id) ? { empty: true } : {}),
   }));
   return { id: ctx.id, name: ctx.name, views: [...saved, ...suggested], elements, uses: unitsOf(model).uses, starters: startersOf(ctx) };
 }

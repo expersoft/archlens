@@ -123,6 +123,71 @@ test('perguntas prontas: sem produto vale o serviço de negócio; sem a ação a
   assert.deepEqual(catalog(ctx).starters.map(s => s.title), ['O que sustenta Cobrança?']);
 });
 
+test('perguntas prontas: relação aposentada ou com uma ponta aposentada não conta', () => {
+  const ctx = contextFor([
+    el('p1', 'product', { name: 'Conta' }),
+    el('p2', 'product', { name: 'Cartão' }),
+    el('f1', 'business-function'), el('f2', 'business-function'),
+    el('v1', 'business-function', { status: 'retired' }), el('v2', 'business-function', { status: 'retired' }),
+    system('sa', { name: 'App' }), system('sb', { name: 'Bureau' }), system('sc', { name: 'Cadastro' }),
+    system('morto', { status: 'retired' }), container('morto.c', 'morto'), // oculto junto com o pai
+  ], [
+    // Conta e Bureau têm mais relações vivas; Cartão, App e Cadastro só ganhariam com as que não contam
+    rel('f1', 'serving', 'p1'), rel('f2', 'serving', 'p1'),
+    rel('f1', 'serving', 'p2'), rel('v1', 'serving', 'p2'), rel('v2', 'serving', 'p2'),
+    rel('sb', 'serving', 'f1'), rel('sb', 'serving', 'f2'),
+    rel('sa', 'serving', 'f1'), rel('sa', 'serving', 'f2', { status: 'retired' }), rel('sa', 'flow', 'f2', { status: 'retired' }),
+    rel('sc', 'serving', 'f1'), rel('sc', 'serving', 'v1'), rel('sc', 'serving', 'morto.c'),
+  ]);
+  assert.deepEqual(catalog(ctx).starters.map(s => s.title), ['O que sustenta Conta?', 'Quem depende de Bureau?']);
+});
+
+/** Uma base com uma unidade de cada jeito que muda o que há para abrir. */
+const deTodoJeito = () => contextFor([
+  ...['sistemas', 'pessoas', 'negocio', 'tecnologia', 'containers', 'lugar', 'vazia', 'so-velhos'].map(id => el(id, 'grouping')),
+  el('aposentada', 'grouping', { status: 'retired' }),
+  system('s', { group: 'sistemas' }), el('f', 'business-function', { group: 'sistemas' }),
+  el('cliente', 'business-actor', { group: 'pessoas', c4: { kind: 'person' } }),
+  el('of', 'product', { group: 'negocio' }), el('fn', 'business-function', { group: 'negocio' }),
+  el('no', 'node', { group: 'tecnologia' }),
+  container('s.c', 's', { group: 'containers' }), // o sistema é de outra unidade
+  el('predio', 'location', { group: 'lugar' }),
+  system('velho', { group: 'so-velhos', status: 'retired' }), container('velho.c', 'velho'),
+  system('sobrou', { group: 'aposentada' }),
+], [rel('fn', 'serving', 'of')]);
+const NOTACOES = [undefined, { spec: { notation: 'c4', level: 'landscape' } }, { spec: { notation: 'archimate', viewpoint: 'layered' } }];
+const CAMADAS = id => ({ notation: 'archimate', viewpoint: 'layered', groups: { only: [id], frames: true } });
+
+test('unidade: toda ação com visão que ela oferece mostra alguma coisa, nas duas notações', () => {
+  const ctx = deTodoJeito();
+  for (const unit of [...ctx.model.elements.values()].filter(e => e.type === 'grouping')) {
+    for (const current of NOTACOES) {
+      const acts = actionsFor(ctx, unit.id, current);
+      const where = `${unit.id} em ${current?.spec.notation ?? 'nenhuma visão'}`;
+      for (const a of acts) assert.ok(nodesOf(ctx, a.spec).length, `${where}: "${a.label}" ficou vazia`);
+      assert.equal(acts.filter(a => a.main).length, acts.length ? 1 : 0, where);
+      assert.equal(acts.length === 0, ['vazia', 'so-velhos', 'aposentada'].includes(unit.id), where);
+    }
+  }
+});
+
+test('unidade sem sistema nem pessoa: abre em camadas, com tudo o que é dela', () => {
+  const ctx = deTodoJeito();
+  for (const id of ['negocio', 'tecnologia', 'containers', 'lugar']) for (const current of NOTACOES) {
+    assert.deepEqual(actionsFor(ctx, id, current), [{ label: 'Abrir grupo em camadas', primary: true, main: true, spec: CAMADAS(id) }]);
+  }
+  assert.deepEqual(nodesOf(ctx, CAMADAS('negocio')), ['fn', 'of']);
+  assert.equal(actionsFor(ctx, 'pessoas')[0].label, 'Abrir grupo');
+  // só com pessoas a visão aninhada da camada de aplicação ficaria vazia
+  assert.deepEqual(actionsFor(ctx, 'pessoas', NOTACOES[2]).map(a => a.label), ['Abrir grupo em camadas', 'Abrir grupo (C4)']);
+  assert.deepEqual(actionsFor(ctx, 'sistemas', NOTACOES[2]).map(a => a.label), ['Abrir grupo em camadas (aninhado)', 'Abrir grupo (C4)']);
+});
+
+test('catálogo: diz quais unidades não têm nada que as visões mostrem', () => {
+  const empty = catalog(deTodoJeito()).elements.filter(e => e.empty).map(e => e.id);
+  assert.deepEqual(empty, ['vazia', 'so-velhos']);
+});
+
 const nodesOf = (ctx, spec) => resolveView(ctx.model, { key: 't', ...spec }).nodes.map(n => n.id).sort();
 
 test('o que cruza: ligações entre as marcadas e o que de fora depende de duas delas', () => {

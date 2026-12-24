@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
 import type { Catalog } from './api';
 import { buildTree, filterElements, INITIAL_OPEN, openTo, visibleRows, type Row } from './tree';
+import { numberText } from './labels';
 import { ChevronDownIcon, ChevronRightIcon } from './icons';
 
 export interface ArchTreeProps {
@@ -14,6 +15,8 @@ export interface ArchTreeProps {
   onSelect: (id: string) => boolean | void;
   onOpen: (id: string) => void;
   onCross: (units: string[]) => void;
+  /** As unidades marcadas mudaram. */
+  onMarks?: () => void;
   /** Resposta do último cruzamento sem resultado. */
   crossNote?: string | null;
 }
@@ -41,7 +44,7 @@ export function ArchTree(props: ArchTreeProps) {
   return <Tree key={props.catalog.id} {...props} revealed={revealed} />;
 }
 
-function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote, revealed }: ArchTreeProps & { revealed: MutableRefObject<number | undefined> }) {
+function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, onMarks, crossNote, revealed }: ArchTreeProps & { revealed: MutableRefObject<number | undefined> }) {
   const [open, setOpen] = useState(() => new Set(INITIAL_OPEN));
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
   const [filter, setFilter] = useState('');
@@ -78,6 +81,8 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote,
     if (el) setView({ top: el.scrollTop, height: el.clientHeight || HEIGHT });
   }, []);
   const listed = rows.length > 0;
+  /** Por que não há nenhuma linha. */
+  const why = listed ? null : found ? 'Nenhum elemento com esse nome.' : unit ? 'Nenhum elemento nesta unidade.' : 'Esta base ainda não tem elementos.';
   // a janela, a lateral ou a aba mudam a altura sem rolagem
   useEffect(() => {
     measure();
@@ -119,11 +124,14 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote,
       return next;
     });
   };
-  const mark = (id: string) => setMarked((m) => {
-    const next = new Set(m);
-    if (!next.delete(id)) next.add(id);
-    return next;
-  });
+  const mark = (id: string) => {
+    setMarked((m) => {
+      const next = new Set(m);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+    onMarks?.();
+  };
   /** Um clique: a pasta abre ou fecha; o resto é selecionado. False quando a seleção foi recusada. */
   const pick = (row: Row) => {
     setActive(row.key);
@@ -132,9 +140,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote,
     return true;
   };
   const move = (i: number) => {
-    const row = rows[Math.max(0, Math.min(rows.length - 1, i))];
-    setActive(row.key);
-    setJump({ to: 'nearest' });
+    setActive(rows[Math.max(0, Math.min(rows.length - 1, i))].key);
   };
 
   const onKeyDown = (ev: KeyboardEvent) => {
@@ -168,6 +174,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote,
         break;
       default: return;
     }
+    setJump({ to: 'nearest' }); // toda tecla mostra a linha em que agiu, mesmo a que não a troca
     ev.preventDefault();
   };
 
@@ -182,6 +189,9 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote,
   const treeRow = (i: number) => {
     const row = rows[i];
     const retired = row.status === 'retired';
+    const tag = [retired && (row.kind === 'unit' ? 'aposentada' : 'aposentado'), row.tag].filter(Boolean).join(', ');
+    // no nome e na etiqueta, e não na linha, para o leitor de tela não a ler duas vezes
+    const title = tag ? `${row.label} (${tag})` : row.label;
     const markable = row.kind === 'unit' && !retired;
     return (
       // biome-ignore lint/a11y/useKeyWithClickEvents: o teclado é tratado na árvore (aria-activedescendant)
@@ -229,10 +239,9 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote,
             onDoubleClick={(ev) => ev.stopPropagation()}
           />
         )}
-        <span className="at-label" title={row.label}>{row.label}</span>
-        {row.count !== undefined && <>{' '}<span className="at-n">{row.count}</span></>}
-        {row.tag && <>{' '}<span className="at-tag">{row.tag}</span></>}
-        {retired && <>{' '}<span className="at-tag">{row.kind === 'unit' ? 'aposentada' : 'aposentado'}</span></>}
+        <span className="at-label" title={title}>{row.label}</span>
+        {row.count !== undefined && <>{' '}<span className="at-n">{numberText(row.count)}</span></>}
+        {tag && <>{' '}<span className="at-tag" title={title}>{tag}</span></>}
       </div>
     );
   };
@@ -256,8 +265,9 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote,
       {crossing.length > 1 && (
         <button type="button" className="at-cross" onClick={() => onCross(crossing)}>Ver o que cruza ({crossing.length} unidades)</button>
       )}
-      {crossNote && <p className="at-note" role="status">{crossNote}</p>}
-      {listed ? (
+      {/* sempre montada: o leitor de tela só anuncia o texto que muda numa região que já existe */}
+      <p className="at-note" role="status">{[crossNote, why].filter(Boolean).map((text) => <span key={text}>{text}</span>)}</p>
+      {listed && (
         <div
           ref={box}
           className="at-tree"
@@ -270,8 +280,8 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote,
         >
           <div role="presentation" className="at-rows" style={{ height: rows.length * ROW }}>{drawn.map(treeRow)}</div>
         </div>
-      ) : found && <p className="at-note" role="status">Nenhum elemento com esse nome.</p>}
-      {!!found?.rest && <p className="at-note">Mais {found.rest} {found.rest === 1 ? 'elemento' : 'elementos'}</p>}
+      )}
+      {!!found?.rest && <p className="at-note">Mais {numberText(found.rest)} {found.rest === 1 ? 'elemento' : 'elementos'}</p>}
     </div>
   );
 }
