@@ -113,6 +113,9 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   recusa link relativo que sai do repositório.
 - **Workflow "Preparar versão":** se o PR da versão abrir e o CI não for disparado, o job termina com um aviso e o
   comando para rodar o CI à mão, em vez de ficar vermelho sem caminho de retomada.
+- **`ARCHITECTURE.md` com aplicação ou oferta `retired`:** o documento volta a ser gerado (antes parava com
+  `E_VIEW_STATUS`). A "Rastreabilidade" deixa de fora o que está `retired` e o que está dentro dele; o elemento
+  aposentado continua em "Ciclo de vida". Uma visão salva ancorada nele fica fora da página, com aviso, até ser ajustada.
 
 ## [0.6.0] — 2026-11-03
 

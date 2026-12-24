@@ -141,3 +141,40 @@ test('histórico mostra a documentação alterada', () => {
   r.changelog = [{ date: '2026-01-01', summary: 'só texto', added: [], changed: [], removed: [], docs: ['a', 'b'] }];
   assert.match(generateDoc(asBase(r)), /\| \+0 ~0 −0 doc 2 \|/);
 });
+
+const walk = els => els.flatMap(e => [e, ...walk(e.children ?? [])]);
+const retire = (r, pick) => { for (const e of walk(r.model.elements).filter(pick)) Object.assign(e, { status: 'retired', statusReason: 'fim de vida' }); return r; };
+const section = (md, title) => md.split(`\n## ${title}\n`)[1]?.split('\n## ')[0];
+const isOffer = e => ['archimate:product', 'archimate:business-service'].includes(e.type);
+
+test('rastreabilidade sem a aplicação retired nem o que está dentro dela; ela segue no ciclo de vida', () => {
+  const before = section(generateDoc(asBase(raw())), 'Rastreabilidade');
+  assert.match(before, /^\| Loja \|/m);
+  assert.match(before, /^\| API \|/m);
+  const md = generateDoc(asBase(retire(raw(), e => e.id === 'loja')));
+  const trace = section(md, 'Rastreabilidade');
+  assert.doesNotMatch(trace, /^\| Loja \|/m);
+  assert.doesNotMatch(trace, /^\| API \|/m, 'container active de um sistema retired');
+  assert.match(section(md, 'Ciclo de vida'), /^\| Loja \|.*\| retired \| fim de vida \| `loja` \|$/m);
+});
+
+test('rastreabilidade com todas as aplicações retired sai sem a tabela de dependências', () => {
+  const md = generateDoc(asBase(retire(raw(), e => e.type.startsWith('c4:') && e.type !== 'c4:person')));
+  assert.doesNotMatch(md, /### Dependências por aplicação/);
+});
+
+test('rastreabilidade sem a oferta retired; ela segue no ciclo de vida', () => {
+  const md = generateDoc(asBase(retire(raw(), e => e.type === 'archimate:product')));
+  assert.doesNotMatch(section(md, 'Rastreabilidade'), /### Venda Online \(Product\)/);
+  assert.match(section(md, 'Ciclo de vida'), /^\| Venda Online \| Product \| retired \|/m);
+});
+
+test('rastreabilidade com todos os produtos retired usa os serviços de negócio, como numa base sem produtos', () => {
+  const md = generateDoc(asBase(retire(raw(), e => e.type === 'archimate:product')));
+  assert.match(section(md, 'Rastreabilidade'), /\(Business Service\) — o que sustenta/);
+});
+
+test('rastreabilidade com todas as ofertas retired não tem seção de oferta', () => {
+  const md = generateDoc(asBase(retire(raw(), isOffer)));
+  assert.doesNotMatch(section(md, 'Rastreabilidade'), /— o que sustenta/);
+});
