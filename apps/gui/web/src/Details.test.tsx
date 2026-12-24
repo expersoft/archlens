@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event';
 
 vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), getDoc: vi.fn() }));
 
-import { Details } from './Details';
-import { getDoc, type Card, type ViewEdge, type ViewNode } from './api';
+import { Details, type DetailsProps } from './Details';
+import { getDoc, type Action, type Card, type ViewEdge, type ViewNode } from './api';
 
 const card: Card = {
   element: { id: 'tele.api', name: 'API de Agendamento', type: 'application-component', kind: 'container', typeLabel: 'Application Component', c4Label: 'Container', status: 'active', technology: 'REST', description: 'Agenda', aliases: ['api'] },
@@ -198,5 +198,88 @@ describe('Details', () => {
       headerActions={<button type="button">Fechar o cartão</button>} />);
     const header = container.querySelector('header') as HTMLElement;
     expect(within(header).getByRole('button', { name: 'Fechar o cartão' })).toBeTruthy();
+  });
+
+  describe('Gráficos', () => {
+    const contexto = { label: 'Contexto (C4)', spec: { level: 'context' }, main: true as const };
+    const camadas = { label: 'Ver em ArchiMate (camadas)', spec: { viewpoint: 'layered' } };
+    const todos = { label: 'Todos (3)', spec: { traverse: 'supporters' } };
+    const dados = { label: 'Dados (1)', spec: { types: ['data-object'] } };
+    const matriz = { label: 'Matriz de dependência', spec: { viewpoint: 'impact' }, matrix: true };
+    const depende = { label: 'Do que depende (3)', sub: [todos, dados] };
+    const section = (container: HTMLElement) => container.querySelector('[data-card="charts"]') as HTMLElement;
+    const names = (container: HTMLElement) => [...section(container).querySelectorAll('.np-card-b button')].map((b) => b.textContent);
+    const show = (actions: Action[], onOpen: (a: Action) => void = () => {}, extra: Partial<DetailsProps> = {}) =>
+      render(<Details {...props} card={{ ...card, properties: { dono: 'time' } }} viewNode={null} viewEdges={[]} charts={{ actions, onOpen }} {...extra} />);
+
+    beforeEach(() => localStorage.clear());
+
+    it('é a primeira seção, com o principal primeiro e destacado; escolher chama onOpen com a ação', async () => {
+      const onOpen = vi.fn();
+      const { container } = show([camadas, contexto, matriz], onOpen);
+      expect(container.querySelector('.np-cards > section')!.getAttribute('data-card')).toBe('charts');
+      expect(within(section(container)).getByText('Gráficos')).toBeTruthy();
+      expect(names(container)).toEqual(['Contexto (C4)', 'Ver em ArchiMate (camadas)', 'Matriz de dependência']);
+      const first = screen.getByRole('button', { name: 'Contexto (C4)' });
+      expect(first.classList.contains('main')).toBe(true);
+      expect(screen.getByRole('button', { name: 'Matriz de dependência' }).classList.contains('main')).toBe(false);
+      await userEvent.click(first);
+      expect(onOpen).toHaveBeenCalledWith(contexto);
+      await userEvent.click(screen.getByRole('button', { name: 'Matriz de dependência' }));
+      expect(onOpen).toHaveBeenLastCalledWith(matriz);
+    });
+
+    it('uma ação com sub mostra as dela no lugar (aria-expanded) sem chamar onOpen', async () => {
+      const onOpen = vi.fn();
+      const { container } = show([contexto, depende], onOpen);
+      const group = screen.getByRole('button', { name: 'Do que depende (3)' });
+      expect(group.getAttribute('aria-expanded')).toBe('false');
+      expect(screen.queryByRole('button', { name: 'Dados (1)' })).toBeNull();
+      await userEvent.click(group);
+      expect(group.getAttribute('aria-expanded')).toBe('true');
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(names(container)).toEqual(['Contexto (C4)', 'Do que depende (3)', 'Todos (3)', 'Dados (1)']);
+      await userEvent.click(screen.getByRole('button', { name: 'Dados (1)' }));
+      expect(onOpen).toHaveBeenCalledWith(dados);
+      await userEvent.click(group);
+      expect(screen.queryByRole('button', { name: 'Dados (1)' })).toBeNull();
+    });
+
+    it('principal dentro de um sub: vem primeiro, abre direto, e o grupo fica para as outras', async () => {
+      const onOpen = vi.fn();
+      const main = { ...todos, main: true as const };
+      const { container } = show([camadas, { ...depende, sub: [main, dados] }], onOpen);
+      expect(names(container)).toEqual(['Do que depende: todos (3)', 'Ver em ArchiMate (camadas)', 'Do que depende (3)']);
+      const first = screen.getByRole('button', { name: 'Do que depende: todos (3)' });
+      expect(first.classList.contains('main')).toBe(true);
+      await userEvent.click(first);
+      expect(onOpen).toHaveBeenCalledWith(main);
+      await userEvent.click(screen.getByRole('button', { name: 'Do que depende (3)' }));
+      expect(names(container)).toEqual(['Do que depende: todos (3)', 'Ver em ArchiMate (camadas)', 'Do que depende (3)', 'Dados (1)']);
+    });
+
+    it('grupo que só tinha o principal não aparece; ação sem visão fica desabilitada', () => {
+      const { container } = show([{ label: 'Quem depende (1)', sub: [{ label: 'Todos (1)', spec: {}, main: true }] }, { label: 'Sem visão' }]);
+      expect(names(container)).toEqual(['Quem depende: todos (1)', 'Sem visão']);
+      expect((screen.getByRole('button', { name: 'Sem visão' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('o grupo aberto fecha ao trocar de elemento', async () => {
+      const { rerender } = show([depende]);
+      await userEvent.click(screen.getByRole('button', { name: 'Do que depende (3)' }));
+      rerender(<Details {...props} nodeId="outro" card={null} viewNode={null} viewEdges={[]} charts={{ actions: [depende], onOpen: () => {} }} />);
+      expect(screen.getByRole('button', { name: 'Do que depende (3)' }).getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('sem charts, sem ações ou sem elemento a seção não existe', () => {
+      const semCharts = render(<Details {...props} card={card} viewNode={node} inView viewEdges={edges} />);
+      expect(section(semCharts.container)).toBeNull();
+      semCharts.unmount();
+      const vazio = show([]);
+      expect(section(vazio.container)).toBeNull();
+      vazio.unmount();
+      show([contexto], undefined, { nodeId: null });
+      expect(screen.queryByText('Gráficos')).toBeNull();
+    });
   });
 });

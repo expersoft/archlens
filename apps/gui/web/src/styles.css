@@ -136,6 +136,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .explorer .vt{display:flex;flex-direction:column;min-width:0;flex:1}
 .explorer .vsub,.explorer .vsug{font-size:11.5px;color:var(--muted)}
 .explorer .vsug{flex:none}
+.explorer>.muted{margin:8px 12px}
 .xfilter{margin:8px 10px;font:inherit;padding:5px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg);color:var(--ink)}
 .xtree{overflow:auto;min-height:0;padding:0 8px 12px}
 .tree{list-style:none;margin:0;padding-left:14px}
@@ -320,6 +321,12 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .np-card-b{padding:0 10px 10px;font-size:13px}
 .np-card-b h3{margin-top:8px}
 .np-card-b .linkish{display:block}
+.dp .np-charts,.dp .np-charts ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.dp .np-charts li{margin:0}
+.dp .np-charts ul{margin:4px 0 0 14px}
+.np-chart{display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:1px solid var(--line-strong);background:var(--bg);color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}
+.np-chart.main{background:var(--ink);border-color:var(--ink);color:var(--panel);font-weight:700}
+.np-chart:disabled{border-color:var(--line);color:var(--muted);cursor:default}
 .doc-box{max-height:84px;overflow:hidden;position:relative}
 .doc-box.open{max-height:none}
 .doc-more{display:flex;gap:12px}

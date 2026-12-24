@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
-import type { Card, RelRef, ViewEdge, ViewNode } from './api';
+import type { Action, Card, RelRef, ViewEdge, ViewNode } from './api';
 import { DocTab } from './DocTab';
+import { ChevronDownIcon, ChevronRightIcon } from './icons';
 import { LAYER_VAR, layerLabel, typeLine } from './labels';
 import { NodeCard } from './NodeCard';
 
@@ -34,6 +35,8 @@ export interface DetailsProps {
   actions?: { properties?: ReactNode; doc?: ReactNode };
   /** O cartão com um editor aberto: fica aberto e não recolhe (o texto não confirmado não some). */
   editing?: 'properties' | 'doc' | null;
+  /** Gráficos do elemento (as ações do menu do nó); mostra a seção "Gráficos". */
+  charts?: { actions: Action[]; onOpen: (a: Action) => void };
 }
 
 const ROLES: Record<string, string> = {
@@ -58,9 +61,47 @@ function Capped({ items, empty }: { items: ReactNode[]; empty?: string }) {
   );
 }
 
+interface ChartRow { action: Action; label: string; sub?: Action[] }
+
+/** O principal vem primeiro; dentro de um grupo, sai de lá com um rótulo que se entende sozinho. */
+function chartRows(actions: Action[]): ChartRow[] {
+  let main: ChartRow | undefined;
+  const rest: ChartRow[] = [];
+  for (const a of actions) {
+    const inner = a.sub?.find((s) => s.main);
+    if (a.main) main = { action: a, label: a.label };
+    else if (inner) {
+      const group = a.label.replace(/ \(\d+\)$/, '');
+      main = { action: inner, label: `${group}: ${inner.label.charAt(0).toLowerCase()}${inner.label.slice(1)}` };
+      const sub = a.sub!.filter((s) => s !== inner);
+      if (sub.length) rest.push({ action: a, label: a.label, sub });
+    } else rest.push({ action: a, label: a.label, sub: a.sub });
+  }
+  return main ? [main, ...rest] : rest;
+}
+
+/** Um botão por ação; a que tem `sub` abre as dela ali mesmo. */
+function Charts({ actions, onOpen }: NonNullable<DetailsProps['charts']>) {
+  const [open, setOpen] = useState<string | null>(null);
+  const row = ({ action, label, sub }: ChartRow) => (
+    <li key={label}>
+      {sub ? (
+        <button type="button" className="np-chart" aria-expanded={open === label} onClick={() => setOpen(open === label ? null : label)}>
+          {open === label ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
+          {label}
+        </button>
+      ) : (
+        <button type="button" className={action.main ? 'np-chart main' : 'np-chart'} disabled={!action.spec && !action.matrix} onClick={() => onOpen(action)}>{label}</button>
+      )}
+      {sub && open === label && <ul>{sub.map((a) => row({ action: a, label: a.label, sub: a.sub }))}</ul>}
+    </li>
+  );
+  return <ul className="np-charts">{chartRows(actions).map(row)}</ul>;
+}
+
 export const INVITE = 'Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.';
 
-export function Details({ card, viewNode: shownNode, inView, headerActions, invite = true, viewEdges, nodeId, onPick, onSelectInView, onGlossary, base, docsEnabled, layer, slots, actions, editing }: DetailsProps) {
+export function Details({ card, viewNode: shownNode, inView, headerActions, invite = true, viewEdges, nodeId, onPick, onSelectInView, onGlossary, base, docsEnabled, layer, slots, actions, editing, charts }: DetailsProps) {
   if (!nodeId) {
     return (
       <div className="dp">
@@ -106,6 +147,11 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
         {description && <p>{description}</p>}
       </header>
       <div className="np-cards" key={nodeId}>
+        {!!charts?.actions.length && (
+          <NodeCard id="charts" title="Gráficos">
+            <Charts {...charts} />
+          </NodeCard>
+        )}
         {(props.length > 0 || slots?.properties) && (
           <NodeCard id="properties" title="Propriedades" count={props.length} actions={actions?.properties} forceOpen={editing === 'properties'}>
             {slots?.properties ?? (
