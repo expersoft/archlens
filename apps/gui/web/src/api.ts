@@ -18,8 +18,17 @@ export interface ElementEntry {
   id: string; name: string; type: string; layer: string; kind?: string | null; parent?: string | null; group?: string | null;
   /** Nome ArchiMate do tipo e nome C4 do tipo (null sem tipo C4), já prontos para mostrar. */
   typeLabel?: string; c4Label?: string | null;
+  /** A unidade do elemento (dele ou herdada do pai); null sem nenhuma. */
+  unit?: string | null;
+  status?: string; external?: boolean;
 }
-export interface Catalog { id: string; name: string; views: ViewEntry[]; elements: ElementEntry[] }
+export interface Catalog {
+  id: string; name: string; views: ViewEntry[]; elements: ElementEntry[];
+  /** Por unidade, os ids dos elementos de outras unidades que sustentam algum dela. */
+  uses?: Record<string, string[]>;
+  /** Perguntas prontas da página inicial, respondidas sem modelo de linguagem. */
+  starters?: { title: string; spec: ViewSpec }[];
+}
 export interface FindHit { id: string; name: string; type: string; kind?: string | null; typeLabel?: string; c4Label?: string | null; score: number }
 export type ViewSpec = { level?: string; [k: string]: unknown };
 /** Estado do aninhamento da visão (null: C4 ou sem pai visual). */

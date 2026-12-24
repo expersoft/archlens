@@ -29,6 +29,28 @@ function traversalCounts(ctx, id, mode) {
   return counts;
 }
 
+/** The view behind "Todos" of "Quem depende" and "Do que depende". */
+const allSpec = (id, mode) => ({ notation: 'archimate', viewpoint: 'layered', anchor: id, traverse: { mode }, granularity: 'container' });
+
+/** `model` cut to the relationships of `id`, their ends and the ancestors of these (which the status filter reads). */
+function neighbourhood(model, id) {
+  const relationships = model.relationships.filter(r => r.from === id || r.to === id);
+  const elements = new Map();
+  for (const end of [id, ...relationships.flatMap(r => [r.from, r.to])]) {
+    for (let e = model.elements.get(end); e && !elements.has(e.id); e = model.elements.get(e.parent)) elements.set(e.id, e);
+  }
+  return { ...model, elements, relationships };
+}
+
+/**
+ * The spec of that "Todos", or null when the menu has no such action, without traversing the whole model: what is found
+ * in the neighbourhood is also found there; only when nothing is does the whole model answer.
+ */
+export function traversalSpec(ctx, id, mode) {
+  const has = model => Object.keys(traversalCounts({ model }, id, mode)).length > 0;
+  return has(neighbourhood(ctx.model, id)) || has(ctx.model) ? allSpec(id, mode) : null;
+}
+
 /** The view on screen as `actionsFor` wants it: its spec and the ids it shows (left out when the spec does not resolve). */
 export function currentOf(model, spec) {
   try { return { spec, nodes: resolveView(model, { key: 'cur', ...spec }).nodes.map(n => n.id) }; } catch { return { spec }; }
@@ -77,7 +99,7 @@ export function actionsFor(ctx, id, current) {
     const total = Object.values(counts).reduce((a, c) => a + c, 0);
     if (!total) continue;
     out.push({ label: `${label} (${total})`, sub: [
-      { label: `Todos (${total})`, spec: { notation: 'archimate', viewpoint: 'layered', anchor: id, traverse: { mode }, granularity: 'container' } },
+      { label: `Todos (${total})`, spec: allSpec(id, mode) },
       ...Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([t, c]) => ({
         label: `${typeLabel(t)} (${c})`,
         spec: { notation: 'archimate', viewpoint: 'layered', anchor: id, traverse: { mode }, types: [...new Set([t, e.type])], derive: true, granularity: 'component' },
