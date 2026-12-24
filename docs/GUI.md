@@ -3,8 +3,9 @@
 Configuração e operação da GUI web: o servidor, a busca com LLM, o Planejar e a edição pela tela. Para usar a GUI no
 dia a dia, veja o [guia](GUIA.md#planejar-pela-gui). Este arquivo é a semente do guia do administrador (plano P08).
 
-Uma interface web local para **explorar** a base: o diagrama no centro, a conversa e o histórico, o Explorador (visões
-salvas e sugeridas, árvore por camada) e os Detalhes do elemento à direita.
+Uma interface web local para **explorar** a base: a página inicial ou o diagrama no centro, à esquerda a conversa e o
+histórico, as visões ou a árvore da arquitetura, e o cartão do elemento à direita. Veja
+[Entender a base](#entender-a-base-página-inicial-árvore-e-visões).
 
 ```bash
 npm run gui:build                                  # uma vez: instala e compila o front (apps/gui/dist)
@@ -28,11 +29,11 @@ O que faz:
   suporte, impacto…), duplo clique expande, a trilha e o histórico voltam a qualquer passo. A notação alterna entre
   ArchiMate e C4; o tema da interface (botão da barra do topo) e o do diagrama (o mesmo botão ☀/☾ na barra do diagrama, ou `T`
   no diagrama) são escolhidos em separado; o painel esquerdo (`Ctrl+B`) e o direito (`Ctrl+Alt+B` ou `Ctrl+Shift+B`) seguem o seu gosto.
-- **Detalhes** do elemento: "Nesta visão" (tipo C4 e ArchiMate, papel, distância, relações como frases) e "Na base"
+- **Cartão** do elemento: **Gráficos**, "Nesta visão" (tipo C4 e ArchiMate, papel, distância, relações como frases) e "Na base"
   (apelidos, pai, filhos, propriedades, fontes e rodadas). Em base `markdown` ou `gbrain`, o cartão Documentação do painel do nó traz o
-  texto do nó.
+  texto do nó; em base `json`, ele avisa que a base não guarda documentação.
 - **Mostra um mapa resumido** quando a visão é grande demais para desenhar; veja [Visões grandes](#visões-grandes-o-mapa-resumido).
-- **Busca por nome** (`Ctrl+K`), seletor de base, e a troca de base reinicia o histórico.
+- **Busca por nome** (`Ctrl+K`), seletor de base, e a troca de base reinicia o histórico e abre a página inicial da outra.
 
 - **Agrupar e desagrupar** (visões ArchiMate com elementos aninháveis): os botões `Agrupar tudo` e `Desagrupar tudo`
   da barra do diagrama aninham ou desaninham todos os elementos de uma vez, e o menu de contexto do elemento traz
@@ -44,6 +45,116 @@ O que faz:
 O que não faz: **sem o modo Planejar ligado, só lê** e nunca grava a base (mudanças continuam em `archlens-plan` e
 `archlens-apply`); veja "Planejar pela GUI" abaixo. O teste ponta a ponta, em Chromium real, é
 `npm --prefix apps/gui run test:e2e`.
+
+## Entender a base: página inicial, árvore e visões
+
+Há quatro caminhos para entender a arquitetura: a pergunta em texto, as visões prontas, o panorama de cima para baixo e a
+navegação pelos nós. A base abre numa **página inicial** que oferece os quatro, sem desenhar nenhum diagrama.
+
+A faixa de ícones à esquerda tem **Início**, **Árvore da arquitetura**, **Visões** e **Conversa e histórico**. Início age no
+centro; os outros três abrem ou fecham a lateral (`Ctrl+B`). Sem preferência guardada, a lateral abre na árvore.
+
+### Página inicial
+
+O título é "Por onde você quer entender *nome da base*?", com o total de unidades, ofertas e sistemas. Abaixo vêm:
+
+- **A pergunta em texto.** Com LLM, o campo "Pergunte sobre a arquitetura" envia para a Conversa. Sem LLM, o campo "Buscar
+  elemento pelo nome" só busca pelo nome.
+- **Até duas perguntas prontas**, montadas da base e respondidas sem LLM: "O que sustenta *oferta*?" e "Quem depende de
+  *sistema*?". São a oferta e o sistema (não externo) com mais relações diretas, sem contar o que está aposentado. Aqui a
+  oferta é um produto; numa base sem produtos, um serviço de negócio.
+- **De cima para baixo:** **Panorama da empresa**, a um clique, e as unidades de negócio (as 8 primeiras; **Ver todas na
+  árvore** leva às demais). Clicar numa unidade abre o gráfico principal dela.
+- **Pelos nós:** as pastas da árvore, com a contagem. Clicar abre a árvore naquela pasta.
+- **Visões prontas:** até 6, as salvas primeiro, marcadas "salva" ou "sugerida". **Ver todas** abre a aba Visões.
+
+O que não existe na base não aparece. Uma base sem elementos mostra só o título e "Esta base ainda não tem elementos."
+Uma unidade aposentada ou sem elementos entra no total e na árvore, mas não na lista: não há o que abrir.
+
+**Início** volta à página inicial de qualquer ponto. Ele limpa a seleção e guarda o histórico: **Voltar para …** reabre a
+última visão, e os passos da Conversa continuam valendo. Se um plano foi aplicado nesse meio-tempo, a última visão é pedida de
+novo antes de aparecer; os passos mais antigos continuam como foram desenhados. No Início não há visão, então o seletor **ArchiMate | C4** fica
+desabilitado.
+
+### Aba Visões
+
+As visões salvas na base e as sugeridas (marcadas "Sugerida"), separadas em **C4** e **ArchiMate**.
+
+### Árvore da arquitetura
+
+De cima para baixo:
+
+- **Unidades de negócio** (os agrupamentos da base; sem unidades, a pasta não aparece). Dentro de cada unidade ficam os
+  elementos dela, por tipo, e **Usa de outras unidades**: os elementos de outra unidade que sustentam diretamente algum
+  elemento desta, separados pela unidade de origem.
+- **As camadas**, com pastas por tipo. Em **Negócio**: Ofertas, Serviços, Processos e funções, Pessoas e papéis,
+  Informações. Em **Aplicação**: Sistemas, Serviços e funções de aplicação, Dados. Em **Tecnologia e física**: Nós e
+  software, Serviços de tecnologia, Redes, Artefatos. As outras camadas têm uma pasta por tipo que existir.
+
+Containers e componentes ficam dentro do sistema deles, e a unidade de cada elemento aparece como etiqueta. A pasta de uma
+camada e **Usa de outras unidades** mostram o total das subpastas. A contagem não inclui o que está dentro de outro elemento
+(os containers, dentro dos sistemas, não entram). Elementos aposentados aparecem com a etiqueta "aposentado".
+
+Acima da árvore, **Filtrar a árvore** busca por nome ou id, sem distinguir acento nem maiúscula: no lugar da árvore vem uma
+lista com tipo e unidade (os 100 primeiros; "Mais N elementos" diz quantos ficaram de fora). O seletor **Todas as unidades**
+deixa escolher uma: aí ficam só as camadas, com os elementos dela.
+
+| Gesto | Efeito |
+|---|---|
+| Um clique num elemento ou numa unidade | Seleciona e mostra o cartão. **Não troca o diagrama**; se o nó está na visão aberta, ele é destacado |
+| Dois cliques ou `Enter` | Abre o gráfico principal |
+| Um clique numa pasta, ou na seta de um elemento ou unidade | Abre ou fecha |
+| Dois cliques numa pasta, ou `Enter` | Abre o diagrama do que há nela |
+| `←` `→` | Abre, fecha, vai ao pai ou ao primeiro filho |
+| `↑` `↓`, `Home`, `End` | Anda pela árvore |
+| `Espaço` | O mesmo que um clique; numa unidade, também marca ou desmarca |
+
+O **gráfico principal** depende do nó e respeita a notação em uso: a da visão na tela ou, na página inicial, a da última visão
+aberta. Numa base recém-aberta, vale C4.
+
+| Nó | Em C4 | Em ArchiMate |
+|---|---|---|
+| Unidade | Abrir grupo | Abrir grupo em camadas (aninhado) |
+| Unidade sem sistema nem pessoa | Abrir grupo em camadas | Abrir grupo em camadas |
+| Sistema | Contexto (C4) | Ver em ArchiMate (camadas) |
+| Container ou componente | O do pai, com foco no nó | Ver em ArchiMate (camadas) |
+| Tecnologia e física | Quem depende (só existe em ArchiMate) | Quem depende |
+| Os demais | Do que depende (só existe em ArchiMate) | Do que depende |
+
+Quando o nó não tem o gráfico da tabela (ninguém depende dele, por exemplo), abre **Ver em ArchiMate (camadas)**.
+Uma unidade sem elementos ou aposentada não tem gráfico: a barra de cima diz por quê, e a tela não muda.
+
+O **diagrama de uma pasta** junta todos os elementos dela, menos os aposentados:
+
+| Pasta | O que aparece |
+|---|---|
+| Uma categoria (Dados, Ofertas, Serviços…) | Os elementos e o que se liga direto a eles, para mostrar, por exemplo, quem usa cada dado |
+| Sistemas, ou uma camada inteira (Negócio, Aplicação…) | Só os elementos e as ligações entre eles; em ArchiMate, os containers aparecem dentro dos sistemas |
+| Usa de outras unidades | Os elementos usados e quem os usa na unidade |
+| Unidades de negócio | Os sistemas, nas molduras das unidades |
+
+Dentro de uma unidade, ou com uma unidade escolhida no seletor, a pasta traz só o que é dela, mais as ligações diretas. O diagrama
+abre em C4 quando essa é a notação em uso e o C4 mostra a pasta inteira (só sistemas e pessoas); nos demais casos, em ArchiMate. Uma
+categoria pode trazer mais elementos do que a contagem na árvore, porque inclui os que ficam debaixo de outro nó (uma tabela
+dentro do banco, por exemplo). Se a pasta é grande demais para desenhar, aparece o [mapa resumido](#visões-grandes-o-mapa-resumido).
+
+O **cartão**, à direita, traz a seção **Gráficos**, com as mesmas ações do menu do nó no diagrama; o gráfico principal vem
+primeiro. O cartão também aparece sobre a página inicial. As relações, o pai e os filhos listados nele são botões: com `Tab` e `Enter`
+você passa de um elemento ao outro sem o mouse, e o foco vai para o título do novo elemento.
+
+### O que cruza entre unidades
+
+Marque a caixa de duas ou mais unidades e clique em **Ver o que cruza (N unidades)**. A seleção anterior é limpa, para o cartão
+não cobrir o resultado; uma edição não confirmada pergunta antes. A visão "*A* e *B*: o que cruza" traz:
+
+- os elementos das unidades marcadas ligados a elementos de outra unidade marcada;
+- os elementos de outra unidade (ou sem unidade) sustentados por elementos de pelo menos duas das marcadas, com quem os
+  sustenta.
+
+Só entram **relações diretas**, e não entram aposentados. Onde só os sistemas têm unidade, as ofertas costumam ficar de fora,
+porque raramente se ligam direto a um sistema: para elas, use **Do que depende**. Sem nada a mostrar, a visão não muda e a
+árvore diz "Nada cruza entre *A* e *B*". Em C4 aparecem só os sistemas e pessoas; se não houver nenhum, a troca para C4 fica
+desabilitada. Uma unidade aposentada não pode ser marcada.
 
 ## Visões grandes: o mapa resumido
 
@@ -219,6 +330,8 @@ planejamento é recusado com mensagem clara; use a skill `archlens-plan`.
   do servidor). Sem ele, a **base é gravada do mesmo jeito**, o documento é regenerado e a GUI avisa que os diagramas
   salvos não foram refeitos. Se o documento não puder ser regenerado depois da gravação, a GUI avisa que a base foi
   gravada e pede `archlens doc`.
+- **Depois de aplicar:** se o Navegar está numa visão, ela é redesenhada com a base nova, e a página inicial, a árvore e
+  as visões passam a mostrar o que mudou.
 - **Aviso de host:** com o modo ligado e `--host` diferente de `localhost`/`127.0.0.1`, o terminal avisa que qualquer um
   que alcance a porta pode aplicar. Não há autenticação: em equipe, ponha um proxy com login na frente.
 
@@ -241,7 +354,7 @@ cabeçalho na cor da camada; o Navegar usa o mesmo painel, só leitura.
 - **Propriedades:** `Editar` no cartão abre uma linha por propriedade, onde você altera valores, adiciona outras e
   remove. O tipo original (número, booleano, lista) é preservado; uma lista se edita como texto separado por vírgula.
   `Confirmar` põe a edição no rascunho, `Cancelar` descarta.
-- **Documentação** (base `markdown` ou `gbrain`; em base `json` o cartão não aparece): `Editar` abre uma caixa de
+- **Documentação** (base `markdown` ou `gbrain`; em base `json` o cartão só avisa que a base não guarda documentação): `Editar` abre uma caixa de
   markdown redimensionável, com `Tela cheia`, que abre o **editor ampliado**: sumário dos títulos (clicar leva à seção e
   a destaca), **Lado a lado** (texto e prévia) como padrão, ou só Escrever ou só Prévia, barra de formatação que insere
   markdown (título, negrito, itálico, listas, citação, código, link, tabela), `Esc` fecha devolvendo o texto à caixa,

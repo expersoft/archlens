@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, DIST_DIR } from '../server/index.mjs';
+import { abrirPanorama } from './panorama.mjs';
 import { gravarBase } from '../../../bench/base.mjs';
 
 const UNITS = ['Vendas', 'Frete', 'Estoque', 'Cobrança'];
@@ -49,9 +50,9 @@ const trail = (text) => page.waitForFunction((t) => document.querySelector('nav[
 
 test('mapa resumido: escolher duas unidades, abrir e voltar; clicar numa caixa abre a unidade', async (t) => {
   if (skip) return t.skip(skip);
-  await page.goto(srv.url);
+  await abrirPanorama(page, srv.url);
   await frame().locator('[data-node="u0"]').waitFor();
-  assert.match(await page.getByRole('status').textContent(), /^Mapa resumido: a visão completa tem 160 caixas e 467 ligações/);
+  assert.match(await page.getByRole('main').getByRole('status').textContent(), /^Mapa resumido: a visão completa tem 160 caixas e 467 ligações/);
 
   await page.getByRole('checkbox', { name: /Vendas/ }).check();
   await page.getByRole('checkbox', { name: /Frete/ }).check();

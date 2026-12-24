@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer, DIST_DIR } from '../server/index.mjs';
+import { abrirPanorama } from './panorama.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 let INICIAL; // título da visão inicial (landscape), lido da própria tela
@@ -45,8 +46,9 @@ const frame = () => page.frameLocator('iframe[title="Diagrama"]');
 
 test('GUI ponta a ponta', async (t) => {
   if (skip) return t.skip(skip);
-  const first = page.waitForResponse((r) => r.url().endsWith('/view') && r.request().method() === 'POST');
   await page.goto(srv.url);
+  const first = page.waitForResponse((r) => r.url().endsWith('/view') && r.request().method() === 'POST');
+  await abrirPanorama(page);
   const v0 = await (await first).json();
   INICIAL = v0.title;
 
@@ -264,7 +266,29 @@ test('GUI ponta a ponta', async (t) => {
     }
   });
 
-  await t.test('14. nenhuma requisição a outra origem (conferida por último, com todas as anteriores)', async () => {
+  await t.test('14. árvore: um clique destaca e mostra o cartão sem pedir visão; dois cliques abrem o gráfico principal', async () => {
+    const linha = (nome) => page.locator('.at-row', { has: page.locator('.at-label').getByText(nome, { exact: true }) }).first();
+    const visoes = () => requests.filter((u) => u.endsWith('/view')).length;
+    await page.locator('nav[aria-label="Trilha"] button').first().click(); // de volta à paisagem
+    await frame().locator('[data-node="tele"]').waitFor();
+    if (!(await linha('Aplicação').isVisible())) await page.getByRole('button', { name: 'Árvore da arquitetura' }).click();
+    await linha('Sistemas').click();
+    const antes = visoes();
+    // dois nós seguidos: a resposta do diagrama ao primeiro não desfaz o segundo
+    const nomes = await page.locator('.at-row[aria-level="3"] .at-label').allInnerTexts();
+    const outro = nomes.find((n) => n !== 'Plataforma de Teleconsulta');
+    await linha(outro).click();
+    await linha('Plataforma de Teleconsulta').click();
+    await frame().locator('[data-node="tele"].sel').waitFor();
+    await page.locator('[data-testid="side-right"] h2', { hasText: 'Plataforma de Teleconsulta' }).waitFor();
+    await page.locator('.np-charts').getByRole('button', { name: 'Contexto (C4)' }).waitFor();
+    assert.equal(visoes(), antes);
+    await linha('Plataforma de Teleconsulta').dblclick();
+    await page.waitForFunction(() => /Contexto \(C4\): Plataforma de Teleconsulta$/.test(document.querySelector('nav[aria-label="Trilha"]')?.textContent ?? ''));
+    assert.equal(visoes(), antes + 1);
+  });
+
+  await t.test('15. nenhuma requisição a outra origem (conferida por último, com todas as anteriores)', async () => {
     const base = new URL(srv.url).origin;
     const fora = requests.filter((u) => {
       const x = new URL(u);

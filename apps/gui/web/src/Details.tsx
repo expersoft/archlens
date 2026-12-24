@@ -1,7 +1,9 @@
-import { Fragment, useState, type ReactNode } from 'react';
-import type { Card, RelRef, ViewEdge, ViewNode } from './api';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Action, Card, RelRef, ViewEdge, ViewNode } from './api';
 import { DocTab } from './DocTab';
+import { ChevronDownIcon, ChevronRightIcon } from './icons';
 import { LAYER_VAR, layerLabel, typeLine } from './labels';
+import { mainChart } from './mainChart';
 import { NodeCard } from './NodeCard';
 
 export interface DetailsProps {
@@ -24,7 +26,7 @@ export interface DetailsProps {
   onSelectInView: (id: string) => void;
   onGlossary: () => void;
   base?: string | null;
-  /** A base guarda documentação dos nós: mostra o cartão Documentação. */
+  /** A base guarda documentação dos nós? Com `false`, o cartão Documentação diz que não; sem valor, ele não aparece. */
   docsEnabled?: boolean;
   /** Camada ArchiMate do nó, para a cor do cabeçalho; sem ela vem do nó na visão ou do cartão. */
   layer?: string;
@@ -34,6 +36,8 @@ export interface DetailsProps {
   actions?: { properties?: ReactNode; doc?: ReactNode };
   /** O cartão com um editor aberto: fica aberto e não recolhe (o texto não confirmado não some). */
   editing?: 'properties' | 'doc' | null;
+  /** Gráficos do elemento (as ações do menu do nó); mostra a seção "Gráficos". */
+  charts?: { actions: Action[]; onOpen: (a: Action) => void };
 }
 
 const ROLES: Record<string, string> = {
@@ -58,9 +62,53 @@ function Capped({ items, empty }: { items: ReactNode[]; empty?: string }) {
   );
 }
 
+interface ChartRow { action: Action; label: string; sub?: Action[] }
+
+/** O principal vem primeiro; dentro de um grupo, sai de lá com um rótulo que se entende sozinho. */
+function chartRows(actions: Action[]): ChartRow[] {
+  const main = mainChart(actions);
+  const rest = actions.flatMap((a): ChartRow[] => {
+    if (a === main?.action) return [];
+    const sub = a.sub?.filter((s) => s !== main?.action);
+    return a === main?.group && !sub?.length ? [] : [{ action: a, label: a.label, sub }];
+  });
+  if (!main) return rest;
+  const { action, group, name } = main;
+  return [{ action, label: group ? `${name}: ${action.label.charAt(0).toLowerCase()}${action.label.slice(1)}` : name }, ...rest];
+}
+
+/** Um botão por ação; a que tem `sub` abre as dela ali mesmo. */
+function Charts({ actions, onOpen }: NonNullable<DetailsProps['charts']>) {
+  const [open, setOpen] = useState<string | null>(null);
+  const row = ({ action, label, sub }: ChartRow) => (
+    <li key={label}>
+      {sub ? (
+        <button type="button" className="np-chart" aria-expanded={open === label} onClick={() => setOpen(open === label ? null : label)}>
+          {open === label ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
+          {label}
+        </button>
+      ) : (
+        <button type="button" className={action.main ? 'np-chart main' : 'np-chart'} disabled={!action.spec && !action.matrix} onClick={() => onOpen(action)}>{label}</button>
+      )}
+      {sub && open === label && <ul>{sub.map((a) => row({ action: a, label: a.label, sub: a.sub }))}</ul>}
+    </li>
+  );
+  return <ul className="np-charts">{chartRows(actions).map(row)}</ul>;
+}
+
 export const INVITE = 'Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.';
 
-export function Details({ card, viewNode: shownNode, inView, headerActions, invite = true, viewEdges, nodeId, onPick, onSelectInView, onGlossary, base, docsEnabled, layer, slots, actions, editing }: DetailsProps) {
+export function Details({ card, viewNode: shownNode, inView, headerActions, invite = true, viewEdges, nodeId, onPick, onSelectInView, onGlossary, base, docsEnabled, layer, slots, actions, editing, charts }: DetailsProps) {
+  // Seguir uma relação troca o cartão, e o botão que tinha o foco some: o teclado continua no título do novo elemento.
+  const title = useRef<HTMLHeadingElement>(null);
+  const followed = useRef<string | null>(null);
+  useEffect(() => {
+    if (followed.current === nodeId && document.activeElement === document.body) title.current?.focus();
+    followed.current = null;
+  }, [nodeId]);
+  const follow = (id: string, pick: (id: string) => void, text: ReactNode) => (
+    <button type="button" className="go" onClick={() => { followed.current = id; pick(id); }}>{text}</button>
+  );
   if (!nodeId) {
     return (
       <div className="dp">
@@ -74,8 +122,8 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
   const rels = viewNode ? viewEdges.filter((x) => x.from === nodeId || x.to === nodeId) : [];
   const relList = (dir: 'out' | 'in', groups: Record<string, RelRef[]> | undefined) =>
     Object.entries(groups ?? {}).flatMap(([t, l]) => l.map((r, i) => (
-      <li key={`${dir}:${t}:${r.id}:${i}`} className="go" onClick={() => onPick(r.id)}>
-        {r.sentence ?? `${t}: ${r.name}`}{r.technology && <span className="chip">{r.technology}</span>}
+      <li key={`${dir}:${t}:${r.id}:${i}`}>
+        {follow(r.id, onPick, <>{r.sentence ?? `${t}: ${r.name}`}{r.technology && <> <span className="chip">{r.technology}</span></>}</>)}
       </li>
     )));
   const props = Object.entries(card?.properties ?? {});
@@ -88,9 +136,8 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
   const relItems = rels.map((r) => {
     const other = r.from === nodeId ? r.to : r.from;
     return (
-      <li key={r.id} className="go" onClick={() => onSelectInView(other)}>
-        {r.help?.sentence ?? `${r.type}: ${r.from} → ${r.to}`}
-        {r.technology && <span className="chip">{r.technology}</span>}
+      <li key={r.id}>
+        {follow(other, onSelectInView, <>{r.help?.sentence ?? `${r.type}: ${r.from} → ${r.to}`}{r.technology && <> <span className="chip">{r.technology}</span></>}</>)}
       </li>
     );
   });
@@ -99,13 +146,18 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
     <div className="dp">
       <header className="np-head" style={{ background: `var(--${lv})`, borderBottom: `1.5px solid var(--${lv}-s)` }}>
         <div className="np-head-row">
-          <h2>{viewNode?.name ?? e?.name ?? nodeId}</h2>
+          <h2 ref={title} tabIndex={-1}>{viewNode?.name ?? e?.name ?? nodeId}</h2>
           {headerActions && <div className="np-head-actions">{headerActions}</div>}
         </div>
         {(c4 || typeLabel) && <div className="np-type">{typeLine({ typeLabel, c4Label: c4 })}</div>}
         {description && <p>{description}</p>}
       </header>
       <div className="np-cards" key={nodeId}>
+        {!!charts?.actions.length && (
+          <NodeCard id="charts" title="Gráficos">
+            <Charts {...charts} />
+          </NodeCard>
+        )}
         {(props.length > 0 || slots?.properties) && (
           <NodeCard id="properties" title="Propriedades" count={props.length} actions={actions?.properties} forceOpen={editing === 'properties'}>
             {slots?.properties ?? (
@@ -118,6 +170,11 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
         {showDoc && (
           <NodeCard id="doc" title="Documentação" actions={actions?.doc} forceOpen={editing === 'doc'}>
             {slots?.doc ?? <DocTab base={base!} id={nodeId} max title={`Documentação · ${viewNode?.name ?? e?.name ?? nodeId}`} layer={layer ?? viewNode?.layer ?? e?.layer} labels={[c4, typeLabel && `ArchiMate ${typeLabel}`].filter((x): x is string => !!x)} />}
+          </NodeCard>
+        )}
+        {docsEnabled === false && base && card && (
+          <NodeCard id="doc" title="Documentação">
+            <p className="muted">Esta base não guarda documentação. Só as bases em Markdown ou gbrain guardam.</p>
           </NodeCard>
         )}
         {inView === false && <p className="muted np-out">Não aparece nesta visão</p>}
@@ -147,7 +204,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
             {!viewNode && e.technology && <p><span className="chip">{e.technology}</span></p>}
             <dl>
               {!!e.aliases?.length && <><dt>Apelidos</dt><dd>{e.aliases.join(', ')}</dd></>}
-              {card.parent && <><dt>Pai</dt><dd className="go" onClick={() => onPick(card.parent!.id)}>{card.parent.name}</dd></>}
+              {card.parent && <><dt>Pai</dt><dd>{follow(card.parent.id, onPick, card.parent.name)}</dd></>}
               <dt>Id</dt><dd><code>{e.id}</code></dd>
               {e.status && <><dt>Status</dt><dd>{e.status}</dd></>}
             </dl>
@@ -155,7 +212,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
         )}
         {card && card.children.length > 0 && (
           <NodeCard id="children" title="Filhos" count={card.children.length} defaultOpen={false}>
-            <Capped items={card.children.map((c) => <li key={c.id} className="go" onClick={() => onPick(c.id)}>{c.name}</li>)} />
+            <Capped items={card.children.map((c) => <li key={c.id}>{follow(c.id, onPick, c.name)}</li>)} />
           </NodeCard>
         )}
         {card && (!!card.sources?.length || !!card.rounds?.length) && (

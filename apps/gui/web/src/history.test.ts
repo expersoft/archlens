@@ -39,6 +39,16 @@ describe('history reducer', () => {
     expect(s.steps.map((x) => x.label)).toEqual(['a', 'b']);
     expect(s.cur).toBe(0);
   });
+  it('ir a um passo apaga o erro de antes', () => {
+    const a = run({ type: 'request', ticket: 1 }, { type: 'loaded', ticket: 1, step: step('a') }, { type: 'request', ticket: 2 }, { type: 'failed', ticket: 2, error: 'x' });
+    expect(reducer(a, { type: 'go', index: 0 }).error).toBeUndefined();
+  });
+  it('loaded com `at` troca o passo no lugar e vai a ele: nada se empilha nem se corta', () => {
+    const s = run({ type: 'request', ticket: 1 }, { type: 'loaded', ticket: 1, step: step('a') }, { type: 'request', ticket: 2 }, { type: 'loaded', ticket: 2, step: step('b') },
+      { type: 'home' }, { type: 'request', ticket: 3 }, { type: 'loaded', ticket: 3, step: step('a de novo'), at: 0 });
+    expect(s.steps.map((x) => x.label)).toEqual(['a de novo', 'b']);
+    expect(s).toMatchObject({ cur: 0, home: false, pending: null });
+  });
   it('settle libera o pedido pendente sem passo novo, só se o ticket é o atual', () => {
     const s = run({ type: 'request', ticket: 1 });
     expect(reducer(s, { type: 'settle', ticket: 0 }).pending).toBe(1);
@@ -75,5 +85,28 @@ describe('history reducer', () => {
     const [a, b2] = [step('a'), step('b')];
     const s = run({ type: 'request', ticket: 1 }, { type: 'loaded', ticket: 1, step: a }, { type: 'request', ticket: 2 }, { type: 'loaded', ticket: 2, step: b2 });
     expect(reducer(s, { type: 'replace', from: a.view, view: a.view, ms: 1 })).toBe(s);
+  });
+  it('começa no Início; abrir uma visão sai dele, e voltar guarda os passos', () => {
+    expect(initialHistory.home).toBe(true);
+    const a = run({ type: 'request', ticket: 1 }, { type: 'loaded', ticket: 1, step: step('a') }, { type: 'request', ticket: 2 }, { type: 'loaded', ticket: 2, step: step('b') });
+    expect(a.home).toBe(false);
+    const h = reducer(a, { type: 'home' });
+    expect([h.home, h.cur, h.steps.length]).toEqual([true, 1, 2]);
+    expect(reducer(h, { type: 'go', index: 0 })).toMatchObject({ home: false, cur: 0 });
+    const c = [{ type: 'request', ticket: 3 }, { type: 'loaded', ticket: 3, step: step('c') }].reduce((st, x) => reducer(st, x as HistoryAction), h);
+    expect(c.steps.map((x) => x.label)).toEqual(['a', 'b', 'c']);
+    expect(c).toMatchObject({ home: false, cur: 2 });
+    expect(reducer(c, { type: 'reset' }).home).toBe(true);
+  });
+  it('ir ao Início descarta a espera e o erro: a resposta tardia não sai dele', () => {
+    const h = run({ type: 'request', ticket: 1, label: 'a' }, { type: 'home' });
+    expect(h.pending).toBeNull();
+    expect(h.pendingLabel).toBeUndefined();
+    expect(reducer(h, { type: 'loaded', ticket: 1, step: step('a') })).toBe(h);
+    expect(run({ type: 'request', ticket: 1 }, { type: 'failed', ticket: 1, error: 'x' }, { type: 'home' }).error).toBeUndefined();
+  });
+  it('no Início, o que falha, se cancela ou só esclarece não sai dele', () => {
+    const w = run({ type: 'request', ticket: 1 });
+    for (const a of [{ type: 'failed', ticket: 1, error: 'x' }, { type: 'cancel', ticket: 1 }, { type: 'settle', ticket: 1 }] as HistoryAction[]) expect(reducer(w, a).home).toBe(true);
   });
 });

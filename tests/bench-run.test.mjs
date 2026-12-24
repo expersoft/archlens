@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { GESTOS_CLI } from '../bench/cli.mjs';
 import { orcamentoDe } from '../bench/medir.mjs';
 import { GESTOS_NAVEGADOR } from '../bench/navegador.mjs';
@@ -35,7 +35,8 @@ test('executar grava o resultado: uma execução por conector, com os gestos do 
   const gravado = JSON.parse(readFileSync(out, 'utf8'));
   assert.deepEqual(gravado, r);
   assert.equal(r.versao, 1);
-  assert.ok(r.commit && r.data && r.node && r.raiz);
+  assert.ok(r.commit && r.data && r.node);
+  assert.equal(r.raiz, '.'); // o arquivo vai para o repositório: sem o caminho da máquina
   assert.ok(r.maquina.cpu && r.maquina.memoriaGb > 0 && r.maquina.so);
   assert.deepEqual(r.execucoes.map((e) => [e.faixa, e.conector, e.nivel]), [['pequena', 'json', 1], ['pequena', 'markdown', 1]]);
   const esperados = [...GESTOS, ...GESTOS_CLI].filter((g) => !excluir.includes(g));
@@ -55,6 +56,8 @@ test('executar grava o resultado: uma execução por conector, com os gestos do 
 test('executar com uma raiz sem o archlens termina com todos os gestos em erro, sem lançar', async () => {
   const vazia = mkdtempSync(join(tmp, 'raiz-vazia-'));
   const r = await executar({ ...RAPIDO, conectores: ['json'], raiz: vazia, out: join(tmp, 'vazia.json') });
+  assert.equal(r.raiz, basename(vazia));
+  assert.ok(!JSON.stringify(r).includes(tmp), 'o resultado não traz caminho absoluto');
   const [e] = r.execucoes;
   assert.equal(e.gestos.length, [...GESTOS, ...GESTOS_CLI].filter((g) => !PESADOS.includes(g)).length);
   for (const g of e.gestos) {
@@ -82,6 +85,7 @@ test('nível 2 sem o front construído fica pulado, sem gestos', async () => {
   const [e] = r.execucoes;
   assert.deepEqual([e.faixa, e.conector, e.nivel, e.gestos], ['pequena', 'json', 2, []]);
   assert.match(e.pulado, /apps\/gui\/dist/);
+  assert.ok(!JSON.stringify(r).includes(tmp), 'o resultado não traz caminho absoluto');
 });
 
 test('lerOpcoes: faixas, conectores, níveis, limite e exclusões repetidas', () => {
@@ -183,7 +187,11 @@ test('tabela: estouro no nível 1 de gesto que o nível 2 mediu não conta (vale
   assert.match(texto, /3 estouros/);
 });
 
-test('paisagem não é gesto do nível 2 (abrir a mede fria), mas segue excluível e conta no nível 1', () => {
+test('os gestos do nível 2: a página inicial, o panorama a partir dela, as visões e a árvore', () => {
+  assert.deepEqual(GESTOS_NAVEGADOR, ['abrir', 'panorama', 'panorama-completo', 'visao-comum', 'visao-central', 'unidade', 'interseccao', 'arvore-abrir', 'arvore-filtrar']);
+});
+
+test('paisagem não é gesto do nível 2 (panorama a mede fria), mas segue excluível e conta no nível 1', () => {
   assert.ok(!GESTOS_NAVEGADOR.includes('paisagem'));
   assert.ok(GESTOS.includes('paisagem'));
   assert.deepEqual(lerOpcoes(['--excluir', 'paisagem', '--raiz', '/r']).excluir, ['paisagem']);

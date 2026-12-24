@@ -13,8 +13,10 @@ function make(name: string, body: ReactNode, defaultSize = 18) {
 }
 
 export const InfoIcon = make('info', <><circle cx="12" cy="12" r="9" /><path d="M12 11v6" /><circle cx="12" cy="7.5" r="1.2" fill="currentColor" /></>);
+export const HomeIcon = make('home', <path d="M4 11l8-7 8 7v9h-5.5v-6h-5v6H4z" />);
 export const ChatIcon = make('chat', <path d="M4 5h16v11H9l-5 4z" />);
 export const ViewsIcon = make('views', <><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 12l9 5 9-5" /><path d="M3 16l9 5 9-5" /></>);
+export const TreeIcon = make('tree', <><path d="M5 3v15h6M5 9h6" /><path d="M14 9h6M14 18h6M8 3h12" /></>);
 export const HistoryIcon = make('history', <><path d="M4 12a8 8 0 1 0 2.5-5.8" /><path d="M4 4v4h4" /><path d="M12 8v4l3 2" /></>);
 export const SunIcon = make('sun', <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5" /></>);
 export const MoonIcon = make('moon', <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />);

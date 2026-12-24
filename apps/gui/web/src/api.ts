@@ -18,8 +18,19 @@ export interface ElementEntry {
   id: string; name: string; type: string; layer: string; kind?: string | null; parent?: string | null; group?: string | null;
   /** Nome ArchiMate do tipo e nome C4 do tipo (null sem tipo C4), já prontos para mostrar. */
   typeLabel?: string; c4Label?: string | null;
+  /** A unidade do elemento (dele ou herdada do pai); null sem nenhuma. */
+  unit?: string | null;
+  status?: string; external?: boolean;
+  /** Uma unidade sem nenhum elemento que as visões mostrem: não há o que abrir. */
+  empty?: boolean;
 }
-export interface Catalog { id: string; name: string; views: ViewEntry[]; elements: ElementEntry[] }
+export interface Catalog {
+  id: string; name: string; views: ViewEntry[]; elements: ElementEntry[];
+  /** Por unidade, os ids dos elementos de outras unidades que sustentam algum dela. */
+  uses?: Record<string, string[]>;
+  /** Perguntas prontas da página inicial, respondidas sem modelo de linguagem. */
+  starters?: { title: string; spec: ViewSpec }[];
+}
 export interface FindHit { id: string; name: string; type: string; kind?: string | null; typeLabel?: string; c4Label?: string | null; score: number }
 export type ViewSpec = { level?: string; [k: string]: unknown };
 /** Estado do aninhamento da visão (null: C4 ou sem pai visual). */
@@ -59,7 +70,11 @@ export interface ViewResult {
   /** A visão completa ainda está sendo calculada: `mode: 'full'` espera por ela. */
   pending?: boolean;
 }
-export interface Action { label: string; spec?: ViewSpec; sub?: Action[]; primary?: boolean; matrix?: boolean }
+export interface Action { label: string; spec?: ViewSpec; sub?: Action[]; primary?: boolean; matrix?: boolean; /** O gráfico principal do nó. */ main?: true }
+/** O que cruza entre unidades; visões nulas quando não há o que mostrar (em C4, sem sistema nem pessoa). */
+export interface Crossing { title: string; archimate: ViewSpec | null; c4: ViewSpec | null }
+/** O diagrama de uma pasta da árvore; `open`: a notação que abre. */
+export interface FolderView { archimate: ViewSpec | null; c4: ViewSpec | null; open: Notation }
 export interface ViewNode {
   name: string; typeLabel?: string; c4Label?: string | null; layer?: string; technology?: string | null; description?: string | null;
   role?: string | null; isAnchor?: boolean; distance?: number | null; status?: string; whereFrame?: boolean;
@@ -68,7 +83,7 @@ export interface ViewEdge {
   id: string; from: string; to: string; type: string; label?: string | null; technology?: string | null; derived?: boolean;
   help?: { sentence?: string };
 }
-export interface ViewData { nodes: Record<string, ViewNode>; edges: ViewEdge[] }
+export interface ViewData { nodes: Record<string, ViewNode>; edges: ViewEdge[]; /** As unidades emolduradas na visão. */ frames?: Record<string, { name?: string }> }
 export interface Ref { id: string; name: string; type?: string }
 export interface RelRef extends Ref { label?: string | null; technology?: string | null; sentence?: string }
 export interface Card {
@@ -117,10 +132,17 @@ export async function getView(base: string, spec: ViewSpec, { mode, signal }: { 
 }
 export const getElement = (base: string, id: string) => call<ElementDetail>(`${b(base)}/elements/${encodeURIComponent(id)}`);
 export const getDoc = (base: string, id: string) => call<{ text: string | null }>(`${b(base)}/elements/${encodeURIComponent(id)}/doc`);
-/** Só as ações (menu de contexto, duplo clique, Explorador), sem o cartão. */
-export const getActions = (base: string, id: string, spec?: ViewSpec) =>
-  call<{ actions: Action[] }>(`${b(base)}/elements/${encodeURIComponent(id)}/actions`, spec ? { spec } : undefined);
+/** Só as ações (menu de contexto, cliques duplos, gráficos do cartão), sem o cartão. */
+/** `current`: a visão na tela ou, sem visão, só a notação a manter. */
+export const getActions = (base: string, id: string, current?: ViewSpec | Notation) =>
+  call<{ actions: Action[] }>(`${b(base)}/elements/${encodeURIComponent(id)}/actions`,
+    typeof current === 'string' ? { notation: current } : current ? { spec: current } : undefined);
 export const flip = (base: string, spec: ViewSpec) => call<{ spec: ViewSpec }>(`${b(base)}/flip`, { spec });
+
+export const getCrossing = (base: string, units: string[]) => call<Crossing>(`${b(base)}/crossing`, { units });
+
+export const getFolder = (base: string, folder: { title: string; ids: string[]; around: boolean; near?: string; notation?: Notation }) =>
+  call<FolderView>(`${b(base)}/folder`, folder);
 
 export interface Info { brand?: { name?: string; logo: string; logoDark?: string }
   ask: { enabled: false; reason?: string } | { enabled: true; provider: string; model: string; mode: 'tools' | 'json'; /** Perguntas anteriores enviadas junto (llm.maxHistory). */ maxHistory?: number }

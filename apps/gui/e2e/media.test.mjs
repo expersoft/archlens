@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, DIST_DIR } from '../server/index.mjs';
+import { abrirPanorama } from './panorama.mjs';
 import { gravarBase } from '../../../bench/base.mjs';
 import { gerarModelo } from '../../../bench/gerar.mjs';
 
@@ -38,9 +39,9 @@ after(async () => {
 const NOTE = 'Mapa resumido: a visão completa tem 406 caixas e 865 ligações';
 const node = (id) => page.frameLocator('iframe[title="Diagrama"]').locator(`[data-node="${id}"]`);
 const button = (name) => page.getByRole('button', { name, exact: true });
-/** Abre a GUI, que começa no panorama. */
+/** Abre a GUI e vai ao panorama. */
 async function openMap() {
-  await page.goto(srv.url);
+  await abrirPanorama(page, srv.url);
   await node('bu-1').waitFor();
 }
 

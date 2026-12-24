@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
-  getBases: vi.fn(), getCatalog: vi.fn(), getView: vi.fn(), getElement: vi.fn(), getInfo: vi.fn(), getDoc: vi.fn(), getActions: vi.fn(),
+  getBases: vi.fn(), getCatalog: vi.fn(), getView: vi.fn(), getElement: vi.fn(), getInfo: vi.fn(), getDoc: vi.fn(), getActions: vi.fn(), find: vi.fn(),
   planElement: vi.fn(), planEdit: vi.fn(), planOpen: vi.fn(), planTurn: vi.fn(),
 }));
 
@@ -22,6 +22,7 @@ vi.mock('./plan/PlanPreview', async () => {
 import * as api from './api';
 import { load, save } from './plan/draftStore';
 import { App } from './App';
+import { openPanorama } from './openPanorama';
 
 const draft = { 'archlens-draft': 1, base: { id: 'b', version: 'v' }, delta: null, plan: null, note: 'n' };
 const edited = { ...draft, edits: { A: { properties: { dono: 'novo' } } } };
@@ -42,6 +43,7 @@ beforeEach(() => {
   vi.mocked(api.getCatalog).mockImplementation(async (id) => ({ id, name: id === 'b' ? 'Base' : 'Outra', views: [{ key: 'v', title: 'Inicial', spec: { level: 'landscape' }, saved: true }], elements: [{ id: 'A', name: 'Elem A', type: 't', layer: 'application' }] }));
   vi.mocked(api.getView).mockImplementation(async (b) => view(b === 'b' ? 'Inicial' : 'Nova'));
   vi.mocked(api.getElement).mockResolvedValue({ card: card(), actions: [], docs: true });
+  vi.mocked(api.getActions).mockResolvedValue({ actions: [] });
   vi.mocked(api.getDoc).mockResolvedValue({ text: null });
   vi.mocked(api.getInfo).mockResolvedValue(planInfo);
   vi.mocked(api.planElement).mockResolvedValue(el());
@@ -51,7 +53,7 @@ afterEach(() => vi.restoreAllMocks());
 
 async function boot() {
   const r = render(<App />);
-  await screen.findByRole('navigation', { name: 'Trilha' });
+  await openPanorama();
   await new Promise((res) => setTimeout(res, 50)); // deixa o srcDoc do jsdom terminar de carregar
   const frame = r.container.querySelector('iframe')!;
   const post = (data: Record<string, unknown>) => act(() => {
@@ -236,7 +238,7 @@ describe('App, editar o nó no Navegar', () => {
     expect((screen.getByLabelText('Documentação') as HTMLTextAreaElement).value).toBe('rascunho');
   });
 
-  it('Explorador num nó fora da visão: select:null durante a espera não reenvia a seleção nem fecha o editor', async () => {
+  it('busca por um nó fora da visão: select:null durante a espera não reenvia a seleção nem fecha o editor', async () => {
     vi.mocked(api.planElement).mockResolvedValue(el({ doc: 'antigo', docRaw: 'antigo' }));
     await selectA(); // a visão inicial não desenha A
     fireEvent.click(await editBtn('documentação'));
@@ -245,9 +247,10 @@ describe('App, editar o nó no Navegar', () => {
     let finish!: (v: api.ViewResult) => void;
     vi.mocked(api.getActions).mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { level: 'context', k: 'A' } }] });
     vi.mocked(api.getView).mockImplementation(() => new Promise((r) => { finish = r; }));
-    fireEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await waitFor(() => expect(document.querySelector('[data-id="A"]')).toBeTruthy());
-    fireEvent.click(document.querySelector('[data-id="A"]')!);
+    vi.mocked(api.find).mockResolvedValue([{ id: 'A', name: 'Elem A', type: 't', score: 1 }]);
+    const box = screen.getByLabelText('Buscar');
+    fireEvent.change(box, { target: { value: 'elem a' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(vi.mocked(api.getView)).toHaveBeenCalled());
     const frame = document.querySelector('iframe')!;
     const sent = vi.spyOn(frame.contentWindow!, 'postMessage');
@@ -337,7 +340,8 @@ describe('App, editar o nó no Navegar', () => {
     expect((screen.getByLabelText('Valor de dono') as HTMLInputElement).value).toBe('novo');
     ask.mockReturnValue(true);
     fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'c' } });
-    await waitFor(() => expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova'));
+    await openPanorama();
+    expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova');
     expect(screen.queryByLabelText('Valor de dono')).toBeNull();
     expect(api.planEdit).not.toHaveBeenCalled();
     expect(load('b')).toBeNull();
@@ -454,7 +458,7 @@ describe('App, editar o nó no Navegar', () => {
 
   it('alfinete lembra', async () => {
     const r = render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     await new Promise((res) => setTimeout(res, 50));
     const frame = r.container.querySelector('iframe')!;
     act(() => { window.dispatchEvent(new MessageEvent('message', { data: { source: 'archlens', type: 'select', id: 'A' }, source: frame.contentWindow, origin: 'null' })); });
@@ -467,7 +471,7 @@ describe('App, editar o nó no Navegar', () => {
     expect(screen.getByRole('button', { name: 'Soltar o cartão' }).getAttribute('aria-pressed')).toBe('true');
     r.unmount();
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
     expect(screen.getByText('Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.')).toBeTruthy();
   });
@@ -525,7 +529,8 @@ describe('App, editar o nó no Navegar', () => {
     fireEvent.click(confirmBtn());
     await waitFor(() => expect(api.planEdit).toHaveBeenCalled());
     fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'c' } });
-    await waitFor(() => expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova'));
+    await openPanorama();
+    expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova');
     const real = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
       if (k.startsWith('archlens-gui-chat:')) throw new Error('cheio');
@@ -595,7 +600,8 @@ describe('App, editar o nó no Navegar', () => {
     fireEvent.click(confirmBtn());
     await waitFor(() => expect(api.planEdit).toHaveBeenCalled());
     fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'c' } });
-    await waitFor(() => expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova'));
+    await openPanorama();
+    expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova');
     await act(async () => { finish({ draft: edited, opsHash: 'h', screenConflicts: [] }); });
     expect(await screen.findByText('A edição foi guardada no rascunho de B')).toBeTruthy();
     expect(screen.getByTestId('side-right')).toBeTruthy(); // o aviso sozinho, sem o convite embaixo
@@ -614,7 +620,8 @@ describe('App, editar o nó no Navegar', () => {
     fireEvent.click(confirmBtn());
     await waitFor(() => expect(api.planEdit).toHaveBeenCalled());
     fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'c' } });
-    await waitFor(() => expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova'));
+    await openPanorama();
+    expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova');
     await act(async () => { fail(new Error('recusada')); });
     expect(await screen.findByText(/recusada/)).toBeTruthy();
     expect(load('b')).toBeNull();

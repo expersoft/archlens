@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { closeSync, cpSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir, totalmem, type as tipoSo, release } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gravarBase } from './base.mjs';
 import { GESTOS_CLI, gestosCli } from './cli.mjs';
@@ -206,6 +206,11 @@ export async function executar({
   const opcoes = { repeticoes, aquecimento, limiteMs };
   const tmp = mkdtempSync(join(tmpdir(), 'archlens-bench-'));
   const execucoes = [];
+  // o resultado vai para o repositório: a raiz sai como "." (a deste checkout) ou pelo nome da pasta, e as mensagens de
+  // erro, sem os caminhos da máquina
+  const nomeRaiz = raiz === RAIZ_PADRAO ? '.' : basename(raiz);
+  const semCaminhos = (dados) => JSON.parse([[raiz, nomeRaiz], [tmp, 'tmp'], [process.execPath, 'node']]
+    .reduce((texto, [caminho, nome]) => texto.replaceAll(JSON.stringify(caminho).slice(1, -1), () => nome), JSON.stringify(dados)));
   const maquina = { cpu: cpus()[0]?.model ?? 'desconhecida', memoriaGb: Math.round((totalmem() / 1024 ** 3) * 10) / 10, so: `${tipoSo()} ${release()}` };
   const resultado = (parcial) => ({
     versao: 1,
@@ -214,9 +219,9 @@ export async function executar({
     data,
     maquina,
     node: process.version,
-    raiz,
+    raiz: nomeRaiz,
     opcoes: { repeticoes, aquecimento, limiteMs, excluir: [...excluir] },
-    execucoes,
+    execucoes: semCaminhos(execucoes),
   });
   /** Guarda na execução o maior pico de memória entre os processos dos gestos, e o gesto em que ele apareceu. */
   const anotarMemoria = (execucao, gesto, memoriaMb) => {
@@ -329,8 +334,8 @@ export async function executar({
         }
 
         if (niveis.includes(2)) {
-          // abrir na base completa (a visão inicial é a paisagem, medida a frio); as outras visões na leve, que não abre na paisagem
-          const naCompleta = new Set(['abrir', 'abrir-completo']);
+          // abrir e panorama na base completa (o panorama é a paisagem, medida a frio); o resto na leve, que não abre na paisagem
+          const naCompleta = new Set(['abrir', 'panorama', 'panorama-completo']);
           const pedidos = GESTOS_NAVEGADOR.filter(mede);
           const caminhos = {};
           const execucao = { faixa, conector, nivel: 2, gestos: [] };

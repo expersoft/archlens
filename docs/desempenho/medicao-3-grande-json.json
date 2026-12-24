@@ -1,0 +1,165 @@
+{
+  "versao": 1,
+  "commit": "f7642f1",
+  "data": "2026-12-24T18:09:00.409Z",
+  "maquina": {
+    "cpu": "Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz",
+    "memoriaGb": 15.5,
+    "so": "Linux 6.18.58.1-microsoft-standard-WSL2"
+  },
+  "node": "v22.23.2",
+  "raiz": ".",
+  "opcoes": {
+    "repeticoes": 3,
+    "aquecimento": 1,
+    "limiteMs": 600000,
+    "excluir": []
+  },
+  "execucoes": [
+    {
+      "faixa": "grande",
+      "conector": "json",
+      "nivel": 2,
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "mediana": 617,
+            "p95": 686.8,
+            "n": 3,
+            "amostras": [
+              686.8,
+              588.5,
+              617
+            ]
+          },
+          "apareceu": [
+            "inicio"
+          ],
+          "orcamento": 1000,
+          "memoriaMb": 332,
+          "passou": true
+        },
+        {
+          "gesto": "panorama",
+          "frio": {
+            "mediana": 936.4,
+            "p95": 943.4,
+            "n": 3,
+            "amostras": [
+              943.4,
+              936.4,
+              933.5
+            ]
+          },
+          "apareceu": [
+            "mapa"
+          ],
+          "orcamento": 5000,
+          "memoriaMb": 427,
+          "passou": true
+        },
+        {
+          "gesto": "panorama-completo",
+          "frio": {
+            "erro": "panorama-completo: a visão completa não saiu: veio mapa"
+          },
+          "orcamento": null,
+          "memoriaMb": 368,
+          "passou": null
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 1555.5,
+            "p95": 1852.7,
+            "n": 3,
+            "amostras": [
+              1167.2,
+              1852.7,
+              1555.5
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 565,
+          "passou": true
+        },
+        {
+          "gesto": "visao-central",
+          "frio": {
+            "erro": "visao-central: a visão completa não saiu: veio mapa"
+          },
+          "orcamento": 2000,
+          "memoriaMb": 494,
+          "passou": null
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 3225.2,
+            "p95": 3242.2,
+            "n": 3,
+            "amostras": [
+              2808.8,
+              3225.2,
+              3242.2
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 514,
+          "passou": false
+        },
+        {
+          "gesto": "interseccao",
+          "frio": {
+            "mediana": 1841.5,
+            "p95": 1874.9,
+            "n": 3,
+            "amostras": [
+              1239.9,
+              1841.5,
+              1874.9
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 573,
+          "passou": true
+        },
+        {
+          "gesto": "arvore-abrir",
+          "frio": {
+            "mediana": 48.2,
+            "p95": 48.5,
+            "n": 3,
+            "amostras": [
+              44.4,
+              48.2,
+              48.5
+            ]
+          },
+          "orcamento": 200,
+          "memoriaMb": 334,
+          "passou": true
+        },
+        {
+          "gesto": "arvore-filtrar",
+          "frio": {
+            "mediana": 27.7,
+            "p95": 29,
+            "n": 3,
+            "amostras": [
+              29,
+              27.5,
+              27.7
+            ]
+          },
+          "orcamento": 200,
+          "memoriaMb": 336,
+          "passou": true
+        }
+      ],
+      "memoriaMb": 573,
+      "memoriaGesto": "interseccao"
+    }
+  ]
+}

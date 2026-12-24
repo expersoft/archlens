@@ -22,11 +22,13 @@ const ORCAMENTOS = {
   'editar-gravar': 2000,
   'cli-apply': { media: 15000 },
 };
-/** No navegador (nível 2), `abrir` vai até a primeira coisa útil na tela, e não só até o catálogo. */
+/** No navegador (nível 2), `abrir` vai até a página inicial utilizável (mesmo 1 s do nível 1), e há os gestos da tela. */
 const ORCAMENTOS_NAVEGADOR = {
   ...ORCAMENTOS,
-  abrir: { pequena: 2000, media: 2000, grande: 5000 },
-  'abrir-completo': { pequena: 10000 },
+  panorama: { pequena: 2000, media: 2000, grande: 5000 },
+  'panorama-completo': { pequena: 10000 },
+  'arvore-abrir': { grande: 200 },
+  'arvore-filtrar': { grande: 200 },
 };
 /** Pedido leve enquanto uma visão pesada é calculada (bench/concorrencia.mjs). */
 export const ORCAMENTO_SOB_CARGA = 500;

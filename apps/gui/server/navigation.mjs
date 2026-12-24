@@ -1,6 +1,9 @@
-// Navigation of the GUI: context-menu actions per element, notation flip and view titles. Pure functions over a BaseContext.
-import { resolveView } from '../../../scripts/lib/query.mjs';
+// Navigation of the GUI: context-menu actions per element, the crossing view between units, notation flip and view titles.
+// Pure functions over a BaseContext.
+import { filterByStatus, resolveView } from '../../../scripts/lib/query.mjs';
+import { groupOf } from '../../../scripts/lib/query-groups.mjs';
 import { ELEMENT_TYPES } from '../../../scripts/lib/registry.mjs';
+import { membersOf, unitsOf } from './units.mjs';
 
 const TYPE_LABEL = {
   'business-process': 'Processos de negócio', 'business-service': 'Serviços de negócio', product: 'Produtos',
@@ -29,19 +32,67 @@ function traversalCounts(ctx, id, mode) {
   return counts;
 }
 
+/** A visão do "Todos" de "Quem depende" e de "Do que depende". */
+const allSpec = (id, mode) => ({ notation: 'archimate', viewpoint: 'layered', anchor: id, traverse: { mode }, granularity: 'container' });
+
+/** `model` recortado nas relações de `id`, nas pontas delas e nos ancestrais das pontas (que o filtro de status lê). */
+function neighbourhood(model, id) {
+  const relationships = model.relationships.filter(r => r.from === id || r.to === id);
+  const elements = new Map();
+  for (const end of [id, ...relationships.flatMap(r => [r.from, r.to])]) {
+    for (let e = model.elements.get(end); e && !elements.has(e.id); e = model.elements.get(e.parent)) elements.set(e.id, e);
+  }
+  return { ...model, elements, relationships };
+}
+
+/**
+ * O spec desse "Todos", ou null quando o menu não tem a ação, sem percorrer o modelo inteiro: o que se acha na
+ * vizinhança também se acha nele; só quando ela não acha nada é o modelo inteiro que responde.
+ */
+export function traversalSpec(ctx, id, mode) {
+  const has = model => Object.keys(traversalCounts({ model }, id, mode)).length > 0;
+  return has(neighbourhood(ctx.model, id)) || has(ctx.model) ? allSpec(id, mode) : null;
+}
+
 /** The view on screen as `actionsFor` wants it: its spec and the ids it shows (left out when the spec does not resolve). */
 export function currentOf(model, spec) {
   try { return { spec, nodes: resolveView(model, { key: 'cur', ...spec }).nodes.map(n => n.id) }; } catch { return { spec }; }
 }
 
-/** Actions of the context menu. `current` ({ spec, nodes? }) is the view on screen: its notation is kept by the actions. */
+/**
+ * As ações de uma unidade; a primeira é a principal, também no clique duplo do diagrama. Só entra a que mostra alguma
+ * coisa: a unidade vazia e a aposentada não têm nenhuma, e a que não tem sistema nem pessoa (o que a paisagem C4
+ * desenha) abre em camadas, com tudo o que é dela.
+ */
+function unitActions(ctx, id, current) {
+  const members = membersOf(ctx.model).get(id);
+  if (!members) return [];
+  const groups = { only: [id], frames: true };
+  const layers = { label: 'Abrir grupo em camadas', spec: { notation: 'archimate', viewpoint: 'layered', groups } };
+  const inLandscape = members.some(e => !e.parent && ['softwareSystem', 'person'].includes(ctx.kind(e)));
+  const landscape = { notation: 'c4', level: 'landscape', groups };
+  let out = [layers];
+  if (inLandscape && current?.spec?.notation === 'archimate') {
+    const nested = { label: 'Abrir grupo em camadas (aninhado)', spec: { notation: 'archimate', viewpoint: 'application', groups, nesting: { mode: 'nested', depth: 1 } } };
+    out = [members.some(e => e.layer === 'application') ? nested : layers, { label: 'Abrir grupo (C4)', spec: landscape }];
+  } else if (inLandscape) out = [{ label: 'Abrir grupo', spec: landscape }];
+  Object.assign(out[0], { primary: true, main: true });
+  return out;
+}
+
+/**
+ * Actions of the context menu. `current` ({ spec, nodes? }) is the view on screen: its notation is kept by the actions.
+ * Uma única ação com `spec` leva `main`: o gráfico principal do nó (dois cliques na árvore), também na notação de `current`.
+ */
 export function actionsFor(ctx, id, current) {
   const e = ctx.model.elements.get(id);
   if (!e) return [];
+  if (e.type === 'grouping') return unitActions(ctx, id, current);
   const k = ctx.kind(e);
   const kids = [...ctx.model.elements.values()].filter(x => x.parent === id);
   const am = current?.spec?.notation === 'archimate';
   const out = [];
+  let main; // o gráfico principal pela tabela por tipo; sem ele, vale "Ver em ArchiMate (camadas)"
   // On an ArchiMate view the C4 opening stays in the menu, labelled, and the ArchiMate one is the primary.
   const c4 = (label, spec) => ({ label: am ? `${label} (C4)` : label, spec, ...(am ? {} : { primary: true }) });
   const nested = granularity => ({ label: 'Abrir em camadas (aninhado)', primary: true, spec: { notation: 'archimate',
@@ -51,33 +102,36 @@ export function actionsFor(ctx, id, current) {
       if (am) out.push(nested('container'));
       out.push(c4('Abrir containers', { notation: 'c4', level: 'container', scope: id }));
     }
-    out.push({ label: 'Contexto (C4)', spec: { notation: 'c4', level: 'context', scope: id } });
+    out.push(main = { label: 'Contexto (C4)', spec: { notation: 'c4', level: 'context', scope: id } });
   } else if (k === 'container') {
     if (kids.some(x => ctx.kind(x) === 'component')) {
       if (am) out.push(nested('component'));
       out.push(c4('Abrir componentes', { notation: 'c4', level: 'component', scope: id }));
     }
     const sys = ctx.systemOf(id);
-    if (sys) out.push({ label: 'Containers do sistema, foco aqui (C4)', spec: { notation: 'c4', level: 'container', scope: sys, focus: [id], depth: 1 } });
+    if (sys) out.push(main = { label: 'Containers do sistema, foco aqui (C4)', spec: { notation: 'c4', level: 'container', scope: sys, focus: [id], depth: 1 } });
   } else if (k === 'component') {
-    if (e.parent) out.push({ label: 'Componentes do container (C4)', spec: { notation: 'c4', level: 'component', scope: e.parent, focus: [id], depth: 1 } });
-  } else if (e.type === 'grouping') {
-    if (am) {
-      out.push({ label: 'Abrir grupo em camadas (aninhado)', primary: true, spec: { notation: 'archimate', viewpoint: 'application',
-        groups: { only: [id], frames: true }, nesting: { mode: 'nested', depth: 1 } } });
-    }
-    out.push(c4('Abrir grupo', { notation: 'c4', level: 'landscape', groups: { only: [id], frames: true } }));
+    if (e.parent) out.push(main = { label: 'Componentes do container (C4)', spec: { notation: 'c4', level: 'component', scope: e.parent, focus: [id], depth: 1 } });
   }
-  if (e.type === 'grouping') return out;
 
-  out.push({ label: 'Ver em ArchiMate (camadas)', spec: { notation: 'archimate', viewpoint: 'layered', anchor: id,
-    traverse: { mode: 'both', maxDepth: 2 }, granularity: 'container' } });
+  const layered = { label: 'Ver em ArchiMate (camadas)', spec: { notation: 'archimate', viewpoint: 'layered', anchor: id,
+    traverse: { mode: 'both', maxDepth: 2 }, granularity: 'container' } };
+  out.push(layered);
+  // A notação em uso prevalece: numa visão ArchiMate, o principal de sistema, container e componente é o de camadas.
+  if (am) main = layered;
+  // Eles têm um gráfico em cada notação; nos demais, só há ArchiMate, e a camada decide a travessia.
+  let mainMode;
+  if (!['softwareSystem', 'container', 'component'].includes(k)) {
+    mainMode = ['technology', 'physical'].includes(e.layer) ? 'dependents' : 'supporters';
+  }
   for (const [mode, label] of [['dependents', 'Quem depende'], ['supporters', 'Do que depende']]) {
     const counts = traversalCounts(ctx, id, mode);
     const total = Object.values(counts).reduce((a, c) => a + c, 0);
     if (!total) continue;
+    const all = { label: `Todos (${total})`, spec: allSpec(id, mode) };
+    if (mode === mainMode) main = all;
     out.push({ label: `${label} (${total})`, sub: [
-      { label: `Todos (${total})`, spec: { notation: 'archimate', viewpoint: 'layered', anchor: id, traverse: { mode }, granularity: 'container' } },
+      all,
       ...Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([t, c]) => ({
         label: `${typeLabel(t)} (${c})`,
         spec: { notation: 'archimate', viewpoint: 'layered', anchor: id, traverse: { mode }, types: [...new Set([t, e.type])], derive: true, granularity: 'component' },
@@ -98,7 +152,99 @@ export function actionsFor(ctx, id, current) {
   }
   else focus = archFocus;
   out.push({ label: 'Focar (só vizinhos)', spec: focus });
+  (main ?? layered).main = true;
   return out;
+}
+
+const recusa = message => Object.assign(new Error(message), { code: 'E_GUI_CROSSING' });
+
+/** "A e B", "A, B e C". */
+const juntar = names => `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`;
+
+/**
+ * O que cruza entre as unidades marcadas, só com relações diretas e sem os aposentados (as visões os escondem):
+ * os elementos delas ligados a outra marcada e os de fora sustentados por pelo menos duas delas, com quem os sustenta.
+ * Devolve `{ title, archimate, c4 }`; as visões vêm nulas quando não há o que mostrar (em C4, sem sistema nem pessoa).
+ */
+export function crossing(ctx, unitIds) {
+  const marked = new Set(Array.isArray(unitIds) ? unitIds : []);
+  if (marked.size < 2) throw recusa('marque pelo menos duas unidades diferentes');
+  const live = filterByStatus(ctx.model);
+  for (const id of marked) {
+    const unit = ctx.model.elements.get(id);
+    if (!unit) throw recusa(`"${id}" não existe na base`);
+    if (unit.type !== 'grouping') throw recusa(`"${unit.name}" não é uma unidade de negócio`);
+    if (!live.elements.has(id)) throw recusa(`a unidade "${unit.name}" está aposentada`);
+  }
+  const title = `${juntar([...marked].map(id => nameOf(ctx, id)))}: o que cruza`;
+
+  const found = new Set();
+  const unitOf = id => groupOf(live, id);
+  for (const { from, to } of live.relationships) {
+    const a = unitOf(from), b = unitOf(to);
+    if (a !== b && marked.has(a) && marked.has(b)) found.add(from).add(to);
+  }
+  for (const [supported, supporters] of unitsOf(live).supports) {
+    if (marked.has(unitOf(supported))) continue;
+    const ours = [...supporters].filter(id => marked.has(unitOf(id)));
+    if (new Set(ours.map(unitOf)).size < 2) continue;
+    for (const id of [supported, ...ours]) found.add(id);
+  }
+  const include = [...live.elements.keys()].filter(id => found.has(id)); // na ordem do modelo
+  if (!include.length) return { title, archimate: null, c4: null };
+
+  const focus = new Set();
+  for (const id of include) {
+    const k = ctx.kind(live.elements.get(id));
+    const top = k === 'person' ? id : ['softwareSystem', 'container', 'component'].includes(k) ? ctx.systemOf(id) : null;
+    if (top) focus.add(top);
+  }
+  const groups = { frames: true };
+  return {
+    title,
+    // `include` sem camadas: `focus` não recorta uma visão ArchiMate sem âncora.
+    archimate: { notation: 'archimate', viewpoint: 'custom', layers: [], include, derive: false, groups, title },
+    c4: focus.size ? { notation: 'c4', level: 'landscape', focus: [...focus], depth: 0, groups: { ...groups }, title } : null,
+  };
+}
+
+/**
+ * O diagrama de uma pasta da árvore: os elementos `ids`, sem os aposentados. Com `around`, entra também o que se liga direto
+ * a eles (com `near`, só o que é daquela unidade), porque numa categoria os elementos raramente se ligam entre si. Sem
+ * `around`, os containers entram dentro dos sistemas, porque é neles que as ligações costumam estar.
+ * Devolve `{ archimate, c4, open }`: `c4` é nula quando a pasta não tem sistema nem pessoa, e `open` é a notação que abre, a
+ * em uso (C4 se não houver) quando o C4 desenha a pasta inteira.
+ */
+export function folderView(ctx, { ids, around = false, near, title = 'Pasta', notation = 'c4' } = {}) {
+  const invalid = message => Object.assign(new Error(message), { code: 'E_GUI_FOLDER' });
+  if (!Array.isArray(ids) || !ids.length) throw invalid('informe os elementos da pasta');
+  const unknown = ids.find(id => !ctx.model.elements.has(id));
+  if (unknown !== undefined) throw invalid(`"${unknown}" não existe na base`);
+  const live = filterByStatus(ctx.model);
+  const members = new Set(ids.filter(id => live.elements.has(id) && live.elements.get(id).type !== 'grouping'));
+  if (!members.size) return { archimate: null, c4: null, open: 'archimate' };
+
+  const shown = new Set(members);
+  if (around) {
+    const add = id => { if (!members.has(id) && (!near || groupOf(live, id) === near)) shown.add(id); };
+    for (const { from, to } of live.relationships) {
+      if (members.has(from)) add(to);
+      if (members.has(to)) add(from);
+    }
+  } else {
+    for (const e of live.elements.values()) if (e.parent && members.has(e.parent) && ctx.kind(e) === 'container') shown.add(e.id);
+  }
+
+  const drawable = id => ['softwareSystem', 'person'].includes(ctx.kind(live.elements.get(id)));
+  const top = id => (ctx.kind(live.elements.get(id)) === 'person' ? id : ctx.systemOf(id));
+  const focus = [...members].some(top) ? [...new Set([...shown].map(top).filter(Boolean))] : [];
+  const groups = { frames: true };
+  return {
+    archimate: { notation: 'archimate', viewpoint: 'custom', layers: [], include: [...live.elements.keys()].filter(id => shown.has(id)), derive: false, groups,
+      ...(around ? {} : { nesting: { mode: 'nested', depth: 1 } }), title },
+    c4: focus.length ? { notation: 'c4', level: 'landscape', focus, depth: 0, groups: { ...groups }, title } : null,
+    open: notation === 'c4' && [...members].every(drawable) ? 'c4' : 'archimate',
+  };
 }
 
 /** The same subject in the other notation. */

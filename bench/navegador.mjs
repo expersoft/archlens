@@ -6,13 +6,22 @@ import { pathToFileURL } from 'node:url';
 import { orcamentoDe, picoMemoriaMb, resumir } from './medir.mjs';
 import { conheceMode, iniciarServidor, SEM_MODE } from './servidor.mjs';
 
-/** Os gestos do nível 2, na ordem em que são medidos. `abrir` vai até a primeira coisa útil; `abrir-completo`, até a visão completa. */
-export const GESTOS_NAVEGADOR = ['abrir', 'abrir-completo', 'visao-comum', 'visao-central', 'unidade', 'interseccao'];
-// A paisagem não é um gesto à parte: a visão inicial da GUI numa base real é a paisagem inteira, então `abrir-completo` na
+/**
+ * Os gestos do nível 2, na ordem em que são medidos. `abrir` vai até a página inicial utilizável; `panorama` vai do clique
+ * nela até o diagrama, o mapa ou a lista, e `panorama-completo`, até o diagrama completo. `arvore-abrir` abre a pasta
+ * "Sistemas" e `arvore-filtrar` vai da última tecla do filtro até a lista.
+ */
+export const GESTOS_NAVEGADOR = ['abrir', 'panorama', 'panorama-completo', 'visao-comum', 'visao-central', 'unidade', 'interseccao', 'arvore-abrir', 'arvore-filtrar'];
+// A paisagem não é um gesto à parte: o panorama da empresa numa base real é a paisagem inteira, então `panorama-completo` na
 // base completa já a mede fria; clicar nela depois cairia no cache do servidor.
 
+const DO_PANORAMA = new Set(['panorama', 'panorama-completo']);
+const DA_ARVORE = new Set(['arvore-abrir', 'arvore-filtrar']);
+export const SEM_INICIO = 'esta raiz não tem a página inicial';
+export const SEM_ARVORE = 'esta raiz não tem a árvore da arquitetura';
+
 // Limite de cada espera; o `--limite` do executor não muda este. Para o `vigia` (ver `medir`), cada trecho conta como uma espera: abrir até
-// o primeiro diagrama, o Explorador, e o clique até a visão aparecer.
+// a primeira tela, o que prepara o gesto, e o gesto medido.
 const LIMITE_MS = 300000;
 const IFRAME = 'iframe[title="Diagrama"]';
 const importar = (raiz, caminho) => import(pathToFileURL(join(raiz, caminho)).href);
@@ -74,7 +83,7 @@ async function esperarVisao(pagina, gesto, descricao, limiteMs, pronta, naVisao 
 const quadro = async (pagina) => (await pagina.locator(IFRAME).elementHandle())?.contentFrame();
 
 const botao = (pagina, titulo) => pagina.locator('.explorer .views .vt > span:first-child').getByText(titulo, { exact: true });
-/** O botão da visão aberta no Explorador, se é a de `titulo`. */
+/** O botão da visão aberta na aba Visões, se é a de `titulo`. */
 const aberta = (pagina, titulo) => pagina.locator('.explorer .views button[aria-current="page"] .vt > span:first-child').getByText(titulo, { exact: true }).count();
 
 /** Espera o diagrama completo da visão `titulo` trazer o nó `id`. */
@@ -96,50 +105,117 @@ async function noDaVisao(gesto, spec, alvos, caminhoBase, raiz) {
   return primeiro.id;
 }
 
+/** Do clique na visão `titulo` da lista até o diagrama dela trazer o nó `alvo`. */
+async function prepararVisao(pagina, { gesto, titulo, alvo, limiteMs, vigia, panorama, temInicio }) {
+  // o panorama abre antes, fora do tempo, como a visão inicial das raízes antigas: o cálculo dele não disputa a máquina
+  // com o da visão medida, e o servidor já leu a base
+  if (temInicio) await panorama.click();
+  await esperar(async () => (await naTela(pagina)).veio, 'o diagrama, o mapa ou a lista', limiteMs);
+  await vigia?.inicio(limiteMs);
+  await esperar(async () => !(await naTela(pagina)).calculando, 'a visão inicial', limiteMs);
+  // nas raízes antigas a lista de visões ficava no Explorador
+  const visoes = pagina.getByRole('button', { name: 'Visões', exact: true });
+  await ((await visoes.count()) ? visoes : pagina.getByRole('button', { name: 'Explorador' })).click();
+  // se a medida é a visão que já está na tela (no cache do servidor), o clique mediria o cache: é erro da base, não se mede
+  if (await aberta(pagina, titulo)) {
+    throw new Error(`${gesto}: a visão medida é a inicial da GUI (já renderizada no servidor); a base precisa abrir noutra visão salva`);
+  }
+  return {
+    agir: () => botao(pagina, titulo).click(),
+    pronto: () => esperarNo(pagina, alvo, titulo, gesto, limiteMs),
+  };
+}
+
+/** A árvore à vista, com a pasta "Sistemas" ou o filtro prontos para o gesto medido. */
+async function prepararArvore(pagina, { gesto, filtro, limiteMs }) {
+  if (!(await pagina.locator('.arch-tree').isVisible())) {
+    await pagina.getByRole('button', { name: 'Árvore da arquitetura', exact: true }).click();
+  }
+  const sistemas = pagina.locator('.at-row').filter({ has: pagina.locator('.at-label', { hasText: /^Sistemas$/ }) });
+  await sistemas.waitFor();
+  if (gesto === 'arvore-abrir') {
+    if (await sistemas.getAttribute('aria-expanded') !== 'false') throw new Error(`${gesto}: a pasta "Sistemas" não começa fechada`);
+    return {
+      agir: () => sistemas.click(),
+      // nada no terceiro nível está aberto antes: as linhas dele são as dos sistemas
+      pronto: () => esperar(() => pagina.evaluate(() => !!document.querySelector('.at-row[aria-level="3"]')), 'as linhas da pasta "Sistemas"', limiteMs),
+    };
+  }
+  const campo = pagina.getByRole('searchbox', { name: 'Filtrar a árvore' });
+  await campo.pressSequentially(filtro.slice(0, -1));
+  return {
+    agir: () => campo.press(filtro.at(-1)),
+    pronto: () => esperar(() => pagina.evaluate((q) => {
+      const nomes = [...document.querySelectorAll('.at-row .at-label')].map((e) => e.textContent.toLowerCase());
+      return nomes.length > 0 && nomes.every((n) => n.includes(q));
+    }, filtro.toLowerCase()), 'a lista filtrada', limiteMs),
+  };
+}
+
 /** Um gesto, `repeticoes` vezes, cada uma com servidor e página novos; qualquer falha vira exceção (e o que abriu fecha). */
 async function medirGesto(gesto, { browser, staticDir, caminhoBase, raiz, alvos, repeticoes, spec, sonda, limiteMs, vigia }) {
-  const alvo = gesto.startsWith('abrir') ? null : await noDaVisao(gesto, spec, alvos, caminhoBase, raiz);
+  const deVisao = gesto !== 'abrir' && !DO_PANORAMA.has(gesto) && !DA_ARVORE.has(gesto);
+  const alvo = deVisao ? await noDaVisao(gesto, spec, alvos, caminhoBase, raiz) : null;
   const titulo = spec?.title ?? spec?.key;
+  // o número depois do termo faz a última tecla mudar a lista
+  const filtro = `${alvos.termoBusca} 8`;
   const amostras = [];
   const apareceu = new Set();
-  const abrir = gesto === 'abrir' || gesto === 'abrir-completo';
   for (let i = 0; i < repeticoes; i++) {
     let srv;
     let pagina;
     try {
       srv = await iniciarServidor(caminhoBase, raiz, { staticDir });
-      if (gesto === 'abrir-completo' && i === 0 && !(await conheceMode(srv.url, sonda))) return { naoMedido: SEM_MODE };
       pagina = await browser.newPage({ viewport: { width: 1600, height: 900 } });
       pagina.setDefaultTimeout(limiteMs);
       await vigia?.inicio(limiteMs);
-      const t0 = performance.now();
-      await pagina.goto(srv.url, { waitUntil: 'commit' });
       let veio = null;
-      await esperar(async () => { ({ veio } = await naTela(pagina)); return veio; }, 'o diagrama, o mapa ou a lista', limiteMs);
-      if (gesto === 'abrir-completo') {
-        await esperarVisao(pagina, gesto, 'a visão completa', limiteMs, async () => (await naTela(pagina)).veio === 'diagrama');
-        veio = 'diagrama';
-      }
-      if (abrir) {
-        amostras.push(performance.now() - t0);
-        apareceu.add(veio);
+      let t0 = performance.now();
+      await pagina.goto(srv.url, { waitUntil: 'commit' });
+      // a GUI abre na página inicial; as raízes antigas abriam direto na visão inicial
+      const h1Inicio = pagina.locator('.home h1');
+      await h1Inicio.or(pagina.locator(`${IFRAME}, .system-list li`)).first().waitFor();
+      const temInicio = await h1Inicio.count() > 0;
+      const panorama = pagina.getByRole('button', { name: 'Panorama da empresa', exact: true });
+      let semMedida = null;
+      if (DA_ARVORE.has(gesto) && !(await pagina.getByRole('button', { name: 'Árvore da arquitetura', exact: true }).count())) semMedida = SEM_ARVORE;
+      else if (DO_PANORAMA.has(gesto) && !temInicio) semMedida = SEM_INICIO;
+      else if (gesto === 'panorama-completo' && i === 0 && !(await conheceMode(srv.url, sonda))) semMedida = SEM_MODE;
+      if (semMedida) {
         await vigia?.fim();
-        continue;
+        return { naoMedido: semMedida };
       }
-      await vigia?.inicio(limiteMs);
-      // a visão inicial termina antes do clique: o cálculo dela não disputa a máquina com o da visão medida
-      await esperar(async () => !(await naTela(pagina)).calculando, 'a visão inicial', limiteMs);
-      // a visão inicial já está na tela (renderizada sem tempo, no cache do servidor) e o Explorador abre fora do tempo;
-      // se a medida é a inicial, o clique mediria o cache: é erro da base, não se mede
-      await pagina.getByRole('button', { name: 'Explorador' }).click();
-      if (await aberta(pagina, titulo)) {
-        throw new Error(`${gesto}: a visão medida é a inicial da GUI (já renderizada no servidor); a base precisa abrir noutra visão salva`);
+      if (temInicio) {
+        // utilizável: o título, as colunas e o "Panorama da empresa" que aceita o clique
+        await pagina.locator('.home-doors').waitFor();
+        await panorama.click({ trial: true });
+        veio = 'inicio';
+      } else if (gesto === 'abrir') {
+        await esperar(async () => { ({ veio } = await naTela(pagina)); return veio; }, 'o diagrama, o mapa ou a lista', limiteMs);
       }
-      await vigia?.inicio(limiteMs);
-      const inicio = performance.now();
-      await botao(pagina, titulo).click();
-      await esperarNo(pagina, alvo, titulo, gesto, limiteMs);
-      amostras.push(performance.now() - inicio);
+      if (gesto !== 'abrir') {
+        await vigia?.inicio(limiteMs);
+        let passo;
+        if (deVisao) passo = await prepararVisao(pagina, { gesto, titulo, alvo, limiteMs, vigia, panorama, temInicio });
+        else if (DA_ARVORE.has(gesto)) passo = await prepararArvore(pagina, { gesto, filtro, limiteMs });
+        else {
+          passo = {
+            agir: () => panorama.click(),
+            pronto: async () => {
+              await esperar(async () => { ({ veio } = await naTela(pagina)); return veio; }, 'o diagrama, o mapa ou a lista', limiteMs);
+              if (gesto === 'panorama') return;
+              await esperarVisao(pagina, gesto, 'a visão completa', limiteMs, async () => (await naTela(pagina)).veio === 'diagrama');
+              veio = 'diagrama';
+            },
+          };
+        }
+        await vigia?.inicio(limiteMs);
+        t0 = performance.now();
+        await passo.agir();
+        await passo.pronto();
+      }
+      amostras.push(performance.now() - t0);
+      if (gesto === 'abrir' || DO_PANORAMA.has(gesto)) apareceu.add(veio);
       await vigia?.fim();
     } catch (e) {
       await vigia?.fim(e?.message ?? String(e));
@@ -149,7 +225,7 @@ async function medirGesto(gesto, { browser, staticDir, caminhoBase, raiz, alvos,
       await srv?.close();
     }
   }
-  return { frio: resumir(amostras), ...(abrir ? { apareceu: [...apareceu] } : {}) };
+  return { frio: resumir(amostras), ...(apareceu.size ? { apareceu: [...apareceu] } : {}) };
 }
 
 /**
@@ -158,7 +234,9 @@ async function medirGesto(gesto, { browser, staticDir, caminhoBase, raiz, alvos,
  * vazio, só confere se o nível 2 rodaria (devolve `{ pulado }` ou `[]`, sem ler a base). `faixa` escolhe o orçamento;
  * `limiteMs` é o limite de cada espera (só os testes mudam) e `vigia` é avisado de cada uma.
  * @param {{ caminhoBase: string, raiz: string, faixa?: string, alvos: object, repeticoes?: number, gestos?: string[], limiteMs?: number, vigia?: object }} opcoes
- * `abrir` e `abrir-completo` dizem o que `apareceu`; contra uma raiz que não conhece `mode`, `abrir-completo` vem `naoMedido`.
+ * `abrir`, `panorama` e `panorama-completo` dizem o que `apareceu` (`inicio`, `diagrama`, `mapa` ou `lista`). Vem `naoMedido`,
+ * com o motivo: contra uma raiz sem página inicial, os do panorama; sem árvore, os da árvore; e, contra uma que não
+ * conhece `mode`, o `panorama-completo`.
  * @returns {Promise<{ pulado: string } | Array<{ gesto: string, frio?: object, orcamento: number|null, apareceu?: string[], naoMedido?: string, memoriaMb: number }>>}
  */
 export async function gestosNavegador({ caminhoBase, raiz, faixa, alvos, repeticoes = 3, gestos = GESTOS_NAVEGADOR, limiteMs = LIMITE_MS, vigia }) {
@@ -187,7 +265,7 @@ export async function gestosNavegador({ caminhoBase, raiz, faixa, alvos, repetic
       const contexto = { sonda, browser, staticDir, caminhoBase, raiz, alvos, repeticoes, spec: salvas.get(chaveDe[gesto]), limiteMs, vigia };
       let medida;
       try {
-        if (!gesto.startsWith('abrir') && !contexto.spec) throw new Error(`a base não tem a visão salva "${chaveDe[gesto]}"`);
+        if (chaveDe[gesto] && !contexto.spec) throw new Error(`a base não tem a visão salva "${chaveDe[gesto]}"`);
         medida = await medirGesto(gesto, contexto);
       } catch (e) {
         medida = { frio: { erro: e?.message ?? String(e) } };

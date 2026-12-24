@@ -1,8 +1,10 @@
 # P20 — Árvore da arquitetura e tela inicial da GUI
 
-**Situação:** registrado em 2026-12-14; brainstorm depois do ciclo 2 do P05 · **Linha:** v0, como exceção (decidido em
-2026-12-23; a v1 herda) · **Tamanho:** M · **Depende de:** P05 (medição) e P19 corte 1
-(feito) · **Desbloqueia:** uso da GUI em bases médias e grandes
+**Situação (2026-12-24):** feito; ver o [spec](../specs/2026-12-24-arvore-e-tela-inicial-design.md) e a
+[medição](../../desempenho/medicao-3.md) · **Linha:** v0, como exceção (decidido em 2026-12-23; a v1 herda) ·
+**Tamanho:** M · **Depende de:** P05 (medição) e P19 corte 1 (feito) · **Desbloqueia:** uso da GUI em bases médias e grandes
+
+O texto abaixo é o pedido como foi registrado em 2026-12-14.
 
 ## Objetivo
 

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer, DIST_DIR } from '../server/index.mjs';
+import { abrirPanorama } from './panorama.mjs';
 import { scripted } from '../server/ask/scripted.mjs';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
 
@@ -37,7 +38,7 @@ after(async () => {
 
 test('isolamento do diagrama: um script dentro do iframe não alcança o host', async (t) => {
   if (skip) return t.skip(skip);
-  await page.goto(srv.url);
+  await abrirPanorama(page, srv.url);
   await page.frameLocator('iframe[title="Diagrama"]').locator('[data-node="tele"]').waitFor();
   const diagram = page.frames().find((f) => f !== page.mainFrame());
   assert.ok(diagram, 'o iframe do diagrama existe');
@@ -94,7 +95,7 @@ test('diagrama isolado: nada de uso se perde', async (t) => {
   const bar = () => p.getByRole('toolbar', { name: 'Ferramentas do diagrama' });
   const corner = () => p.getByRole('toolbar', { name: 'Controles do diagrama' });
   const themeIs = (x) => frame().locator(`html[data-theme="${x}"]`).waitFor({ state: 'attached' });
-  const open = async () => { await p.goto(srv.url); await frame().locator('[data-node="tele"]').waitFor(); };
+  const open = async () => { await abrirPanorama(p, srv.url); await frame().locator('[data-node="tele"]').waitFor(); };
   t.after(() => ctx.close());
 
   await t.test('o iframe está em sandbox sem allow-same-origin nem allow-modals', async () => {
@@ -106,6 +107,7 @@ test('diagrama isolado: nada de uso se perde', async (t) => {
   await t.test('tema escuro gravado: o diagrama já nasce escuro, sem passar pelo claro', async () => {
     await p.evaluate(() => localStorage.setItem('archlens-theme', 'dark'));
     await p.reload();
+    await abrirPanorama(p);
     await frame().locator('[data-node="tele"]').waitFor();
     // o atributo vem no próprio documento (srcdoc), antes de qualquer script ou mensagem da ponte
     assert.match(await p.locator('iframe[title="Diagrama"]').getAttribute('srcdoc'), /^<!doctype html>\s*<html data-theme="dark"/);
@@ -128,6 +130,7 @@ test('diagrama isolado: nada de uso se perde', async (t) => {
     await themeIs('dark');
     await p.waitForFunction(() => localStorage.getItem('archlens-theme') === 'dark');
     await p.reload();
+    await abrirPanorama(p);
     await frame().locator('[data-node="tele"]').waitFor();
     await themeIs('dark');
   });
@@ -244,7 +247,7 @@ test('diagrama isolado: a janela de documentação abre, edita, pede confirmaç�
   });
   const p = await browser.newPage({ viewport: { width: 1600, height: 900 } });
   t.after(async () => { await p.close(); await own.close(); });
-  await p.goto(own.url);
+  await abrirPanorama(p, own.url);
   await p.frameLocator('iframe[title="Diagrama"]').locator('[data-node="s1"]').click();
   await p.getByText('Texto original do nó.').first().waitFor();
 

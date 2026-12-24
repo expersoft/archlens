@@ -57,7 +57,7 @@ describe('tokens da identidade', () => {
   });
   it('item ativo em lista: fundo --sel-soft e barra de 3 px em --sel-line', () => {
     const rule = (sel: string) => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\>]/g, '\\$&')}\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
-    for (const sel of ['.explorer .views button.on', '.history button.on', '.tree>li>div.sel']) {
+    for (const sel of ['.explorer .views button.on', '.history button.on', '.at-row.sel']) {
       expect(rule(sel), sel).toContain('background:var(--sel-soft)');
       expect(rule(sel), sel).toContain('box-shadow:inset 3px 0 0 var(--sel-line)');
     }

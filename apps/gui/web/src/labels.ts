@@ -1,4 +1,4 @@
-/** Camadas na ordem do Explorador, com o rótulo em pt-BR. */
+/** Camadas na ordem da árvore, com o rótulo em pt-BR. */
 export const LAYERS: [string, string][] = [
   ['business', 'Negócio'], ['application', 'Aplicação'], ['technology', 'Tecnologia'], ['strategy', 'Estratégia'],
   ['motivation', 'Motivação'], ['implementation', 'Implementação'], ['physical', 'Física'], ['other', 'Outros'],
@@ -46,6 +46,10 @@ export const C4_PT: Record<string, string> = {
   'Person': 'pessoa', 'Software System': 'sistema de software', 'Container': 'contêiner', 'Component': 'componente',
   'Deployment Node': 'nó de implantação', 'Infrastructure Node': 'nó de infraestrutura',
 };
+
+/** Números como na página inicial: "1.234". */
+const numbers = new Intl.NumberFormat('pt-BR');
+export const numberText = (n: number) => numbers.format(n);
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 

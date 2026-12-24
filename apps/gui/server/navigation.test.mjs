@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBaseRegistry } from './bases.mjs';
+import { createBaseRegistry, navHelpers } from './bases.mjs';
+import { normalizeModel } from '../../../scripts/lib/model.mjs';
+import { resolveView } from '../../../scripts/lib/query.mjs';
 import { renderSpec, createViewCache } from './views.mjs';
-import { actionsFor, flipSpec, titleFor } from './navigation.mjs';
+import { actionsFor, flipSpec, folderView, titleFor } from './navigation.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const ex = n => join(root, 'examples', n, 'architecture');
@@ -140,4 +142,107 @@ test('ArchiMate: clique duplo num grupo mostra os membros aninhados', () => {
   assert.equal(p.spec.nesting.mode, 'nested');
   assert.deepEqual(p.spec.groups.only, ['plat-vendas']);
   assert.ok(actionsFor(loja, 'plat-vendas', AM).some(a => a.label === 'Abrir grupo (C4)' && !a.primary));
+});
+
+const el = (id, type, extra = {}) => ({ id, type, name: id, ...extra });
+const app = (id, kind, extra) => el(id, 'application-component', { c4: { kind }, ...extra });
+const rel = (from, type, to) => ({ id: `${from}-${type}-${to}`, from, type, to });
+
+function tabela() {
+  const model = normalizeModel({ archlens: '2.0', name: 't', model: { elements: [
+    el('u', 'grouping'),
+    app('s', 'softwareSystem', { group: 'u' }),
+    app('s.c', 'container', { parent: 's' }),
+    app('s.c.k', 'component', { parent: 's.c' }),
+    el('no', 'node'),
+    el('predio', 'facility'),
+    el('proc', 'business-process'),
+    el('folha', 'node'),
+    el('ilha', 'business-process'),
+  ], relationships: [
+    rel('s.c.k', 'serving', 'proc'), rel('no', 'serving', 's.c'), rel('predio', 'assignment', 'no'), rel('proc', 'serving', 'folha'),
+  ] } });
+  assert.deepEqual(model.issues.filter(i => i.level === 'error'), []);
+  return { id: 't', name: 't', model, ...navHelpers(model) };
+}
+
+/** O rótulo do gráfico principal (com o do submenu) e o da ação primária; exige exatamente uma marca, numa ação com spec. */
+function marks(acts) {
+  const main = [];
+  for (const a of acts) {
+    if (a.main) { assert.ok(a.spec); main.push(a.label); }
+    for (const s of a.sub ?? []) if (s.main) { assert.ok(s.spec); main.push(`${a.label.replace(/ \(.*/, '')} > ${s.label.replace(/ \(.*/, '')}`); }
+  }
+  assert.equal(main.length, 1, `marcas: ${main.join(', ')}`);
+  return [main[0], acts.find(a => a.primary)?.label];
+}
+
+test('gráfico principal por tipo, sem mudar a ação primária', () => {
+  const ctx = tabela();
+  const got = current => Object.fromEntries([...ctx.model.elements.keys()].map(id => [id, marks(actionsFor(ctx, id, current))]));
+  assert.deepEqual(got(), {
+    u: ['Abrir grupo', 'Abrir grupo'],
+    s: ['Contexto (C4)', 'Abrir containers'],
+    's.c': ['Containers do sistema, foco aqui (C4)', 'Abrir componentes'],
+    's.c.k': ['Componentes do container (C4)', undefined],
+    no: ['Quem depende > Todos', undefined],
+    predio: ['Quem depende > Todos', undefined],
+    proc: ['Do que depende > Todos', undefined],
+    folha: ['Ver em ArchiMate (camadas)', undefined], // tecnologia de que ninguém depende
+    ilha: ['Ver em ArchiMate (camadas)', undefined],
+  });
+  const am = got({ spec: { notation: 'archimate' } });
+  assert.deepEqual(am.u, ['Abrir grupo em camadas (aninhado)', 'Abrir grupo em camadas (aninhado)']);
+  // a notação em uso prevalece: sistema, container e componente não saem de ArchiMate, e o C4 continua na lista
+  assert.deepEqual(am.s, ['Ver em ArchiMate (camadas)', 'Abrir em camadas (aninhado)']);
+  assert.deepEqual(am['s.c'], ['Ver em ArchiMate (camadas)', 'Abrir em camadas (aninhado)']);
+  assert.deepEqual(am['s.c.k'], ['Ver em ArchiMate (camadas)', undefined]);
+  assert.ok(actionsFor(ctx, 's', { spec: { notation: 'archimate' } }).some(a => a.label === 'Contexto (C4)' && !a.main));
+  for (const id of ['no', 'predio', 'proc', 'folha', 'ilha']) assert.deepEqual(am[id], got()[id]);
+  assert.deepEqual(got({ spec: { notation: 'c4' } }), got());
+});
+
+function pastas() {
+  const model = normalizeModel({ archlens: '2.0', name: 'p', model: { elements: [
+    el('u1', 'grouping'), el('u2', 'grouping'),
+    app('s', 'softwareSystem', { group: 'u1' }), app('s.c', 'container', { parent: 's' }), app('s.c.k', 'component', { parent: 's.c' }),
+    app('t', 'softwareSystem', { group: 'u2' }), app('t.c', 'container', { parent: 't' }),
+    el('d1', 'data-object'), el('d2', 'data-object'), el('d3', 'data-object', { status: 'retired' }),
+    el('ana', 'business-actor', { c4: { kind: 'person' } }),
+  ], relationships: [
+    { ...rel('s.c', 'access', 'd1'), accessType: 'readWrite' }, { ...rel('t.c', 'access', 'd1'), accessType: 'read' }, rel('s.c', 'serving', 't.c'), rel('s', 'serving', 'ana'),
+  ] } });
+  assert.deepEqual(model.issues.filter(i => i.level === 'error'), []);
+  return { id: 'p', name: 'p', model, ...navHelpers(model) };
+}
+const desenha = (ctx, spec) => resolveView(ctx.model, { key: 'x', ...spec }).nodes.map(n => n.id).sort();
+
+test('pasta com o que se liga a ela: elementos, vizinhos diretos, sem aposentados; C4 só se a pasta tem o que mostrar', () => {
+  const ctx = pastas();
+  const r = folderView(ctx, { ids: ['d1', 'd2', 'd3'], around: true, title: 'Dados', notation: 'c4' });
+  assert.deepEqual(desenha(ctx, r.archimate), ['d1', 'd2', 's.c', 't.c']);
+  assert.equal(r.archimate.title, 'Dados');
+  assert.equal(r.c4, null); // os sistemas são só vizinhos: um C4 sem os dados não seria a pasta
+  assert.equal(r.open, 'archimate');
+  assert.deepEqual(desenha(ctx, folderView(ctx, { ids: ['d1'], around: true, near: 'u2', title: 'x' }).archimate), ['d1', 't.c']);
+});
+
+test('pasta de sistemas: os containers entram aninhados, com as ligações entre eles, e a notação em uso prevalece', () => {
+  const ctx = pastas();
+  const r = folderView(ctx, { ids: ['s', 't'], title: 'Sistemas', notation: 'c4' });
+  assert.deepEqual(desenha(ctx, r.archimate), ['s', 's.c', 't', 't.c']);
+  assert.equal(r.archimate.nesting.mode, 'nested');
+  const c4 = resolveView(ctx.model, { key: 'x', ...r.c4 });
+  assert.deepEqual(c4.nodes.map(n => n.id).sort(), ['s', 't']);
+  assert.equal(c4.edges.length, 1);
+  assert.equal(r.open, 'c4');
+  assert.equal(folderView(ctx, { ids: ['s', 't'], title: 'Sistemas', notation: 'archimate' }).open, 'archimate');
+  assert.equal(folderView(ctx, { ids: ['s', 't'], title: 'Sistemas' }).open, 'c4'); // base recém-aberta: C4
+  assert.equal(folderView(ctx, { ids: ['s', 'd1'], title: 'Aplicação', notation: 'c4' }).open, 'archimate'); // o C4 esconderia o dado
+});
+
+test('pasta só com aposentados não tem visão; pedido inválido é recusado', () => {
+  const ctx = pastas();
+  assert.deepEqual(folderView(ctx, { ids: ['d3'], around: true, title: 'x' }), { archimate: null, c4: null, open: 'archimate' });
+  for (const body of [{}, { ids: 'd1' }, { ids: [] }, { ids: ['d1', 'nada'] }]) assert.throws(() => folderView(ctx, body), { code: 'E_GUI_FOLDER' });
 });

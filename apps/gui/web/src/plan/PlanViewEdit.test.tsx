@@ -67,7 +67,7 @@ describe('PlanView com o editor do nó', () => {
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await openEditor();
     fireEvent.click(screen.getByRole('button', { name: /Na base/ }));
-    fireEvent.click(screen.getByText('Pai', { selector: 'dd' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pai' }));
     expect(ask).toHaveBeenCalledTimes(1);
     expect(ask).toHaveBeenCalledWith('Descartar a edição não confirmada?');
   });

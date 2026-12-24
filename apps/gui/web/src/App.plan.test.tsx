@@ -23,12 +23,13 @@ vi.mock('./plan/PlanPreview', async () => {
 
 import * as api from './api';
 import { App } from './App';
+import { openPanorama } from './openPanorama';
 
 beforeEach(() => {
   vi.resetAllMocks();
   Object.defineProperty(window, 'innerWidth', { value: 1600, configurable: true, writable: true });
   vi.mocked(api.getBases).mockResolvedValue([{ id: 'b', name: 'B', ok: true }]);
-  vi.mocked(api.getCatalog).mockResolvedValue({ id: 'b', name: 'Base', views: [{ key: 'v', title: 'Inicial', spec: { level: 'landscape' }, saved: true }], elements: [] });
+  vi.mocked(api.getCatalog).mockResolvedValue({ id: 'b', name: 'Base', views: [{ key: 'v', title: 'Inicial', spec: { level: 'landscape' }, saved: true }], elements: [{ id: 'x', name: 'Elem X', type: 'application-component', layer: 'application' }] });
   vi.mocked(api.getView).mockResolvedValue({ html: '<p>x</p>', data: null, alerts: [], nodes: [], ms: { resolve: 1, layout: 1, render: 1 }, spec: {}, title: 'Inicial', cached: false });
   vi.mocked(api.getElement).mockResolvedValue({ card: null, actions: [] });
 });
@@ -39,14 +40,14 @@ describe('App, modo Planejar', () => {
   it('o seletor só aparece com info.plan.enabled', async () => {
     vi.mocked(api.getInfo).mockResolvedValue({ ask });
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     expect(screen.queryByRole('button', { name: 'Planejar' })).toBeNull();
   });
 
   it('clicar em Planejar mostra a conversa de planejamento e Navegar volta', async () => {
     vi.mocked(api.getInfo).mockResolvedValue({ ask, plan: { enabled: true, maxRounds: 8, timeoutMs: 1000 } });
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     await userEvent.click(await screen.findByRole('button', { name: 'Planejar' }));
     expect(await screen.findByLabelText('Mensagem')).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Trilha' })).toBeNull();
@@ -62,7 +63,7 @@ describe('App, tema do diagrama nos dois modos', () => {
     localStorage.setItem('archlens-gui-draft:b', JSON.stringify({ 'archlens-draft': 1, base: { id: 'b', version: 'v' }, delta: { x: 1 }, plan: null, note: 'x' }));
     const u = userEvent.setup();
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     expect(screen.getByRole('button', { name: 'Tema do diagrama: escuro' })).toBeTruthy();
     await u.click(await screen.findByRole('button', { name: 'Planejar' }));
     await u.click(await screen.findByRole('button', { name: 'tema da prévia: dark' }));
@@ -86,7 +87,7 @@ describe('App, rodada em andamento', () => {
     vi.spyOn(api, 'planTurn').mockImplementation((_b, _body, on, s) => { emit = on; signal = s; return new Promise<void>((r) => { finish = r; }); });
     const u = userEvent.setup();
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     await u.click(await screen.findByRole('button', { name: 'Planejar' }));
     await u.type(await screen.findByLabelText('Mensagem'), 'oi{Control>}{Enter}{/Control}');
     await u.click(screen.getByRole('button', { name: 'Navegar' }));
@@ -110,7 +111,7 @@ describe('App, aba Nó do Planejar', () => {
     vi.spyOn(api, 'planElement').mockImplementation(async (_b, _d, id) => ({ card: card(id, id === 'a' ? 'Cashback' : 'Fidelidade'), doc: null, docRaw: null, docs: false, removed: id === 'b' }));
     const u = userEvent.setup();
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     await u.click(await screen.findByRole('button', { name: 'Planejar' }));
     return u;
   }
@@ -174,7 +175,7 @@ describe('App, aba Nó do Planejar', () => {
     vi.spyOn(api, 'planOpen').mockResolvedValue({ draft: edited } as never);
     const u = userEvent.setup();
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     await u.click(await screen.findByRole('button', { name: 'Planejar' }));
     expect(await screen.findByRole('button', { name: 'Cashback' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Delta (2)' })).toBeTruthy();

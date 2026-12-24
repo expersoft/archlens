@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer, DIST_DIR } from '../server/index.mjs';
+import { abrirPanorama } from './panorama.mjs';
 import { scripted } from '../server/ask/scripted.mjs';
 
 const USAGE = { input: 1, output: 1, cacheRead: 0 };
@@ -46,8 +47,9 @@ const inside = () => frame().locator('[data-node="loja"]').evaluate((box) => {
 
 test('agrupar e desagrupar ponta a ponta', async (t) => {
   if (skip) return t.skip(skip);
-  await page.goto(srv.url);
+  await abrirPanorama(page, srv.url);
   await frame().locator('[data-node]').first().waitFor();
+  await page.getByRole('button', { name: 'Conversa e histórico' }).click();
   await page.waitForFunction(() => !document.querySelector('textarea[aria-label="Pergunta"]')?.disabled);
   const box = page.getByRole('textbox', { name: 'Pergunta' });
   await box.fill('mostre a loja na camada de aplicação');
