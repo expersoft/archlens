@@ -92,6 +92,7 @@ async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Prom
   });
   let data: unknown = null;
   try { data = await res.json(); } catch { /* corpo não JSON */ }
+  if (signal?.aborted) throw new DOMException('pedido cancelado', 'AbortError');
   if (!res.ok) {
     const { error, code, ...extra } = (data ?? {}) as { error?: string; code?: string };
     throw new ApiError(error ?? `HTTP ${res.status}`, code, res.status, extra);
@@ -110,7 +111,6 @@ export const find = (base: string, q: string) => call<FindHit[]>(`${b(base)}/fin
  */
 export async function getView(base: string, spec: ViewSpec, { mode, signal }: { mode?: 'full' | 'force'; signal?: AbortSignal } = {}): Promise<ViewResult> {
   const r = await call<(ViewResult & { error?: string; code?: string }) | null>(`${b(base)}/view`, { spec, mode }, signal);
-  if (signal?.aborted) throw new DOMException('pedido cancelado', 'AbortError');
   if (!r) throw new ApiError('o servidor não terminou a resposta', undefined, 200);
   if (r.error) throw new ApiError(r.error, r.code, 200);
   return r;
@@ -291,9 +291,9 @@ export interface PlanPreviewResult {
 }
 /** Draws the draft: the default views, or exactly `specs` (drawn with the delta applied). */
 export type Notation = 'archimate' | 'c4';
-/** `notation` picks the notation of the change view (the server picks one if absent). */
-export const planPreview = (base: string, draft: Draft, specs?: ViewSpec[], notation?: Notation) =>
-  call<PlanPreviewResult>(`${b(base)}/plan/preview`, { draft, ...(specs ? { specs } : {}), ...(notation ? { notation } : {}) });
+/** `notation` picks the notation of the change view (the server picks one if absent). Aborting `signal` stops the server. */
+export const planPreview = (base: string, draft: Draft, specs?: ViewSpec[], notation?: Notation, signal?: AbortSignal) =>
+  call<PlanPreviewResult>(`${b(base)}/plan/preview`, { draft, ...(specs ? { specs } : {}), ...(notation ? { notation } : {}) }, signal);
 /** Context-menu actions and notation flip over the preview (the base as the draft leaves it). */
 export const planActions = (base: string, draft: Draft, id: string, spec?: ViewSpec) =>
   call<{ actions: Action[] }>(`${b(base)}/plan/actions`, { draft, id, ...(spec ? { spec } : {}) });

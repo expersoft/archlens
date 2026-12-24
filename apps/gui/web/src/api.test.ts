@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, getView, planApplyStream, type ApplyEvent } from './api';
+import { ApiError, getView, planApplyStream, planPreview, type ApplyEvent } from './api';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -51,5 +51,16 @@ describe('getView', () => {
     const ctl = new AbortController();
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => { ctl.abort(); throw new Error('aborted'); } })));
     await expect(getView('b', {}, { mode: 'force', signal: ctl.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('planPreview', () => {
+  it('o sinal vai no pedido, e abortar durante a leitura do corpo é AbortError, não uma prévia vazia', async () => {
+    const ctl = new AbortController();
+    const f = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, status: 200, json: async () => { ctl.abort(); throw new Error('aborted'); } }));
+    vi.stubGlobal('fetch', f);
+    await expect(planPreview('b', {}, undefined, 'c4', ctl.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(f.mock.calls[0][1].signal).toBe(ctl.signal);
+    expect(JSON.parse(f.mock.calls[0][1].body as string)).toEqual({ draft: {}, notation: 'c4' });
   });
 });

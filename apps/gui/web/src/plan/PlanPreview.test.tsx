@@ -110,8 +110,8 @@ describe('PlanPreview', () => {
     const { container } = render(<PlanPreview theme="light" base="b" draft={withDelta} previews={[asked]} />);
     const pick = await screen.findByRole('combobox', { name: 'Visão da prévia' });
     await screen.findByRole('option', { name: 'Impacto no checkout' });
-    expect(planPreview).toHaveBeenCalledWith('b', withDelta, [asked]);
-    expect(planPreview).toHaveBeenCalledWith('b', withDelta, undefined, undefined);
+    expect(planPreview).toHaveBeenCalledWith('b', withDelta, [asked], undefined, expect.any(AbortSignal));
+    expect(planPreview).toHaveBeenCalledWith('b', withDelta, undefined, undefined, expect.any(AbortSignal));
     expect(screen.getByRole('group', { name: 'O que muda (1)' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Pedidas e navegadas (1)' })).toBeTruthy();
     await u.selectOptions(pick, 'Impacto no checkout');
@@ -153,7 +153,7 @@ describe('PlanPreview', () => {
     await waitFor(() => expect(nav?.notation).toBe('c4'));
     act(() => nav!.flip('archimate'));
     await waitFor(() => expect(frames(container)).toEqual(['<p>am</p>']));
-    expect(planPreview).toHaveBeenLastCalledWith('b', withDelta, undefined, 'archimate');
+    expect(planPreview).toHaveBeenLastCalledWith('b', withDelta, undefined, 'archimate', expect.any(AbortSignal));
     expect(nav!.notation).toBe('archimate');
     expect(onNavigate).not.toHaveBeenCalled();
     // a view that is not the change view: the server flips it over the preview
@@ -364,7 +364,7 @@ describe('PlanPreview', () => {
     planPreview.mockClear();
     rerender(<Host onNav={(n) => { nav = n; }} draft={{ ...withDelta, note: 'outro' } as api.Draft} />);
     await waitFor(() => expect(planPreview).toHaveBeenCalled());
-    expect(planPreview).not.toHaveBeenCalledWith('b', expect.anything(), [go]);
+    expect(planPreview.mock.calls.filter((c) => c[2]?.includes(go))).toEqual([]);
   });
 
   it('recarga por rascunho novo não oferece Cancelar', async () => {
@@ -379,6 +379,79 @@ describe('PlanPreview', () => {
     expect(nav!.loading!.cancel).toBeUndefined();
     await act(async () => { slow.done(result()); });
     await waitFor(() => expect(nav!.loading).toBeNull());
+  });
+
+  describe('a prévia que ninguém mais espera é abortada', () => {
+    /** The first preview answers; the next ones wait for the server until their signal aborts them, as fetch does. */
+    const signals: AbortSignal[] = [];
+    beforeEach(() => {
+      signals.length = 0;
+      let first = true;
+      planPreview.mockImplementation((_b, _d, _s, _n, signal) => {
+        if (first) { first = false; return Promise.resolve(result()); }
+        signals.push(signal!);
+        return new Promise((_ok, fail) => { signal?.addEventListener('abort', () => fail(new DOMException('pedido cancelado', 'AbortError'))); });
+      });
+      planActions.mockResolvedValue({ actions: [{ label: 'Abrir containers', spec: go, primary: true }] });
+    });
+    const boot = async () => {
+      let nav: PreviewNav | null = null;
+      const onNav = (n: PreviewNav) => { nav = n; };
+      const r = render(<Host onNav={onNav} />);
+      await waitFor(() => expect(frames(r.container)).toEqual(['<p>com-delta</p>']));
+      return { ...r, onNav, nav: () => nav! };
+    };
+    const aborted = () => signals.map((s) => s.aborted);
+    const noError = () => { expect(screen.queryByRole('alert')).toBeNull(); expect(screen.queryByText(/pedido cancelado/)).toBeNull(); };
+
+    it('ao cancelar, sem mensagem de erro nem espera presa', async () => {
+      const { container, nav } = await boot();
+      act(() => nav().flip('archimate'));
+      await waitFor(() => expect(aborted()).toEqual([false]));
+      await act(async () => { nav().loading!.cancel!(); });
+      expect(aborted()).toEqual([true]);
+      expect(nav().loading).toBeNull();
+      expect(frames(container)).toEqual(['<p>com-delta</p>']);
+      noError();
+    });
+
+    it('ao navegar de novo e ao mudar o rascunho: só o último pedido fica', async () => {
+      const { container, nav, onNav, rerender } = await boot();
+      await fromFrame(container, { type: 'expand', id: 'a' }, () => expect(signals.length).toBeGreaterThan(0));
+      const before = signals.length; // the default views and the navigated one
+      expect(before).toBe(2);
+      expect(aborted()).toEqual([false, false]);
+      rerender(<Host onNav={onNav} draft={{ ...withDelta, note: 'outro' } as api.Draft} />);
+      await waitFor(() => expect(signals.length).toBe(4));
+      expect(aborted()).toEqual([true, true, false, false]);
+      await act(async () => {});
+      expect(nav().loading).not.toBeNull(); // the last one is still awaited
+      noError();
+    });
+
+    it('ao voltar ao rascunho já desenhado, a espera acaba', async () => {
+      const { container, nav, onNav, rerender } = await boot();
+      rerender(<Host onNav={onNav} draft={{ ...withDelta, note: 'outro' } as api.Draft} />);
+      await waitFor(() => expect(nav().loading).not.toBeNull());
+      rerender(<Host onNav={onNav} />);
+      await waitFor(() => expect(nav().loading).toBeNull());
+      expect(aborted()).toEqual([true]);
+      expect(frames(container)).toEqual(['<p>com-delta</p>']);
+      noError();
+    });
+
+    it('ao trocar de base e ao sair da tela', async () => {
+      const props = { theme: 'light' as const, draft: withDelta, previews: [] };
+      const { rerender, unmount } = render(<PlanPreview {...props} base="b" />);
+      await screen.findByRole('tab', { name: 'Diagrama' });
+      rerender(<PlanPreview {...props} base="c" />);
+      await waitFor(() => expect(aborted()).toEqual([false]));
+      rerender(<PlanPreview {...props} base="d" />);
+      await waitFor(() => expect(aborted()).toEqual([true, false]));
+      noError();
+      unmount();
+      expect(aborted()).toEqual([true, true]);
+    });
   });
 });
 

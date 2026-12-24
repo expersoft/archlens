@@ -101,6 +101,8 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
   // The label and what was shown, set by the action (navigate, notation) that is about to ask for a preview.
   const intent = useRef<Intent | null>(null);
   const ticket = useRef(0);
+  // The preview request in flight: aborted when nobody waits for it, and the server stops drawing.
+  const run = useRef<AbortController | null>(null);
   const now = useRef<Before>({ pick, notation: changeNotation });
   now.current = { pick, notation: changeNotation };
   const matrixKeys = useRef(new Set<string>());
@@ -116,11 +118,16 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
     intent.current = null;
     if (!draft || !planned) { loadedCb.current?.(null); have.current = null; setWait(null); setLoaded(null); setError(null); return; }
     const h = have.current;
-    // Cancelar went back to what is drawn: nothing to ask.
-    if (h && h.base === base && h.draft === draft && h.askedKey === askedKey && h.notation === changeNotation) return;
+    // Back to what is drawn (Cancelar, or the draft undone): nothing to ask, nor to wait for.
+    if (h && h.base === base && h.draft === draft && h.askedKey === askedKey && h.notation === changeNotation) {
+      if (waitRef.current) { setWait(null); loadedCb.current?.(h.result); }
+      return;
+    }
     loadedCb.current?.(null); // the preview of the previous draft no longer vouches for this one
     const t = ++ticket.current;
     const live = () => t === ticket.current;
+    const ctl = new AbortController();
+    run.current = ctl;
     if (h) {
       // A request that replaces one in flight keeps what was shown before the first.
       const w = waitRef.current;
@@ -134,8 +141,8 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
     }
     const specs = JSON.parse(askedKey) as ViewSpec[];
     // One request per asked spec: a bad one is reported next to the list and does not hide the rest.
-    const askedOne = (sp: ViewSpec) => planPreview(base, draft, [sp]).then((r) => ({ views: r.views, failed: null as string | null }), (e) => ({ views: [] as PreviewView[], failed: errMsg(e) }));
-    Promise.all([planPreview(base, draft, undefined, changeNotation), Promise.all(specs.map(askedOne))])
+    const askedOne = (sp: ViewSpec) => planPreview(base, draft, [sp], undefined, ctl.signal).then((r) => ({ views: r.views, failed: null as string | null }), (e) => ({ views: [] as PreviewView[], failed: errMsg(e) }));
+    Promise.all([planPreview(base, draft, undefined, changeNotation, ctl.signal), Promise.all(specs.map(askedOne))])
       .then(([d, a]) => {
         if (!live()) return;
         have.current = { base, draft, askedKey, notation: changeNotation, result: d };
@@ -145,7 +152,7 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
         loadedCb.current?.(d);
       })
       .catch((e) => { if (live()) { setError(errMsg(e)); setWait(null); loadedCb.current?.(null, true); } });
-    return () => { ticket.current++; };
+    return () => { ticket.current++; ctl.abort(); };
   }, [base, draft, planned, askedKey, changeNotation]);
   // An action that asked for nothing (its view was already there) leaves no label for the next request.
   useEffect(() => { intent.current = null; });
@@ -181,12 +188,13 @@ export function PlanPreview({ base, draft, previews, onLoaded, onNavigate, onUnn
     if (cur.kind === 'change') { intent.current = { label: flipLabel(n), before: now.current }; setChangeNotation(n); return; }
     planFlip(base, d, cur.spec).then((r) => navigate(r.spec, undefined, flipLabel(n)), (e) => setNavError(errMsg(e)));
   }, [base, navigate]);
-  // Cancelar drops the request (its late answer is ignored) and goes back to the view and notation shown before it; a
+  // Cancelar aborts the request (a late answer is ignored) and goes back to the view and notation shown before it; a
   // navigated view leaves the asked ones.
   const cancel = useCallback(() => {
     const w = waitRef.current;
     if (!w?.cancellable) return;
     ticket.current++;
+    run.current?.abort();
     setWait(null);
     setPick(w.before.pick);
     setChangeNotation(w.before.notation);
