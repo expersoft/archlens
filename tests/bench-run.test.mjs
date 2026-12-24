@@ -183,7 +183,11 @@ test('tabela: estouro no nível 1 de gesto que o nível 2 mediu não conta (vale
   assert.match(texto, /3 estouros/);
 });
 
-test('paisagem não é gesto do nível 2 (abrir a mede fria), mas segue excluível e conta no nível 1', () => {
+test('os gestos do nível 2: a página inicial, o panorama a partir dela, as visões e a árvore', () => {
+  assert.deepEqual(GESTOS_NAVEGADOR, ['abrir', 'panorama', 'panorama-completo', 'visao-comum', 'visao-central', 'unidade', 'interseccao', 'arvore-abrir', 'arvore-filtrar']);
+});
+
+test('paisagem não é gesto do nível 2 (panorama a mede fria), mas segue excluível e conta no nível 1', () => {
   assert.ok(!GESTOS_NAVEGADOR.includes('paisagem'));
   assert.ok(GESTOS.includes('paisagem'));
   assert.deepEqual(lerOpcoes(['--excluir', 'paisagem', '--raiz', '/r']).excluir, ['paisagem']);

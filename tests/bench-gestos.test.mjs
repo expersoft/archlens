@@ -131,8 +131,11 @@ test('concorrência: a ampla é um force; o erro que vem com status 200 é erro 
 test('orçamentos do ciclo 2, por faixa e nível', () => {
   const de = (gesto, nivel) => ['pequena', 'media', 'grande'].map((f) => orcamentoDe(gesto, f, nivel));
   assert.deepEqual(de('abrir', 1), [1000, 1000, 1000]);
-  assert.deepEqual(de('abrir', 2), [2000, 2000, 5000]);
-  assert.deepEqual(de('abrir-completo', 2), [10000, null, null]);
+  assert.deepEqual(de('abrir', 2), [1000, 1000, 1000]);
+  assert.deepEqual(de('panorama', 2), [2000, 2000, 5000]);
+  assert.deepEqual(de('panorama-completo', 2), [10000, null, null]);
+  assert.deepEqual(de('arvore-abrir', 2), [null, null, 200]);
+  assert.deepEqual(de('arvore-filtrar', 2), [null, null, 200]);
   assert.deepEqual(de('paisagem-mapa'), [2000, 2000, 5000]);
   assert.deepEqual(de('paisagem'), [10000, null, null]);
   assert.deepEqual(de('visao-central'), [2000, 5000, 2000]);

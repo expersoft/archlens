@@ -79,7 +79,7 @@ e o que estourou. Opções principais:
 - `--repeticoes N` (padrão 5) e `--excluir gesto` ou `--excluir faixa:gesto`, só naquela faixa (repetível; nome desconhecido é recusado);
 - os gestos `paisagem-mapa`, `aplicacao-mapa` e `matriz-mapa` medem a primeira resposta da visão (o mapa, a lista ou o próprio diagrama,
   o que vier antes; o resultado diz qual em `apareceu`), e `paisagem`, `aplicacao-unidade` e `matriz-central`, a visão completa: se ela não
-  cabe, o gesto é erro e diz o que veio. No nível 2, `abrir` e `abrir-completo` fazem a mesma distinção. Numa raiz anterior ao mapa
+  cabe, o gesto é erro e diz o que veio. No nível 2, `panorama` e `panorama-completo` fazem a mesma distinção. Numa raiz anterior ao mapa
   resumido, esses gestos saem como `naoMedido`;
 - a concorrência mede pedidos leves (meta de 500 ms) enquanto "Desenhar tudo" calcula a paisagem, que leva até 5 min por conector.
   `memoriaMb` é o maior pico de memória do processo do servidor, workers incluídos, e `memoriaGesto` diz em que gesto; `memoriaSem` lista
@@ -102,8 +102,12 @@ Com `--excluir paisagem`, os gestos da CLI rodam numa base sem a paisagem salva 
 visão `contexto-comum`; o resultado registra isso em `cli` (`base` e `visao`) de cada execução do nível 1, e as opções da rodada
 em `opcoes`. Só compare gestos da CLI de rodadas com a mesma variante.
 
-No nível 2, `abrir` e `abrir-completo` já incluem a visão inicial da GUI, que numa base real é a paisagem inteira; por isso
-não há `paisagem` à parte no nível 2 (o gesto `paisagem` e `--excluir paisagem` valem para o nível 1 e a CLI).
+No nível 2, `abrir` vai do endereço até a página inicial utilizável (título, colunas e "Panorama da empresa" clicável),
+com o servidor no ar; `panorama` e `panorama-completo` vão do clique até a primeira resposta e até o diagrama completo;
+`arvore-abrir` abre a pasta "Sistemas" e `arvore-filtrar` vai da última tecla até a lista. O panorama da empresa numa base
+real é a paisagem inteira; por isso não há `paisagem` à parte no nível 2 (o gesto `paisagem` e `--excluir paisagem` valem
+para o nível 1 e a CLI). Numa raiz sem página inicial ou sem árvore, os gestos que dependem delas saem como `naoMedido`;
+o `abrir` de lá vai até a primeira coisa útil e não se compara com o de agora.
 
 Por exemplo, `node bench/run.mjs --faixa pequena --nivel 1 --repeticoes 1`. A faixa `pequena` leva minutos; a `grande` é a
 mais longa.

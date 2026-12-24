@@ -329,8 +329,8 @@ export async function executar({
         }
 
         if (niveis.includes(2)) {
-          // abrir na base completa (a visão inicial é a paisagem, medida a frio); as outras visões na leve, que não abre na paisagem
-          const naCompleta = new Set(['abrir', 'abrir-completo']);
+          // abrir e panorama na base completa (o panorama é a paisagem, medida a frio); o resto na leve, que não abre na paisagem
+          const naCompleta = new Set(['abrir', 'panorama', 'panorama-completo']);
           const pedidos = GESTOS_NAVEGADOR.filter(mede);
           const caminhos = {};
           const execucao = { faixa, conector, nivel: 2, gestos: [] };

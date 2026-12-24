@@ -26,19 +26,50 @@ before(async () => {
 });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
-test('gestos ponta a ponta: abrir e as visões leves rodam no Chromium sem erro', async (t) => {
-  const gestos = ['abrir', 'abrir-completo', 'visao-comum', 'unidade', 'interseccao'];
+test('gestos ponta a ponta: página inicial, panorama, visões leves e árvore rodam no Chromium sem erro', async (t) => {
+  const gestos = ['abrir', 'panorama', 'panorama-completo', 'visao-comum', 'unidade', 'interseccao', 'arvore-abrir', 'arvore-filtrar'];
   const r = await gestosNavegador({ caminhoBase, raiz: ROOT, faixa: 'pequena', alvos, repeticoes: 1, gestos });
   if (r.pulado) return t.skip(r.pulado);
   assert.deepEqual(r.map((g) => g.gesto), gestos);
   for (const g of r) {
-    assert.ok(!g.frio.erro, `${g.gesto}: ${g.frio.erro}`);
+    assert.ok(!g.frio?.erro && !g.naoMedido, `${g.gesto}: ${g.frio?.erro ?? g.naoMedido}`);
     assert.equal(g.frio.n, 1);
     assert.ok(g.frio.mediana > 0, g.gesto);
   }
-  assert.deepEqual(r.map((g) => g.orcamento), [2000, 10000, 2000, 2000, 2000]);
-  assert.deepEqual(r.slice(0, 2).map((g) => g.apareceu), [['diagrama'], ['diagrama']]);
+  assert.deepEqual(r.map((g) => g.orcamento), [1000, 2000, 10000, 2000, 2000, 2000, null, null]);
+  assert.deepEqual(r.slice(0, 3).map((g) => g.apareceu), [['inicio'], ['diagrama'], ['diagrama']]);
   console.log(r.map((g) => `${g.gesto} ${g.frio.mediana} ms`).join('; '));
+});
+
+// Uma raiz anterior à página inicial: abre direto numa lista, sem árvore. O servidor anota se a base tem a paisagem.
+const SERVIDOR_ANTIGO = `
+import { appendFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
+export async function startServer({ config }) {
+  const { views } = openStore(resolveBase(config.bases[0].path)).read().raw;
+  appendFileSync(join(import.meta.dirname, 'bases.txt'), views.some((v) => v.key === 'paisagem') ? 'completa\\n' : 'leve\\n');
+  const http = createServer((req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    res.end('<button aria-label="Explorador">E</button><ul class="system-list"><li>Sistema</li></ul>');
+  });
+  await new Promise((ok) => http.listen(0, '127.0.0.1', ok));
+  return { url: 'http://127.0.0.1:' + http.address().port, close: () => new Promise((ok) => { http.close(ok); http.closeAllConnections(); }) };
+}
+`;
+
+test('raiz sem página inicial: abrir vai até a primeira coisa útil; panorama e árvore não são medidos', async (t) => {
+  const raiz = raizFalsa('raiz-antiga', SERVIDOR_ANTIGO);
+  const gestos = ['abrir', 'panorama', 'panorama-completo', 'arvore-abrir', 'arvore-filtrar'];
+  const r = await gestosNavegador({ caminhoBase, raiz, faixa: 'grande', alvos, repeticoes: 1, gestos });
+  if (r.pulado) return t.skip(r.pulado);
+  const [abrir, ...outros] = r;
+  assert.ok(abrir.frio.mediana > 0, abrir.frio.erro);
+  assert.deepEqual(abrir.apareceu, ['lista']);
+  assert.deepEqual(outros.map((g) => [g.gesto, g.frio]), gestos.slice(1).map((g) => [g, undefined]));
+  for (const g of outros.slice(0, 2)) assert.match(g.naoMedido, /página inicial/);
+  for (const g of outros.slice(2)) assert.match(g.naoMedido, /árvore/);
 });
 
 test('gesto desconhecido é recusado', async () => {
@@ -145,6 +176,14 @@ test('a pasta dos navegadores sai do executável, com o Chromium inteiro ou o he
   assert.equal(pastaDosNavegadores('/c/ms-playwright/chromium-1243/chrome-linux64/chrome'), '/c/ms-playwright');
   assert.equal(pastaDosNavegadores('/c/ms-playwright/chromium_headless_shell-1243/chrome-linux/headless_shell'), '/c/ms-playwright');
   assert.equal(pastaDosNavegadores('/usr/bin/chromium'), null);
+});
+
+test('no executor, abrir e os do panorama rodam na base completa; a árvore, na leve', async (t) => {
+  const raiz = raizFalsa('raiz-bases', SERVIDOR_ANTIGO);
+  const excluir = GESTOS_NAVEGADOR.filter((g) => !['abrir', 'panorama', 'panorama-completo', 'arvore-abrir'].includes(g));
+  const r = await executar({ faixas: ['pequena'], conectores: ['json'], niveis: [2], repeticoes: 1, excluir, raiz, out: join(tmp, 'bases.json'), silencioso: true });
+  if (r.execucoes[0].pulado) return t.skip(r.execucoes[0].pulado);
+  assert.deepEqual(readFileSync(join(raiz, 'apps/gui/server/bases.txt'), 'utf8').trim().split('\n'), ['completa', 'completa', 'completa', 'leve']);
 });
 
 test('Chromium que deixa de abrir no meio do nível 2 é erro do gesto, não nível pulado', { skip: process.platform === 'win32' && 'só POSIX' }, async (t) => {
