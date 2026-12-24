@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBaseRegistry } from './bases.mjs';
+import { createBaseRegistry, navHelpers } from './bases.mjs';
+import { normalizeModel } from '../../../scripts/lib/model.mjs';
 import { renderSpec, createViewCache } from './views.mjs';
 import { actionsFor, flipSpec, titleFor } from './navigation.mjs';
 
@@ -140,4 +141,57 @@ test('ArchiMate: clique duplo num grupo mostra os membros aninhados', () => {
   assert.equal(p.spec.nesting.mode, 'nested');
   assert.deepEqual(p.spec.groups.only, ['plat-vendas']);
   assert.ok(actionsFor(loja, 'plat-vendas', AM).some(a => a.label === 'Abrir grupo (C4)' && !a.primary));
+});
+
+const el = (id, type, extra = {}) => ({ id, type, name: id, ...extra });
+const app = (id, kind, extra) => el(id, 'application-component', { c4: { kind }, ...extra });
+const rel = (from, type, to) => ({ id: `${from}-${type}-${to}`, from, type, to });
+
+function tabela() {
+  const model = normalizeModel({ archlens: '2.0', name: 't', model: { elements: [
+    el('u', 'grouping'),
+    app('s', 'softwareSystem', { group: 'u' }),
+    app('s.c', 'container', { parent: 's' }),
+    app('s.c.k', 'component', { parent: 's.c' }),
+    el('no', 'node'),
+    el('predio', 'facility'),
+    el('proc', 'business-process'),
+    el('folha', 'node'),
+    el('ilha', 'business-process'),
+  ], relationships: [
+    rel('s.c.k', 'serving', 'proc'), rel('no', 'serving', 's.c'), rel('predio', 'assignment', 'no'), rel('proc', 'serving', 'folha'),
+  ] } });
+  assert.deepEqual(model.issues.filter(i => i.level === 'error'), []);
+  return { id: 't', name: 't', model, ...navHelpers(model) };
+}
+
+/** O rótulo do gráfico principal (com o do submenu) e o da ação primária; exige exatamente uma marca, numa ação com spec. */
+function marks(acts) {
+  const main = [];
+  for (const a of acts) {
+    if (a.main) { assert.ok(a.spec); main.push(a.label); }
+    for (const s of a.sub ?? []) if (s.main) { assert.ok(s.spec); main.push(`${a.label.replace(/ \(.*/, '')} > ${s.label.replace(/ \(.*/, '')}`); }
+  }
+  assert.equal(main.length, 1, `marcas: ${main.join(', ')}`);
+  return [main[0], acts.find(a => a.primary)?.label];
+}
+
+test('gráfico principal por tipo, sem mudar a ação primária', () => {
+  const ctx = tabela();
+  const got = current => Object.fromEntries([...ctx.model.elements.keys()].map(id => [id, marks(actionsFor(ctx, id, current))]));
+  assert.deepEqual(got(), {
+    u: ['Abrir grupo', 'Abrir grupo'],
+    s: ['Contexto (C4)', 'Abrir containers'],
+    's.c': ['Containers do sistema, foco aqui (C4)', 'Abrir componentes'],
+    's.c.k': ['Componentes do container (C4)', undefined],
+    no: ['Quem depende > Todos', undefined],
+    predio: ['Quem depende > Todos', undefined],
+    proc: ['Do que depende > Todos', undefined],
+    folha: ['Ver em ArchiMate (camadas)', undefined], // tecnologia de que ninguém depende
+    ilha: ['Ver em ArchiMate (camadas)', undefined],
+  });
+  const am = got({ spec: { notation: 'archimate' } });
+  assert.deepEqual(am.u, ['Abrir grupo em camadas (aninhado)', 'Abrir grupo em camadas (aninhado)']);
+  assert.deepEqual(am.s, ['Contexto (C4)', 'Abrir em camadas (aninhado)']);
+  assert.deepEqual(am['s.c'], ['Containers do sistema, foco aqui (C4)', 'Abrir em camadas (aninhado)']);
 });

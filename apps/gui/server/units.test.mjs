@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { normalizeModel } from '../../../scripts/lib/model.mjs';
 import { navHelpers } from './bases.mjs';
 import { catalog } from './catalog.mjs';
-import { actionsFor } from './navigation.mjs';
+import { actionsFor, crossing } from './navigation.mjs';
+import { resolveView } from '../../../scripts/lib/query.mjs';
 import { unitsOf } from './units.mjs';
 
 const el = (id, type, extra = {}) => ({ id, type, name: id, ...extra });
@@ -17,9 +18,9 @@ function contextFor(elements, relationships = []) {
   return { id: 't', name: 't', model, ...navHelpers(model) };
 }
 
-const UNITS = ['ec', 'pg', 'lg'].map(id => el(id, 'grouping'));
+const UNITS = [['ec', 'E-commerce'], ['pg', 'Pagamentos'], ['lg', 'Logística']].map(([id, name]) => el(id, 'grouping', { name }));
 
-const crossing = () => contextFor([
+const comUnidades = () => contextFor([
   ...UNITS,
   el('of', 'product', { group: 'ec' }),
   el('f1', 'business-function', { group: 'pg' }),
@@ -30,13 +31,13 @@ const crossing = () => contextFor([
 ], [rel('f1', 'serving', 'of'), rel('f2', 'serving', 'of'), rel('s.c', 'serving', 'f2'), rel('solto', 'serving', 'of')]);
 
 test('unitsOf: cada unidade usa o que as outras sustentam diretamente', () => {
-  const { model } = crossing();
+  const { model } = comUnidades();
   assert.deepEqual(unitsOf(model).uses, { ec: ['f1', 'f2'], pg: [], lg: ['s.c'] });
   assert.deepEqual([...unitsOf(model).supports.get('of')].sort(), ['f1', 'f2', 'solto']);
 });
 
 test('unitsOf é memorizado por modelo', () => {
-  const { model } = crossing();
+  const { model } = comUnidades();
   assert.strictEqual(unitsOf(model), unitsOf(model));
 });
 
@@ -120,4 +121,74 @@ test('perguntas prontas: sem produto vale o serviço de negócio; sem a ação a
     system('s', { name: 'Ilha' }),
   ], [rel('f', 'serving', 'serv')]);
   assert.deepEqual(catalog(ctx).starters.map(s => s.title), ['O que sustenta Cobrança?']);
+});
+
+const nodesOf = (ctx, spec) => resolveView(ctx.model, { key: 't', ...spec }).nodes.map(n => n.id).sort();
+
+test('o que cruza: ligações entre as marcadas e o que de fora depende de duas delas', () => {
+  const ctx = comUnidades();
+  const r = crossing(ctx, ['pg', 'lg']);
+  assert.equal(r.title, 'Pagamentos e Logística: o que cruza');
+  assert.deepEqual([...r.archimate.include].sort(), ['f1', 'f2', 'of', 's.c']); // `of` é de uma terceira unidade
+  assert.deepEqual({ ...r.archimate, include: 0 }, { notation: 'archimate', viewpoint: 'custom', layers: [], include: 0, derive: false,
+    groups: { frames: true }, title: r.title });
+  assert.deepEqual(r.c4, { notation: 'c4', level: 'landscape', focus: ['s'], depth: 0, groups: { frames: true }, title: r.title });
+  assert.deepEqual(nodesOf(ctx, r.archimate), ['f1', 'f2', 'of', 's.c']);
+  assert.deepEqual(nodesOf(ctx, r.c4), ['s']);
+});
+
+test('o que cruza: três unidades no título; unidade repetida conta uma vez', () => {
+  const ctx = comUnidades();
+  assert.equal(crossing(ctx, ['ec', 'pg', 'lg']).title, 'E-commerce, Pagamentos e Logística: o que cruza');
+  assert.equal(crossing(ctx, ['pg', 'lg', 'pg']).title, 'Pagamentos e Logística: o que cruza');
+});
+
+test('o que cruza: sustentado por só uma das marcadas não entra; relação sem direção entre elas entra', () => {
+  const ctx = contextFor([
+    ...UNITS,
+    el('a', 'business-function', { group: 'pg' }),
+    el('b', 'business-function', { group: 'lg' }),
+    el('so-de-um', 'product', { group: 'ec' }),
+    el('sem-unidade', 'business-function'),
+    el('pessoa', 'business-actor', { group: 'pg', c4: { kind: 'person' } }),
+    system('s', { group: 'lg' }),
+    container('s.c', 's'),
+    container('s.d', 's'),
+  ], [
+    rel('a', 'serving', 'so-de-um'),
+    rel('a', 'association', 'b'),
+    rel('a', 'serving', 'sem-unidade'), rel('b', 'serving', 'sem-unidade'),
+    rel('pessoa', 'association', 's.c'), rel('pessoa', 'association', 's.d'),
+  ]);
+  const r = crossing(ctx, ['pg', 'lg']);
+  assert.deepEqual([...r.archimate.include].sort(), ['a', 'b', 'pessoa', 's.c', 's.d', 'sem-unidade']);
+  assert.deepEqual([...r.c4.focus].sort(), ['pessoa', 's']); // o sistema uma vez só
+  assert.deepEqual(nodesOf(ctx, r.archimate), [...r.archimate.include].sort());
+  assert.deepEqual(nodesOf(ctx, r.c4), ['pessoa', 's']);
+});
+
+test('o que cruza: aposentados não contam, como nas visões', () => {
+  const ctx = contextFor([
+    ...UNITS,
+    el('a', 'business-function', { group: 'pg' }),
+    el('b', 'business-function', { group: 'lg' }),
+    el('velho', 'business-function', { group: 'lg', status: 'retired' }),
+    system('s', { group: 'lg', status: 'retired' }),
+    container('s.c', 's'), // oculto junto com o pai
+    el('of', 'product'),
+  ], [
+    rel('a', 'serving', 'b', { status: 'retired' }),
+    rel('a', 'serving', 'velho'),
+    rel('a', 'serving', 's.c'),
+    rel('a', 'serving', 'of'), rel('velho', 'serving', 'of'),
+  ]);
+  assert.deepEqual(crossing(ctx, ['pg', 'lg']), { title: 'Pagamentos e Logística: o que cruza', archimate: null, c4: null });
+});
+
+test('o que cruza: sem sistema nem pessoa não há visão C4', () => {
+  const ctx = contextFor([...UNITS, el('a', 'business-function', { group: 'pg' }), el('b', 'business-function', { group: 'lg' })],
+    [rel('a', 'serving', 'b')]);
+  const r = crossing(ctx, ['pg', 'lg']);
+  assert.ok(r.archimate);
+  assert.equal(r.c4, null);
 });

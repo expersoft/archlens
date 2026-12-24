@@ -9,7 +9,7 @@ import { catalog, findElements, labelsOf } from './catalog.mjs';
 import { createViews, MODES } from './views.mjs';
 import { createViewPool } from './view-pool.mjs';
 import { resolveFilled } from '../../../scripts/lib/view-build.mjs';
-import { actionsFor, currentOf, flipSpec } from './navigation.mjs';
+import { actionsFor, crossing, currentOf, flipSpec } from './navigation.mjs';
 import { viewAnswer, formatViewAnswer } from '../../../scripts/lib/query-md.mjs';
 import { plainWikilinks } from '../../../scripts/lib/node-doc.mjs';
 import { createProvider } from './ask/providers.mjs';
@@ -306,6 +306,10 @@ export async function startServer({ config, staticDir, registry, provider, apply
       const ctx = registry.get(b);
       if (!ctx.model.elements.has(id)) throw httpError(400, `"${id}" não existe na base`, 'E_UNKNOWN_REF');
       return { actions: actionsFor(ctx, id, spec ? currentOf(ctx.model, spec) : undefined) };
+    }],
+    ['POST', /^\/api\/bases\/([^/]+)\/crossing$/, async (req, [b]) => {
+      const body = await readJson(req);
+      return crossing(registry.get(b), body?.units);
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/flip$/, async (req, [b]) => {
       const { spec } = await readJson(req);

@@ -68,7 +68,9 @@ export interface ViewResult {
   /** A visão completa ainda está sendo calculada: `mode: 'full'` espera por ela. */
   pending?: boolean;
 }
-export interface Action { label: string; spec?: ViewSpec; sub?: Action[]; primary?: boolean; matrix?: boolean }
+export interface Action { label: string; spec?: ViewSpec; sub?: Action[]; primary?: boolean; matrix?: boolean; /** O gráfico principal do nó. */ main?: true }
+/** O que cruza entre unidades; visões nulas quando não há o que mostrar (em C4, sem sistema nem pessoa). */
+export interface Crossing { title: string; archimate: ViewSpec | null; c4: ViewSpec | null }
 export interface ViewNode {
   name: string; typeLabel?: string; c4Label?: string | null; layer?: string; technology?: string | null; description?: string | null;
   role?: string | null; isAnchor?: boolean; distance?: number | null; status?: string; whereFrame?: boolean;
@@ -130,6 +132,8 @@ export const getDoc = (base: string, id: string) => call<{ text: string | null }
 export const getActions = (base: string, id: string, spec?: ViewSpec) =>
   call<{ actions: Action[] }>(`${b(base)}/elements/${encodeURIComponent(id)}/actions`, spec ? { spec } : undefined);
 export const flip = (base: string, spec: ViewSpec) => call<{ spec: ViewSpec }>(`${b(base)}/flip`, { spec });
+
+export const getCrossing = (base: string, units: string[]) => call<Crossing>(`${b(base)}/crossing`, { units });
 
 export interface Info { brand?: { name?: string; logo: string; logoDark?: string }
   ask: { enabled: false; reason?: string } | { enabled: true; provider: string; model: string; mode: 'tools' | 'json'; /** Perguntas anteriores enviadas junto (llm.maxHistory). */ maxHistory?: number }

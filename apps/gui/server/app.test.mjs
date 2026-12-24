@@ -68,6 +68,39 @@ test('GET /api/bases lista as duas bases de exemplo', () => withServer(async url
   assert.ok(l.every(b => b.ok));
 }));
 
+test('POST crossing: a visão do que cruza entre duas unidades', () => withServer(async url => {
+  const r = await post(`${url}/api/bases/loja-online/crossing`, { units: ['plat-vendas', 'plat-backoffice'] });
+  assert.equal(r.status, 200);
+  const x = await r.json();
+  assert.match(x.title, /: o que cruza$/);
+  assert.ok('archimate' in x && 'c4' in x);
+}));
+
+test('POST crossing: recusas em 400, com mensagem em português', async () => {
+  const dir = join(tmp(), 'architecture');
+  initBase(dir, { name: 'Unidades', store: { kind: 'json' } });
+  const s = openStore(resolveBase(dir));
+  const unit = (id, extra) => ({ id, type: 'grouping', name: id, ...extra });
+  s.apply(diffRaw(s.read(), { notes: {}, raw: {
+    archlens: '2.0', name: 'Unidades',
+    model: { elements: [unit('pg'), unit('lg'), unit('velha', { status: 'retired' }), { id: 'f', type: 'business-function', name: 'F' }], relationships: [] },
+    changelog: [{ id: '2026-10-01-01', date: '2026-10-01', summary: 'início', added: [], changed: [], status: {}, removed: [], decisions: [] }],
+  } }), { baseVersion: s.version() });
+  await withServer(async url => {
+    const recusa = async (body, message) => {
+      const r = await post(`${url}/api/bases/u/crossing`, body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+      assert.match((await r.json()).error, message);
+    };
+    for (const body of [{}, { units: 'pg' }, { units: ['pg'] }, { units: ['pg', 'pg'] }, null]) await recusa(body, /pelo menos duas unidades diferentes/);
+    await recusa({ units: ['pg', 'nada'] }, /"nada" não existe na base/);
+    await recusa({ units: ['pg', 'f'] }, /"F" não é uma unidade de negócio/);
+    await recusa({ units: ['pg', 'velha'] }, /"velha" está aposentada/);
+    const ok = await post(`${url}/api/bases/u/crossing`, { units: ['pg', 'lg'] });
+    assert.deepEqual(await ok.json(), { title: 'pg e lg: o que cruza', archimate: null, c4: null });
+  }, { config: { port: 0, bases: [{ id: 'u', path: dir }] } });
+});
+
 test('POST view: landscape da loja, embutida e com cache', () => withServer(async url => {
   const r = await post(`${url}/api/bases/loja-online/view`, { spec: LAND });
   assert.equal(r.status, 200);

@@ -1,6 +1,8 @@
 // Navigation of the GUI: context-menu actions per element, notation flip and view titles. Pure functions over a BaseContext.
-import { resolveView } from '../../../scripts/lib/query.mjs';
+import { filterByStatus, resolveView } from '../../../scripts/lib/query.mjs';
+import { groupOf } from '../../../scripts/lib/query-groups.mjs';
 import { ELEMENT_TYPES } from '../../../scripts/lib/registry.mjs';
+import { unitsOf } from './units.mjs';
 
 const TYPE_LABEL = {
   'business-process': 'Processos de negócio', 'business-service': 'Serviços de negócio', product: 'Produtos',
@@ -56,7 +58,10 @@ export function currentOf(model, spec) {
   try { return { spec, nodes: resolveView(model, { key: 'cur', ...spec }).nodes.map(n => n.id) }; } catch { return { spec }; }
 }
 
-/** Actions of the context menu. `current` ({ spec, nodes? }) is the view on screen: its notation is kept by the actions. */
+/**
+ * Actions of the context menu. `current` ({ spec, nodes? }) is the view on screen: its notation is kept by the actions.
+ * Uma única ação com `spec` leva `main`: o gráfico principal do nó (dois cliques na árvore).
+ */
 export function actionsFor(ctx, id, current) {
   const e = ctx.model.elements.get(id);
   if (!e) return [];
@@ -64,6 +69,7 @@ export function actionsFor(ctx, id, current) {
   const kids = [...ctx.model.elements.values()].filter(x => x.parent === id);
   const am = current?.spec?.notation === 'archimate';
   const out = [];
+  let main; // o gráfico principal pela tabela por tipo; sem ele, vale "Ver em ArchiMate (camadas)"
   // On an ArchiMate view the C4 opening stays in the menu, labelled, and the ArchiMate one is the primary.
   const c4 = (label, spec) => ({ label: am ? `${label} (C4)` : label, spec, ...(am ? {} : { primary: true }) });
   const nested = granularity => ({ label: 'Abrir em camadas (aninhado)', primary: true, spec: { notation: 'archimate',
@@ -73,16 +79,16 @@ export function actionsFor(ctx, id, current) {
       if (am) out.push(nested('container'));
       out.push(c4('Abrir containers', { notation: 'c4', level: 'container', scope: id }));
     }
-    out.push({ label: 'Contexto (C4)', spec: { notation: 'c4', level: 'context', scope: id } });
+    out.push(main = { label: 'Contexto (C4)', spec: { notation: 'c4', level: 'context', scope: id } });
   } else if (k === 'container') {
     if (kids.some(x => ctx.kind(x) === 'component')) {
       if (am) out.push(nested('component'));
       out.push(c4('Abrir componentes', { notation: 'c4', level: 'component', scope: id }));
     }
     const sys = ctx.systemOf(id);
-    if (sys) out.push({ label: 'Containers do sistema, foco aqui (C4)', spec: { notation: 'c4', level: 'container', scope: sys, focus: [id], depth: 1 } });
+    if (sys) out.push(main = { label: 'Containers do sistema, foco aqui (C4)', spec: { notation: 'c4', level: 'container', scope: sys, focus: [id], depth: 1 } });
   } else if (k === 'component') {
-    if (e.parent) out.push({ label: 'Componentes do container (C4)', spec: { notation: 'c4', level: 'component', scope: e.parent, focus: [id], depth: 1 } });
+    if (e.parent) out.push(main = { label: 'Componentes do container (C4)', spec: { notation: 'c4', level: 'component', scope: e.parent, focus: [id], depth: 1 } });
   } else if (e.type === 'grouping') {
     if (am) {
       out.push({ label: 'Abrir grupo em camadas (aninhado)', primary: true, spec: { notation: 'archimate', viewpoint: 'application',
@@ -90,16 +96,27 @@ export function actionsFor(ctx, id, current) {
     }
     out.push(c4('Abrir grupo', { notation: 'c4', level: 'landscape', groups: { only: [id], frames: true } }));
   }
-  if (e.type === 'grouping') return out;
+  if (e.type === 'grouping') {
+    out[0].main = true; // abrir o grupo, na notação da visão
+    return out;
+  }
 
-  out.push({ label: 'Ver em ArchiMate (camadas)', spec: { notation: 'archimate', viewpoint: 'layered', anchor: id,
-    traverse: { mode: 'both', maxDepth: 2 }, granularity: 'container' } });
+  const layered = { label: 'Ver em ArchiMate (camadas)', spec: { notation: 'archimate', viewpoint: 'layered', anchor: id,
+    traverse: { mode: 'both', maxDepth: 2 }, granularity: 'container' } };
+  out.push(layered);
+  // Sistema, container e componente têm o gráfico principal em C4; nos demais, a camada decide a travessia.
+  let mainMode;
+  if (!['softwareSystem', 'container', 'component'].includes(k)) {
+    mainMode = ['technology', 'physical'].includes(e.layer) ? 'dependents' : 'supporters';
+  }
   for (const [mode, label] of [['dependents', 'Quem depende'], ['supporters', 'Do que depende']]) {
     const counts = traversalCounts(ctx, id, mode);
     const total = Object.values(counts).reduce((a, c) => a + c, 0);
     if (!total) continue;
+    const all = { label: `Todos (${total})`, spec: allSpec(id, mode) };
+    if (mode === mainMode) main = all;
     out.push({ label: `${label} (${total})`, sub: [
-      { label: `Todos (${total})`, spec: allSpec(id, mode) },
+      all,
       ...Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([t, c]) => ({
         label: `${typeLabel(t)} (${c})`,
         spec: { notation: 'archimate', viewpoint: 'layered', anchor: id, traverse: { mode }, types: [...new Set([t, e.type])], derive: true, granularity: 'component' },
@@ -120,7 +137,60 @@ export function actionsFor(ctx, id, current) {
   }
   else focus = archFocus;
   out.push({ label: 'Focar (só vizinhos)', spec: focus });
+  (main ?? layered).main = true;
   return out;
+}
+
+const recusa = message => Object.assign(new Error(message), { code: 'E_GUI_CROSSING' });
+
+/** "A e B", "A, B e C". */
+const juntar = names => `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`;
+
+/**
+ * O que cruza entre as unidades marcadas, só com relações diretas e sem os aposentados (as visões os escondem):
+ * os elementos delas ligados a outra marcada e os de fora sustentados por pelo menos duas delas, com quem os sustenta.
+ * Devolve `{ title, archimate, c4 }`; as visões vêm nulas quando não há o que mostrar (em C4, sem sistema nem pessoa).
+ */
+export function crossing(ctx, unitIds) {
+  const marked = new Set(Array.isArray(unitIds) ? unitIds : []);
+  if (marked.size < 2) throw recusa('marque pelo menos duas unidades diferentes');
+  const live = filterByStatus(ctx.model);
+  for (const id of marked) {
+    const unit = ctx.model.elements.get(id);
+    if (!unit) throw recusa(`"${id}" não existe na base`);
+    if (unit.type !== 'grouping') throw recusa(`"${unit.name}" não é uma unidade de negócio`);
+    if (!live.elements.has(id)) throw recusa(`a unidade "${unit.name}" está aposentada`);
+  }
+  const title = `${juntar([...marked].map(id => nameOf(ctx, id)))}: o que cruza`;
+
+  const found = new Set();
+  const unitOf = id => groupOf(live, id);
+  for (const { from, to } of live.relationships) {
+    const a = unitOf(from), b = unitOf(to);
+    if (a !== b && marked.has(a) && marked.has(b)) found.add(from).add(to);
+  }
+  for (const [supported, supporters] of unitsOf(live).supports) {
+    if (marked.has(unitOf(supported))) continue;
+    const ours = [...supporters].filter(id => marked.has(unitOf(id)));
+    if (new Set(ours.map(unitOf)).size < 2) continue;
+    for (const id of [supported, ...ours]) found.add(id);
+  }
+  const include = [...live.elements.keys()].filter(id => found.has(id)); // na ordem do modelo
+  if (!include.length) return { title, archimate: null, c4: null };
+
+  const focus = new Set();
+  for (const id of include) {
+    const k = ctx.kind(live.elements.get(id));
+    const top = k === 'person' ? id : ['softwareSystem', 'container', 'component'].includes(k) ? ctx.systemOf(id) : null;
+    if (top) focus.add(top);
+  }
+  const groups = { frames: true };
+  return {
+    title,
+    // `include` sem camadas: `focus` não recorta uma visão ArchiMate sem âncora.
+    archimate: { notation: 'archimate', viewpoint: 'custom', layers: [], include, derive: false, groups, title },
+    c4: focus.size ? { notation: 'c4', level: 'landscape', focus: [...focus], depth: 0, groups: { ...groups }, title } : null,
+  };
 }
 
 /** The same subject in the other notation. */
