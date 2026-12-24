@@ -171,8 +171,10 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } 
   // Traceability
   out.push('## Rastreabilidade', '');
   out.push('Cadeias de suporte calculadas a partir do modelo (o que sustenta cada oferta, e quem depende de cada aplicação).', '');
-  const anchors = els.filter(e => ['product', 'capability', 'value-stream'].includes(e.type));
-  const fallback = anchors.length ? anchors : els.filter(e => e.type === 'business-service');
+  // A view hides what is retired, and everything nested in it: none of it can be an anchor. "Ciclo de vida" lists the retired.
+  const live = [...filterByStatus(model).elements.values()];
+  const anchors = live.filter(e => ['product', 'capability', 'value-stream'].includes(e.type));
+  const fallback = anchors.length ? anchors : live.filter(e => e.type === 'business-service');
   const groupByLayer = view => LAYER_ORDER.map(l => [l, view.nodes.filter(n => !n.isAnchor && n.layer === l)]).filter(([, ns]) => ns.length);
   for (const a of fallback) {
     const v = resolveView(model, { key: `trace-${a.id}`, notation: 'archimate', viewpoint: 'layered', anchor: a.id, traverse: { mode: 'supporters' } });
@@ -182,7 +184,7 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } 
     for (const [l, ns] of groups) out.push(`- **${LAYER_LABELS[l]}:** ${ns.map(n => n.name).join(', ')}`);
     out.push('');
   }
-  const apps = els.filter(e => e.type === 'application-component' && ['softwareSystem', 'container'].includes(kind(e)) && !e.c4?.external);
+  const apps = live.filter(e => e.type === 'application-component' && ['softwareSystem', 'container'].includes(kind(e)) && !e.c4?.external);
   if (apps.length) {
     const dependenciesOf = appDependencies(model);
     out.push('### Dependências por aplicação', '');
