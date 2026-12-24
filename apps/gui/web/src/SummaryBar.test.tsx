@@ -102,6 +102,20 @@ describe('SummaryBar', () => {
     expect(screen.queryByRole('button', { name: 'Desenhar tudo mesmo assim' })).toBeNull();
   });
 
+  it('diz o que abre junto com cada unidade, só quando há unidades a abrir', () => {
+    const along = 'Cada unidade abre junto com a do elemento em foco: Plataforma.';
+    const { rerender } = render(bar({ summary: { ...summary, along } }));
+    expect(screen.getByText(along)).toBeTruthy();
+    rerender(bar({ summary: { ...summary, along, kind: 'list' } }));
+    expect(screen.queryByText(along)).toBeNull();
+  });
+
+  it('desenhando: não promete o prazo, que não conta a espera por outro desenho', () => {
+    render(bar({ drawing: true }));
+    expect(status()).not.toMatch(/5 minutos/);
+    expect(status()).toContain('espera a vez');
+  });
+
   it('na lista não há o que selecionar', () => {
     render(bar({ summary: { ...summary, kind: 'list' } }));
     expect(screen.queryByRole('checkbox')).toBeNull();

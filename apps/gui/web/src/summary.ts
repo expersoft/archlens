@@ -18,10 +18,13 @@ export const countText = (u: SummaryUnit) => `${u.count} ${u.count === 1 ? u.wha
 export function cutOf(title: string, units: SummaryUnit[]): ViewSpec | null {
   const cuts = units.flatMap((u) => (u.spec ? [{ name: u.name, spec: u.spec }] : []));
   if (cuts.length < 2) return cuts[0]?.spec ?? null;
-  const only = cuts.flatMap((c) => (c.spec.groups as { only: string[] }).only);
+  // o recorte de uma visão com foco traz também a unidade do foco ou, no lugar de `only`, os elementos em `focus`
+  const all = (pick: (spec: ViewSpec) => string[] | undefined) => [...new Set(cuts.flatMap((c) => pick(c.spec) ?? []))];
+  const only = all((s) => (s.groups as { only?: string[] }).only);
+  const focus = all((s) => s.focus as string[] | undefined);
   const [a, b] = cuts;
   const names = cuts.length === 2 ? `${a.name} e ${b.name}` : `${a.name}, ${b.name} e mais ${cuts.length - 2}`;
-  return { ...a.spec, title: `${title} — ${names}`, groups: { ...(a.spec.groups as object), only } };
+  return { ...a.spec, title: `${title} — ${names}`, ...(focus.length ? { focus } : {}), groups: { ...(a.spec.groups as object), ...(only.length ? { only } : {}) } };
 }
 
 /**

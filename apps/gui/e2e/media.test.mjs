@@ -76,7 +76,7 @@ test('desenha tudo e cancela: o mapa continua na tela', async (t) => {
   if (skip) return t.skip(skip);
   await openMap();
   await button('Desenhar tudo mesmo assim').click();
-  await page.getByText('Desenhando tudo, em até 5 minutos.').waitFor();
+  await page.getByText('Desenhando tudo: pode levar alguns minutos.').waitFor();
   assert.equal(await node('bu-1').count(), 1);
   await button('Cancelar').click();
   await button('Desenhar tudo mesmo assim').waitFor();
@@ -88,7 +88,7 @@ test('o servidor responde durante o desenho', async (t) => {
   if (skip) return t.skip(skip);
   await openMap();
   await button('Desenhar tudo mesmo assim').click();
-  await page.getByText('Desenhando tudo, em até 5 minutos.').waitFor();
+  await page.getByText('Desenhando tudo: pode levar alguns minutos.').waitFor();
   const api = `${srv.url}/api/bases/media`;
   const slowest = { find: 0, view: 0 };
   const timed = async (what, url, init) => {

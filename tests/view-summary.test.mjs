@@ -157,6 +157,96 @@ test('cutSpec preserva scope/anchor/viewpoint e troca o only existente', () => {
   assert.deepEqual(spec, before, 'não muda o original');
 });
 
+// ---------- recorte de uma visão com foco
+
+/** O que cada unidade do mapa abre. */
+const opened = (m, s) => s.units.filter(u => u.spec).map(u => ({ u, v: resolveView(m, u.spec) }));
+const inUnit = (v, id) => v.nodes.filter(n => n.group === id).map(n => n.id);
+/** Cada unidade abre com todos os elementos que a visão tinha dela, e com nenhum a mais. */
+const assertKeepsPromise = (m, full, s) => {
+  for (const { u, v } of opened(m, s)) assert.deepEqual(inUnit(v, u.id), inUnit(full, u.id), u.name);
+};
+const FOCUS = { ...PANORAMA, focus: ['hub'], depth: 1 };
+const star = (hubGroup, extra = []) => base(
+  [unit('plat', 'Plataforma'), unit('a', 'A'), unit('b', 'B'), unit('c', 'C'),
+    system('hub', 'Hub', hubGroup), system('a1', 'A1', 'a'), system('a2', 'A2', 'a'), system('b1', 'B1', 'b'), system('c1', 'C1', 'c'), system('longe', 'Longe', 'a')],
+  [uses('a1', 'hub'), uses('hub', 'a2'), uses('b1', 'hub'), uses('c1', 'hub'), uses('longe', 'a1'), ...extra],
+);
+
+test('foco: a unidade do elemento em foco vem junto no recorte, e o mapa diz isso', () => {
+  const m = star('plat');
+  const { full, s } = summary(m, FOCUS);
+  assert.deepEqual(Object.fromEntries(s.units.map(u => [u.id, u.spec.groups.only])), { plat: ['plat'], a: ['a', 'plat'], b: ['b', 'plat'], c: ['c', 'plat'] });
+  assert.ok(s.units.every(u => u.spec.focus[0] === 'hub' && u.spec.depth === 1));
+  assert.equal(s.along, 'Cada unidade abre junto com a do elemento em foco: Plataforma.');
+  assertKeepsPromise(m, full, s);
+  assert.ok(opened(m, s).every(({ v }) => v.nodes.some(n => n.id === 'hub' && n.isFocus)));
+});
+
+test('foco sem unidade: abre os elementos da unidade e o que está em foco', () => {
+  const m = star(undefined);
+  const { full, s } = summary(m, FOCUS);
+  assert.deepEqual(opened(m, s).map(({ u, v }) => [u.id, v.nodes.map(n => n.id)]), [['a', ['hub', 'a1', 'a2']], ['b', ['hub', 'b1']], ['c', ['hub', 'c1']]]);
+  assert.ok(opened(m, s).every(({ v }) => v.edges.length > 0));
+  assert.equal(s.along, 'Cada unidade abre junto com o que está em foco.');
+  assertKeepsPromise(m, full, s);
+});
+
+test('foco em várias unidades ou a mais de um passo: nenhum elemento da unidade se perde, e o recorte não é a visão inteira', () => {
+  for (const spec of [{ ...FOCUS, focus: ['hub', 'b1', 'c1'] }, { ...FOCUS, depth: 2 }, { ...FOCUS, focus: ['b1'], depth: 3 }]) {
+    const m = star('plat');
+    const { full, s } = summary(m, spec);
+    assertKeepsPromise(m, full, s);
+    for (const { u, v } of opened(m, s)) assert.ok(v.nodes.length < full.nodes.length, `${JSON.stringify(spec)}: ${u.name}`);
+  }
+});
+
+test('foco: o recorte de um recorte continua menor, até a unidade sozinha', () => {
+  for (const hub of ['plat', 'b', undefined]) {
+    const m = star(hub);
+    let spec = FOCUS, size = Infinity;
+    for (let i = 0; ; i++) {
+      assert.ok(i < 6, 'não termina');
+      const { full, s } = summary(m, spec);
+      assert.ok(full.nodes.length < size, `${hub}: ${full.nodes.length} caixas de novo`);
+      size = full.nodes.length;
+      const a = s.units.find(u => u.id === 'a');
+      if (s.kind === 'list' || !a) break;
+      spec = a.spec;
+    }
+  }
+});
+
+test('sem foco, o mapa não fala de foco e o recorte é só a unidade', () => {
+  const { s } = summary(star('plat'));
+  assert.equal('along' in s, false);
+  assert.ok(s.units.every(u => u.spec.groups.only.length === 1));
+});
+
+test('todo recorte do mapa abre com alguma coisa, em C4 e ArchiMate, com foco, escopo, âncora e grupos', () => {
+  const m = deep();
+  const c4 = { key: 'g', notation: 'c4' }, am = { key: 'g', notation: 'archimate' };
+  const land = { ...c4, level: 'landscape' }, inside = { ...c4, level: 'container', scope: 'loja' };
+  const groups = [undefined, { only: ['vendas', 'logistica'] }, { only: ['vendas', 'logistica'], crossOnly: true }, { frames: true }];
+  const specs = [
+    land, inside, { ...inside, expand: ['frete'] }, { ...c4, level: 'context', scope: 'frete' }, { ...c4, level: 'component', scope: 'loja.api' },
+    ...['loja', 'crm', 'frete.api'].flatMap(f => [0, 1, 2].flatMap(depth => [{ ...land, focus: [f], depth }, { ...inside, focus: [f], depth }, { ...inside, expand: ['frete'], focus: [f], depth }])),
+    { ...land, focus: ['crm', 'frete'] }, { ...c4, level: 'context', scope: 'frete', focus: ['crm'], depth: 2 },
+    { ...am, viewpoint: 'layered' }, { ...am, viewpoint: 'layered', focus: ['crm'] }, { ...am, viewpoint: 'application', granularity: 'container' },
+    ...['frete.api', 'loja', 'avulso', 'apurar'].flatMap(anchor => [{ ...am, viewpoint: 'impact', anchor }, { ...am, viewpoint: 'layered', anchor, traverse: { mode: 'both' } }]),
+  ];
+  let cuts = 0;
+  for (const spec of specs) for (const g of groups) {
+    const full = { ...spec, ...(g ? { groups: g } : {}) };
+    const { s } = summary(m, full);
+    for (const { u, v } of opened(m, s)) {
+      cuts++;
+      assert.ok(inUnit(v, u.id).length > 0, `${u.name} vazia em ${JSON.stringify(full)}`);
+    }
+  }
+  assert.ok(cuts > 100, `${cuts} recortes`);
+});
+
 test('a matriz da visão continua no mapa', () => {
   const { full, s } = summary(mini(), { key: 'i', notation: 'archimate', viewpoint: 'impact', anchor: 'l1' });
   assert.equal(s.kind, 'map');

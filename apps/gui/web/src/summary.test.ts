@@ -20,6 +20,14 @@ describe('cutOf', () => {
     expect(cutOf('Panorama', four)?.title).toBe('Panorama — A, B e mais 2');
     expect(cutOf('Panorama', four)?.groups).toEqual({ frames: true, only: ['a', 'b', 'c', 'd'] });
   });
+  it('com foco: junta a unidade do foco uma vez só', () => {
+    const cut = (id: string): SummaryUnit => ({ ...unit(id, id), spec: { level: 'landscape', focus: ['erp'], depth: 1, groups: { only: [id, 'plat'] } } });
+    expect(cutOf('P', [cut('a'), cut('b')])).toEqual({ title: 'P — a e b', level: 'landscape', focus: ['erp'], depth: 1, groups: { only: ['a', 'plat', 'b'] } });
+  });
+  it('recortes que listam os elementos: junta as listas', () => {
+    const cut = (id: string): SummaryUnit => ({ ...unit(id, id), spec: { level: 'landscape', focus: ['erp', `${id}1`], depth: 0, groups: { frames: true } } });
+    expect(cutOf('P', [cut('a'), cut('b')])).toEqual({ title: 'P — a e b', level: 'landscape', focus: ['erp', 'a1', 'b1'], depth: 0, groups: { frames: true } });
+  });
   it('"Sem unidade" não tem recorte', () => {
     expect(cutOf('Panorama', [{ id: 'summary:none', name: 'Sem unidade', count: 1, what: 'sistemas', spec: null }])).toBeNull();
   });

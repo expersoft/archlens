@@ -49,7 +49,7 @@ export function SummaryBar({ summary, pending, elapsedMs, drawing, error, onOpen
       <p className="summary-note" role="status">
         <b>{done ? 'Visão completa desenhada' : summary.note}</b>
         {waiting && <span className="muted"> A visão completa está sendo desenhada e aparece aqui quando ficar pronta.</span>}
-        {drawing && <span className="muted"> Desenhando tudo, em até 5 minutos.</span>}
+        {drawing && <span className="muted"> Desenhando tudo: pode levar alguns minutos. Se outro desenho grande estiver na frente, este espera a vez.</span>}
         {problem && <span className="summary-err"> {problem}</span>}
       </p>
       {units.length > 0 && (
@@ -64,6 +64,7 @@ export function SummaryBar({ summary, pending, elapsedMs, drawing, error, onOpen
           )))}
         </fieldset>
       )}
+      {units.length > 0 && summary.along && <p className="summary-along muted">{summary.along}</p>}
       <div className="summary-acts">
         {units.length > 0 && (
           <button type="button" disabled={disabled || chosen.length === 0} onClick={() => onOpen(chosen)}>Abrir seleção</button>

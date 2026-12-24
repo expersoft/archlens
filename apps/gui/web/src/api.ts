@@ -36,6 +36,8 @@ export interface ViewSummary {
   note: string;
   full: { nodes: number; edges: number };
   units: SummaryUnit[];
+  /** Só numa visão com foco: a frase que diz o que abre junto com qualquer unidade. */
+  along?: string;
   systems: SummarySystem[];
   reason?: 'tempo' | 'memoria';
 }

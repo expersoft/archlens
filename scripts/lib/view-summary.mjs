@@ -20,6 +20,34 @@ export function cutSpec(spec, unitIds, title) {
   return { ...spec, title, groups: { ...groups, only: unitIds } };
 }
 
+/**
+ * Os recortes por unidade de uma visão: `cut(unidade, título)` e `along`, o que abre junto com qualquer uma ({ home }: a
+ * unidade do foco, ou null para só os elementos em foco). Sem foco, é o `cutSpec`. Com foco, ele abriria vazio, porque a
+ * visão corta por unidade antes de procurar os vizinhos do foco. Então:
+ * - o foco está todo numa unidade e só interessam os vizinhos diretos: a unidade dele entra no recorte;
+ * - senão (foco sem unidade ou em várias, vizinhos de vizinhos, ou só duas unidades, em que esse recorte seria a visão
+ *   inteira): o recorte lista os elementos que a visão tem da unidade e os que estão em foco, sem procurar vizinhos. Os em
+ *   foco ficam de fora quando tudo o mais é de uma unidade só: com eles, abrir a unidade daria a mesma visão.
+ * Quando tudo já está em foco, como num recorte que lista elementos, não há vizinhos a perder e basta o `cutSpec`.
+ */
+function unitCuts(view, spec) {
+  const unitOf = n => n.group ?? NO_UNIT;
+  const unitsOf = nodes => new Set(nodes.map(unitOf));
+  const focused = view.nodes.filter(n => n.isFocus), others = view.nodes.filter(n => !n.isFocus);
+  if (!focused.length || !others.length) return { cut: (id, title) => cutSpec(spec, [id], title), along: null };
+  const [home, ...more] = unitsOf(focused);
+  if (!more.length && home !== NO_UNIT && (spec.depth ?? 1) === 1 && unitsOf(view.nodes).size > 2) {
+    return { cut: (id, title) => cutSpec(spec, [...new Set([id, home])], title), along: { home } };
+  }
+  const withFocus = unitsOf(others).size > 1;
+  const { only, crossOnly, ...groups } = spec.groups ?? {};
+  const listed = id => view.nodes.filter(n => unitOf(n) === id || (withFocus && n.isFocus)).map(n => n.id);
+  return {
+    cut: (id, title) => ({ ...spec, title, focus: listed(id), depth: 0, groups: { frames: true, ...groups } }),
+    along: withFocus ? { home: null } : null,
+  };
+}
+
 /** O que abrir ao escolher um item da lista. O filtro de status vai junto, senão um sistema desativado não abriria. */
 function itemSpec(id, isSystem, spec) {
   const target = isSystem
@@ -38,7 +66,8 @@ function systemOf(model, node) {
 /**
  * Resume a visão resolvida `view` (de `spec`, sobre `model`). Toda unidade com nó na visão entra, contada em sistemas
  * representados (os containers contam pelo sistema deles) ou, se não há nenhum, em elementos. Um sistema com containers
- * em duas unidades conta nas duas. `kind: 'list'` quando não há duas unidades para mapear.
+ * em duas unidades conta nas duas. `kind: 'list'` quando não há duas unidades para mapear. `along` (só com foco): a frase que
+ * diz o que abre junto com qualquer unidade.
  */
 export function summarizeView(model, view, spec) {
   const unitOf = new Map(view.nodes.map(n => [n.id, n.group ?? NO_UNIT]));
@@ -54,12 +83,13 @@ export function summarizeView(model, view, spec) {
   const unitIds = [...model.elements.keys()].filter(id => members.has(id));
   const isMap = unitIds.length >= 2;
   if (members.has(NO_UNIT)) unitIds.push(NO_UNIT);
+  const { cut, along } = unitCuts(view, spec);
   const units = unitIds.map(id => {
     const name = id === NO_UNIT ? 'Sem unidade' : model.elements.get(id).name;
     const { systems, elements } = members.get(id);
     return {
       id, name, count: systems.size || elements, what: systems.size ? 'sistemas' : 'elementos',
-      spec: id === NO_UNIT ? null : cutSpec(spec, [id], `${view.title} — ${name}`),
+      spec: id === NO_UNIT ? null : cut(id, `${view.title} — ${name}`),
     };
   });
 
@@ -69,6 +99,7 @@ export function summarizeView(model, view, spec) {
     note: isMap ? summaryNote(full) : tooLargeNote(full),
     full,
     units,
+    ...(along ? { along: `Cada unidade abre junto com ${along.home ? `a do elemento em foco: ${model.elements.get(along.home).name}` : 'o que está em foco'}.` } : {}),
     systems: listItems(model, view, { systemIn, unitOf, unitIds }, spec),
     view: isMap ? mapView(model, view, units, unitOf, full) : null,
   };
