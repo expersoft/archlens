@@ -100,9 +100,13 @@ async function postarFluxo(url, corpo) {
   return res;
 }
 
-/** Eventos NDJSON de uma resposta em fluxo, cada um com o instante em que chegou. */
-async function eventos(res) {
+/** Eventos NDJSON de uma resposta em fluxo, cada um com o instante em que chegou; `aoChegar` recebe a lista a cada um. */
+async function eventos(res, aoChegar = () => {}) {
   const out = [];
+  const guardar = (linha) => {
+    out.push({ ...JSON.parse(linha), em: performance.now() });
+    aoChegar(out);
+  };
   const decoder = new TextDecoder();
   let buf = '';
   for await (const pedaco of res) {
@@ -111,16 +115,16 @@ async function eventos(res) {
     while (i >= 0) {
       const linha = buf.slice(0, i);
       buf = buf.slice(i + 1);
-      if (linha) out.push({ ...JSON.parse(linha), em: performance.now() });
+      if (linha) guardar(linha);
       i = buf.indexOf('\n');
     }
   }
-  if (buf.trim()) out.push({ ...JSON.parse(buf), em: performance.now() });
+  if (buf.trim()) guardar(buf);
   return out;
 }
 
-/** Tempo de cada etapa do apply: `check` do envio ao fim da conferência; `write` e `views` do início ao fim. */
-function tempoDasEtapas(evs, enviado) {
+/** Tempo das `etapas` do apply: `check` do envio ao fim da conferência; as outras do início ao fim. */
+function tempoDasEtapas(evs, enviado, etapas) {
   const quando = (step, state) => evs.find((e) => e.type === 'step' && e.step === step && e.state === state)?.em;
   const etapa = (step) => {
     const fim = quando(step, 'done');
@@ -128,7 +132,7 @@ function tempoDasEtapas(evs, enviado) {
     if (fim === undefined || inicio === undefined) throw new Error(`apply sem a etapa ${step}`);
     return fim - inicio;
   };
-  return { check: etapa('check'), write: etapa('write'), views: etapa('views') };
+  return Object.fromEntries(etapas.map((e) => [e, etapa(e)]));
 }
 
 /**
@@ -248,11 +252,23 @@ async function primeiraResposta(url, gesto, spec, opcoes, orcamento) {
 
 /**
  * editar-aplicar: edita uma propriedade no rascunho e aplica em fluxo até o result; guarda o tempo de cada etapa e quantas
- * visões salvas viraram mapa ou falharam. editar-gravar: da confirmação até a base gravada.
+ * visões salvas viraram mapa ou falharam. editar-gravar: da confirmação até a base gravada; é anotado na hora, e enviado a
+ * `vigia.parcial`, para não se perder se o resto falha ou o processo é morto.
  */
 async function editarAplicar(url, raiz, faixa, alvos, opcoes) {
   const { newDraft } = await importar(raiz, 'apps/gui/server/plan/draft.mjs');
   const passos = [];
+  const gravacoes = []; // { i, ms }: uma por rodada que chegou a gravar
+  const gravar = (erro) => {
+    const medidas = gravacoes.filter((g) => g.i >= opcoes.aquecimento);
+    const usadas = medidas.length ? medidas : gravacoes;
+    return {
+      gesto: 'editar-gravar',
+      frio: usadas.length ? resumir(usadas.map((g) => g.ms)) : { erro },
+      ...(usadas.length && !medidas.length ? { soAquecimento: true } : {}),
+      orcamento: orcamentoDe('editar-gravar', faixa),
+    };
+  };
   let visoes;
   const frio = await medir(async (i) => {
     const edit = { op: 'properties', id: alvos.noEdicao, properties: { bench: String(i) } };
@@ -261,13 +277,19 @@ async function editarAplicar(url, raiz, faixa, alvos, opcoes) {
     const enviado = performance.now();
     const res = await postarFluxo(`${url}/api/bases/${BASE}/plan/apply`, { draft, confirm: opsHash, stream: true });
     if (res.statusCode !== 200) throw new Error(`plan/apply: HTTP ${res.statusCode} ${Buffer.concat(await res.toArray()).toString().slice(0, 300)}`);
-    const evs = await eventos(res);
+    const gravou = (e) => e.type === 'step' && e.step === 'write' && e.state === 'done';
+    const evs = await eventos(res, (ate) => {
+      if (!gravou(ate.at(-1))) return;
+      const { check, write } = tempoDasEtapas(ate, enviado, ['check', 'write']);
+      gravacoes.push({ i, ms: check + write });
+      opcoes.vigia?.parcial?.(gravar());
+    });
     const erro = evs.find((e) => e.type === 'error');
     if (erro) throw new Error(`plan/apply: ${erro.error}`);
     const fim = evs.find((e) => e.type === 'result');
     if (!fim) throw new Error('plan/apply terminou sem result');
     visoes = { mapa: fim.build?.summarized?.length ?? 0, falhou: fim.build?.failed?.length ?? 0 };
-    passos.push(tempoDasEtapas(evs, enviado));
+    passos.push(tempoDasEtapas(evs, enviado, ['check', 'write', 'views']));
   }, opcoes);
   const medidos = passos.slice(opcoes.aquecimento);
   const medianaDe = (k) => Math.round(mediana(medidos.map((p) => p[k])) * 10) / 10;
@@ -277,6 +299,5 @@ async function editarAplicar(url, raiz, faixa, alvos, opcoes) {
     orcamento: orcamentoDe('editar-aplicar', faixa),
     ...(frio.erro ? {} : { passos: { check: medianaDe('check'), write: medianaDe('write'), views: medianaDe('views') }, visoes }),
   };
-  const gravar = { gesto: 'editar-gravar', frio: frio.erro ? { erro: frio.erro } : resumir(medidos.map((p) => p.check + p.write)), orcamento: orcamentoDe('editar-gravar', faixa) };
-  return [total, gravar];
+  return [total, gravar(frio.erro)];
 }

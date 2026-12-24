@@ -101,6 +101,23 @@ test('lerOpcoes: faixas, conectores, níveis, limite e exclusões repetidas', ()
   assert.throws(() => lerOpcoes(['--quem']), /opção desconhecida/);
   assert.throws(() => lerOpcoes(['--excluir', 'paisagen']), /gesto desconhecido em --excluir: paisagen/);
   assert.deepEqual(lerOpcoes(['--excluir', 'cli-build', '--excluir', 'concorrencia']).excluir, ['cli-build', 'concorrencia']);
+  assert.deepEqual(lerOpcoes(['--excluir', 'media:cli-apply']).excluir, ['media:cli-apply']);
+  assert.throws(() => lerOpcoes(['--excluir', 'enorme:cli-apply']), /faixa desconhecida em --excluir: enorme/);
+  assert.throws(() => lerOpcoes(['--excluir', 'media:voar']), /gesto desconhecido em --excluir: voar/);
+});
+
+test('--excluir faixa:gesto só tira o gesto daquela faixa', async () => {
+  const so = [...GESTOS, ...GESTOS_CLI, 'concorrencia'].filter((g) => !['buscar', 'cli-validate'].includes(g));
+  const r = await executar({ ...RAPIDO, conectores: ['json'], excluir: [...so, 'pequena:buscar', 'media:cli-validate'], out: join(tmp, 'por-faixa.json') });
+  assert.deepEqual(r.execucoes[0].gestos.map((g) => g.gesto), ['cli-validate']);
+});
+
+test('CI: o cli-apply é medido na pequena e não na média', () => {
+  const yml = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const flags = /BENCH_FLAGS: >-\n((?: {8}--.*\n)+)/.exec(yml)[1].trim().split(/\s+/);
+  const o = lerOpcoes(flags);
+  assert.deepEqual(o.faixas, ['pequena', 'media']);
+  assert.ok(o.excluir.includes('media:cli-apply') && !o.excluir.includes('cli-apply'));
 });
 
 test('orcamentoDe: as visões completas que não cabem na faixa e a CLI sem meta não têm orçamento', () => {
@@ -124,6 +141,8 @@ test('tabela: ok, ESTOUROU, erro, sem orçamento e só servidor', () => {
         { gesto: 'matriz-mapa', naoMedido: 'a raiz medida não conhece o `mode` da visão', orcamento: 2000, passou: null },
       ], memoriaMb: 812, memoriaGesto: 'paisagem-mapa', concorrencia: { ampla: { ms: 300000, veio: 'mapa', motivo: 'tempo' }, pedidos: [
         { gesto: 'buscar', orcamento: 500, n: 10, mediana: 40, p95: 90, pior: 700, fora: 1 },
+        { gesto: 'catalogo', orcamento: 500, n: 4, mediana: 600, p95: 900, pior: 900, fora: 3 },
+        { gesto: 'unidade', orcamento: 2000, naoMedido: 'a visão ampla terminou antes' },
       ] } },
       { faixa: 'pequena', conector: 'json', nivel: 2, pulado: 'front não construído', gestos: [] },
     ],
@@ -138,7 +157,8 @@ test('tabela: ok, ESTOUROU, erro, sem orçamento e só servidor', () => {
   assert.match(texto, /buscar: mediana 40 ms, pior 700 ms, 1 de 10 fora de 500 ms/);
   assert.match(texto, /pico de memória do servidor: 812 MB \(paisagem-mapa\)/);
   assert.match(texto, /nível 2 pulado: front não construído/);
-  assert.match(texto, /1 estouro/);
+  assert.match(texto, /unidade: não medido: a visão ampla terminou antes/);
+  assert.match(texto, /^2 estouros de orçamento, pelas medianas\. Na concorrência, 4 de 14 pedidos passaram do orçamento\.$/m);
 });
 
 test('tabela: estouro no nível 1 de gesto que o nível 2 mediu não conta (vale o nível 2)', () => {

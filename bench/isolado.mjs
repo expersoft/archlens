@@ -104,8 +104,8 @@ function motivoDaQueda(codigo, sinal, stderr) {
 /**
  * Roda uma medição (`servidor`, `concorrencia` ou `navegador`, ver `bench/filho.mjs`) num processo filho e devolve o
  * que ela devolveu. Rejeita com `passou de <limite> ms` quando uma rodada estoura o limite que o filho anunciou, e com
- * mensagem própria quando estoura `foraMs` fora das rodadas ou o filho morre sozinho. Ao resolver ou rejeitar, não
- * resta processo do filho nem os temporários dele.
+ * mensagem própria quando estoura `foraMs` fora das rodadas ou o filho morre sozinho. O erro
+ * traz em `parcial` o último resultado que o filho adiantou (`vigia.parcial`). Ao resolver ou rejeitar, não resta processo do filho nem os temporários dele.
  * @param {'servidor'|'concorrencia'|'navegador'} tarefa
  * @param {object} args os argumentos da função que mede (precisam caber em JSON)
  * @param {{ foraMs?: number, silencioso?: boolean }} [opcoes] `silencioso`: não repassa o stderr do filho
@@ -141,7 +141,8 @@ export async function medirIsolado(tarefa, args, { foraMs = FORA_MS, silencioso 
     return await new Promise((ok, falha) => {
       let erroDaRodada = null;
       let concluir = null;
-      const falhar = (mensagem) => falha(new Error(erroDaRodada ?? mensagem));
+      let parcial;
+      const falhar = (mensagem) => falha(Object.assign(new Error(erroDaRodada ?? mensagem), { parcial }));
       // ao vencer, dá uma volta no laço de eventos: um aviso que já chegou (máquina suspensa, processo atrasado) vale
       const armar = (ms, aoVencer) => {
         clearTimeout(timer);
@@ -162,6 +163,8 @@ export async function medirIsolado(tarefa, args, { foraMs = FORA_MS, silencioso 
         } else if (m.tipo === 'fim') {
           erroDaRodada = m.erro ?? null;
           fora();
+        } else if (m.tipo === 'parcial') {
+          parcial = m.valor;
         } else {
           // resultado ou exceção da medição: o filho sai em seguida; se não sair, a árvore é morta do mesmo jeito
           concluir = () => (m.tipo === 'resultado' ? ok(m.valor) : falha(new Error(m.erro)));

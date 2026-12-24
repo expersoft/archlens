@@ -54,7 +54,8 @@ Em PR para `develop-v2`, o job `Regressão de desempenho (P05)` mede a base e o 
 3 repetições) com `bench/run.mjs`, compara com `bench/comparar.mjs` e falha se alguma mediana fria piorar mais de 25% (gestos
 abaixo de 50 ms nas duas medições não contam). Ficam de fora os gestos que demorariam demais no CI (`paisagem`, `matriz-central`,
 `editar-aplicar`, `cli-build` e `concorrencia`) e os de mapa (`paisagem-mapa`, `aplicacao-mapa` e `matriz-mapa`), que na
-`pequena` quase só medem a espera fixa do servidor. Os JSON sobem como artefato. Como a medição no runner compartilhado tem ruído, uma regressão
+`pequena` quase só medem a espera fixa do servidor. O `cli-apply` roda só na `pequena`: uma regressão do
+`apply` que só aparece em base maior não é pega pelo CI. Os JSON sobem como artefato. Como a medição no runner compartilhado tem ruído, uma regressão
 na primeira comparação só falha o job se uma segunda medição (base e PR de novo, `--confirmar`) a confirmar. O job não é
 check obrigatório da proteção de branch. O bench importa módulos internos da árvore medida (`scripts/lib/query.mjs`,
 `scripts/lib/model.mjs`, `scripts/lib/store/index.mjs`, `apps/gui/server/ask/scripted.mjs`, `apps/gui/server/plan/draft.mjs` e a assinatura de
@@ -75,13 +76,14 @@ A integração com um gbrain real (`.github/workflows/gbrain.yml`) roda à mão 
 e o que estourou. Opções principais:
 
 - `--faixa`, `--conector` e `--nivel` (repetíveis) escolhem o que rodar; sem elas, roda tudo;
-- `--repeticoes N` (padrão 5) e `--excluir gesto` (repetível; nome desconhecido é recusado);
+- `--repeticoes N` (padrão 5) e `--excluir gesto` ou `--excluir faixa:gesto`, só naquela faixa (repetível; nome desconhecido é recusado);
 - os gestos `paisagem-mapa`, `aplicacao-mapa` e `matriz-mapa` medem a primeira resposta da visão (o mapa, a lista ou o próprio diagrama,
   o que vier antes; o resultado diz qual em `apareceu`), e `paisagem`, `aplicacao-unidade` e `matriz-central`, a visão completa: se ela não
   cabe, o gesto é erro e diz o que veio. No nível 2, `abrir` e `abrir-completo` fazem a mesma distinção. Numa raiz anterior ao mapa
   resumido, esses gestos saem como `naoMedido`;
 - a concorrência mede pedidos leves (meta de 500 ms) enquanto "Desenhar tudo" calcula a paisagem, que leva até 5 min por conector.
-  `memoriaMb` é o maior pico de memória do processo do servidor, workers incluídos, e `memoriaGesto` diz em que gesto;
+  `memoriaMb` é o maior pico de memória do processo do servidor, workers incluídos, e `memoriaGesto` diz em que gesto; `memoriaSem` lista
+  os que ficaram fora dele, mortos pelo limite ou com erro. Só contam os pedidos feitos com a paisagem ainda em cálculo;
 - `--limite ms` (padrão 10 min): limite de cada rodada, não do gesto. Cada medição do servidor, da concorrência e do
   navegador roda num processo filho, morto com tudo o que abriu (Chromium incluído) quando uma rodada passa do limite,
   mesmo no meio de um render síncrono; cada comando da CLI também é morto. O gesto vira erro (`passou de N ms`) e a

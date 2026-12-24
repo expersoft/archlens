@@ -10,6 +10,9 @@ const JSON_HEADERS = { 'content-type': 'application/json' };
 const DEZ_MINUTOS = 600000;
 /** Pausa entre as sequências de pedidos: sem ela, o próprio teste seria a carga. */
 const PAUSA_MS = 100;
+/** Os pedidos, na ordem em que são feitos, com o orçamento de cada um. */
+const ORCAMENTOS = { catalogo: ORCAMENTO_SOB_CARGA, buscar: ORCAMENTO_SOB_CARGA, 'visao-comum': ORCAMENTO_SOB_CARGA, unidade: orcamentoDe('unidade') };
+const SEM_CARGA = 'a visão ampla terminou antes de haver um pedido destes';
 
 /** Um pedido ao servidor, abortado ao passar de `limiteMs`; status diferente de 200 vira exceção. */
 async function pedir(url, caminho, corpo, limiteMs) {
@@ -32,8 +35,8 @@ async function pedir(url, caminho, corpo, limiteMs) {
 
 /**
  * Dispara a visão salva `visaoAmpla` com `mode: 'force'` (título novo, fria) e, sem esperar, a sequência catalogo, buscar,
- * visao-comum e unidade (frias), repetida até a ampla terminar (ao menos uma rodada completa). Os três primeiros são os
- * pedidos leves do orçamento sob carga; a unidade tem cálculo próprio e fica com o orçamento dela. `limiteMs` limita a espera pela ampla (que vira
+ * visao-comum e unidade (frias), repetida até a ampla terminar: nenhum pedido é feito depois disso, porque já não haveria carga.
+ * Os três primeiros são os pedidos leves do orçamento sob carga; a unidade tem cálculo próprio e fica com o orçamento dela. `limiteMs` limita a espera pela ampla (que vira
  * `{ erro }` ao passar dele), a duração do laço e cada pedido. Para o `vigia` (ver `medir`), a medição toda é uma rodada
  * com o dobro de `limiteMs`: um limite para a ampla e o laço e outro para a última sequência de pedidos, que pode
  * começar logo antes de o primeiro vencer.
@@ -62,7 +65,9 @@ export async function medirConcorrencia({ caminhoBase, raiz, alvos, visaoAmpla =
     ).finally(() => { terminou = true; });
 
     const pedidos = [];
-    const registrar = async (gesto, orcamento, enviar) => {
+    const registrar = async (gesto, enviar) => {
+      if (terminou) return;
+      const orcamento = ORCAMENTOS[gesto];
       const t = performance.now();
       let erro;
       try {
@@ -74,10 +79,10 @@ export async function medirConcorrencia({ caminhoBase, raiz, alvos, visaoAmpla =
       pedidos.push({ gesto, ms, orcamento, passou: !erro && ms <= orcamento, ...(erro ? { erro } : {}) });
     };
     for (let i = 0; i === 0 || (!terminou && performance.now() - t0 < limiteMs); i++) {
-      await registrar('catalogo', ORCAMENTO_SOB_CARGA, () => pedir(srv.url, 'catalog', undefined, limiteMs));
-      await registrar('buscar', ORCAMENTO_SOB_CARGA, () => pedir(srv.url, `find?q=${encodeURIComponent(alvos.termoBusca)}`, undefined, limiteMs));
-      await registrar('visao-comum', ORCAMENTO_SOB_CARGA, () => pedir(srv.url, 'view', { spec: { ...comum, title: `bench-comum-${i}` } }, limiteMs));
-      await registrar('unidade', orcamentoDe('unidade'), () => pedir(srv.url, 'view', { spec: { ...unidade, title: `bench-unidade-${i}` } }, limiteMs));
+      await registrar('catalogo', () => pedir(srv.url, 'catalog', undefined, limiteMs));
+      await registrar('buscar', () => pedir(srv.url, `find?q=${encodeURIComponent(alvos.termoBusca)}`, undefined, limiteMs));
+      await registrar('visao-comum', () => pedir(srv.url, 'view', { spec: { ...comum, title: `bench-comum-${i}` } }, limiteMs));
+      await registrar('unidade', () => pedir(srv.url, 'view', { spec: { ...unidade, title: `bench-unidade-${i}` } }, limiteMs));
       if (!terminou) await new Promise((ok) => setTimeout(ok, PAUSA_MS));
     }
     const ampla = await pedidoAmplo;
@@ -88,13 +93,14 @@ export async function medirConcorrencia({ caminhoBase, raiz, alvos, visaoAmpla =
   }
 }
 
-/** O resultado de `medirConcorrencia` com os pedidos resumidos por gesto: numa ampla de 5 min são milhares. */
+/** O resultado de `medirConcorrencia` com os pedidos resumidos por gesto: numa ampla de 5 min são milhares. O que não foi pedido sob carga sai com `naoMedido`. */
 export function resumirConcorrencia({ pedidos, ...resto }) {
-  const porGesto = [...new Set(pedidos.map((p) => p.gesto))].map((gesto) => {
+  const porGesto = Object.entries(ORCAMENTOS).map(([gesto, orcamento]) => {
     const meus = pedidos.filter((p) => p.gesto === gesto);
+    if (!meus.length) return { gesto, orcamento, naoMedido: SEM_CARGA };
     const { mediana, p95, n, amostras } = resumir(meus.map((p) => p.ms));
     const erros = [...new Set(meus.flatMap((p) => p.erro ?? []))];
-    return { gesto, orcamento: meus[0].orcamento, n, mediana, p95, pior: Math.max(...amostras), fora: meus.filter((p) => !p.passou).length, ...(erros.length ? { erros } : {}) };
+    return { gesto, orcamento, n, mediana, p95, pior: Math.max(...amostras), fora: meus.filter((p) => !p.passou).length, ...(erros.length ? { erros } : {}) };
   });
   return { ...resto, pedidos: porGesto };
 }
