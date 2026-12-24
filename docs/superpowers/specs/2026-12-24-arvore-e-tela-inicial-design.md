@@ -114,6 +114,7 @@ sobre a página inicial.
 | Elemento | Gráfico |
 |---|---|
 | Unidade | Abrir grupo |
+| Unidade sem sistema nem pessoa | Abrir grupo em camadas, em ArchiMate; vazia ou aposentada, nenhum *(decisão da implementação)* |
 | Sistema | Contexto |
 | Container ou componente | o do pai, com foco nele |
 | Tecnologia e física | Quem depende |

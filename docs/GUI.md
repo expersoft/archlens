@@ -61,17 +61,19 @@ O título é "Por onde você quer entender *nome da base*?", com o total de unid
 - **A pergunta em texto.** Com LLM, o campo "Pergunte sobre a arquitetura" envia para a Conversa. Sem LLM, o campo "Buscar
   elemento pelo nome" só busca pelo nome.
 - **Até duas perguntas prontas**, montadas da base e respondidas sem LLM: "O que sustenta *oferta*?" e "Quem depende de
-  *sistema*?". São a oferta e o sistema (não externo) com mais relações diretas.
+  *sistema*?". São a oferta e o sistema (não externo) com mais relações diretas, sem contar o que está aposentado. Aqui a
+  oferta é um produto; numa base sem produtos, um serviço de negócio.
 - **De cima para baixo:** **Panorama da empresa**, a um clique, e as unidades de negócio (as 8 primeiras; **Ver todas na
-  árvore** leva às demais). Clicar numa unidade abre o grupo dela.
+  árvore** leva às demais). Clicar numa unidade abre o gráfico principal dela.
 - **Pelos nós:** as pastas da árvore, com a contagem. Clicar abre a árvore naquela pasta.
 - **Visões prontas:** até 6, as salvas primeiro, marcadas "salva" ou "sugerida". **Ver todas** abre a aba Visões.
 
 O que não existe na base não aparece. Uma base sem elementos mostra só o título e "Esta base ainda não tem elementos."
-Uma unidade aposentada entra no total, mas não na lista.
+Uma unidade aposentada ou sem elementos entra no total e na árvore, mas não na lista: não há o que abrir.
 
 **Início** volta à página inicial de qualquer ponto. Ele limpa a seleção e guarda o histórico: **Voltar para …** reabre a
-última visão, e os passos da Conversa continuam valendo. No Início não há visão, então o seletor **ArchiMate | C4** fica
+última visão, e os passos da Conversa continuam valendo. Se um plano foi aplicado nesse meio-tempo, a última visão é pedida de
+novo antes de aparecer; os passos mais antigos continuam como foram desenhados. No Início não há visão, então o seletor **ArchiMate | C4** fica
 desabilitado.
 
 ### Aba Visões
@@ -89,12 +91,12 @@ De cima para baixo:
   Informações. Em **Aplicação**: Sistemas, Serviços e funções de aplicação, Dados. Em **Tecnologia e física**: Nós e
   software, Serviços de tecnologia, Redes, Artefatos. As outras camadas têm uma pasta por tipo que existir.
 
-Containers e componentes ficam dentro do sistema deles, e a unidade de cada elemento aparece como etiqueta. A contagem de
-uma pasta é a dos itens diretos dela: os containers, que estão dentro dos sistemas, não entram. Elementos aposentados
-aparecem com a etiqueta "aposentado".
+Containers e componentes ficam dentro do sistema deles, e a unidade de cada elemento aparece como etiqueta. A pasta de uma
+camada e **Usa de outras unidades** mostram o total das subpastas. A contagem não inclui o que está dentro de outro elemento
+(os containers, dentro dos sistemas, não entram). Elementos aposentados aparecem com a etiqueta "aposentado".
 
 Acima da árvore, **Filtrar a árvore** busca por nome ou id, sem distinguir acento nem maiúscula: no lugar da árvore vem uma
-lista com tipo e unidade (100 por vez; "Mais N elementos" diz quantos ficaram de fora). O seletor **Todas as unidades**
+lista com tipo e unidade (os 100 primeiros; "Mais N elementos" diz quantos ficaram de fora). O seletor **Todas as unidades**
 deixa escolher uma: aí ficam só as camadas, com os elementos dela.
 
 | Gesto | Efeito |
@@ -111,19 +113,22 @@ O **gráfico principal** depende do nó:
 | Nó | Gráfico |
 |---|---|
 | Unidade | Abrir grupo (em ArchiMate, "em camadas (aninhado)") |
+| Unidade sem sistema nem pessoa | Abrir grupo em camadas, nas duas notações |
 | Sistema | Contexto (C4) |
 | Container ou componente | O do pai, com foco no nó |
 | Tecnologia e física | Quem depende |
 | Os demais | Do que depende |
 
 Quando o nó não tem o gráfico da tabela (ninguém depende dele, por exemplo), abre **Ver em ArchiMate (camadas)**.
+Uma unidade sem elementos ou aposentada não tem gráfico: a barra de cima diz por quê, e a tela não muda.
 
 O **cartão**, à direita, traz a seção **Gráficos**, com as mesmas ações do menu do nó no diagrama; o gráfico principal vem
 primeiro. O cartão também aparece sobre a página inicial.
 
 ### O que cruza entre unidades
 
-Marque a caixa de duas ou mais unidades e clique em **Ver o que cruza (N unidades)**. A visão "*A* e *B*: o que cruza" traz:
+Marque a caixa de duas ou mais unidades e clique em **Ver o que cruza (N unidades)**. A seleção anterior é limpa, para o cartão
+não cobrir o resultado; uma edição não confirmada pergunta antes. A visão "*A* e *B*: o que cruza" traz:
 
 - os elementos das unidades marcadas ligados a elementos de outra unidade marcada;
 - os elementos de outra unidade (ou sem unidade) sustentados por elementos de pelo menos duas das marcadas, com quem os

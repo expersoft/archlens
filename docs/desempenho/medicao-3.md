@@ -101,7 +101,8 @@ Maior pico do processo do benchmark no nível 2 (servidor, threads de cálculo e
   `arvore-filtrar` saem como `naoMedido`, e `abrir` vai até a primeira coisa útil. Conferido na pequena com json, uma
   medida, fora dos JSON.
 - **Bases:** as mesmas das medições anteriores, geradas com a mesma semente.
-- **Nos JSON,** o campo `raiz` foi trocado por `.`, para não publicar o caminho da máquina.
+- **Nos JSON,** o campo `raiz` é `.` (o próprio checkout), sem o caminho da máquina. Nestes seis arquivos ele foi trocado
+  depois da medição; desde então o `bench/run.mjs` já grava assim.
 
 | Faixa | json | markdown |
 |---|---|---|

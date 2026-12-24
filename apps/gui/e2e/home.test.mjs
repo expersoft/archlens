@@ -33,6 +33,10 @@ before(async () => {
       { id: 'estoque.api', type: 'application-component', name: 'API de Estoque', c4: { kind: 'container' }, parent: 'estoque' },
       sistema('loja', 'Loja', 'varejo'),
       { id: 'crediario', type: 'product', name: 'Crediário', group: 'financeiro' },
+      // uma unidade só de negócio: não há sistema nem pessoa para a paisagem C4
+      { id: 'juridico', type: 'grouping', name: 'Jurídico' },
+      { id: 'contratos', type: 'business-function', name: 'Gestão de contratos', group: 'juridico' },
+      { id: 'parecer', type: 'business-service', name: 'Parecer', group: 'juridico' },
     ],
     // a oferta do Financeiro depende das outras duas, que não se ligam entre si
     relacoes: [
@@ -69,7 +73,7 @@ test('página inicial ponta a ponta', async (t) => {
   await t.test('1. abrir mostra as portas e não pede visão', async () => {
     await page.goto(srv.url);
     await titulo().waitFor();
-    await page.getByText('3 unidades, 1 oferta e 2 sistemas').waitFor();
+    await page.getByText('4 unidades, 1 oferta e 2 sistemas').waitFor();
     await page.waitForLoadState('networkidle');
     assert.deepEqual(visoes, []);
     assert.equal(await page.locator('iframe').count(), 0);
@@ -114,7 +118,19 @@ test('página inicial ponta a ponta', async (t) => {
     assert.equal(visoes.length, 3, 'voltar não pede a visão de novo');
   });
 
-  await t.test('5. nada foi barrado pela CSP nem deu erro no console', async () => {
+  await t.test('5. uma unidade sem sistemas abre em camadas a partir do Início, com o cartão dela', async () => {
+    await inicio().click();
+    await page.getByRole('button', { name: 'Jurídico', exact: true }).click();
+    await trail(`Mapa da empresa › ${CONTAINERS} › Atacado e Varejo: o que cruza › Abrir grupo em camadas: Jurídico`);
+    for (const id of ['contratos', 'parecer']) await frame().locator(`[data-node="${id}"]`).waitFor();
+    assert.equal(await frame().locator('[data-node]').count(), 2);
+    const cartao = page.getByTestId('side-right');
+    await cartao.getByRole('heading', { name: 'Jurídico' }).waitFor();
+    assert.equal(await cartao.getByText('Não aparece nesta visão').count(), 0);
+    assert.equal(visoes.length, 4);
+  });
+
+  await t.test('6. nada foi barrado pela CSP nem deu erro no console', async () => {
     assert.deepEqual(await page.evaluate(() => window.__csp), []);
     assert.deepEqual(await page.frames().find((f) => f !== page.mainFrame()).evaluate(() => window.__csp), []);
     assert.deepEqual(problems, []);
