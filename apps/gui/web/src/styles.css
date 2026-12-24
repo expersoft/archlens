@@ -424,3 +424,23 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .system-list .hits{overflow:auto;min-height:0}
 .system-list .hits button:hover{background:var(--seg)}
 .system-list>.muted{margin:0;padding:4px 18px}
+/* árvore da arquitetura: linhas de altura fixa (ROW em ArchTree.tsx), posicionadas uma a uma */
+.arch-tree{flex:1;min-height:0;display:flex;flex-direction:column}
+.arch-tree .xfilter{flex:none}
+.at-unit{margin:0 10px 8px;font:inherit;padding:5px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg);color:var(--ink)}
+.at-cross{margin:0 10px 8px;font:inherit;font-weight:700;padding:5px 8px;border:1px solid var(--ink);border-radius:6px;background:var(--ink);color:var(--panel);cursor:pointer}
+.at-note{margin:0 12px 8px;font-size:13px;color:var(--muted)}
+.at-tree{flex:1;min-height:0;overflow:auto;margin:0 4px 8px}
+.at-tree:focus-visible{outline-offset:-2px}
+.at-rows{position:relative;overflow:hidden}
+.at-row{position:absolute;left:0;right:0;height:28px;display:flex;align-items:center;gap:4px;padding-right:6px;border-radius:4px;cursor:pointer;white-space:nowrap;user-select:none}
+.at-row:hover{background:var(--bg)}
+.at-row.sel{background:var(--sel-soft);box-shadow:inset 3px 0 0 var(--sel-line)}
+.at-tree:focus-visible .at-row.active{outline:2px solid var(--sel-line);outline-offset:-2px}
+.at-tg{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:100%;color:var(--muted)}
+.at-row input{flex:none;margin:0 2px 0 0;accent-color:var(--sel-line)}
+.at-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.at-n,.at-tag{font-size:11.5px;color:var(--muted)}
+.at-n{flex:none}
+.at-tag{flex:0 10 auto;min-width:0;margin-left:auto;overflow:hidden;text-overflow:ellipsis}
+.at-tag+.at-tag{margin-left:0}

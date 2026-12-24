@@ -1,0 +1,286 @@
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ArchTree, type ArchTreeProps } from './ArchTree';
+import type { Catalog, ElementEntry } from './api';
+
+const el = (id: string, type: string, name: string, extra: Partial<ElementEntry> = {}): ElementEntry =>
+  ({ id, name, type, layer: type === 'grouping' ? 'other' : type.startsWith('business') || type === 'product' ? 'business' : 'application', ...extra });
+
+const elements = [
+  el('u-var', 'grouping', 'Varejo'),
+  el('u-ata', 'grouping', 'Atacado'),
+  el('u-vel', 'grouping', 'Velha', { status: 'retired' }),
+  el('p', 'product', 'Conta digital', { unit: 'u-var' }),
+  el('app', 'application-component', 'Loja', { unit: 'u-var' }),
+  el('app.api', 'application-component', 'API', { unit: 'u-var', parent: 'app' }),
+  el('erp', 'application-component', 'ERP', { unit: 'u-ata' }),
+  el('leg', 'application-component', 'Legado', { status: 'retired' }),
+];
+const catalog: Catalog = { id: 'b', name: 'B', views: [], elements };
+
+function setup(props: Partial<ArchTreeProps> = {}) {
+  const all: ArchTreeProps = { catalog, selected: null, onSelect: vi.fn(), onOpen: vi.fn(), onCross: vi.fn(), ...props };
+  const r = render(<ArchTree {...all} />);
+  return { ...r, props: all, user: userEvent.setup(), again: (next: Partial<ArchTreeProps>) => r.rerender(<ArchTree {...all} {...next} />) };
+}
+const tree = () => screen.getByRole('tree', { name: 'Árvore da arquitetura' });
+const items = () => screen.getAllByRole('treeitem');
+const labelOf = (row: Element) => row.querySelector('.at-label')!.textContent;
+const labels = () => items().map(labelOf);
+const item = (label: string) => items().find((r) => labelOf(r) === label)!;
+const active = () => document.getElementById(tree().getAttribute('aria-activedescendant') ?? '');
+const arrow = (label: string) => item(label).querySelector('.at-tg')!;
+const box = (label: string) => item(label).querySelector('input[type="checkbox"]') as HTMLInputElement;
+const filterBox = () => screen.getByRole('searchbox', { name: 'Filtrar a árvore' });
+const unitSelect = () => screen.getByRole('combobox', { name: 'Unidade' });
+
+const START = ['Unidades de negócio', 'Atacado', 'Varejo', 'Velha', 'Negócio', 'Ofertas', 'Aplicação', 'Sistemas'];
+
+describe('ArchTree: linhas', () => {
+  it('é uma árvore com o que a ARIA pede em cada linha', () => {
+    setup({ selected: 'u-var' });
+    expect(labels()).toEqual(START);
+    const attrs = (l: string) => ['aria-level', 'aria-setsize', 'aria-posinset', 'aria-expanded', 'aria-selected'].map((a) => item(l).getAttribute(a));
+    expect(attrs('Unidades de negócio')).toEqual(['1', '3', '1', 'true', 'false']);
+    expect(attrs('Varejo')).toEqual(['2', '3', '2', 'false', 'true']);
+    expect(attrs('Velha')).toEqual(['2', '3', '3', null, 'false']);
+    expect(tree().getAttribute('tabindex')).toBe('0');
+    expect(active()).toBe(item('Unidades de negócio'));
+  });
+
+  it('marca como selecionadas todas as linhas do elemento, com uma só ativa', async () => {
+    const { user } = setup({ selected: 'p' });
+    await user.click(item('Varejo').querySelector('.at-tg')!);
+    await user.click(item('Ofertas')); // unidade
+    await user.click(items().filter((r) => labelOf(r) === 'Ofertas')[1]); // camada
+    expect(items().filter((r) => r.getAttribute('aria-selected') === 'true').map(labelOf)).toEqual(['Conta digital', 'Conta digital']);
+  });
+
+  it('aposentados levam a etiqueta', async () => {
+    const { user } = setup();
+    expect(within(item('Velha')).getByText('aposentada')).toBeTruthy();
+    await user.click(item('Sistemas'));
+    expect(within(item('Legado')).getByText('aposentado')).toBeTruthy();
+  });
+});
+
+describe('ArchTree: clique', () => {
+  it('um clique seleciona na hora; dois cliques selecionam uma vez e abrem uma vez', async () => {
+    const { user, props } = setup();
+    await user.click(item('Atacado'));
+    expect(props.onSelect).toHaveBeenCalledWith('u-ata');
+    expect(props.onOpen).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(tree());
+    await user.dblClick(item('Varejo'));
+    expect(vi.mocked(props.onSelect).mock.calls).toEqual([['u-ata'], ['u-var']]);
+    expect(vi.mocked(props.onOpen).mock.calls).toEqual([['u-var']]);
+  });
+
+  it('a seta só abre ou fecha', async () => {
+    const { user, props } = setup();
+    await user.click(arrow('Varejo'));
+    expect(item('Varejo').getAttribute('aria-expanded')).toBe('true');
+    await user.dblClick(arrow('Varejo'));
+    expect(item('Varejo').getAttribute('aria-expanded')).toBe('true');
+    expect(props.onSelect).not.toHaveBeenCalled();
+    expect(props.onOpen).not.toHaveBeenCalled();
+  });
+
+  it('pasta abre ou fecha com um clique, e o dobro não desfaz', async () => {
+    const { user, props } = setup();
+    await user.click(item('Sistemas'));
+    expect(labels()).toContain('ERP');
+    await user.dblClick(item('Sistemas'));
+    expect(labels()).not.toContain('ERP');
+    expect(props.onSelect).not.toHaveBeenCalled();
+  });
+
+  it('fechar a pasta que contém a linha ativa passa a ativa para ela', async () => {
+    const { user } = setup();
+    await user.click(item('Sistemas'));
+    await user.click(item('ERP'));
+    await user.click(arrow('Aplicação'));
+    expect(active()).toBe(item('Aplicação'));
+  });
+});
+
+describe('ArchTree: teclado', () => {
+  it('↑ ↓ Home End andam; ← e → abrem, fecham e vão ao pai e ao filho', async () => {
+    const { user } = setup();
+    tree().focus();
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(active()).toBe(item('Varejo'));
+    await user.keyboard('{ArrowUp}');
+    expect(active()).toBe(item('Atacado'));
+    await user.keyboard('{End}');
+    expect(active()).toBe(item('Sistemas'));
+    await user.keyboard('{ArrowRight}');
+    expect(item('Sistemas').getAttribute('aria-expanded')).toBe('true');
+    expect(active()).toBe(item('Sistemas'));
+    await user.keyboard('{ArrowRight}');
+    expect(active()).toBe(item('ERP'));
+    await user.keyboard('{ArrowRight}'); // folha: nada
+    expect(active()).toBe(item('ERP'));
+    await user.keyboard('{ArrowLeft}'); // linha que não abre: vai ao pai
+    expect(active()).toBe(item('Sistemas'));
+    await user.keyboard('{ArrowLeft}');
+    expect(item('Sistemas').getAttribute('aria-expanded')).toBe('false');
+    await user.keyboard('{ArrowLeft}'); // linha fechada: vai ao pai
+    expect(active()).toBe(item('Aplicação'));
+    await user.keyboard('{Home}');
+    expect(active()).toBe(item('Unidades de negócio'));
+  });
+
+  it('Enter abre o gráfico; Espaço seleciona e, na unidade, marca; na pasta os dois abrem ou fecham', async () => {
+    const { user, props } = setup();
+    tree().focus();
+    await user.keyboard('{Enter}');
+    expect(item('Unidades de negócio').getAttribute('aria-expanded')).toBe('false');
+    await user.keyboard(' ');
+    expect(item('Unidades de negócio').getAttribute('aria-expanded')).toBe('true');
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(props.onOpen).toHaveBeenCalledWith('u-ata');
+    expect(props.onSelect).not.toHaveBeenCalled();
+    await user.keyboard(' ');
+    expect(props.onSelect).toHaveBeenCalledWith('u-ata');
+    expect(box('Atacado').checked).toBe(true);
+    expect(item('Atacado').getAttribute('aria-checked')).toBe('true');
+    await user.keyboard(' ');
+    expect(box('Atacado').checked).toBe(false);
+  });
+
+  it('não toma as teclas com Ctrl', async () => {
+    const { user } = setup();
+    tree().focus();
+    await user.keyboard('{Control>}{End}{/Control}');
+    expect(active()).toBe(item('Unidades de negócio'));
+  });
+});
+
+describe('ArchTree: filtro e unidade', () => {
+  it('troca pela lista, abre e seleciona pelo id, e ao limpar a árvore volta como estava', async () => {
+    const { user, props } = setup();
+    await user.click(item('Sistemas'));
+    await user.click(item('ERP'));
+    const before = labels();
+    await user.type(filterBox(), 'vare');
+    expect(labels()).toEqual(['Varejo']);
+    await user.dblClick(item('Varejo'));
+    expect(props.onOpen).toHaveBeenCalledWith('u-var');
+    await user.clear(filterBox());
+    expect(labels()).toEqual(before);
+    expect(active()).toBe(item('ERP'));
+  });
+
+  it('diz quantos ficaram de fora', async () => {
+    const many = Array.from({ length: 103 }, (_, i) => el(`s${i}`, 'application-component', `Sistema ${i}`));
+    const { user } = setup({ catalog: { ...catalog, elements: many } });
+    await user.type(filterBox(), 'sistema');
+    expect(screen.getByText('Mais 3 elementos')).toBeTruthy();
+  });
+
+  it('avisa quando não acha', async () => {
+    const { user } = setup();
+    await user.type(filterBox(), 'zzz');
+    expect(screen.getByText('Nenhum elemento com esse nome.')).toBeTruthy();
+    expect(screen.queryAllByRole('treeitem')).toHaveLength(0);
+  });
+
+  it('o seletor começa em "Todas as unidades" e recorta a árvore', async () => {
+    const { user } = setup();
+    expect(within(unitSelect()).getAllByRole('option').map((o) => o.textContent)).toEqual(['Todas as unidades', 'Atacado', 'Varejo', 'Velha']);
+    await user.selectOptions(unitSelect(), 'u-ata');
+    expect(labels()).toEqual(['Aplicação', 'Sistemas']);
+  });
+
+  it('sem unidades não há seletor', () => {
+    setup({ catalog: { ...catalog, elements: elements.filter((e) => e.type !== 'grouping') } });
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+});
+
+describe('ArchTree: o que cruza', () => {
+  const button = () => screen.queryByRole('button', { name: /Ver o que cruza/ });
+
+  it('o botão aparece com duas marcadas e manda os ids na ordem da árvore', async () => {
+    const { user, props } = setup();
+    await user.click(box('Varejo'));
+    expect(button()).toBeNull();
+    await user.click(box('Atacado'));
+    expect(button()!.textContent).toBe('Ver o que cruza (2 unidades)');
+    await user.click(button()!);
+    expect(props.onCross).toHaveBeenCalledWith(['u-ata', 'u-var']);
+    expect(props.onSelect).not.toHaveBeenCalled();
+    expect(box('Velha').disabled).toBe(true);
+  });
+
+  it('mostra a resposta do cruzamento sem resultado', () => {
+    setup({ crossNote: 'Nada cruza entre Atacado e Varejo' });
+    expect(screen.getByRole('status').textContent).toBe('Nada cruza entre Atacado e Varejo');
+  });
+});
+
+describe('ArchTree: reveal e troca de base', () => {
+  it('reveal abre até a pasta, ativa, e tira o filtro e o seletor', async () => {
+    const { user, again } = setup();
+    await user.selectOptions(unitSelect(), 'u-var');
+    await user.type(filterBox(), 'loja');
+    again({ reveal: { key: 'layer/application/systems', n: 1 } });
+    expect((filterBox() as HTMLInputElement).value).toBe('');
+    expect((unitSelect() as HTMLSelectElement).value).toBe('');
+    expect(item('Sistemas').getAttribute('aria-expanded')).toBe('true');
+    expect(active()).toBe(item('Sistemas'));
+    // o mesmo n não reabre; um n novo, sim
+    await user.click(item('Sistemas'));
+    again({ reveal: { key: 'layer/application/systems', n: 1 } });
+    expect(item('Sistemas').getAttribute('aria-expanded')).toBe('false');
+    again({ reveal: { key: 'layer/application/systems', n: 2 } });
+    expect(item('Sistemas').getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('reveal rola até a pasta', () => {
+    const many = Array.from({ length: 100 }, (_, i) => el(`p${i}`, 'product', `Oferta ${i}`));
+    const { again } = setup({ catalog: { ...catalog, elements: [...many, ...elements.filter((e) => e.type !== 'grouping')] }, reveal: { key: 'layer/business/offers', n: 1 } });
+    expect(active()).toBe(item('Ofertas'));
+    again({ reveal: { key: 'layer/application/systems', n: 2 } });
+    expect(active()).toBe(item('Sistemas'));
+    // a janela foi junto: as linhas do começo saíram do DOM e as vizinhas da pasta estão nele
+    expect(labels()).not.toContain('Negócio');
+    expect(labels()).toContain('ERP');
+  });
+
+  it('mesma base mantém o estado; outra base zera tudo', async () => {
+    const { user, again } = setup();
+    await user.click(item('Sistemas'));
+    await user.click(box('Varejo'));
+    await user.click(box('Atacado'));
+    again({ catalog: { ...catalog, elements: [...elements] } });
+    expect(labels()).toContain('ERP');
+    expect(box('Varejo').checked).toBe(true);
+    await user.type(filterBox(), 'erp');
+    again({ catalog: { ...catalog, id: 'outra' } });
+    expect((filterBox() as HTMLInputElement).value).toBe('');
+    expect(labels()).toEqual(START);
+    expect(box('Varejo').checked).toBe(false);
+  });
+});
+
+describe('ArchTree: base grande', () => {
+  it('só põe no DOM as linhas à vista e a ativa', async () => {
+    const many = Array.from({ length: 1000 }, (_, i) => el(`s${i}`, 'application-component', `Sistema ${i}`));
+    const { user } = setup({ catalog: { ...catalog, elements: many } });
+    await user.click(item('Sistemas'));
+    expect(items().length).toBeLessThan(100);
+    expect(active()).toBe(item('Sistemas'));
+    await user.keyboard('{End}');
+    expect(items().length).toBeLessThan(100);
+    expect(labelOf(active()!)).toBe('Sistema 999');
+    expect(labels()).toContain('Sistema 998');
+    // rolagem pela mão: a ativa continua no DOM, mesmo fora da janela
+    fireEvent.scroll(tree(), { target: { scrollTop: 0 } });
+    expect(labels()).toContain('Sistema 0');
+    expect(items().length).toBeLessThan(100);
+    expect(labelOf(active()!)).toBe('Sistema 999');
+  });
+});
