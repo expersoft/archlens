@@ -260,6 +260,7 @@ export function App() {
 
   /** O plano mudou a base na tela: o catálogo é lido de novo, e a visão aberta, redesenhada no lugar. */
   const refreshBase = async (b: string) => {
+    if (b !== stateRef.current.base) return; // o plano terminou de ser aplicado depois da troca de base
     const gen = baseGen.current;
     const stale = () => gen !== baseGen.current;
     let what = 'A lista de elementos e visões';

@@ -9,9 +9,13 @@ vi.mock('./api', async (orig) => ({
   find: vi.fn(), flip: vi.fn(), ask: vi.fn(), getDoc: vi.fn(), planElement: vi.fn(),
 }));
 vi.mock('./bridge', async (orig) => ({ ...(await orig<typeof import('./bridge')>()), send: vi.fn() }));
-// só o que interessa aqui: o Planejar avisa que aplicou o plano
+// só o que interessa aqui: o Planejar avisa que aplicou o plano, às vezes depois de sair da tela
+const applied = vi.hoisted(() => ({ last: {} as Record<string, () => void> }));
 vi.mock('./plan/PlanView', () => ({
-  PlanView: ({ onApplied }: { onApplied?: () => void }) => <button type="button" onClick={onApplied}>aplicar o plano</button>,
+  PlanView: ({ base, onApplied }: { base: string; onApplied: () => void }) => {
+    applied.last[base] = onApplied;
+    return <button type="button" onClick={onApplied}>aplicar o plano</button>;
+  },
 }));
 
 import * as api from './api';
@@ -411,5 +415,41 @@ describe('Início e Planejar', () => {
     await act(async () => { late.resolve(catalogOf('b')); });
     expect(screen.getByRole('heading', { level: 1, name: /Base c/ })).toBeTruthy();
     expect(screen.getByLabelText<HTMLSelectElement>('Base').value).toBe('c');
+  });
+
+  it('o plano que termina de ser aplicado depois da troca de base não mexe na base nova', async () => {
+    await boot();
+    await toPlan();
+    const late = applied.last.b;
+    await click('Navegar');
+    await userEvent.selectOptions(screen.getByLabelText('Base'), 'c');
+    await homeOf('c');
+    getCatalog.mockClear();
+    grown();
+    await act(async () => { late(); });
+    expect(screen.getByRole('heading', { level: 1, name: /Base c/ })).toBeTruthy();
+    expect(screen.getByText('1 unidade e 2 sistemas')).toBeTruthy();
+    // e com uma visão aberta
+    await openPanorama();
+    getView.mockClear();
+    getView.mockImplementation(async (_b, spec) => mkView('Da base b', spec));
+    await act(async () => { late(); });
+    expect(trail()).toBe('Inicial');
+    expect(getView).not.toHaveBeenCalled();
+    expect(getCatalog).not.toHaveBeenCalled();
+  });
+
+  it('quem foi a outra base e voltou vê o plano que terminou de ser aplicado', async () => {
+    await boot();
+    await toPlan();
+    const late = applied.last.b;
+    await click('Navegar');
+    await userEvent.selectOptions(screen.getByLabelText('Base'), 'c');
+    await homeOf('c');
+    await userEvent.selectOptions(screen.getByLabelText('Base'), 'b');
+    await homeOf('b');
+    grown();
+    await act(async () => { late(); });
+    expect(await screen.findByText('3 sistemas')).toBeTruthy();
   });
 });
