@@ -14,6 +14,8 @@ export interface ArchTreeProps {
   /** Devolver false recusa a seleção (um editor com texto não confirmado): o clique duplo não abre o gráfico. */
   onSelect: (id: string) => boolean | void;
   onOpen: (id: string) => void;
+  /** Dois cliques ou Enter numa pasta: o diagrama do que há nela. `unit`: a unidade escolhida na árvore. */
+  onOpenFolder: (key: string, unit: string | null) => void;
   onCross: (units: string[]) => void;
   /** As unidades marcadas mudaram. */
   onMarks?: () => void;
@@ -44,7 +46,7 @@ export function ArchTree(props: ArchTreeProps) {
   return <Tree key={props.catalog.id} {...props} revealed={revealed} />;
 }
 
-function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, onMarks, crossNote, revealed }: ArchTreeProps & { revealed: MutableRefObject<number | undefined> }) {
+function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onCross, onMarks, crossNote, revealed }: ArchTreeProps & { revealed: MutableRefObject<number | undefined> }) {
   const [open, setOpen] = useState(() => new Set(INITIAL_OPEN));
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
   const [filter, setFilter] = useState('');
@@ -124,6 +126,12 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, onMarks, c
       return next;
     });
   };
+  /** O diagrama da pasta, que fica aberta: o primeiro clique do duplo pode tê-la fechado. */
+  const openFolder = (row: Row) => {
+    setActive(row.key);
+    setOpen((o) => (o.has(row.key) ? o : new Set([...o, row.key])));
+    onOpenFolder(row.key, unit || null);
+  };
   const mark = (id: string) => {
     setMarked((m) => {
       const next = new Set(m);
@@ -164,7 +172,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, onMarks, c
         break;
       }
       case 'Enter':
-        if (!row.id) { toggle(row); break; }
+        if (!row.id) { openFolder(row); break; }
         setActive(row.key);
         onOpen(row.id);
         break;
@@ -191,7 +199,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, onMarks, c
     const retired = row.status === 'retired';
     const tag = [retired && (row.kind === 'unit' ? 'aposentada' : 'aposentado'), row.tag].filter(Boolean).join(', ');
     // no nome e na etiqueta, e não na linha, para o leitor de tela não a ler duas vezes
-    const title = tag ? `${row.label} (${tag})` : row.label;
+    const title = row.kind === 'folder' ? `${row.label}: dois cliques abrem o diagrama` : tag ? `${row.label} (${tag})` : row.label;
     const markable = row.kind === 'unit' && !retired;
     return (
       // biome-ignore lint/a11y/useKeyWithClickEvents: o teclado é tratado na árvore (aria-activedescendant)
@@ -213,7 +221,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, onMarks, c
           if (ev.detail > 1) return;
           clicked.current = pick(row) ? row.key : null;
         }}
-        onDoubleClick={() => { if (row.id && clicked.current === row.key) onOpen(row.id); }}
+        onDoubleClick={() => { if (clicked.current !== row.key) return; if (row.id) onOpen(row.id); else openFolder(row); }}
       >
         <span
           className="at-tg"

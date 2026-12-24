@@ -21,7 +21,7 @@ const elements = [
 const catalog: Catalog = { id: 'b', name: 'B', views: [], elements };
 
 function setup(props: Partial<ArchTreeProps> = {}) {
-  const all: ArchTreeProps = { catalog, selected: null, onSelect: vi.fn(), onOpen: vi.fn(), onCross: vi.fn(), ...props };
+  const all: ArchTreeProps = { catalog, selected: null, onSelect: vi.fn(), onOpen: vi.fn(), onOpenFolder: vi.fn(), onCross: vi.fn(), ...props };
   const r = render(<ArchTree {...all} />);
   return { ...r, props: all, user: userEvent.setup(), again: (next: Partial<ArchTreeProps>) => r.rerender(<ArchTree {...all} {...next} />) };
 }
@@ -75,7 +75,7 @@ describe('ArchTree: etiqueta e contagem', () => {
     const row = item('Um sistema de nome comprido');
     expect([...row.querySelectorAll('.at-tag')].map((t) => t.textContent)).toEqual(['aposentado, Varejo, externo']);
     for (const c of ['.at-label', '.at-tag']) expect(row.querySelector(c)!.getAttribute('title')).toBe('Um sistema de nome comprido (aposentado, Varejo, externo)');
-    expect(item('Sistemas').querySelector('.at-label')!.getAttribute('title')).toBe('Sistemas');
+    expect(item('Sistemas').querySelector('.at-label')!.getAttribute('title')).toBe('Sistemas: dois cliques abrem o diagrama');
   });
 
   it('a contagem usa o ponto de milhar, como na página inicial', async () => {
@@ -116,11 +116,11 @@ describe('ArchTree: clique', () => {
     expect(props.onOpen).not.toHaveBeenCalled();
   });
 
-  it('pasta abre ou fecha com um clique, e o dobro não desfaz', async () => {
+  it('pasta abre ou fecha com um clique, sem selecionar nada', async () => {
     const { user, props } = setup();
     await user.click(item('Sistemas'));
     expect(labels()).toContain('ERP');
-    await user.dblClick(item('Sistemas'));
+    await user.click(item('Sistemas'));
     expect(labels()).not.toContain('ERP');
     expect(props.onSelect).not.toHaveBeenCalled();
   });
@@ -177,10 +177,13 @@ describe('ArchTree: teclado', () => {
     expect(active()).toBe(item('Unidades de negócio'));
   });
 
-  it('Enter abre o gráfico; Espaço seleciona e, na unidade, marca; na pasta os dois abrem ou fecham', async () => {
+  it('Enter abre o gráfico; Espaço seleciona e, na unidade, marca; na pasta abre ou fecha', async () => {
     const { user, props } = setup();
     tree().focus();
     await user.keyboard('{Enter}');
+    expect(props.onOpenFolder).toHaveBeenCalledWith('units', null);
+    expect(item('Unidades de negócio').getAttribute('aria-expanded')).toBe('true');
+    await user.keyboard(' ');
     expect(item('Unidades de negócio').getAttribute('aria-expanded')).toBe('false');
     await user.keyboard(' ');
     expect(item('Unidades de negócio').getAttribute('aria-expanded')).toBe('true');
@@ -193,6 +196,22 @@ describe('ArchTree: teclado', () => {
     expect(item('Atacado').getAttribute('aria-checked')).toBe('true');
     await user.keyboard(' ');
     expect(box('Atacado').checked).toBe(false);
+  });
+
+  it('dois cliques na pasta abrem o diagrama dela e a deixam aberta; um clique, ou a seta, só abre ou fecha', async () => {
+    const { user, props } = setup();
+    await user.click(item('Aplicação'));
+    await user.dblClick(arrow('Negócio'));
+    expect(props.onOpenFolder).not.toHaveBeenCalled();
+    await user.dblClick(item('Aplicação')); // fechada
+    expect(props.onOpenFolder).toHaveBeenLastCalledWith('layer/application', null);
+    expect(item('Aplicação').getAttribute('aria-expanded')).toBe('true');
+    await user.dblClick(item('Aplicação')); // já aberta
+    expect(props.onOpenFolder).toHaveBeenCalledTimes(2);
+    expect(item('Aplicação').getAttribute('aria-expanded')).toBe('true');
+    await user.selectOptions(unitSelect(), 'u-ata');
+    await user.dblClick(item('Sistemas'));
+    expect(props.onOpenFolder).toHaveBeenLastCalledWith('layer/application/systems', 'u-ata');
   });
 
   it('as teclas que não trocam a linha ativa também rolam até ela', () => {
@@ -362,7 +381,7 @@ describe('ArchTree: reveal e troca de base', () => {
 
   it('um reveal já atendido não volta a valer na base nova; o da montagem vale, também no StrictMode', () => {
     const reveal = { key: 'layer/application/systems', n: 1 };
-    const props = { catalog, selected: null, onSelect: vi.fn(), onOpen: vi.fn(), onCross: vi.fn() };
+    const props = { catalog, selected: null, onSelect: vi.fn(), onOpen: vi.fn(), onOpenFolder: vi.fn(), onCross: vi.fn() };
     const ui = (extra: Partial<ArchTreeProps>) => <StrictMode><ArchTree {...props} {...extra} /></StrictMode>;
     const r = render(ui({ reveal }));
     expect(active()).toBe(item('Sistemas'));

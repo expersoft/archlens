@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
-  getBases: vi.fn(), getCatalog: vi.fn(), getInfo: vi.fn(), getView: vi.fn(), getElement: vi.fn(), getActions: vi.fn(), getCrossing: vi.fn(),
+  getBases: vi.fn(), getCatalog: vi.fn(), getInfo: vi.fn(), getView: vi.fn(), getElement: vi.fn(), getActions: vi.fn(), getCrossing: vi.fn(), getFolder: vi.fn(),
   flip: vi.fn(), find: vi.fn(), getDoc: vi.fn(), planElement: vi.fn(),
 }));
 vi.mock('./bridge', async (orig) => ({ ...(await orig<typeof import('./bridge')>()), send: vi.fn() }));
@@ -647,5 +647,40 @@ describe('árvore: o que cruza', () => {
     await cross();
     await waitFor(() => expect(document.querySelector('.status')!.textContent).toBe('unidade aposentada'));
     expect(trail()).toBe('Inicial');
+  });
+});
+
+describe('árvore: dois cliques numa pasta', () => {
+  const archimate = { notation: 'archimate', k: 'pasta am' };
+  const c4 = { notation: 'c4', k: 'pasta c4' };
+  const getFolder = vi.mocked(api.getFolder);
+
+  it('abre o diagrama da pasta na notação que o servidor diz, e a troca de notação usa o par', async () => {
+    getFolder.mockResolvedValue({ archimate, c4, open: 'c4' });
+    await boot();
+    await userEvent.click(item('Elem A'));
+    await userEvent.dblClick(item('Sistemas'));
+    await waitFor(() => expect(getView.mock.lastCall?.[1]).toEqual(c4));
+    expect(getFolder).toHaveBeenCalledWith('b', { title: 'Sistemas', ids: ['A', 'B', 'C'], around: false, notation: undefined });
+    expect(trail()).toContain('pasta c4');
+    expect(card()).toBeNull();
+    await userEvent.click(within(screen.getByRole('group', { name: 'Notação' })).getByRole('button', { name: 'ArchiMate' }));
+    await waitFor(() => expect(getView.mock.lastCall?.[1]).toEqual(archimate));
+    expect(flip).not.toHaveBeenCalled();
+  });
+
+  it('sem o que mostrar, a visão fica e a árvore diz por quê', async () => {
+    getFolder.mockResolvedValue({ archimate: null, c4: null, open: 'archimate' });
+    await boot();
+    await userEvent.dblClick(item('Sistemas'));
+    expect(await screen.findByText(/estão aposentados: não há diagrama/)).toBeTruthy();
+    expect(getView).not.toHaveBeenCalled();
+  });
+
+  it('"Unidades de negócio" abre os sistemas nas molduras delas', async () => {
+    await boot();
+    await userEvent.dblClick(item('Unidades de negócio'));
+    await waitFor(() => expect(getView.mock.lastCall?.[1]).toMatchObject({ notation: 'c4', level: 'landscape', groups: { frames: true } }));
+    expect(getFolder).not.toHaveBeenCalled();
   });
 });

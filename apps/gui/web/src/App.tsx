@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ask as askApi, find, flip, getActions, getBases, getCatalog, getCrossing, getElement, getInfo, getView, type Action, type AskEvent, type Info, type Notation, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec, type ViewSummary } from './api';
+import { ask as askApi, find, flip, getActions, getBases, getCatalog, getCrossing, getFolder, getElement, getInfo, getView, type Action, type AskEvent, type Info, type Notation, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec, type ViewSummary } from './api';
 import { Diagram } from './Diagram';
 import { barFocus, SummaryBar } from './SummaryBar';
 import { SystemList } from './SystemList';
@@ -18,6 +18,7 @@ import { ArchTree } from './ArchTree';
 import { mainChart } from './mainChart';
 import { Details } from './Details';
 import { initialHistory, reducer, type Pair, type Step } from './history';
+import { folderContents } from './tree';
 import { useDiagramTheme, useTheme } from './theme';
 import { send, type BridgeEvent } from './bridge';
 import { typeHint } from './labels';
@@ -42,6 +43,13 @@ const DISCARD_EDIT = 'Descartar a edição não confirmada?';
 /** The properties the screen layer of the draft already sets on the node: a new edit keeps them. */
 const screenProps = (d: Draft | null, id: string) =>
   ((d?.edits as Record<string, { properties?: Record<string, PropValue | null> }> | undefined)?.[id]?.properties) ?? {};
+
+/** A pasta "Unidades de negócio": os sistemas nas molduras das unidades, nas duas notações. */
+const UNITS_TITLE = 'Unidades de negócio';
+const UNITS_PAIR: Pair = {
+  archimate: { notation: 'archimate', viewpoint: 'application', granularity: 'container', groups: { frames: true }, title: UNITS_TITLE },
+  c4: { notation: 'c4', level: 'landscape', groups: { frames: true }, title: UNITS_TITLE },
+};
 
 /** A notação em uso: a da visão ou, sem visão na tela, a que veio no lugar dela. */
 const notationOf = (current?: ViewSpec | Notation) => {
@@ -470,6 +478,29 @@ export function App() {
       const main = mainOf(d.actions, id);
       if (!main) { dispatch({ type: 'failed', ticket: t, error: noChart(id) }); return; }
       return run(t, b, main.spec, kind, main.label, main.matrix);
+    }).catch((err) => { if (t === ticket.current) fail(t, err); });
+  };
+  /** Dois cliques ou Enter numa pasta da árvore: o diagrama do que há nela, na notação em uso quando ela serve. */
+  const openFolderView = (key: string, unit: string | null) => {
+    const { base: b, catalog: cat, selected: prev, step: cur, last: before } = stateRef.current;
+    const folder = cat && key !== 'units' ? folderContents(cat, key, unit) : null;
+    if (!b || !cat || (!folder && key !== 'units') || !leaveBrowseEdit()) return;
+    if (prev !== null && !cur?.view.summary && inView(prev)) tell(null);
+    choose(null);
+    setCrossNote(null);
+    const notation = notationOf(currentFor(cur, before));
+    if (!folder) {
+      const spec = UNITS_PAIR[notation ?? 'c4'] as ViewSpec;
+      void run(reserve(UNITS_TITLE), b, spec, 'Árvore', UNITS_TITLE, false, UNITS_PAIR);
+      return;
+    }
+    const t = reserve(folder.title);
+    getFolder(b, { ...folder, notation }).then(({ archimate, c4, open }) => {
+      if (t !== ticket.current) return;
+      const spec = open === 'c4' ? c4 : archimate;
+      if (spec) return run(t, b, spec, 'Árvore', folder.title, false, { archimate, c4, noC4: 'Nenhum sistema nem pessoa nesta pasta: não há o que mostrar em C4' });
+      dispatch({ type: 'settle', ticket: t });
+      setCrossNote('Todos os elementos desta pasta estão aposentados: não há diagrama');
     }).catch((err) => { if (t === ticket.current) fail(t, err); });
   };
   /**
@@ -914,7 +945,7 @@ export function App() {
           />
         ),
         tree: catalog && (
-          <ArchTree catalog={catalog} selected={selected} reveal={reveal} onSelect={selectOnly} onOpen={openMain} onCross={openCrossing} onMarks={() => setCrossNote(null)} crossNote={crossNote} />
+          <ArchTree catalog={catalog} selected={selected} reveal={reveal} onSelect={selectOnly} onOpen={openMain} onOpenFolder={openFolderView} onCross={openCrossing} onMarks={() => setCrossNote(null)} crossNote={crossNote} />
         ),
       }}
       rightContent={(

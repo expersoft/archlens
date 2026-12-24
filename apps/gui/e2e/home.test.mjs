@@ -144,7 +144,15 @@ test('página inicial ponta a ponta', async (t) => {
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Parecer');
   });
 
-  await t.test('7. nada foi barrado pela CSP nem deu erro no console', async () => {
+  await t.test('7. dois cliques numa pasta da árvore abrem o diagrama do que há nela e do que se liga a isso', async () => {
+    const pasta = page.getByRole('treeitem').filter({ has: page.locator('.at-label', { hasText: /^Processos e funções$/ }) }).last();
+    await pasta.locator('.at-label').dblclick();
+    await page.getByRole('navigation', { name: 'Trilha' }).getByText('Processos e funções e ligações diretas').waitFor();
+    for (const id of ['contratos', 'parecer']) await frame().locator(`[data-node="${id}"]`).waitFor();
+    assert.equal(await pasta.getAttribute('aria-expanded'), 'true');
+  });
+
+  await t.test('8. nada foi barrado pela CSP nem deu erro no console', async () => {
     assert.deepEqual(await page.evaluate(() => window.__csp), []);
     assert.deepEqual(await page.frames().find((f) => f !== page.mainFrame()).evaluate(() => window.__csp), []);
     assert.deepEqual(problems, []);

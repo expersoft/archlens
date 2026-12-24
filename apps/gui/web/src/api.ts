@@ -73,6 +73,8 @@ export interface ViewResult {
 export interface Action { label: string; spec?: ViewSpec; sub?: Action[]; primary?: boolean; matrix?: boolean; /** O gráfico principal do nó. */ main?: true }
 /** O que cruza entre unidades; visões nulas quando não há o que mostrar (em C4, sem sistema nem pessoa). */
 export interface Crossing { title: string; archimate: ViewSpec | null; c4: ViewSpec | null }
+/** O diagrama de uma pasta da árvore; `open`: a notação que abre. */
+export interface FolderView { archimate: ViewSpec | null; c4: ViewSpec | null; open: Notation }
 export interface ViewNode {
   name: string; typeLabel?: string; c4Label?: string | null; layer?: string; technology?: string | null; description?: string | null;
   role?: string | null; isAnchor?: boolean; distance?: number | null; status?: string; whereFrame?: boolean;
@@ -138,6 +140,9 @@ export const getActions = (base: string, id: string, current?: ViewSpec | Notati
 export const flip = (base: string, spec: ViewSpec) => call<{ spec: ViewSpec }>(`${b(base)}/flip`, { spec });
 
 export const getCrossing = (base: string, units: string[]) => call<Crossing>(`${b(base)}/crossing`, { units });
+
+export const getFolder = (base: string, folder: { title: string; ids: string[]; around: boolean; near?: string; notation?: Notation }) =>
+  call<FolderView>(`${b(base)}/folder`, folder);
 
 export interface Info { brand?: { name?: string; logo: string; logoDark?: string }
   ask: { enabled: false; reason?: string } | { enabled: true; provider: string; model: string; mode: 'tools' | 'json'; /** Perguntas anteriores enviadas junto (llm.maxHistory). */ maxHistory?: number }

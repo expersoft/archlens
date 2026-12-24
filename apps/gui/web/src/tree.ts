@@ -241,6 +241,42 @@ export function filterElements(c: Catalog, q: string, unit?: string | null, limi
   return { rows, rest: found.length - shown.length };
 }
 
+/** O que o diagrama de uma pasta mostra; `around`: também o que se liga direto, só o da unidade `near` quando houver. */
+export interface FolderContents { title: string; ids: string[]; around: boolean; near?: string }
+
+/** Pastas cujos elementos já se ligam entre si: o diagrama fica só neles. */
+const SELF_LINKED = 'systems';
+
+/**
+ * O conteúdo da pasta `key` para um diagrama, com a árvore recortada em `unit`. Numa categoria entram também os elementos
+ * que a árvore mostra debaixo de um pai (menos containers e componentes, que estão dentro dos sistemas).
+ */
+export function folderContents(c: Catalog, key: string, unit?: string | null): FolderContents | null {
+  let inUnit: TreeNode | undefined;
+  let node: TreeNode | undefined;
+  for (let list = buildTree(c, unit); !node; ) {
+    const next = list.find((n) => n.key === key || key.startsWith(`${n.key}/`));
+    if (!next) return null;
+    if (next.kind === 'unit') inUnit = next;
+    if (next.key === key) node = next; else list = next.children;
+  }
+  if (node.kind !== 'folder') return null;
+  const idsOf = (n: TreeNode): string[] => n.children.flatMap((k) => (k.kind === 'folder' ? idsOf(k) : [k.id as string]));
+  const roots = idsOf(node);
+  const uses = inUnit && `${inUnit.key}/uses`;
+  if (inUnit && uses && (key === uses || key.startsWith(`${uses}/`))) {
+    return { title: key === uses ? `${inUnit.label}: usa de outras unidades` : `${inUnit.label}: usa de ${node.label}`, ids: roots, around: true, near: inUnit.id };
+  }
+  const scope = inUnit?.id ?? (unit || undefined);
+  const of = scope ? ` de ${indexOf(c).byId.get(scope)?.name ?? scope}` : '';
+  if (node.children.some((k) => k.kind === 'folder')) return { title: `${node.label}${of}`, ids: roots, around: false };
+  const keyOf = (f: Folder) => (inUnit ? `${inUnit.key}/${f.key}` : `layer/${f.layer}/${f.key}`);
+  const nested = c.elements.filter((e) => e.type !== 'grouping' && (!scope || e.unit === scope) && e.kind !== 'container' && e.kind !== 'component' && keyOf(folderOf(e)) === key);
+  const ids = [...new Set([...roots, ...nested.map((e) => e.id)])];
+  const around = !key.endsWith(`/${SELF_LINKED}`);
+  return { title: `${node.label}${of}${around ? ' e ligações diretas' : ''}`, ids, around };
+}
+
 /** As portas de "Pelos nós": unidades, as pastas de negócio, aplicação e tecnologia e cada outra camada com elementos. */
 export function doors(c: Catalog): { key: string; label: string; count: number }[] {
   const tree = buildTree(c);

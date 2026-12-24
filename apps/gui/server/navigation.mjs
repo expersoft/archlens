@@ -208,6 +208,45 @@ export function crossing(ctx, unitIds) {
   };
 }
 
+/**
+ * O diagrama de uma pasta da árvore: os elementos `ids`, sem os aposentados. Com `around`, entra também o que se liga direto
+ * a eles (com `near`, só o que é daquela unidade), porque numa categoria os elementos raramente se ligam entre si. Sem
+ * `around`, os containers entram dentro dos sistemas, porque é neles que as ligações costumam estar.
+ * Devolve `{ archimate, c4, open }`: `c4` é nula quando a pasta não tem sistema nem pessoa, e `open` é a notação que abre, a
+ * em uso (C4 se não houver) quando o C4 desenha a pasta inteira.
+ */
+export function folderView(ctx, { ids, around = false, near, title = 'Pasta', notation = 'c4' } = {}) {
+  const invalid = message => Object.assign(new Error(message), { code: 'E_GUI_FOLDER' });
+  if (!Array.isArray(ids) || !ids.length) throw invalid('informe os elementos da pasta');
+  const unknown = ids.find(id => !ctx.model.elements.has(id));
+  if (unknown !== undefined) throw invalid(`"${unknown}" não existe na base`);
+  const live = filterByStatus(ctx.model);
+  const members = new Set(ids.filter(id => live.elements.has(id) && live.elements.get(id).type !== 'grouping'));
+  if (!members.size) return { archimate: null, c4: null, open: 'archimate' };
+
+  const shown = new Set(members);
+  if (around) {
+    const add = id => { if (!members.has(id) && (!near || groupOf(live, id) === near)) shown.add(id); };
+    for (const { from, to } of live.relationships) {
+      if (members.has(from)) add(to);
+      if (members.has(to)) add(from);
+    }
+  } else {
+    for (const e of live.elements.values()) if (e.parent && members.has(e.parent) && ctx.kind(e) === 'container') shown.add(e.id);
+  }
+
+  const drawable = id => ['softwareSystem', 'person'].includes(ctx.kind(live.elements.get(id)));
+  const top = id => (ctx.kind(live.elements.get(id)) === 'person' ? id : ctx.systemOf(id));
+  const focus = [...members].some(top) ? [...new Set([...shown].map(top).filter(Boolean))] : [];
+  const groups = { frames: true };
+  return {
+    archimate: { notation: 'archimate', viewpoint: 'custom', layers: [], include: [...live.elements.keys()].filter(id => shown.has(id)), derive: false, groups,
+      ...(around ? {} : { nesting: { mode: 'nested', depth: 1 } }), title },
+    c4: focus.length ? { notation: 'c4', level: 'landscape', focus, depth: 0, groups: { ...groups }, title } : null,
+    open: notation === 'c4' && [...members].every(drawable) ? 'c4' : 'archimate',
+  };
+}
+
 /** The same subject in the other notation. */
 export function flipSpec(ctx, spec) {
   if (spec.notation === 'c4') {

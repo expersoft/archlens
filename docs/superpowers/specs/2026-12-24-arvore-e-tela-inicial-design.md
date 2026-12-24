@@ -100,6 +100,7 @@ A primeira abertura mostra "Unidades de negócio", "Negócio" e "Aplicação" ab
 | Um clique num elemento ou unidade | seleciona e mostra o cartão. **Não troca o diagrama** (hoje troca). Se está na visão aberta, destaca nela |
 | Dois cliques, ou `Enter` | abre o gráfico principal |
 | Um clique numa pasta, ou `←` `→` | abre ou fecha |
+| Dois cliques numa pasta, ou `Enter` | abre o diagrama do que há nela *(pedido depois da implementação; as regras estão no guia da GUI)* |
 | `↑` `↓`, `Home`, `End` | anda pela árvore |
 | `Espaço` | o mesmo que um clique; numa unidade, também marca ou desmarca |
 

@@ -13,6 +13,8 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   teclado; dois cliques abrem o gráfico principal do nó. O cartão do elemento ganha a seção **Gráficos**. Com duas ou mais
   unidades marcadas, **Ver o que cruza** mostra o que as liga e o que depende de duas delas, só por relações diretas. Veja o
   [guia da GUI](docs/GUI.md#entender-a-base-página-inicial-árvore-e-visões) e a [medição](docs/desempenho/medicao-3.md).
+- **GUI: diagrama de uma pasta da árvore.** Dois cliques (ou `Enter`) numa categoria, como Dados ou Ofertas, abrem o diagrama de tudo o que há
+  nela e do que se liga direto a isso; em Sistemas e nas camadas, dos elementos e das ligações entre eles.
 - **Mapa resumido para visões grandes (P05).** Uma visão grande demais para desenhar aparece como mapa: uma caixa por unidade e
   o número de ligações entre elas. Na GUI, dá para abrir uma unidade ou várias juntas, e **Desenhar tudo mesmo assim** tenta a visão completa por
   até 5 minutos, com **Cancelar**. Sem unidades para mapear, aparece a lista de sistemas. Uma visão que demora mais de 2 s mostra o mapa

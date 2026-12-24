@@ -9,7 +9,7 @@ import { catalog, findElements, labelsOf } from './catalog.mjs';
 import { createViews, MODES } from './views.mjs';
 import { createViewPool } from './view-pool.mjs';
 import { resolveFilled } from '../../../scripts/lib/view-build.mjs';
-import { actionsFor, crossing, currentOf, flipSpec } from './navigation.mjs';
+import { actionsFor, crossing, currentOf, flipSpec, folderView } from './navigation.mjs';
 import { viewAnswer, formatViewAnswer } from '../../../scripts/lib/query-md.mjs';
 import { plainWikilinks } from '../../../scripts/lib/node-doc.mjs';
 import { createProvider } from './ask/providers.mjs';
@@ -312,6 +312,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
       const body = await readJson(req);
       return crossing(registry.get(b), body?.units);
     }],
+    ['POST', /^\/api\/bases\/([^/]+)\/folder$/, async (req, [b]) => folderView(registry.get(b), await readJson(req) ?? undefined)],
     ['POST', /^\/api\/bases\/([^/]+)\/flip$/, async (req, [b]) => {
       const { spec } = await readJson(req);
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw httpError(400, 'informe {spec} no corpo');

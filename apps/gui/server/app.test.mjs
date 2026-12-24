@@ -101,6 +101,16 @@ test('POST crossing: recusas em 400, com mensagem em português', async () => {
   }, { config: { port: 0, bases: [{ id: 'u', path: dir }] } });
 });
 
+test('POST folder: a visão de uma pasta da árvore; pedido inválido dá 400', () => withServer(async url => {
+  const rota = `${url}/api/bases/loja-online/folder`;
+  const r = await post(rota, { ids: ['loja'], title: 'Sistemas', notation: 'c4' });
+  assert.equal(r.status, 200);
+  const x = await r.json();
+  assert.equal(x.open, 'c4');
+  assert.equal(x.archimate.title, 'Sistemas');
+  for (const body of [{}, { ids: ['nada'] }, null]) assert.equal((await post(rota, body)).status, 400);
+}));
+
 test('POST view: landscape da loja, embutida e com cache', () => withServer(async url => {
   const r = await post(`${url}/api/bases/loja-online/view`, { spec: LAND });
   assert.equal(r.status, 200);

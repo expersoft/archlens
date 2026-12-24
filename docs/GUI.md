@@ -104,6 +104,7 @@ deixa escolher uma: aí ficam só as camadas, com os elementos dela.
 | Um clique num elemento ou numa unidade | Seleciona e mostra o cartão. **Não troca o diagrama**; se o nó está na visão aberta, ele é destacado |
 | Dois cliques ou `Enter` | Abre o gráfico principal |
 | Um clique numa pasta, ou na seta de um elemento ou unidade | Abre ou fecha |
+| Dois cliques numa pasta, ou `Enter` | Abre o diagrama do que há nela |
 | `←` `→` | Abre, fecha, vai ao pai ou ao primeiro filho |
 | `↑` `↓`, `Home`, `End` | Anda pela árvore |
 | `Espaço` | O mesmo que um clique; numa unidade, também marca ou desmarca |
@@ -122,6 +123,20 @@ aberta. Numa base recém-aberta, vale C4.
 
 Quando o nó não tem o gráfico da tabela (ninguém depende dele, por exemplo), abre **Ver em ArchiMate (camadas)**.
 Uma unidade sem elementos ou aposentada não tem gráfico: a barra de cima diz por quê, e a tela não muda.
+
+O **diagrama de uma pasta** junta todos os elementos dela, menos os aposentados:
+
+| Pasta | O que aparece |
+|---|---|
+| Uma categoria (Dados, Ofertas, Serviços…) | Os elementos e o que se liga direto a eles, para mostrar, por exemplo, quem usa cada dado |
+| Sistemas, ou uma camada inteira (Negócio, Aplicação…) | Só os elementos e as ligações entre eles; em ArchiMate, os containers aparecem dentro dos sistemas |
+| Usa de outras unidades | Os elementos usados e quem os usa na unidade |
+| Unidades de negócio | Os sistemas, nas molduras das unidades |
+
+Dentro de uma unidade, ou com uma unidade escolhida no seletor, a pasta traz só o que é dela, mais as ligações diretas. O diagrama
+abre em C4 quando essa é a notação em uso e o C4 mostra a pasta inteira (só sistemas e pessoas); nos demais casos, em ArchiMate. Uma
+categoria pode trazer mais elementos do que a contagem na árvore, porque inclui os que ficam debaixo de outro nó (uma tabela
+dentro do banco, por exemplo). Se a pasta é grande demais para desenhar, aparece o [mapa resumido](#visões-grandes-o-mapa-resumido).
 
 O **cartão**, à direita, traz a seção **Gráficos**, com as mesmas ações do menu do nó no diagrama; o gráfico principal vem
 primeiro. O cartão também aparece sobre a página inicial. As relações, o pai e os filhos listados nele são botões: com `Tab` e `Enter`

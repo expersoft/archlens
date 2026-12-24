@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error o pacote não traz @types/node
 import { readFileSync } from 'node:fs';
 import type { Catalog, ElementEntry } from './api';
-import { buildTree, doors, filterElements, INITIAL_OPEN, openTo, visibleRows, type TreeNode } from './tree';
+import { buildTree, folderContents, doors, filterElements, INITIAL_OPEN, openTo, visibleRows, type TreeNode } from './tree';
 
 const dir = (import.meta as unknown as { dirname: string }).dirname;
 const registry = readFileSync(`${dir}/../../../../scripts/lib/registry.mjs`, 'utf8') as string;
@@ -247,5 +247,41 @@ describe('tempo na base grande', () => {
     const open = new Set(all(tree).filter((n) => n.kind === 'folder').map((n) => n.key));
     expect(best(() => visibleRows(tree, open))).toBeLessThan(100);
     expect(best(() => filterElements(big, 'servico'))).toBeLessThan(100);
+  });
+});
+
+describe('folderContents', () => {
+  const e = (id: string, type: string, extra: Partial<ElementEntry> = {}): ElementEntry =>
+    ({ id, name: id.toUpperCase(), type, layer: type === 'grouping' ? 'other' : type === 'system-software' ? 'technology' : 'application', ...extra });
+  const c: Catalog = {
+    id: 'b', name: 'B', views: [], uses: { u1: ['t', 'd3'] },
+    elements: [
+      e('u1', 'grouping'), e('u2', 'grouping'),
+      e('s', 'application-component', { unit: 'u1', kind: 'softwareSystem' }), e('s.c', 'application-component', { unit: 'u1', parent: 's', kind: 'container' }),
+      e('t', 'application-component', { unit: 'u2', kind: 'softwareSystem' }),
+      e('d1', 'data-object', { unit: 'u1' }), e('d2', 'data-object', { parent: 'db' }), e('d3', 'data-object', { unit: 'u2' }),
+      e('db', 'system-software'),
+    ],
+  };
+
+  it('categoria: todos os elementos dela, mesmo os que estão debaixo de outro nó, e o que se liga a eles', () => {
+    expect(folderContents(c, 'layer/application/data')).toEqual({ title: 'Dados e ligações diretas', ids: ['d1', 'd3', 'd2'], around: true });
+  });
+  it('sistemas e camadas: só eles', () => {
+    expect(folderContents(c, 'layer/application/systems')).toEqual({ title: 'Sistemas', ids: ['s', 't'], around: false });
+    expect(folderContents(c, 'layer/application')).toEqual({ title: 'Aplicação', ids: ['s', 't', 'd1', 'd2', 'd3'].filter((id) => id !== 'd2'), around: false });
+  });
+  it('numa unidade: só o que é dela, na pasta da unidade ou com a unidade escolhida', () => {
+    const data = { title: 'Dados de U1 e ligações diretas', ids: ['d1'], around: true };
+    expect(folderContents(c, 'units/u1/data')).toEqual(data);
+    expect(folderContents(c, 'layer/application/data', 'u1')).toEqual(data);
+  });
+  it('usa de outras unidades: os usados e quem os usa na unidade', () => {
+    expect(folderContents(c, 'units/u1/uses')).toEqual({ title: 'U1: usa de outras unidades', ids: ['d3', 't'], around: true, near: 'u1' });
+    expect(folderContents(c, 'units/u1/uses/u2')?.title).toBe('U1: usa de U2');
+  });
+  it('o que não é pasta não tem conteúdo', () => {
+    expect(folderContents(c, 'units/u1')).toBeNull();
+    expect(folderContents(c, 'layer/nada')).toBeNull();
   });
 });
