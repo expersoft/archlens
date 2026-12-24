@@ -46,6 +46,7 @@ test('busca em texto ponta a ponta', async (t) => {
   if (skip) return t.skip(skip);
   await page.goto(srv.url);
   await frame().locator('[data-node]').first().waitFor();
+  await page.getByRole('button', { name: 'Conversa e histórico' }).click();
   const box = page.getByRole('textbox', { name: 'Pergunta' });
   await page.waitForFunction(() => !document.querySelector('textarea[aria-label="Pergunta"]')?.disabled);
 

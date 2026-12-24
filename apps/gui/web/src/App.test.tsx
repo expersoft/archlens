@@ -36,6 +36,8 @@ beforeEach(() => {
   });
   getView.mockImplementation(async (_b, spec) => mkView(spec.level === 'landscape' ? 'Inicial' : String(spec.k), spec));
   getElement.mockResolvedValue({ card: null, actions: [] }); // o cartão da seleção
+  getActions.mockResolvedValue({ actions: [] }); // os gráficos do cartão
+  localStorage.setItem('archlens-left', 'chat'); // o histórico e a conversa à vista
 });
 
 async function boot() {
@@ -49,6 +51,11 @@ async function boot() {
   return { frame, post };
 }
 const trail = () => screen.getByRole('navigation', { name: 'Trilha' }).textContent;
+/** Escolhe um elemento pela busca do topo, que acha um só. */
+async function pick(id: string) {
+  find.mockResolvedValueOnce([{ id, name: `Elem ${id}`, type: 't', score: 1 }]);
+  await userEvent.type(screen.getByLabelText('Buscar'), `elem ${id}{Enter}`);
+}
 const primary = (k: string) => ({ actions: [{ label: 'Abrir', spec: { k }, primary: true }] });
 
 describe('App', () => {
@@ -117,45 +124,41 @@ describe('App', () => {
     expect(matrixCalls()).toBe(2);
   });
 
-  it('(f) escolher no Explorador um elemento fora da visão abre o Contexto pelo caminho com ticket', async () => {
+  it('(f) escolher na busca um elemento fora da visão abre o Contexto pelo caminho com ticket', async () => {
     await boot();
     getActions.mockResolvedValue({ actions: [{ label: 'Outra', spec: { k: 'o' } }, { label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
-    await userEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await userEvent.click(await screen.findByText('Elem A'));
+    await pick('A');
     await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
     expect(getActions).toHaveBeenCalledWith('b', 'A', { level: 'landscape' }); // no pickElement a visão atual é a mostrada
   });
 
-  it('Explorador numa visão ArchiMate abre em ArchiMate', async () => {
+  it('escolha na busca numa visão ArchiMate abre em ArchiMate', async () => {
     getView.mockImplementation(async (_b, spec) => mkView(spec.level === 'landscape' ? 'Inicial' : String(spec.k), spec.level === 'landscape' ? { level: 'landscape', notation: 'archimate' } : spec));
     await boot();
     getActions.mockResolvedValue({ actions: [
       { label: 'Contexto (C4)', spec: { k: 'ctx', notation: 'c4' } },
       { label: 'Ver em ArchiMate (camadas)', spec: { k: 'am', notation: 'archimate' } }] });
-    await userEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await userEvent.click(await screen.findByText('Elem A'));
+    await pick('A');
     await waitFor(() => expect(trail()).toBe('Inicial › am'));
   });
 
-  it('Explorador numa visão C4 segue abrindo o contexto', async () => {
+  it('escolha na busca numa visão C4 segue abrindo o contexto', async () => {
     getView.mockImplementation(async (_b, spec) => mkView(spec.level === 'landscape' ? 'Inicial' : String(spec.k), spec.level === 'landscape' ? { level: 'landscape', notation: 'c4' } : spec));
     await boot();
     getActions.mockResolvedValue({ actions: [
       { label: 'Ver em ArchiMate (camadas)', spec: { k: 'am', notation: 'archimate' } },
       { label: 'Contexto (C4)', spec: { k: 'ctx', notation: 'c4' } }] });
-    await userEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await userEvent.click(await screen.findByText('Elem A'));
+    await pick('A');
     await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
   });
 
-  it('Explorador numa visão sem notação explícita (landscape por level) segue abrindo o contexto', async () => {
+  it('escolha na busca numa visão sem notação explícita (landscape por level) segue abrindo o contexto', async () => {
     getView.mockImplementation(async (_b, spec) => mkView(spec.level === 'landscape' ? 'Inicial' : String(spec.k), spec));
     await boot();
     getActions.mockResolvedValue({ actions: [
       { label: 'Ver em ArchiMate (camadas)', spec: { k: 'am', notation: 'archimate' } },
       { label: 'Contexto (C4)', spec: { k: 'ctx', notation: 'c4' } }] });
-    await userEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await userEvent.click(await screen.findByText('Elem A'));
+    await pick('A');
     await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
   });
 
@@ -163,8 +166,7 @@ describe('App', () => {
     vi.mocked(api.getView).mockResolvedValue({ ...mkView('Inicial', { level: 'landscape' }), data: { nodes: { A: { name: 'Elem A' } }, edges: [] } });
     await boot();
     getActions.mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
-    await userEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await userEvent.click(await screen.findByText('Elem A'));
+    await pick('A');
     expect(send).toHaveBeenCalledWith(expect.anything(), { type: 'select', id: 'A', focus: true });
     expect(trail()).toBe('Inicial');
   });
@@ -176,7 +178,7 @@ describe('App', () => {
 
   it('o painel esquerdo não repete o título "Conversa e histórico"', async () => {
     await boot();
-    await userEvent.click(screen.getByRole('button', { name: 'Conversa e histórico' }));
+    expect(screen.getByTestId('side-left')).toBeTruthy();
     expect(screen.queryByText('Conversa e histórico')).toBeNull();
   });
 
@@ -484,11 +486,9 @@ describe('App: busca em texto', () => {
     await userEvent.type(box, 'primeira pergunta?{Enter}');
     await waitFor(() => expect(signals).toHaveLength(1));
     getActions.mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
-    await userEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await userEvent.click(await screen.findByText('Elem A'));
+    await pick('A');
     await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
     expect(signals[0].aborted).toBe(true);
-    await userEvent.click(screen.getByRole('button', { name: 'Conversa e histórico' }));
     expect(screen.getByText('cancelada')).toBeTruthy();
   });
 
@@ -534,8 +534,7 @@ describe('App: busca em texto', () => {
     await userEvent.type(box, 'o que suporta o checkout?{Enter}');
     await waitFor(() => expect(document.querySelector('.status')!.textContent).toBe('provedor fora do ar'));
     getActions.mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
-    await userEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await userEvent.click(await screen.findByText('Elem B'));
+    await pick('B');
     await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
   });
 

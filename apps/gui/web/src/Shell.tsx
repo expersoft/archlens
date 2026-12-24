@@ -1,4 +1,4 @@
-import { ArchlensMark, ChatIcon, MoonIcon, SunIcon, ViewsIcon } from './icons';
+import { ArchlensMark, ChatIcon, MoonIcon, SunIcon, TreeIcon, ViewsIcon } from './icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { BaseInfo, Info } from './api';
 import { useStoredState } from './store';
@@ -6,10 +6,14 @@ import { isGuiShortcut } from './shortcuts';
 import { useTheme, type Theme } from './theme';
 import { NARROW_PX, pinFits } from './card';
 
-export type LeftTab = 'chat' | 'tree' | null;
+export type LeftTab = 'chat' | 'views' | 'tree' | null;
+type Tab = NonNullable<LeftTab>;
+/** A aba guardada; um valor desconhecido (de outra versão) vale como a Árvore. */
+const tabOf = (v: Tab): Tab => (['chat', 'views', 'tree'].includes(v) ? v : 'tree');
 
 export interface ShellProps {
-  leftContent: { chat: ReactNode; tree: ReactNode };
+  /** `tree` fica montada mesmo escondida: a árvore guarda o que está aberto, marcado e filtrado. */
+  leftContent: { chat: ReactNode; views: ReactNode; tree: ReactNode };
   /** Conteúdo do cartão do elemento. */
   rightContent: ReactNode;
   /**
@@ -42,6 +46,10 @@ export interface ShellProps {
   askEnabled?: boolean;
   /** Cada incremento abre a aba Conversa (ex.: lista de resultados da busca). */
   chatRequest?: number;
+  /** Cada incremento abre a aba Visões. */
+  viewsRequest?: number;
+  /** Cada incremento abre a aba Árvore. */
+  treeRequest?: number;
   /** Cada incremento mostra o cartão do elemento (ex.: o achado por uma pergunta). */
   rightRequest?: number;
   /** Navegar | Planejar: o seletor só aparece com planEnabled; no modo plan só o centro é mostrado. */
@@ -56,13 +64,13 @@ const width = () => (typeof window !== 'undefined' ? window.innerWidth : 1600);
 const narrow = () => width() < NARROW_PX;
 
 export function Shell(p: ShellProps) {
-  const [storedLeft, setLeft] = useStoredState<LeftTab>('archlens-left', 'chat');
-  const [lastLeft, setLastLeft] = useStoredState<'chat' | 'tree'>('archlens-left-last', 'chat');
+  const [storedLeft, setLeft] = useStoredState<LeftTab>('archlens-left', 'tree');
+  const [lastLeft, setLastLeft] = useStoredState<Tab>('archlens-left-last', 'tree');
   const [right, setRight] = useStoredState<boolean>('archlens-right', true);
   // Janela estreita: a lateral esquerda fecha sem mudar o valor guardado (alargar a traz de volta) até alguém abri-la.
   const [winWidth, setWinWidth] = useState(width);
   const [leftHidden, setLeftHidden] = useState(narrow);
-  const left = leftHidden ? null : storedLeft;
+  const left = leftHidden || storedLeft === null ? null : tabOf(storedLeft);
   const narrowRef = useRef(leftHidden);
   const [ownTheme, setOwnTheme] = useTheme();
   const theme = p.theme ?? ownTheme;
@@ -108,6 +116,8 @@ export function Shell(p: ShellProps) {
 
   useEffect(() => { if (left) setLastLeft(left); }, [left, setLastLeft]);
   useEffect(() => { if (p.chatRequest) openLeftRef.current('chat'); }, [p.chatRequest]);
+  useEffect(() => { if (p.viewsRequest) openLeftRef.current('views'); }, [p.viewsRequest]);
+  useEffect(() => { if (p.treeRequest) openLeftRef.current('tree'); }, [p.treeRequest]);
   useEffect(() => { if (p.rightRequest) setRight(true); }, [p.rightRequest, setRight]);
   const selection = p.card.selection;
   useEffect(() => { if (selection !== null) setRight(true); }, [selection, setRight]);
@@ -119,13 +129,14 @@ export function Shell(p: ShellProps) {
       if (e.code !== 'KeyB' || planning) return; // Planejar has its own panel and shortcut
       e.preventDefault();
       if (e.altKey || e.shiftKey) toggleRightRef.current();
-      else openLeftRef.current(leftRef.current ? null : lastLeft);
+      else openLeftRef.current(leftRef.current ? null : tabOf(lastLeft));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [lastLeft, planning]);
 
-  const toggleLeft = (tab: 'chat' | 'tree') => openLeft(left === tab ? null : tab);
+  const toggleLeft = (tab: Tab) => openLeft(left === tab ? null : tab);
+  const showLeft = !presenting && !planning && !!left;
   // Fixado só vale como coluna quando sobra diagrama ao lado (pinFits); senão o cartão flutua e, sem seleção nem
   // aviso, some como qualquer cartão flutuante (o convite não fica sobre o diagrama).
   const cardMode = p.card.pinned && pinFits(winWidth, !!left) ? 'pinned' : 'floating';
@@ -187,12 +198,15 @@ export function Shell(p: ShellProps) {
         {!presenting && !planning && (
           <nav className="rail" aria-label="Painel esquerdo">
             <button aria-label="Conversa e histórico" title="Conversa e histórico (Ctrl+B)" className={left === 'chat' ? 'on' : ''} onClick={() => toggleLeft('chat')}><ChatIcon /></button>
-            <button aria-label="Explorador" title="Explorador (Ctrl+B)" className={left === 'tree' ? 'on' : ''} onClick={() => toggleLeft('tree')}><ViewsIcon /></button>
+            <button type="button" aria-label="Visões" title="Visões (Ctrl+B)" className={left === 'views' ? 'on' : ''} onClick={() => toggleLeft('views')}><ViewsIcon /></button>
+            <button type="button" aria-label="Árvore da arquitetura" title="Árvore da arquitetura (Ctrl+B)" className={left === 'tree' ? 'on' : ''} onClick={() => toggleLeft('tree')}><TreeIcon /></button>
           </nav>
         )}
-        {!presenting && !planning && left && (
-          <aside className="side" data-testid="side-left">{left === 'chat' ? p.leftContent.chat : p.leftContent.tree}</aside>
-        )}
+        <aside className="side" data-testid={showLeft ? 'side-left' : undefined} hidden={!showLeft}>
+          {showLeft && left === 'chat' && p.leftContent.chat}
+          {showLeft && left === 'views' && p.leftContent.views}
+          <div className="side-tree" hidden={left !== 'tree'}>{p.leftContent.tree}</div>
+        </aside>
         <main className="center">{p.children}</main>
         {/* one place in the tree for both modes: pinning or crossing the pin width never remounts the card (an editor in it keeps its text) */}
         {cardEl}

@@ -1,4 +1,4 @@
-/** Camadas na ordem do Explorador, com o rótulo em pt-BR. */
+/** Camadas na ordem da árvore, com o rótulo em pt-BR. */
 export const LAYERS: [string, string][] = [
   ['business', 'Negócio'], ['application', 'Aplicação'], ['technology', 'Tecnologia'], ['strategy', 'Estratégia'],
   ['motivation', 'Motivação'], ['implementation', 'Implementação'], ['physical', 'Física'], ['other', 'Outros'],

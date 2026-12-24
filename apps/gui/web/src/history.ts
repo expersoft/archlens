@@ -1,11 +1,13 @@
-import type { ViewResult } from './api';
+import type { ViewResult, ViewSpec } from './api';
 
 export type Step = {
-  kind: 'Visão' | 'Menu' | 'Clique duplo' | 'Notação' | 'Explorador' | 'Busca' | 'Pergunta';
+  kind: 'Visão' | 'Menu' | 'Clique duplo' | 'Notação' | 'Árvore' | 'Busca' | 'Pergunta';
   label: string;
   view: ViewResult;
   ms: number;
   matrix?: boolean;
+  /** O que cruza entre unidades vem pronto nas duas notações: o seletor troca entre elas (null: não há visão nessa). */
+  pair?: { archimate: ViewSpec | null; c4: ViewSpec | null };
 };
 
 /** `pendingLabel`: o rótulo da espera (título ou ação), para o status "Carregando “…”". */

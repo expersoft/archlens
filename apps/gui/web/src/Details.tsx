@@ -3,6 +3,7 @@ import type { Action, Card, RelRef, ViewEdge, ViewNode } from './api';
 import { DocTab } from './DocTab';
 import { ChevronDownIcon, ChevronRightIcon } from './icons';
 import { LAYER_VAR, layerLabel, typeLine } from './labels';
+import { mainChart } from './mainChart';
 import { NodeCard } from './NodeCard';
 
 export interface DetailsProps {
@@ -65,19 +66,15 @@ interface ChartRow { action: Action; label: string; sub?: Action[] }
 
 /** O principal vem primeiro; dentro de um grupo, sai de lá com um rótulo que se entende sozinho. */
 function chartRows(actions: Action[]): ChartRow[] {
-  let main: ChartRow | undefined;
-  const rest: ChartRow[] = [];
-  for (const a of actions) {
-    const inner = a.sub?.find((s) => s.main);
-    if (a.main) main = { action: a, label: a.label };
-    else if (inner) {
-      const group = a.label.replace(/ \(\d+\)$/, '');
-      main = { action: inner, label: `${group}: ${inner.label.charAt(0).toLowerCase()}${inner.label.slice(1)}` };
-      const sub = a.sub!.filter((s) => s !== inner);
-      if (sub.length) rest.push({ action: a, label: a.label, sub });
-    } else rest.push({ action: a, label: a.label, sub: a.sub });
-  }
-  return main ? [main, ...rest] : rest;
+  const main = mainChart(actions);
+  const rest = actions.flatMap((a): ChartRow[] => {
+    if (a === main?.action) return [];
+    const sub = a.sub?.filter((s) => s !== main?.action);
+    return a === main?.group && !sub?.length ? [] : [{ action: a, label: a.label, sub }];
+  });
+  if (!main) return rest;
+  const { action, group, name } = main;
+  return [{ action, label: group ? `${name}: ${action.label.charAt(0).toLowerCase()}${action.label.slice(1)}` : name }, ...rest];
 }
 
 /** Um botão por ação; a que tem `sub` abre as dela ali mesmo. */

@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
-  getBases: vi.fn(), getCatalog: vi.fn(), getView: vi.fn(), getElement: vi.fn(), getInfo: vi.fn(), getDoc: vi.fn(), getActions: vi.fn(),
+  getBases: vi.fn(), getCatalog: vi.fn(), getView: vi.fn(), getElement: vi.fn(), getInfo: vi.fn(), getDoc: vi.fn(), getActions: vi.fn(), find: vi.fn(),
   planElement: vi.fn(), planEdit: vi.fn(), planOpen: vi.fn(), planTurn: vi.fn(),
 }));
 
@@ -42,6 +42,7 @@ beforeEach(() => {
   vi.mocked(api.getCatalog).mockImplementation(async (id) => ({ id, name: id === 'b' ? 'Base' : 'Outra', views: [{ key: 'v', title: 'Inicial', spec: { level: 'landscape' }, saved: true }], elements: [{ id: 'A', name: 'Elem A', type: 't', layer: 'application' }] }));
   vi.mocked(api.getView).mockImplementation(async (b) => view(b === 'b' ? 'Inicial' : 'Nova'));
   vi.mocked(api.getElement).mockResolvedValue({ card: card(), actions: [], docs: true });
+  vi.mocked(api.getActions).mockResolvedValue({ actions: [] });
   vi.mocked(api.getDoc).mockResolvedValue({ text: null });
   vi.mocked(api.getInfo).mockResolvedValue(planInfo);
   vi.mocked(api.planElement).mockResolvedValue(el());
@@ -236,7 +237,7 @@ describe('App, editar o nó no Navegar', () => {
     expect((screen.getByLabelText('Documentação') as HTMLTextAreaElement).value).toBe('rascunho');
   });
 
-  it('Explorador num nó fora da visão: select:null durante a espera não reenvia a seleção nem fecha o editor', async () => {
+  it('busca por um nó fora da visão: select:null durante a espera não reenvia a seleção nem fecha o editor', async () => {
     vi.mocked(api.planElement).mockResolvedValue(el({ doc: 'antigo', docRaw: 'antigo' }));
     await selectA(); // a visão inicial não desenha A
     fireEvent.click(await editBtn('documentação'));
@@ -245,9 +246,10 @@ describe('App, editar o nó no Navegar', () => {
     let finish!: (v: api.ViewResult) => void;
     vi.mocked(api.getActions).mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { level: 'context', k: 'A' } }] });
     vi.mocked(api.getView).mockImplementation(() => new Promise((r) => { finish = r; }));
-    fireEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await waitFor(() => expect(document.querySelector('[data-id="A"]')).toBeTruthy());
-    fireEvent.click(document.querySelector('[data-id="A"]')!);
+    vi.mocked(api.find).mockResolvedValue([{ id: 'A', name: 'Elem A', type: 't', score: 1 }]);
+    const box = screen.getByLabelText('Buscar');
+    fireEvent.change(box, { target: { value: 'elem a' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(vi.mocked(api.getView)).toHaveBeenCalled());
     const frame = document.querySelector('iframe')!;
     const sent = vi.spyOn(frame.contentWindow!, 'postMessage');

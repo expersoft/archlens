@@ -15,7 +15,7 @@ export type Act = 'play' | 'flow' | 'labels' | 'legend' | 'matrix' | 'fit' | 'sv
 export type HostMessage =
   | { type: 'act'; act: Act }
   | { type: 'theme'; theme: 'light' | 'dark' }
-  /** `focus`: além de destacar, centra o nó (escolha no Explorador ou na busca). */
+  /** `focus`: além de destacar, centra o nó (escolha na busca ou no cartão). */
   | { type: 'select'; id: string | null; focus?: boolean };
 
 const ID_MAX = 500;

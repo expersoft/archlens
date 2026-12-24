@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import * as icons from './icons';
 
 const NAMES: [keyof typeof icons, string][] = [
-  ['ChatIcon', 'chat'], ['ViewsIcon', 'views'], ['HistoryIcon', 'history'], ['SunIcon', 'sun'], ['MoonIcon', 'moon'],
+  ['ChatIcon', 'chat'], ['ViewsIcon', 'views'], ['TreeIcon', 'tree'], ['HistoryIcon', 'history'], ['SunIcon', 'sun'], ['MoonIcon', 'moon'],
   ['CloseIcon', 'close'], ['PinIcon', 'pin'], ['ChevronDownIcon', 'chevron-down'], ['ChevronRightIcon', 'chevron-right'],
   ['PlayIcon', 'play'], ['WarnIcon', 'warn'], ['EditIcon', 'edit'], ['UndoIcon', 'undo'], ['CheckIcon', 'check'],
   ['LinkIcon', 'link'], ['QuoteIcon', 'quote'], ['TableIcon', 'table'], ['ListIcon', 'list'], ['InfoIcon', 'info'],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Shell } from './Shell';
 
@@ -8,10 +8,12 @@ function setWidth(w: number) {
 }
 type CardState = { pinned: boolean; selection: string | null; notice?: boolean };
 const Wrapped = (p: { presenting?: boolean; card?: CardState; canHideRight?: () => boolean; askEnabled?: boolean }) => (
-  <Shell leftContent={{ chat: <p>conversa</p>, tree: <p>explorador</p> }} rightContent={<p>detalhes</p>} card={p.card ?? { pinned: false, selection: 'x' }} presenting={p.presenting} canHideRight={p.canHideRight} askEnabled={p.askEnabled}>
+  <Shell leftContent={{ chat: <p>conversa</p>, views: <p>visões</p>, tree: <p>árvore</p> }} rightContent={<p>detalhes</p>} card={p.card ?? { pinned: false, selection: 'x' }} presenting={p.presenting} canHideRight={p.canHideRight} askEnabled={p.askEnabled}>
     <p>centro</p>
   </Shell>
 );
+/** As abas à mostra na lateral esquerda (a da árvore fica montada, escondida). */
+const visibleTabs = () => ['conversa', 'visões', 'árvore'].filter((t) => { const el = screen.queryByText(t); return !!el && !el.closest('[hidden]'); });
 function resize(w: number) {
   act(() => { setWidth(w); window.dispatchEvent(new Event('resize')); });
 }
@@ -136,7 +138,7 @@ describe('Shell', () => {
     resize(1280);
     expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
     // fechar a lateral esquerda devolve espaço: 1280 - 44 - 360 = 876
-    await u.click(screen.getByRole('button', { name: 'Conversa e histórico' }));
+    await u.click(screen.getByRole('button', { name: 'Árvore da arquitetura' }));
     expect(screen.queryByTestId('side-left')).toBeNull();
     expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
     // sem lateral, o limite é 1164
@@ -154,7 +156,7 @@ describe('Shell', () => {
   it('fixar, soltar e cruzar a largura não remontam o cartão (o texto digitado fica)', () => {
     setWidth(1600);
     const W = (q: { pinned: boolean }) => (
-      <Shell leftContent={{ chat: null, tree: null }} rightContent={<input aria-label="campo" />} card={{ pinned: q.pinned, selection: 'x' }}><p>centro</p></Shell>
+      <Shell leftContent={{ chat: null, views: null, tree: null }} rightContent={<input aria-label="campo" />} card={{ pinned: q.pinned, selection: 'x' }}><p>centro</p></Shell>
     );
     const { rerender } = render(<W pinned={false} />);
     const field = screen.getByLabelText('campo') as HTMLInputElement;
@@ -199,10 +201,82 @@ describe('Shell', () => {
     setWidth(1600);
     const u = userEvent.setup();
     render(<Wrapped />);
-    await u.click(screen.getByRole('button', { name: 'Conversa e histórico' }));
+    await u.click(screen.getByRole('button', { name: 'Árvore da arquitetura' }));
     expect(screen.queryByTestId('side-left')).toBeNull();
-    await u.click(screen.getByRole('button', { name: 'Explorador' }));
-    expect(screen.getByText('explorador')).toBeTruthy();
+    await u.click(screen.getByRole('button', { name: 'Conversa e histórico' }));
+    expect(within(screen.getByTestId('side-left')).getByText('conversa')).toBeTruthy();
+  });
+
+  it('a faixa tem Conversa, Visões e Árvore, cada uma com a sua aba', async () => {
+    setWidth(1600);
+    const u = userEvent.setup();
+    render(<Wrapped />);
+    const rail = screen.getByRole('navigation', { name: 'Painel esquerdo' });
+    const names = ['Conversa e histórico', 'Visões', 'Árvore da arquitetura'];
+    expect(within(rail).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(names);
+    for (const [name, text] of [[names[0], 'conversa'], [names[1], 'visões'], [names[2], 'árvore']]) {
+      await u.click(within(rail).getByRole('button', { name }));
+      expect(visibleTabs()).toEqual([text]);
+      expect(within(rail).getAllByRole('button').filter((b) => b.className === 'on').map((b) => b.getAttribute('aria-label'))).toEqual([name]);
+    }
+  });
+
+  it('sem preferência guardada, abre a Árvore; com valor desconhecido também', () => {
+    setWidth(1600);
+    render(<Wrapped />).unmount();
+    localStorage.setItem('archlens-left', 'gaveta');
+    localStorage.setItem('archlens-left-last', 'gaveta');
+    render(<Wrapped />);
+    expect(visibleTabs()).toEqual(['árvore']);
+    fireEvent.keyDown(window, { code: 'KeyB', ctrlKey: true });
+    expect(screen.queryByTestId('side-left')).toBeNull();
+    fireEvent.keyDown(window, { code: 'KeyB', ctrlKey: true });
+    expect(visibleTabs()).toEqual(['árvore']);
+  });
+
+  it('a preferência guardada vale, inclusive a de lateral fechada; Ctrl+B reabre a última aba', () => {
+    setWidth(1600);
+    localStorage.setItem('archlens-left', 'views');
+    const { unmount } = render(<Wrapped />);
+    expect(visibleTabs()).toEqual(['visões']);
+    fireEvent.keyDown(window, { code: 'KeyB', ctrlKey: true });
+    unmount();
+    render(<Wrapped />);
+    expect(screen.queryByTestId('side-left')).toBeNull();
+    fireEvent.keyDown(window, { code: 'KeyB', ctrlKey: true });
+    expect(visibleTabs()).toEqual(['visões']);
+  });
+
+  it('chatRequest, viewsRequest e treeRequest abrem a aba pedida, mesmo com a lateral fechada', () => {
+    setWidth(1600);
+    localStorage.setItem('archlens-left', 'null');
+    const W = (q: { chatRequest?: number; viewsRequest?: number; treeRequest?: number }) => (
+      <Shell leftContent={{ chat: <p>conversa</p>, views: <p>visões</p>, tree: <p>árvore</p> }} rightContent={null} card={{ pinned: false, selection: null }} {...q}><p>centro</p></Shell>
+    );
+    const { rerender } = render(<W />);
+    expect(screen.queryByTestId('side-left')).toBeNull();
+    rerender(<W treeRequest={1} />);
+    expect(visibleTabs()).toEqual(['árvore']);
+    rerender(<W treeRequest={1} viewsRequest={1} />);
+    expect(visibleTabs()).toEqual(['visões']);
+    rerender(<W treeRequest={2} viewsRequest={1} />);
+    expect(visibleTabs()).toEqual(['árvore']);
+    rerender(<W treeRequest={2} viewsRequest={1} chatRequest={1} />);
+    expect(visibleTabs()).toEqual(['conversa']);
+  });
+
+  it('a árvore não é remontada ao trocar de aba, fechar a lateral ou apresentar', async () => {
+    setWidth(1600);
+    const u = userEvent.setup();
+    const { rerender } = render(<Wrapped />);
+    const tree = screen.getByText('árvore');
+    await u.click(screen.getByRole('button', { name: 'Visões' }));
+    await u.click(screen.getByRole('button', { name: 'Visões' }));
+    rerender(<Wrapped presenting />);
+    rerender(<Wrapped />);
+    await u.click(screen.getByRole('button', { name: 'Árvore da arquitetura' }));
+    expect(screen.getByText('árvore')).toBe(tree);
+    expect(visibleTabs()).toEqual(['árvore']);
   });
 
   it('presenting esconde laterais, faixas e barra do topo', () => {
@@ -218,13 +292,13 @@ describe('Shell', () => {
     setWidth(1600);
     let canceled = 0;
     const { rerender } = render(
-      <Shell leftContent={{ chat: null, tree: null }} rightContent={null} card={{ pinned: false, selection: null }} status="Base · Inicial" progress={{ label: 'Contexto: Loja', onCancel: () => { canceled++; } }}><p>centro</p></Shell>,
+      <Shell leftContent={{ chat: null, views: null, tree: null }} rightContent={null} card={{ pinned: false, selection: null }} status="Base · Inicial" progress={{ label: 'Contexto: Loja', onCancel: () => { canceled++; } }}><p>centro</p></Shell>,
     );
     expect(screen.getByRole('progressbar', { name: 'Carregando' })).toBeTruthy();
     expect(document.querySelector('.status')!.textContent).toBe('Carregando “Contexto: Loja”…');
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(canceled).toBe(1);
-    rerender(<Shell leftContent={{ chat: null, tree: null }} rightContent={null} card={{ pinned: false, selection: null }} status="Base · Inicial" progress={null}><p>centro</p></Shell>);
+    rerender(<Shell leftContent={{ chat: null, views: null, tree: null }} rightContent={null} card={{ pinned: false, selection: null }} status="Base · Inicial" progress={null}><p>centro</p></Shell>);
     expect(screen.queryByRole('progressbar')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Cancelar' })).toBeNull();
     expect(document.querySelector('.status')!.textContent).toBe('Base · Inicial');
@@ -255,7 +329,7 @@ describe('Shell', () => {
 
 describe('Shell, modo Planejar', () => {
   const W = (p: { planEnabled?: boolean; mode?: 'browse' | 'plan' }) => (
-    <Shell leftContent={{ chat: <p>conversa</p>, tree: <p>explorador</p> }} rightContent={<p>detalhes</p>} card={{ pinned: true, selection: 'x' }} planEnabled={p.planEnabled} mode={p.mode} onMode={() => {}}>
+    <Shell leftContent={{ chat: <p>conversa</p>, views: <p>visões</p>, tree: <p>árvore</p> }} rightContent={<p>detalhes</p>} card={{ pinned: true, selection: 'x' }} planEnabled={p.planEnabled} mode={p.mode} onMode={() => {}}>
       <p>centro</p>
     </Shell>
   );
@@ -288,7 +362,7 @@ describe('Shell, modo Planejar', () => {
 
   const brand = { name: 'Acme', logo: '/api/brand/logo', logoDark: '/api/brand/logo-dark' };
   const WithBrand = (p: { theme: 'light' | 'dark'; brand?: typeof brand }) => (
-    <Shell leftContent={{ chat: <p>c</p>, tree: <p>t</p> }} rightContent={<p>d</p>} card={{ pinned: false, selection: null }} theme={p.theme} brand={p.brand}><p>centro</p></Shell>
+    <Shell leftContent={{ chat: <p>c</p>, views: <p>v</p>, tree: <p>t</p> }} rightContent={<p>d</p>} card={{ pinned: false, selection: null }} theme={p.theme} brand={p.brand}><p>centro</p></Shell>
   );
 
   it('com brand mostra o logo da empresa, o traço e archlens discreto', () => {

@@ -12,7 +12,7 @@ export const GESTOS_NAVEGADOR = ['abrir', 'abrir-completo', 'visao-comum', 'visa
 // base completa já a mede fria; clicar nela depois cairia no cache do servidor.
 
 // Limite de cada espera; o `--limite` do executor não muda este. Para o `vigia` (ver `medir`), cada trecho conta como uma espera: abrir até
-// o primeiro diagrama, o Explorador, e o clique até a visão aparecer.
+// o primeiro diagrama, a aba Visões, e o clique até a visão aparecer.
 const LIMITE_MS = 300000;
 const IFRAME = 'iframe[title="Diagrama"]';
 const importar = (raiz, caminho) => import(pathToFileURL(join(raiz, caminho)).href);
@@ -74,7 +74,7 @@ async function esperarVisao(pagina, gesto, descricao, limiteMs, pronta, naVisao 
 const quadro = async (pagina) => (await pagina.locator(IFRAME).elementHandle())?.contentFrame();
 
 const botao = (pagina, titulo) => pagina.locator('.explorer .views .vt > span:first-child').getByText(titulo, { exact: true });
-/** O botão da visão aberta no Explorador, se é a de `titulo`. */
+/** O botão da visão aberta na aba Visões, se é a de `titulo`. */
 const aberta = (pagina, titulo) => pagina.locator('.explorer .views button[aria-current="page"] .vt > span:first-child').getByText(titulo, { exact: true }).count();
 
 /** Espera o diagrama completo da visão `titulo` trazer o nó `id`. */
@@ -129,9 +129,11 @@ async function medirGesto(gesto, { browser, staticDir, caminhoBase, raiz, alvos,
       await vigia?.inicio(limiteMs);
       // a visão inicial termina antes do clique: o cálculo dela não disputa a máquina com o da visão medida
       await esperar(async () => !(await naTela(pagina)).calculando, 'a visão inicial', limiteMs);
-      // a visão inicial já está na tela (renderizada sem tempo, no cache do servidor) e o Explorador abre fora do tempo;
+      // a visão inicial já está na tela (renderizada sem tempo, no cache do servidor) e a aba Visões abre fora do tempo;
       // se a medida é a inicial, o clique mediria o cache: é erro da base, não se mede
-      await pagina.getByRole('button', { name: 'Explorador' }).click();
+      // nas raízes antigas a lista de visões ficava no Explorador
+      const visoes = pagina.getByRole('button', { name: 'Visões', exact: true });
+      await ((await visoes.count()) ? visoes : pagina.getByRole('button', { name: 'Explorador' })).click();
       if (await aberta(pagina, titulo)) {
         throw new Error(`${gesto}: a visão medida é a inicial da GUI (já renderizada no servidor); a base precisa abrir noutra visão salva`);
       }

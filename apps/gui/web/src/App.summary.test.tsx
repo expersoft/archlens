@@ -44,6 +44,7 @@ const DONE = whole('Panorama', PANORAMA);
 
 beforeEach(() => {
   vi.resetAllMocks();
+  localStorage.setItem('archlens-left', 'chat'); // o histórico à vista
   Object.defineProperty(window, 'innerWidth', { value: 1600, configurable: true, writable: true });
   calls = [];
   auto = (_b, spec) => (spec.groups || spec.scope || spec.k ? whole(String(spec.title ?? spec.scope ?? spec.k), spec) : map());
@@ -156,10 +157,10 @@ describe('mapa resumido: navegar', () => {
     expect(screen.getByLabelText('Filtrar pelo nome')).toBeTruthy();
   });
 
-  it('escolher no Explorador uma caixa do mapa abre a unidade', async () => {
+  it('escolher na busca uma caixa do mapa abre a unidade', async () => {
     await boot();
-    await userEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await userEvent.click(within(document.querySelector<HTMLElement>('.xtree')!).getByText('Vendas'));
+    vi.mocked(api.find).mockResolvedValue([{ id: 'u0', name: 'Vendas', type: 'grouping', score: 1 }]);
+    await userEvent.type(screen.getByLabelText('Buscar'), 'vendas{Enter}');
     await waitFor(() => expect(trail()).toBe('Panorama › Panorama — Vendas'));
   });
 });

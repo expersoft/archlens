@@ -10,7 +10,8 @@ export interface ArchTreeProps {
   selected: string | null;
   /** Cada incremento de `n` abre e mostra a pasta `key`. */
   reveal?: { key: string; n: number };
-  onSelect: (id: string) => void;
+  /** Devolver false recusa a seleção (um editor com texto não confirmado): o clique duplo não abre o gráfico. */
+  onSelect: (id: string) => boolean | void;
   onOpen: (id: string) => void;
   onCross: (units: string[]) => void;
   /** Resposta do último cruzamento sem resultado. */
@@ -123,11 +124,12 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote,
     if (!next.delete(id)) next.add(id);
     return next;
   });
-  /** Um clique: a pasta abre ou fecha; o resto é selecionado. */
+  /** Um clique: a pasta abre ou fecha; o resto é selecionado. False quando a seleção foi recusada. */
   const pick = (row: Row) => {
-    if (!row.id) return toggle(row);
     setActive(row.key);
-    onSelect(row.id);
+    if (row.id) return onSelect(row.id) !== false;
+    toggle(row);
+    return true;
   };
   const move = (i: number) => {
     const row = rows[Math.max(0, Math.min(rows.length - 1, i))];
@@ -199,8 +201,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onCross, crossNote,
         // o segundo clique de um duplo não repete o primeiro
         onClick={(ev) => {
           if (ev.detail > 1) return;
-          clicked.current = row.key;
-          pick(row);
+          clicked.current = pick(row) ? row.key : null;
         }}
         onDoubleClick={() => { if (row.id && clicked.current === row.key) onOpen(row.id); }}
       >

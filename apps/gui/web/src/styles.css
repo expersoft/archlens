@@ -30,6 +30,8 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .rail.r{border-right:0;border-left:1px solid var(--line)}
 .rail.r button.on{box-shadow:inset -2px 0 0 var(--sel-line)}
 .side{flex:0 0 300px;width:300px;min-width:0;overflow:hidden;border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.side-tree{flex:1;min-height:0;display:flex;flex-direction:column}
+.side[hidden],.side-tree[hidden]{display:none}
 .side.r{border-right:0;border-left:1px solid var(--line);flex-basis:340px;width:340px}
 /* cartão do elemento: fixado é a coluna da direita; flutuante fica sobre o diagrama, abaixo da barra, longe do canto.
    z-index 2: acima do diagrama e do véu de espera, abaixo da barra do diagrama (3), cujos menus o cobrem */
@@ -138,13 +140,6 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .explorer .vsug{flex:none}
 .explorer>.muted{margin:8px 12px}
 .xfilter{margin:8px 10px;font:inherit;padding:5px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg);color:var(--ink)}
-.xtree{overflow:auto;min-height:0;padding:0 8px 12px}
-.tree{list-style:none;margin:0;padding-left:14px}
-.xtree>div>.tree{padding-left:0}
-.tree>li>div{display:flex;align-items:center;gap:2px;padding:2px 4px;border-radius:4px;cursor:pointer}
-.tree>li>div:hover{background:var(--bg)}
-.tree>li>div.sel{background:var(--sel-soft);box-shadow:inset 3px 0 0 var(--sel-line)}
-.tree .tg{display:inline-block;width:14px;color:var(--muted)}
 .t{margin-left:auto;padding-left:8px;font-size:11px;color:var(--muted)}
 
 .side .history{flex:0 1 auto;max-height:35%}

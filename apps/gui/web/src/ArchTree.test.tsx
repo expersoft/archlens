@@ -78,6 +78,13 @@ describe('ArchTree: clique', () => {
     expect(vi.mocked(props.onOpen).mock.calls).toEqual([['u-var']]);
   });
 
+  it('com a seleção recusada, o duplo clique não abre', async () => {
+    const { user, props } = setup({ onSelect: vi.fn(() => false) });
+    await user.dblClick(item('Varejo'));
+    expect(props.onSelect).toHaveBeenCalledTimes(1);
+    expect(props.onOpen).not.toHaveBeenCalled();
+  });
+
   it('a seta só abre ou fecha', async () => {
     const { user, props } = setup();
     await user.click(arrow('Varejo'));

@@ -128,7 +128,7 @@ export async function getView(base: string, spec: ViewSpec, { mode, signal }: { 
 }
 export const getElement = (base: string, id: string) => call<ElementDetail>(`${b(base)}/elements/${encodeURIComponent(id)}`);
 export const getDoc = (base: string, id: string) => call<{ text: string | null }>(`${b(base)}/elements/${encodeURIComponent(id)}/doc`);
-/** Só as ações (menu de contexto, duplo clique, Explorador), sem o cartão. */
+/** Só as ações (menu de contexto, cliques duplos, gráficos do cartão), sem o cartão. */
 export const getActions = (base: string, id: string, spec?: ViewSpec) =>
   call<{ actions: Action[] }>(`${b(base)}/elements/${encodeURIComponent(id)}/actions`, spec ? { spec } : undefined);
 export const flip = (base: string, spec: ViewSpec) => call<{ spec: ViewSpec }>(`${b(base)}/flip`, { spec });

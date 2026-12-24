@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ask as askApi, find, flip, getActions, getBases, getCatalog, getElement, getInfo, getView, type Action, type AskEvent, type Info, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec, type ViewSummary } from './api';
+import { ask as askApi, find, flip, getActions, getBases, getCatalog, getCrossing, getElement, getInfo, getView, type Action, type AskEvent, type Info, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec, type ViewSummary } from './api';
 import { pickInitialView } from './pick';
 import { Diagram } from './Diagram';
 import { barFocus, SummaryBar } from './SummaryBar';
@@ -13,7 +13,9 @@ import { ContextMenu } from './ContextMenu';
 import { History } from './History';
 import { Conversation } from './Conversation';
 import { looksLikeQuestion, type Turn } from './question';
-import { Explorer } from './Explorer';
+import { ViewsTab } from './ViewsTab';
+import { ArchTree } from './ArchTree';
+import { mainChart } from './mainChart';
 import { Details } from './Details';
 import { initialHistory, reducer, type Step } from './history';
 import { useDiagramTheme, useTheme } from './theme';
@@ -35,6 +37,7 @@ import { useCardPinned } from './card';
 const totalMs = (v: ViewResult) => v.ms.resolve + v.ms.layout + v.ms.render;
 /** `items` null: as ações ainda estão chegando (o menu já abre com "Carregando…"). */
 type Menu = { id: string; at: { x: number; y: number }; title: string; items: Action[] | null };
+const listNames = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
 const DISCARD_EDIT = 'Descartar a edição não confirmada?';
 /** The properties the screen layer of the draft already sets on the node: a new edit keeps them. */
 const screenProps = (d: Draft | null, id: string) =>
@@ -48,6 +51,10 @@ export function App() {
   const [base, setBase] = useState<string | null>(null);
   const [card, setCard] = useState<Card | null>(null);
   const [docsEnabled, setDocsEnabled] = useState(false);
+  /** As ações do elemento selecionado, para os gráficos do cartão; de quem são, para não valerem para outro. */
+  const [charts, setCharts] = useState<{ base: string; id: string; actions: Action[] } | null>(null);
+  /** Resposta do último cruzamento sem resultado. */
+  const [crossNote, setCrossNote] = useState<string | null>(null);
   const [hits, setHits] = useState<FindHit[]>([]);
   const [chatRequest, setChatRequest] = useState(0);
   const [rightRequest, setRightRequest] = useState(0);
@@ -103,6 +110,9 @@ export function App() {
   // Re-reads the node in Navegar on every return from Planejar (Descartar, Limpar, Abrir change the saved draft).
   const [browseRev, setBrowseRev] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
+  /** A seleção veio da árvore: só ela mostra o cartão com o mapa resumido na tela. */
+  const [fromTree, setFromTree] = useState(false);
+  const choose = (id: string | null, tree = false) => { setSelected(id); setFromTree(tree); };
   const [menu, setMenu] = useState<Menu | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const ticket = useRef(0);
@@ -154,12 +164,12 @@ export function App() {
   const fail = (t: number, e: unknown) =>
     dispatch({ type: 'failed', ticket: t, error: e instanceof Error ? e.message : String(e) });
 
-  const run = useCallback(async (t: number, b: string, spec: ViewSpec, kind: Step['kind'], label: string, matrix?: boolean) => {
+  const run = useCallback(async (t: number, b: string, spec: ViewSpec, kind: Step['kind'], label: string, matrix?: boolean, pair?: Step['pair']) => {
     const ctl = new AbortController();
     nav.current = ctl;
     try {
       const r = await getView(b, spec, { signal: ctl.signal });
-      dispatch({ type: 'loaded', ticket: t, step: { kind, label, view: r, ms: totalMs(r), matrix } });
+      dispatch({ type: 'loaded', ticket: t, step: { kind, label, view: r, ms: totalMs(r), matrix, pair } });
     } catch (e) {
       dispatch({ type: 'failed', ticket: t, error: e instanceof Error ? e.message : String(e) });
     }
@@ -218,6 +228,7 @@ export function App() {
     const b = stateRef.current.base;
     const cut = cutOf(title, of.units.filter((u) => ids.includes(u.id)));
     if (!b || !cut) return;
+    setFromTree(false);
     const label = String(cut.title ?? title);
     void run(reserve(label), b, cut, 'Visão', label);
   };
@@ -276,8 +287,9 @@ export function App() {
     nav.current?.abort();
     ticket.current++; // invalida qualquer pedido em voo da base anterior
     dispatch({ type: 'reset' });
-    setSelected(null);
+    choose(null);
     setCard(null);
+    setCrossNote(null);
     setDocsEnabled(false);
     setHits([]);
     setNotice(null);
@@ -297,6 +309,18 @@ export function App() {
     return () => { dead = true; };
   }, [base, selected]);
 
+  // os gráficos do elemento selecionado, na notação da visão mostrada; ao trocar só a visão, os de antes ficam até os
+  // novos chegarem (o cartão não pisca)
+  const shownSpec = view?.spec;
+  useEffect(() => {
+    if (!base || !selected) { setCharts(null); return; }
+    let dead = false;
+    getActions(base, selected, shownSpec)
+      .then((d) => { if (!dead) setCharts({ base, id: selected, actions: d.actions }); })
+      .catch(() => { if (!dead) setCharts(null); }); // sem gráficos: o resto do cartão continua
+    return () => { dead = true; };
+  }, [base, selected, shownSpec]);
+
   // foco indo para o iframe (clique, rolagem) fecha o menu
   useEffect(() => {
     const on = () => { menuTicket.current++; setMenu(null); };
@@ -312,21 +336,43 @@ export function App() {
     const label = `${a.label}: ${nameOf(id)}`;
     void run(reserve(label), b, a.spec, kind, label, a.matrix);
   };
+  /** O gráfico principal pronto para abrir; "ação: nome" é também o título da visão. */
+  const mainOf = (actions: Action[], id: string) => {
+    const main = mainChart(actions);
+    if (!main?.action.spec) return null;
+    const label = `${main.name}: ${nameOf(id)}`;
+    return { ...main.action, label, spec: { ...main.action.spec, title: label } };
+  };
+  /** Um gráfico do cartão: as mesmas ações do menu do nó, menos o título do principal. */
+  const openChart = (a: Action, id: string, actions: Action[]) => {
+    const b = stateRef.current.base;
+    const main = a.main ? mainOf(actions, id) : null;
+    if (b && main) void run(reserve(main.label), b, main.spec, 'Menu', main.label, main.matrix);
+    else openAction(a, id, 'Menu');
+  };
 
   const inView = (id: string) => !!(stateRef.current.step?.view.data as ViewData | null)?.nodes?.[id];
-  const selectInView = (id: string) => { if (!leaveBrowseEdit()) return; setSelected(id); send(frame.current, { type: 'select', id }); };
+  // Os selects mandados à página cuja resposta ainda não chegou: ela responde a cada um com o mesmo select (ou null, se
+  // não desenha o nó). Essa resposta não é a pessoa escolhendo, nem quando chega depois de outra escolha.
+  const echoes = useRef<(string | null)[]>([]);
+  const tell = (id: string | null, focus?: true) => {
+    if (!frame.current) return;
+    echoes.current.push(id);
+    send(frame.current, { type: 'select', id, ...(focus ? { focus } : {}) });
+  };
+  const selectInView = (id: string) => { if (!leaveBrowseEdit()) return; choose(id); tell(id); };
   /** O × do cartão: limpa a seleção (um editor sujo pergunta antes) e tira o destaque no diagrama. */
   const clearSelection = () => {
     if (!leaveBrowseEdit()) return;
-    setSelected(null);
+    choose(null);
     setBrowseNotice(null);
-    send(frame.current, { type: 'select', id: null });
-    frame.current?.focus(); // the × goes away with the card: the keyboard stays on the diagram, not on the page
+    tell(null);
+    // the × goes away with the card: the keyboard stays on the diagram (or on the title of the list), not on the page
+    if (frame.current) frame.current.focus(); else toTitle.current = true;
   };
   const expandTicket = useRef(0);
-  const nullEcho = useRef(false); // a select(null) sent to the page, whose answer is still to come
 
-  /** Escolha no Explorador/busca: seleciona se está na visão; senão abre a primeira ação de contexto. */
+  /** Escolha na busca ou numa relação do cartão: seleciona se está na visão; senão abre a primeira ação de contexto. */
   const pickElement = (id: string) => {
     const b = stateRef.current.base;
     if (!b) return;
@@ -334,20 +380,59 @@ export function App() {
     setHits([]);
     const cur = stateRef.current.step?.view;
     if (cur?.summary && inView(id)) { openCut([id], cur.summary, cur.title); return; } // uma caixa do mapa
-    setSelected(id);
-    if (inView(id)) { send(frame.current, { type: 'select', id, focus: true }); return; }
+    choose(id);
+    if (inView(id)) { tell(id, true); return; }
     const t = reserve(nameOf(id));
     const shown = stateRef.current.step?.view.spec;
     getActions(b, id, shown).then((d) => {
       if (t !== ticket.current) return;
       const withSpec = d.actions.filter((a) => a.spec);
-      // Só numa visão com notation 'archimate' o Explorador fica em ArchiMate; nas demais segue o Contexto de hoje.
+      // Só numa visão com notation 'archimate' a escolha fica em ArchiMate; nas demais abre o Contexto.
       const keep = (shown as { notation?: string } | undefined)?.notation === 'archimate'
         ? withSpec.find((x) => x.label === 'Ver em ArchiMate (camadas)') ?? withSpec.find((x) => (x.spec as { notation?: string }).notation === 'archimate' && !x.matrix)
         : undefined;
       const a = keep ?? withSpec.find((x) => /^(Contexto|Containers do sistema|Componentes do container)/.test(x.label)) ?? withSpec[0];
       if (!a) { dispatch({ type: 'failed', ticket: t, error: `sem visão para ${nameOf(id)}` }); return; }
-      return run(t, b, a.spec!, 'Explorador', `${nameOf(id)}: ${a.label}`, a.matrix);
+      return run(t, b, a.spec!, 'Busca', `${nameOf(id)}: ${a.label}`, a.matrix);
+    }).catch((err) => { if (t === ticket.current) fail(t, err); });
+  };
+
+  /** Um clique na árvore: mostra o cartão sem trocar o diagrama. False: a pessoa quis ficar no editor aberto. */
+  const selectOnly = (id: string) => {
+    const { base: b, selected: prev, step: cur } = stateRef.current;
+    if (!b || (id !== prev && !leaveBrowseEdit())) return false;
+    // no mapa as caixas são unidades que o clique abre: não há destaque a mudar
+    if (!cur?.view.summary) {
+      if (inView(id)) tell(id);
+      else if (prev !== null && prev !== id && inView(prev)) tell(null);
+    }
+    choose(id, true);
+    setRightRequest((n) => n + 1); // também o cartão que o atalho escondeu
+    return true;
+  };
+  /** Dois cliques ou Enter na árvore: seleciona e abre o gráfico principal. */
+  const openMain = (id: string) => {
+    const b = stateRef.current.base;
+    if (!b || !selectOnly(id)) return;
+    const t = reserve(nameOf(id));
+    getActions(b, id, stateRef.current.step?.view.spec).then((d) => {
+      if (t !== ticket.current) return;
+      const main = mainOf(d.actions, id);
+      if (!main) { dispatch({ type: 'failed', ticket: t, error: `sem visão para ${nameOf(id)}` }); return; }
+      return run(t, b, main.spec, 'Árvore', main.label, main.matrix);
+    }).catch((err) => { if (t === ticket.current) fail(t, err); });
+  };
+  /** O que cruza entre as unidades marcadas; sem nada a mostrar, a visão fica e a árvore diz. */
+  const openCrossing = (units: string[]) => {
+    const b = stateRef.current.base;
+    if (!b) return;
+    setCrossNote(null);
+    const t = reserve('O que cruza');
+    getCrossing(b, units).then(({ title, archimate, c4 }) => {
+      if (t !== ticket.current) return;
+      if (archimate) return run(t, b, archimate, 'Árvore', title, false, { archimate, c4 });
+      dispatch({ type: 'settle', ticket: t });
+      setCrossNote(`Nada cruza entre ${listNames.format(units.map(nameOf))}`);
     }).catch((err) => { if (t === ticket.current) fail(t, err); });
   };
 
@@ -448,8 +533,9 @@ export function App() {
     if (e.type === 'theme') setDiagramTheme(e.theme); // T dentro do diagrama: só o diagrama muda
     else if (stateRef.current.loading && (e.type === 'context' || e.type === 'expand')) return; // a visão está carregando
     else if (cur?.view.summary && e.type !== 'ready') {
-      // as caixas do mapa são unidades, não elementos: o clique abre, e não há cartão nem menu
+      // as caixas do mapa são unidades, não elementos: o clique abre, e não há cartão (o da árvore sai) nem menu
       if (e.type !== 'select' || e.id === null || stateRef.current.loading) return;
+      setFromTree(false);
       if (cur.view.summary.units.some((u) => u.id === e.id && !u.spec)) openList(cur.view, null);
       else openCut([e.id], cur.view.summary, cur.view.title);
     }
@@ -457,21 +543,21 @@ export function App() {
       menuTicket.current++;
       setMenu(null);
       const prev = stateRef.current.selected;
+      const echo = echoes.current.indexOf(e.id);
+      if (echo >= 0) { echoes.current.splice(0, echo + 1); return; }
       if (e.id === prev) return;
-      // the page answers a select it does not draw with select(null): that answer is not the user deselecting
-      if (e.id === null && nullEcho.current) { nullEcho.current = false; return; }
-      nullEcho.current = false;
       const drawn = prev !== null && inView(prev);
       // Puts the previous selection back on the page; a node the view does not draw only clears the highlight.
-      const restore = () => { nullEcho.current = !drawn; send(frame.current, { type: 'select', id: drawn ? prev : null }); };
+      const restore = () => tell(drawn ? prev : null);
       // durante a espera o clique no diagrama não muda nada: a seleção anterior volta a ser destacada
       if (stateRef.current.loading) { if (e.id !== null || drawn) restore(); return; }
       // the diagram already highlighted the other node: kept on the edited one, it goes back
       if (!leaveBrowseEdit()) { if (e.id !== null || drawn) restore(); return; }
-      setSelected(e.id);
+      choose(e.id);
     } else if (e.type === 'ready') {
+      echoes.current = []; // a página é outra: a de antes não responde mais
       const sel = stateRef.current.selected;
-      if (sel && !cur?.view.summary && (cur?.view.data as ViewData | null)?.nodes?.[sel]) send(frame.current, { type: 'select', id: sel });
+      if (sel && !cur?.view.summary && (cur?.view.data as ViewData | null)?.nodes?.[sel]) tell(sel);
       if (cur?.matrix && matrixSent.current !== cur) {
         matrixSent.current = cur;
         send(frame.current, { type: 'act', act: 'matrix' });
@@ -510,24 +596,36 @@ export function App() {
   const onNotation = (n: 'archimate' | 'c4') => {
     if (!base || !view || n === notation) return;
     const label = n === 'c4' ? 'Ver em C4' : 'Ver em ArchiMate';
+    const pair = step?.pair;
+    if (pair) {
+      const spec = pair[n];
+      if (spec) void run(reserve(label), base, spec, 'Notação', label, false, pair);
+      return;
+    }
     const t = reserve(label);
     flip(base, view.spec)
       .then((r) => { if (t === ticket.current) return run(t, base, r.spec, 'Notação', label); })
       .catch((err) => { if (t === ticket.current) fail(t, err); });
   };
 
+  const noPair = !!step?.pair && !step.pair[notation === 'c4' ? 'archimate' : 'c4'];
+
+  // agrupar é a mesma visão: o par das notações continua, com o agrupamento escolhido
+  const runNested = (spec: ViewSpec, label: string) => {
+    if (base) void run(reserve(label), base, spec, 'Visão', label, false, step?.pair && { ...step.pair, archimate: spec });
+  };
   const nest = view?.summary ? null : view?.nest ?? null; // o mapa não tem o que agrupar
   const onNestAll = () => {
     if (!base || !view || !nest) return;
-    void run(reserve(allLabel(nest)), base, toggleAll(view.spec, nest), 'Visão', allLabel(nest));
+    runNested(toggleAll(view.spec, nest), allLabel(nest));
   };
   const onNestOne = (id: string) => {
     if (!base || !view || !nest) return;
-    const label = `${oneLabel(nest, id)}: ${nameOf(id)}`;
-    void run(reserve(label), base, toggleOne(view.spec, nest, id), 'Visão', label);
+    runNested(toggleOne(view.spec, nest, id), `${oneLabel(nest, id)}: ${nameOf(id)}`);
   };
 
   const viewData = (view?.data ?? null) as ViewData | null;
+  const boxed = !!view?.summary && !!selected && !!viewData?.nodes?.[selected];
   const layersHere = [...new Set(Object.values(viewData?.nodes ?? {}).map((n) => n.layer).filter((l): l is string => !!l))];
   const alertActs: AlertAction[] = base && view ? alertActions({
     spec: view.spec, nest, selected: view.summary ? null : selected, selectedName: selected ? nameOf(selected) : '', layers: view.summary ? [] : layersHere, notation,
@@ -676,8 +774,8 @@ export function App() {
       status={shownStatus}
       progress={progress}
       notation={planning ? planNav?.notation ?? undefined : notation}
-      onNotation={planning ? (planNav?.notation && !planWait ? planNav.flip : undefined) : base && view && !loading ? onNotation : undefined}
-      notationHint={(planning ? planWait : loading) ? LOADING_VIEW : undefined}
+      onNotation={planning ? (planNav?.notation && !planWait ? planNav.flip : undefined) : base && view && !loading && !noPair ? onNotation : undefined}
+      notationHint={(planning ? planWait : loading) ? LOADING_VIEW : !planning && noPair ? 'Nenhum sistema nem pessoa cruza: não há o que mostrar em C4' : undefined}
       bases={bases}
       base={base}
       onBase={onBase}
@@ -689,7 +787,7 @@ export function App() {
       askEnabled={info?.ask.enabled === true}
       chatRequest={chatRequest}
       rightRequest={rightRequest}
-      card={{ pinned: cardPinned, selection: selected, notice: browseNotice?.base === base, hidden: (!!view?.summary || listOpen) && !mine && browseNotice?.base !== base }}
+      card={{ pinned: cardPinned, selection: selected, notice: browseNotice?.base === base, hidden: (!!view?.summary || listOpen) && !fromTree && !mine && browseNotice?.base !== base }}
       leftContent={{
         chat: (
           <>
@@ -712,14 +810,15 @@ export function App() {
             />
           </>
         ),
-        tree: catalog && (
-          <Explorer
+        views: catalog && (
+          <ViewsTab
             catalog={catalog}
-            selected={selected}
             activeTitle={view?.title}
-            onOpenView={(spec, title) => { if (base) void run(reserve(title), base, spec, 'Explorador', title); }}
-            onPick={pickElement}
+            onOpenView={(spec, title) => { if (base) void run(reserve(title), base, spec, 'Visão', title); }}
           />
+        ),
+        tree: catalog && (
+          <ArchTree catalog={catalog} selected={selected} onSelect={selectOnly} onOpen={openMain} onCross={openCrossing} crossNote={crossNote} />
         ),
       }}
       rightContent={(
@@ -734,8 +833,10 @@ export function App() {
             slots={browseSlots}
             actions={browseActions}
             editing={mine}
+            charts={charts && charts.base === base && charts.id === selected ? { actions: charts.actions, onOpen: (a) => openChart(a, charts.id, charts.actions) } : undefined}
             viewNode={selected ? viewData?.nodes?.[selected] ?? null : null}
-            inView={!!selected && !!viewData?.nodes?.[selected]}
+            // a caixa do mapa é um resumo da unidade: nem "Nesta visão", nem "Não aparece nesta visão"
+            inView={boxed ? undefined : !!selected && !!viewData?.nodes?.[selected]}
             invite={!(browseNotice?.base === base)}
             headerActions={(
               <>
