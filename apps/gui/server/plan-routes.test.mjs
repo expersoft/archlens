@@ -454,7 +454,7 @@ test('prévia: visão que não cabe vem com summary; a que falha não derruba as
     const panorama = byDefault.views.find(v => v.key === 'panorama');
     assert.equal(panorama.kind, 'saved');
     assert.equal(panorama.title, 'Panorama');
-    assert.equal(panorama.summary.note, 'Mapa resumido: a visão completa tem 151 caixas e 150 ligações');
+    assert.equal(panorama.summary.note, 'Mapa resumido: a visão completa tem 151 caixas e 447 ligações');
     assert.match(panorama.html, /data-node="u0"/);
     assert.ok(byDefault.views[0].html, 'a visão do que muda foi desenhada');
     assert.equal(byDefault.views[0].summary, undefined);

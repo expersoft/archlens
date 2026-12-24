@@ -1197,13 +1197,14 @@ test('CLI --strict: visão que falhou não substitui a página boa e a saída é
 });
 
 test('CLI build: visão resumida avisa e sai com 0 ou 3, como hoje', () => {
-  // 160 sistemas soltos em duas unidades: acima do limite da C4, e rápido de desenhar com --full
+  // 160 sistemas em duas unidades, cada um ligado aos três anteriores: linhas acima do limite da C4, e rápido de desenhar com --full
   const elements = [{ id: 'u0', type: 'grouping', name: 'Vendas' }, { id: 'u1', type: 'grouping', name: 'Frete' },
     ...Array.from({ length: 160 }, (_, i) => ({ id: `s${i}`, type: 'application-component', name: `S${i}`, group: `u${i % 2}`, c4: { kind: 'softwareSystem' } }))];
-  const dir = buildSetup({ name: 'Grande', model: { elements, relationships: [] } }, [{ key: 'tudo', notation: 'c4', level: 'landscape' }]);
+  const relationships = [1, 2, 3].flatMap(step => Array.from({ length: 160 - step }, (_, i) => ({ id: `r${i}-${step}`, from: `s${i + step}`, to: `s${i}`, type: 'serving' })));
+  const dir = buildSetup({ name: 'Grande', model: { elements, relationships } }, [{ key: 'tudo', notation: 'c4', level: 'landscape' }]);
   const r = run(['build', 'architecture'], dir);
   assert.ok([0, 3].includes(r.status), r.stderr);
-  assert.match(r.stderr, /aviso: "tudo": Mapa resumido: a visão completa tem 160 caixas e 0 ligações.*--full/);
+  assert.match(r.stderr, /aviso: "tudo": Mapa resumido: a visão completa tem 160 caixas e 474 ligações.*--full/);
   assert.match(readFileSync(pageOf(dir), 'utf8'), /class="summary-note"/);
   for (const [out, args] of [[join(dir, 'f.html'), ['render', 'architecture', '--out', 'f.html']],
     [join(dir, 'g.html'), ['deliver', 'architecture', '--out', 'g.html']], [pageOf(dir), ['build', 'architecture']]]) {

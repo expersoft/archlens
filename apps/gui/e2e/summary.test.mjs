@@ -9,7 +9,9 @@ import { startServer, DIST_DIR } from '../server/index.mjs';
 import { gravarBase } from '../../../bench/base.mjs';
 
 const UNITS = ['Vendas', 'Frete', 'Estoque', 'Cobrança'];
-const N = 160; // acima do limite da C4; duas unidades (80 sistemas) cabem
+const N = 160;
+// cada sistema ligado aos vizinhos 1, 4 e 8 posições antes: linhas demais para as caixas; duas unidades cabem
+const LINKS = [1, 4, 8].flatMap((step) => Array.from({ length: N - step }, (_, i) => [i + step, i]));
 let tmp, srv, browser, page, skip;
 const problems = [];
 
@@ -28,7 +30,7 @@ before(async () => {
       ...UNITS.map((name, i) => ({ id: `u${i}`, type: 'grouping', name })),
       ...Array.from({ length: N }, (_, i) => ({ id: `s${i}`, type: 'application-component', name: `Sistema ${i}`, c4: { kind: 'softwareSystem' }, group: `u${i % UNITS.length}` })),
     ],
-    relacoes: Array.from({ length: N - 1 }, (_, i) => ({ id: `r${i}`, from: `s${i + 1}`, to: `s${i}`, type: 'serving' })),
+    relacoes: LINKS.map(([from, to], i) => ({ id: `r${i}`, from: `s${from}`, to: `s${to}`, type: 'serving' })),
     visoes: [{ key: 'panorama', title: 'Panorama', notation: 'c4', level: 'landscape' }],
   }, { conector: 'json', nome: 'resumo' });
   srv = await startServer({ config: { port: 0, host: '127.0.0.1', bases: [{ id: 'resumo', path }] }, staticDir: DIST_DIR });
@@ -49,7 +51,7 @@ test('mapa resumido: escolher duas unidades, abrir e voltar; clicar numa caixa a
   if (skip) return t.skip(skip);
   await page.goto(srv.url);
   await frame().locator('[data-node="u0"]').waitFor();
-  assert.match(await page.getByRole('status').textContent(), /^Mapa resumido: a visão completa tem 160 caixas e 159 ligações/);
+  assert.match(await page.getByRole('status').textContent(), /^Mapa resumido: a visão completa tem 160 caixas e 467 ligações/);
 
   await page.getByRole('checkbox', { name: /Vendas/ }).check();
   await page.getByRole('checkbox', { name: /Frete/ }).check();

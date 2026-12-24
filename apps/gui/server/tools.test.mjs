@@ -265,7 +265,7 @@ test('try_view não calcula layout do que não cabe; devolve o alerta de tamanho
       const r = await run();
       assert.ok(r.ok, r.content);
       assert.match(r.content, /nós: 151/);
-      assert.match(r.content, /- Visão grande demais para desenhar: 151 caixas e 150 ligações; o usuário veria só o mapa resumido/);
+      assert.match(r.content, /- Visão grande demais para desenhar: 151 caixas e 447 ligações; o usuário veria só o mapa resumido/);
       assert.match(r.content, /tem 151 nós; considere focus\/depth/);
     }
   } finally { registry.close(); }

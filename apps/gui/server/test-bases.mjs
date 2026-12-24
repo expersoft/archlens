@@ -11,8 +11,12 @@ import { diffRaw } from '../../../scripts/lib/store/ops.mjs';
 export const PANORAMA = { key: 'panorama', title: 'Panorama', notation: 'c4', level: 'landscape' };
 export const PERTO = { key: 'perto', title: 'Perto do Sistema 0', notation: 'c4', level: 'landscape', focus: ['s0'], depth: 1 };
 
+/** Links of `n` systems in a row, each to the `reach` before it: with 3, more than 100 systems have too many links to fit. */
+export const chainLinks = (n, reach = n > 100 ? 3 : 1) => Array.from({ length: reach }, (_, k) => k + 1)
+  .flatMap(step => Array.from({ length: n - step }, (_, i) => ({ id: `r${i}-${step}`, from: `s${i + step}`, to: `s${i}`, type: 'serving' })));
+
 /**
- * A base on disk with `n` systems in two units (or none), linked in a row, and two saved views: with more than 150 systems,
+ * A base on disk with `n` systems in two units (or none), linked by chainLinks, and two saved views: with the default `n`,
  * PANORAMA does not fit; PERTO always does. Returns its folder.
  */
 export function chainBase({ n = 151, units = true } = {}) {
@@ -21,7 +25,7 @@ export function chainBase({ n = 151, units = true } = {}) {
       ...(units ? [{ id: 'u0', type: 'grouping', name: 'Vendas' }, { id: 'u1', type: 'grouping', name: 'Frete' }] : []),
       ...Array.from({ length: n }, (_, i) => ({ id: `s${i}`, type: 'application-component', name: `Sistema ${i}`, c4: { kind: 'softwareSystem' }, ...(units ? { group: `u${i % 2}` } : {}) })),
     ],
-    relationships: Array.from({ length: n - 1 }, (_, i) => ({ id: `r${i}`, from: `s${i + 1}`, to: `s${i}`, type: 'serving' })),
+    relationships: chainLinks(n),
   }, views: [PANORAMA, PERTO] });
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-chain-')), 'architecture');
   initBase(dir, { name: 'Cadeia', store: { kind: 'json' } });

@@ -499,7 +499,7 @@ test('view: a que não cabe volta como mapa, ou como lista sem unidades; force d
   await withServer(async url => {
     const { status, body: map } = await viewOf(url, { spec: PANORAMA });
     assert.equal(status, 200);
-    assert.equal(map.summary.note, 'Mapa resumido: a visão completa tem 151 caixas e 150 ligações');
+    assert.equal(map.summary.note, 'Mapa resumido: a visão completa tem 151 caixas e 447 ligações');
     assert.deepEqual([map.summary.kind, map.pending, map.title, map.nest, map.cached], ['map', undefined, 'Panorama', null, false]);
     assert.deepEqual(map.spec, PANORAMA);
     assert.match(map.html, /data-node="u0"/);

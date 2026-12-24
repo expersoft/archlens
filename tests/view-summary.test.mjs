@@ -172,27 +172,75 @@ test('o recorte de duas unidades resolve e traz as ligações entre elas', () =>
   assert.deepEqual(v.edges.map(e => e.id).sort(), ['l2->v1', 'v1->l1', 'v1->v2', 'v2->l2']);
 });
 
-const sized = (nodes, edges, extra = {}) => ({ notation: 'c4', nodes: Array.from({ length: nodes }, (_, i) => ({ id: `n${i}` })), edges: Array(edges).fill({}), ...extra });
+// `edges` ligações entre caixas vizinhas e, à parte, `hub` ligações do primeiro elemento. `extra.group` diz a moldura de cada caixa.
+const sized = (nodes, edges, { hub = 0, group = () => undefined, ...extra } = {}) => ({
+  notation: 'c4',
+  nodes: Array.from({ length: nodes }, (_, i) => ({ id: `n${i}`, group: group(i) })),
+  edges: [
+    ...Array.from({ length: edges }, (_, i) => ({ from: `n${1 + (i % (nodes - 1))}`, to: `n${1 + ((i + 1) % (nodes - 1))}` })),
+    ...Array.from({ length: hub }, (_, i) => ({ from: 'n0', to: `n${1 + (i % (nodes - 1))}` })),
+  ],
+  ...extra,
+});
+const am = { notation: 'archimate', layers: ['application'] };
 const layered = { notation: 'archimate', layers: ['business', 'application'] };
+const framed = { groups: [{ id: 'a' }, { id: 'b' }] };
 
-test('fitsView: exatamente no limite cabe; um a mais não', () => {
-  for (const [name, extra] of Object.entries({ c4: {}, archimate: { notation: 'archimate', layers: ['business'] }, archimateFlat: layered })) {
-    const { nodes, edges } = LIMITS[name];
-    assert.equal(fitsView(sized(nodes, edges, extra)), true, name);
-    assert.equal(fitsView(sized(nodes + 1, edges, extra)), false, `${name}: caixas`);
-    assert.equal(fitsView(sized(nodes, edges + 1, extra)), false, `${name}: linhas`);
+test('fitsView sem molduras: o limite de linhas cresce com as caixas; exatamente nele cabe, uma a mais não', () => {
+  for (const [name, extra] of Object.entries({ c4: {}, archimate: am })) {
+    const { nodes, base, perNode, edges = Infinity } = LIMITS[name];
+    const room = n => Math.floor(base + perNode * n);
+    assert.equal(fitsView(sized(200, room(200), extra)), true, name);
+    assert.equal(fitsView(sized(200, room(200) + 1, extra)), false, `${name}: linhas`);
+    assert.equal(fitsView(sized(nodes, 10, extra)), true, name);
+    assert.equal(fitsView(sized(nodes + 1, 10, extra)), false, `${name}: caixas`);
+    if (edges < room(nodes)) assert.equal(fitsView(sized(nodes, edges + 1, extra)), false, `${name}: total de linhas`);
   }
 });
 
-test('fitsView: só molduras tiram a visão em camadas do limite menor; aninhar não', () => {
-  const over = LIMITS.archimateFlat.nodes + 1;
-  assert.equal(fitsView(sized(over, 10, layered)), false);
-  assert.equal(fitsView(sized(over, 10, { ...layered, groups: [] })), false, 'lista vazia não é moldura');
-  assert.equal(fitsView(sized(over, 10, { ...layered, groups: [{ id: 'g' }] })), true);
-  const nested = sized(over, 10, layered);
+test('fitsView: em camadas sem molduras o limite é menor, e as linhas do elemento mais ligado não contam; aninhar não muda', () => {
+  const { nodes, base, perNode } = LIMITS.archimateLayered;
+  const room = Math.floor(base + perNode * 200);
+  const view = (edges, extra) => sized(200, edges, { hub: 199, ...layered, ...extra });
+  assert.equal(fitsView(view(room)), true);
+  assert.equal(fitsView(view(room + 1)), false);
+  assert.equal(fitsView(view(room + 1, { groups: [] })), false, 'lista vazia não é moldura');
+  assert.equal(fitsView(view(room + 1, am)), false, 'numa camada só, a estrela conta');
+  assert.equal(fitsView(sized(200, room + 30, am)), true, 'e o limite é maior');
+  assert.equal(fitsView(sized(nodes + 1, 10, layered)), false);
+  const nested = view(room + 1);
   nested.nodes[1].nestedIn = 'n0';
   assert.equal(fitsView(nested), false);
-  assert.equal(fitsView({ ...nested, groups: [{ id: 'g' }] }), true);
+  assert.equal(fitsView({ ...nested, ...framed }), true, 'as molduras tiram a visão do limite menor');
+});
+
+test('fitsView com molduras: contam o total e as linhas que saem de uma moldura', () => {
+  for (const [name, extra] of Object.entries({ c4Framed: framed, archimateFramed: { ...layered, ...framed } })) {
+    const { nodes, edges, crossing } = LIMITS[name];
+    const inside = (n, e) => sized(n, e, { ...extra, group: () => 'a' });
+    assert.equal(fitsView(inside(nodes, edges)), true, name);
+    assert.equal(fitsView(inside(nodes + 1, edges)), false, `${name}: caixas`);
+    assert.equal(fitsView(inside(nodes, edges + 1)), false, `${name}: linhas`);
+    // n0 é a única caixa de b: só as linhas dela cruzam
+    const across = hub => sized(300, 100, { ...extra, hub, group: i => (i ? 'a' : 'b') });
+    assert.equal(fitsView(across(crossing)), true, name);
+    assert.equal(fitsView(across(crossing + 1)), false, `${name}: linhas entre molduras`);
+  }
+});
+
+test('fitsView: o tamanho das visões reais da calibração', () => {
+  assert.equal(fitsView(sized(106, 232)), true, 'panorama da pequena');
+  assert.equal(fitsView(sized(406, 865)), false, 'panorama da média');
+  assert.equal(fitsView(sized(200, 264, { ...framed, group: () => 'a' })), true, 'uma unidade da grande');
+  assert.equal(fitsView(sized(400, 545, { ...framed, group: i => (i < 200 ? 'a' : 'b') })), true, 'duas unidades da grande');
+  assert.equal(fitsView(sized(340, 242, { ...layered, hub: 193 })), true, 'matriz de impacto da pequena');
+  assert.equal(fitsView(sized(800, 1164, { ...am, ...framed, group: () => 'a' })), true, 'aplicação de uma unidade da grande');
+});
+
+test('fitsView: C4 de até 60 caixas e 120 linhas sempre cabe, com ou sem molduras', () => {
+  assert.equal(fitsView(sized(2, 120)), true);
+  assert.equal(fitsView(sized(60, 120)), true);
+  assert.equal(fitsView(sized(60, 0, { ...framed, hub: 120, group: i => (i ? 'a' : 'b') })), true);
 });
 
 test('os limites podem ser trocados por quem chama', () => {
@@ -202,13 +250,14 @@ test('os limites podem ser trocados por quem chama', () => {
   assert.equal(isHeavy(sized(2, 1)), false);
 });
 
-test('isHeavy: C4 grande, ArchiMate com mais de 150 caixas ou visão que não cabe', () => {
+test('isHeavy: C4 grande, ArchiMate com mais de 60 caixas ou 80 linhas, ou visão que não cabe', () => {
   assert.equal(isHeavy(sized(60, 120)), false);
   assert.equal(isHeavy(sized(61, 0)), true);
-  assert.equal(isHeavy(sized(0, 121)), true);
-  assert.equal(isHeavy(sized(150, 0, layered)), false);
-  assert.equal(isHeavy(sized(151, 0, layered)), true);
-  assert.equal(isHeavy(sized(10, LIMITS.archimateFlat.edges + 1, layered)), true);
+  assert.equal(isHeavy(sized(2, 121)), true);
+  assert.equal(isHeavy(sized(60, 80, layered)), false);
+  assert.equal(isHeavy(sized(61, 0, layered)), true);
+  assert.equal(isHeavy(sized(60, 81, layered)), true);
+  assert.equal(isHeavy(sized(2, 2, layered), { ...LIMITS, archimateLayered: { nodes: 1 } }), true);
 });
 
 test('o HTML do mapa traz a nota e linhas sem ponta', async () => {

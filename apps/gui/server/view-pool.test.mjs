@@ -9,6 +9,7 @@ import { layoutView } from '../../../scripts/lib/layout.mjs';
 import { renderHtml, viewData } from '../../../scripts/lib/render.mjs';
 import { buildView, viewAlertInfo } from '../../../scripts/lib/view-build.mjs';
 import { asBase } from '../../../tests/helpers.mjs';
+import { chainLinks } from './test-bases.mjs';
 
 // Avisa cada cálculo que começa e obedece, para a chave dele, aos comandos do teste.
 const FAKE = new URL(`data:text/javascript,${encodeURIComponent(`
@@ -425,7 +426,7 @@ const chain = (n, { units = true } = {}) => asBase({ name: 'Cadeia', model: {
     ...(units ? [{ id: 'u0', type: 'grouping', name: 'Vendas' }, { id: 'u1', type: 'grouping', name: 'Frete' }] : []),
     ...Array.from({ length: n }, (_, i) => ({ id: `s${i}`, type: 'application-component', name: `Sistema ${i}`, c4: { kind: 'softwareSystem' }, ...(units ? { group: `u${i % 2}` } : {}) })),
   ],
-  relationships: Array.from({ length: n - 1 }, (_, i) => ({ id: `r${i}`, from: `s${i + 1}`, to: `s${i}`, type: 'serving' })),
+  relationships: chainLinks(n),
 } });
 const LAND = { key: 'land', title: 'Panorama', notation: 'c4', level: 'landscape' };
 const steady = ({ ms, ...r }) => r;
@@ -460,7 +461,7 @@ test('visão que não cabe: mapa ou lista, e full rejeita com E_VIEW_TOO_LARGE',
   const pool = realPool(t);
   for (const [units, kind] of [[true, 'map'], [false, 'list']]) {
     const r = pool.view({ baseId: kind, version: 'v1', raw: chain(151, { units }), spec: LAND });
-    await assert.rejects(r.full, e => e.code === 'E_VIEW_TOO_LARGE' && /151 caixas e 150 ligações/.test(e.message));
+    await assert.rejects(r.full, e => e.code === 'E_VIEW_TOO_LARGE' && /151 caixas e 447 ligações/.test(e.message));
     const map = await r.map;
     assert.equal(map.summary.kind, kind);
     assert.equal(map.html === null, kind === 'list');

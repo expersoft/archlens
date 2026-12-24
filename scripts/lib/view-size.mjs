@@ -2,30 +2,53 @@
 import { isLargeC4 } from './layout.mjs';
 
 /**
- * Maior visão que ainda cabe, por notação. `archimateFlat` é a ArchiMate de duas ou mais camadas sem molduras, aninhada
- * ou não: no mesmo tamanho o ELK leva muito mais tempo nela (docs/desempenho/comparacao-archimate.md).
+ * Maior visão que ainda cabe: a que, medida, sai em até 20 s (docs/desempenho/calibracao-limites.md). Na dúvida, deixa
+ * passar. O que pesa muda com as molduras: com elas, as linhas que saem de uma moldura (`crossing`); sem elas, as linhas para
+ * o número de caixas (`base + perNode × caixas`). Em `archimateLayered` as linhas do elemento mais ligado não contam: uma
+ * estrela, como a matriz de impacto, é barata.
  */
 export const LIMITS = {
-  c4: { nodes: 150, edges: 350 },
-  archimate: { nodes: 900, edges: 1300 },
-  archimateFlat: { nodes: 350, edges: 450 },
+  c4: { nodes: 1000, edges: 700, base: 200, perNode: 1 },
+  c4Framed: { nodes: 1000, edges: 900, crossing: 250 },
+  archimate: { nodes: 900, base: 150, perNode: 0.6 },
+  archimateLayered: { nodes: 400, base: 130, perNode: 0.4, skipHub: true },
+  archimateFramed: { nodes: 900, edges: 1200, crossing: 250 },
 };
-const HEAVY_ARCHIMATE = 150;
+/** ArchiMate que passa disto pode levar mais de 2 s. */
+const HEAVY_ARCHIMATE = { nodes: 60, edges: 80 };
 
 function limitOf(view, limits) {
-  if (view.notation === 'c4') return limits.c4;
-  const flat = view.layers?.length >= 2 && !view.groups?.length;
-  return flat ? limits.archimateFlat : limits.archimate;
+  const framed = view.groups?.length > 0;
+  if (view.notation === 'c4') return framed ? limits.c4Framed : limits.c4;
+  if (framed) return limits.archimateFramed;
+  return view.layers?.length >= 2 ? limits.archimateLayered : limits.archimate;
 }
 
-/** A visão cabe: caixas e linhas dentro do limite. */
+/** Linhas entre molduras diferentes, ou entre uma moldura e o que está fora de todas. */
+function crossingEdges(view) {
+  const group = new Map(view.nodes.map(n => [n.id, n.group]));
+  return view.edges.filter(e => group.get(e.from) !== group.get(e.to)).length;
+}
+
+/** Quantas linhas tem o elemento mais ligado. */
+function hubEdges(view) {
+  const count = new Map();
+  for (const { from, to } of view.edges) for (const id of new Set([from, to])) count.set(id, (count.get(id) ?? 0) + 1);
+  return Math.max(0, ...count.values());
+}
+
+/** A visão cabe: tamanho e linhas dentro do limite. */
 export function fitsView(view, limits = LIMITS) {
-  const { nodes, edges } = limitOf(view, limits);
-  return view.nodes.length <= nodes && view.edges.length <= edges;
+  const { nodes, edges = Infinity, crossing = Infinity, base = Infinity, perNode = 0, skipHub } = limitOf(view, limits);
+  const n = view.nodes.length, e = view.edges.length;
+  if (n > nodes || e > edges) return false;
+  if (e - (skipHub ? hubEdges(view) : 0) > base + perNode * n) return false;
+  return crossing === Infinity || crossingEdges(view) <= crossing;
 }
 
 /** O desenho pode passar de alguns segundos (ou nem cabe): vale mostrar o mapa enquanto ele é calculado. */
 export function isHeavy(view, limits = LIMITS) {
-  const large = view.notation === 'c4' ? isLargeC4(view) : view.nodes.length > HEAVY_ARCHIMATE;
+  const large = view.notation === 'c4' ? isLargeC4(view)
+    : view.nodes.length > HEAVY_ARCHIMATE.nodes || view.edges.length > HEAVY_ARCHIMATE.edges;
   return large || !fitsView(view, limits);
 }
