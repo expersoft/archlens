@@ -11,7 +11,9 @@ export type Step = {
 };
 
 /** `pendingLabel`: o rótulo da espera (título ou ação), para o status "Carregando “…”". */
-export type HistoryState = { steps: Step[]; cur: number; pending: number | null; pendingLabel?: string; error?: string;
+export type HistoryState = { steps: Step[]; cur: number;
+  /** A tela é a página inicial; `cur` guarda o último passo aberto. */
+  home: boolean; pending: number | null; pendingLabel?: string; error?: string;
   /** A espera é a de uma pergunta ao assistente, que pode nem abrir uma visão. */
   asking?: boolean };
 
@@ -22,11 +24,12 @@ export type HistoryAction =
   | { type: 'failed'; ticket: number; error: string }
   | { type: 'settle'; ticket: number }
   | { type: 'go'; index: number }
+  | { type: 'home' }
   /** A visão completa toma o lugar do resumo `from`, se ele ainda é o mostrado. */
   | { type: 'replace'; from: ViewResult; view: ViewResult; ms: number }
   | { type: 'reset' };
 
-export const initialHistory: HistoryState = { steps: [], cur: -1, pending: null };
+export const initialHistory: HistoryState = { steps: [], cur: -1, home: true, pending: null };
 
 export function reducer(state: HistoryState, a: HistoryAction): HistoryState {
   switch (a.type) {
@@ -37,7 +40,7 @@ export function reducer(state: HistoryState, a: HistoryAction): HistoryState {
     case 'loaded': {
       if (a.ticket !== state.pending) return state;
       const steps = [...state.steps.slice(0, state.cur + 1), a.step];
-      return { steps, cur: steps.length - 1, pending: null, pendingLabel: undefined };
+      return { steps, cur: steps.length - 1, home: false, pending: null, pendingLabel: undefined };
     }
     case 'failed':
       if (a.ticket !== state.pending) return state;
@@ -47,7 +50,9 @@ export function reducer(state: HistoryState, a: HistoryAction): HistoryState {
     case 'go':
       if (a.index < 0 || a.index >= state.steps.length) return state;
       // a escolha do usuário vence: uma resposta tardia não o tira deste passo
-      return { ...state, cur: a.index, pending: null, pendingLabel: undefined };
+      return { ...state, cur: a.index, home: false, pending: null, pendingLabel: undefined };
+    case 'home': // os passos ficam: dá para voltar a eles
+      return { ...state, home: true, pending: null, pendingLabel: undefined, error: undefined };
     case 'replace':
       if (state.steps[state.cur]?.view !== a.from) return state;
       return { ...state, steps: state.steps.map((s, i) => (i === state.cur ? { ...s, view: a.view, ms: a.ms } : s)) };

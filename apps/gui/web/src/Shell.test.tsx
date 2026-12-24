@@ -327,6 +327,26 @@ describe('Shell', () => {
   });
 });
 
+describe('Shell, Início', () => {
+  it('é o primeiro da faixa, diz quando está ativo e não mexe na lateral', async () => {
+    setWidth(1600);
+    let went = 0;
+    const W = (p: { active: boolean }) => (
+      <Shell leftContent={{ chat: <p>conversa</p>, views: <p>visões</p>, tree: <p>árvore</p> }} rightContent={null} card={{ pinned: false, selection: null }} home={{ active: p.active, onHome: () => { went++; } }}><p>centro</p></Shell>
+    );
+    const { rerender } = render(<W active />);
+    const rail = screen.getByRole('navigation', { name: 'Painel esquerdo' });
+    expect([...rail.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Início', 'Conversa e histórico', 'Visões', 'Árvore da arquitetura']);
+    const home = screen.getByRole('button', { name: 'Início' });
+    expect(home.getAttribute('aria-current')).toBe('page');
+    await userEvent.click(home);
+    expect(went).toBe(1);
+    expect(visibleTabs()).toEqual(['árvore']);
+    rerender(<W active={false} />);
+    expect(home.getAttribute('aria-current')).toBeNull();
+  });
+});
+
 describe('Shell, modo Planejar', () => {
   const W = (p: { planEnabled?: boolean; mode?: 'browse' | 'plan' }) => (
     <Shell leftContent={{ chat: <p>conversa</p>, views: <p>visões</p>, tree: <p>árvore</p> }} rightContent={<p>detalhes</p>} card={{ pinned: true, selection: 'x' }} planEnabled={p.planEnabled} mode={p.mode} onMode={() => {}}>

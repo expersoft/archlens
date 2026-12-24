@@ -13,6 +13,7 @@ vi.mock('./bridge', async (orig) => ({ ...(await orig<typeof import('./bridge')>
 import * as api from './api';
 import * as bridge from './bridge';
 import { App } from './App';
+import { openPanorama } from './openPanorama';
 
 const getView = vi.mocked(api.getView);
 const getElement = vi.mocked(api.getElement);
@@ -68,6 +69,11 @@ afterEach(() => vi.restoreAllMocks());
 const tree = () => screen.getByRole('tree', { name: 'Árvore da arquitetura' });
 const item = (label: string) => within(tree()).getAllByRole('treeitem').find((r) => r.querySelector('.at-label')?.textContent === label)!;
 const trail = () => screen.getByRole('navigation', { name: 'Trilha' }).textContent;
+/** A base nova, na página inicial. */
+const atHome = async () => {
+  await screen.findByRole('button', { name: 'Panorama da empresa' });
+  expect(screen.queryByRole('navigation', { name: 'Trilha' })).toBeNull();
+};
 const card = () => screen.queryByTestId('side-right');
 const charts = () => [...document.querySelectorAll('.np-charts button')].map((b) => b.textContent);
 const selects = () => send.mock.calls.map((c) => c[1]).filter((m) => m.type === 'select');
@@ -75,7 +81,7 @@ const settle = () => act(async () => { await new Promise((res) => setTimeout(res
 
 async function boot() {
   const r = render(<App />);
-  await screen.findByRole('navigation', { name: 'Trilha' });
+  await openPanorama();
   await act(async () => { await new Promise((res) => setTimeout(res, 50)); }); // o srcDoc do jsdom termina de carregar
   await userEvent.click(item('Sistemas'));
   const post = (data: Record<string, unknown>) => act(() => {
@@ -172,6 +178,7 @@ describe('árvore: um clique', () => {
     await userEvent.click(item('Elem B'));
     expect(charts()).toEqual([]);
     await userEvent.selectOptions(screen.getByLabelText('Base'), 'c');
+    await openPanorama();
     await waitFor(() => expect(getView).toHaveBeenCalledWith('c', START, expect.anything()));
     await act(async () => { late.resolve(actionsOf('B')); });
     expect(card()).toBeNull();
@@ -284,12 +291,11 @@ describe('árvore: abrir o gráfico principal', () => {
     getActions.mockReturnValue(late.promise);
     await userEvent.dblClick(item('Elem B'));
     await userEvent.selectOptions(screen.getByLabelText('Base'), 'c');
-    await waitFor(() => expect(trail()).toBe('Inicial'));
-    getView.mockClear();
+    await atHome();
     await act(async () => { late.resolve(actionsOf('B')); });
     await settle();
     expect(getView).not.toHaveBeenCalled();
-    expect(trail()).toBe('Inicial');
+    await atHome();
   });
 
   it('sem ação principal ou com a busca das ações falhando, diz na barra e fica a visão', async () => {
@@ -487,10 +493,10 @@ describe('árvore: o que cruza', () => {
     expect(trail()).toBe('Inicial › Contexto (C4): Elem B');
     await cross();
     await userEvent.selectOptions(screen.getByLabelText('Base'), 'c');
-    await waitFor(() => expect(trail()).toBe('Inicial'));
+    await atHome();
     await act(async () => { late[1].resolve({ title: TITLE, archimate: null, c4: null }); });
     expect(screen.queryByText(/^Nada cruza/)).toBeNull();
-    expect(trail()).toBe('Inicial');
+    await atHome();
   });
 
   it('a falha do pedido aparece na barra', async () => {

@@ -162,8 +162,17 @@ function usesFolder(ix: Index, used: string[], at: string): TreeNode | undefined
   return folderNode(at, 'Usa de outras unidades', folders, folders.reduce((n, f) => n + f.children.length, 0));
 }
 
-/** A árvore inteira; com `unit`, só as camadas com os elementos dela. */
+const fullTrees = new WeakMap<Catalog, TreeNode[]>();
+
+/** A árvore inteira, montada uma vez por catálogo; com `unit`, só as camadas com os elementos dela. */
 export function buildTree(c: Catalog, unit?: string | null): TreeNode[] {
+  if (unit) return assemble(c, unit);
+  let out = fullTrees.get(c);
+  if (!out) fullTrees.set(c, out = assemble(c));
+  return out;
+}
+
+function assemble(c: Catalog, unit?: string): TreeNode[] {
   const ix = indexOf(c);
   const units: ElementEntry[] = [];
   const members: ElementEntry[] = [];

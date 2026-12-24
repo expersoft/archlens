@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer, DIST_DIR } from '../server/index.mjs';
+import { abrirPanorama } from './panorama.mjs';
 import { scripted } from '../server/ask/scripted.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -44,7 +45,7 @@ const frame = () => page.frameLocator('iframe[title="Diagrama"]');
 
 test('busca em texto ponta a ponta', async (t) => {
   if (skip) return t.skip(skip);
-  await page.goto(srv.url);
+  await abrirPanorama(page, srv.url);
   await frame().locator('[data-node]').first().waitFor();
   await page.getByRole('button', { name: 'Conversa e histórico' }).click();
   const box = page.getByRole('textbox', { name: 'Pergunta' });

@@ -234,6 +234,11 @@ describe('tempo na base grande', () => {
     return Math.min(...times);
   };
 
+  it('a página inicial e a aba Árvore dividem a mesma árvore: por catálogo, ela é montada uma vez', () => {
+    expect(buildTree(big)).toBe(buildTree(big));
+    expect(buildTree({ ...big })).not.toBe(buildTree(big));
+  });
+
   // As metas são 150 ms e 50 ms; o teto é o dobro porque o CI é mais lento.
   it('monta, lista e filtra a tempo', () => {
     let tree: TreeNode[] = [];

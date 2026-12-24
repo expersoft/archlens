@@ -8,6 +8,7 @@ vi.mock('./bridge', async (orig) => ({ ...(await orig<typeof import('./bridge')>
 import * as api from './api';
 import * as bridge from './bridge';
 import { App } from './App';
+import { openPanorama } from './openPanorama';
 
 type Deferred<T> = { promise: Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void };
 function deferred<T>(): Deferred<T> {
@@ -42,7 +43,7 @@ beforeEach(() => {
 
 async function boot() {
   const r = render(<App />);
-  await screen.findByRole('navigation', { name: 'Trilha' });
+  await openPanorama();
   await new Promise((res) => setTimeout(res, 50)); // deixa o srcDoc do jsdom terminar de carregar
   const frame = r.container.querySelector('iframe')!;
   const post = (data: Record<string, unknown>) => act(() => {
@@ -202,9 +203,10 @@ describe('App', () => {
     const sel = screen.getByLabelText('Base') as HTMLSelectElement;
     expect(Array.from(sel.options).find((o) => o.value === 'd')!.disabled).toBe(true);
     expect(Array.from(sel.options).find((o) => o.value === 'd')!.title).toBe('quebrada');
-    vi.mocked(api.getCatalog).mockResolvedValueOnce({ id: 'c', name: 'Outra', views: [{ key: 'w', title: 'Nova', spec: { level: 'landscape', z: 1 }, saved: true }], elements: [] });
+    vi.mocked(api.getCatalog).mockResolvedValueOnce({ id: 'c', name: 'Outra', views: [{ key: 'w', title: 'Nova', spec: { level: 'landscape', z: 1 }, saved: true }], elements: [{ id: 'A', name: 'Elem A', type: 't', layer: 'l' }] });
     getView.mockResolvedValueOnce(mkView('Nova'));
     await userEvent.selectOptions(sel, 'c');
+    await openPanorama();
     await waitFor(() => expect(trail()).toBe('Nova'));
     expect(getView).toHaveBeenLastCalledWith('c', { level: 'landscape', z: 1 }, { signal: expect.any(AbortSignal) });
   });
@@ -213,13 +215,14 @@ describe('App', () => {
     vi.mocked(api.getBases).mockResolvedValue([{ id: 'b', name: 'B', ok: true }, { id: 'c', name: 'C', ok: true }]);
     const slow = deferred<api.Catalog>();
     vi.mocked(api.getCatalog).mockImplementation((id) => (id === 'b' ? slow.promise : Promise.resolve({
-      id: 'c', name: 'Outra', views: [{ key: 'w', title: 'Nova', spec: { level: 'landscape', z: 1 }, saved: true }], elements: [],
+      id: 'c', name: 'Outra', views: [{ key: 'w', title: 'Nova', spec: { level: 'landscape', z: 1 }, saved: true }], elements: [{ id: 'A', name: 'Elem A', type: 't', layer: 'l' }],
     })));
     getView.mockImplementation(async (_b, spec) => mkView(spec.z ? 'Nova' : 'Antiga', spec));
     render(<App />);
     const sel = (await screen.findByLabelText('Base')) as HTMLSelectElement;
     await waitFor(() => expect(sel.options.length).toBe(2));
     await userEvent.selectOptions(sel, 'c');
+    await openPanorama();
     await waitFor(() => expect(trail()).toBe('Nova'));
     await act(async () => { slow.resolve({ id: 'b', name: 'Base', views: [{ key: 'v', title: 'Antiga', spec: { level: 'landscape' }, saved: true }], elements: [] }); });
     await new Promise((r) => setTimeout(r, 50));
@@ -325,9 +328,9 @@ describe('App', () => {
 describe('App: aninhamento', () => {
   const nestOf = (open: string[]): api.NestState => ({ mode: 'edges', except: [], holders: ['A'], open });
   it('agrupar tudo troca a visão e o voltar desfaz', async () => {
-    const spec = { notation: 'archimate', k: 'x' };
+    const spec = { notation: 'archimate', level: 'landscape', k: 'x' };
     getView.mockImplementation(async (_b, s) => ({ ...mkView('Inicial', s), nest: s.nesting ? { ...nestOf(['A']), mode: 'nested' } : nestOf([]) }));
-    vi.mocked(api.getCatalog).mockResolvedValue({ id: 'b', name: 'Base', views: [{ key: 'v', title: 'Inicial', spec, saved: true }], elements: [] });
+    vi.mocked(api.getCatalog).mockResolvedValue({ id: 'b', name: 'Base', views: [{ key: 'v', title: 'Inicial', spec, saved: true }], elements: [{ id: 'A', name: 'Elem A', type: 't', layer: 'l' }] });
     await boot();
     const bar = () => screen.getByRole('toolbar', { name: 'Ferramentas do diagrama' });
     await userEvent.click(within(bar()).getByRole('button', { name: 'Agrupar tudo' }));
@@ -369,9 +372,9 @@ describe('App: espera por visão', () => {
     expect(getElement).not.toHaveBeenCalledWith('b', 'B');
   });
   it('ArchiMate | C4 e Agrupar desabilitados durante a espera', async () => {
-    const spec = { notation: 'archimate', k: 'x' };
+    const spec = { notation: 'archimate', level: 'landscape', k: 'x' };
     getView.mockImplementation(async (_b, s) => ({ ...mkView('Inicial', s), nest: nestOf([]) }));
-    vi.mocked(api.getCatalog).mockResolvedValue({ id: 'b', name: 'Base', views: [{ key: 'v', title: 'Inicial', spec, saved: true }], elements: [] });
+    vi.mocked(api.getCatalog).mockResolvedValue({ id: 'b', name: 'Base', views: [{ key: 'v', title: 'Inicial', spec, saved: true }], elements: [{ id: 'A', name: 'Elem A', type: 't', layer: 'l' }] });
     await boot();
     const HINT = 'Disponível quando a visão terminar de carregar';
     const nest = () => screen.getByRole('button', { name: 'Agrupar tudo' }) as HTMLButtonElement;
@@ -452,7 +455,7 @@ describe('App: busca em texto', () => {
 
   it('pergunta abre a visão do resultado', async () => {
     const r = render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     const box = await askBox();
     getView.mockClear();
     await userEvent.type(box, 'o que suporta o checkout?{Enter}');
@@ -466,7 +469,7 @@ describe('App: busca em texto', () => {
   it('segunda pergunta cancela a primeira', async () => {
     handler = (n, signal) => (n === 1 ? hang(signal) : nd(...viewEv('Segunda')));
     const r = render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     const box = await askBox();
     await userEvent.type(box, 'primeira pergunta?{Enter}');
     await waitFor(() => expect(signals).toHaveLength(1));
@@ -481,7 +484,7 @@ describe('App: busca em texto', () => {
   it('clique de navegação cancela a pergunta em andamento', async () => {
     handler = (_n, signal) => hang(signal);
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     const box = await askBox();
     await userEvent.type(box, 'primeira pergunta?{Enter}');
     await waitFor(() => expect(signals).toHaveLength(1));
@@ -494,7 +497,7 @@ describe('App: busca em texto', () => {
 
   it('busca do topo com pergunta vai para o agente', async () => {
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     await askBox();
     await userEvent.type(screen.getByLabelText('Buscar'), 'o que sustenta o checkout{Enter}');
     await waitFor(() => expect(trail()).toBe('Inicial › Resposta'));
@@ -504,7 +507,7 @@ describe('App: busca em texto', () => {
 
   it('busca do topo sem resultado por nome vira pergunta; nome com resultado segue a busca', async () => {
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     await askBox();
     find.mockResolvedValueOnce([]);
     await userEvent.type(screen.getByLabelText('Buscar'), 'pedidos{Enter}');
@@ -517,7 +520,7 @@ describe('App: busca em texto', () => {
       ? nd({ type: 'result', result: { kind: 'clarify', question: 'Qual?', options: [{ id: 'loja.pedidos', name: 'Pedidos', typeLabel: 'Sistema' }] } }, { type: 'done', metrics: { total: 1 } })
       : nd(...viewEv('Escolhida')));
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     const box = await askBox();
     await userEvent.type(box, 'quem usa pedidos?{Enter}');
     await userEvent.click(await screen.findByRole('button', { name: 'Pedidos · Sistema' }));
@@ -529,7 +532,7 @@ describe('App: busca em texto', () => {
   it('erro do agente aparece no status e a navegação segue', async () => {
     handler = () => nd({ type: 'error', error: 'provedor fora do ar' }, { type: 'done', metrics: { total: 1 } });
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     const box = await askBox();
     await userEvent.type(box, 'o que suporta o checkout?{Enter}');
     await waitFor(() => expect(document.querySelector('.status')!.textContent).toBe('provedor fora do ar'));
@@ -543,7 +546,7 @@ describe('App: busca em texto', () => {
     getElement.mockResolvedValue({ card: null, actions: [], docs: true });
     vi.mocked(api.getDoc).mockResolvedValue({ text: 'Texto do nó A' });
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     await userEvent.type(await askBox(), 'onde fica o elemento A?{Enter}');
     expect(await screen.findByText('Texto do nó A')).toBeTruthy();
     expect(api.getDoc).toHaveBeenCalledWith('b', 'A');
@@ -552,7 +555,7 @@ describe('App: busca em texto', () => {
   it('resultado element seleciona o elemento e abre os detalhes', async () => {
     handler = () => nd({ type: 'result', result: { kind: 'element', id: 'A' } }, { type: 'done', metrics: { total: 1 } });
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     const box = await askBox();
     getActions.mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
     await userEvent.type(box, 'onde fica o elemento A?{Enter}');

@@ -17,6 +17,8 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .seg{display:flex;gap:2px;padding:2px;border:1px solid var(--line-strong);border-radius:6px;background:var(--seg)}
 .seg button{border:0;background:transparent;color:var(--ink);padding:6px 10px;cursor:pointer;font:inherit}
 .seg button.on{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-strong);font-weight:700}
+/* só depois de um tempo: numa visão que abre logo, o seletor não pisca */
+.top .seg button:disabled{color:var(--muted);cursor:default;transition:color 0s .3s}
 .top .cancel{flex:none;border:1px solid var(--line-strong);background:var(--bg);color:var(--ink);border-radius:6px;padding:3px 8px;cursor:pointer;font:inherit;font-size:12px}
 .top .progress{position:absolute;left:0;right:0;bottom:0;height:2px;overflow:hidden;pointer-events:none}
 .top .progress::before{content:"";position:absolute;top:0;bottom:0;width:30%;background:var(--accent);animation:progress-slide 1.1s ease-in-out infinite}
@@ -446,3 +448,25 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .at-n{flex:none}
 .at-tag{flex:0 10 auto;min-width:0;margin-left:auto;overflow:hidden;text-overflow:ellipsis}
 .at-tag+.at-tag{margin-left:0}
+/* página inicial: a coluna de portas se ajusta à largura do centro, que muda com a lateral e o cartão */
+.home{flex:1;min-height:0;overflow:auto;container-type:inline-size}
+.home-in{min-width:280px;max-width:1020px;margin:0 auto;padding:40px 28px 32px}
+.home h1{margin:0 0 6px;font-size:25px;line-height:1.2;text-wrap:balance;overflow-wrap:anywhere}
+.home p{margin:0 0 8px;font-size:13px;color:var(--muted)}
+.home .home-totals{margin-bottom:20px;font-size:14px}
+.home-ask{display:flex;gap:8px;margin-bottom:10px}
+.home-ask input{flex:1;min-width:0;font:inherit;font-size:15px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel);color:var(--ink)}
+.home-ask input::placeholder{color:var(--muted);opacity:1}
+.home-ask .primary{flex:none;padding:0 16px;border-radius:6px;font:inherit;font-weight:700;cursor:pointer}
+.home-doors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:24px 28px;margin-top:28px}
+.home-doors section{min-width:0}
+.home h2{margin:0 0 4px;font-size:16px}
+.home-list{list-style:none;margin:0;padding:0}
+.home-list li{border-bottom:1px solid var(--line)}
+.home-list button{display:flex;justify-content:space-between;align-items:baseline;gap:12px;width:100%;padding:8px 4px;border:0;border-radius:4px;background:none;color:var(--ink);text-align:left;overflow-wrap:anywhere;cursor:pointer;font:inherit}
+.home-list button:hover{background:var(--panel)}
+.home-list button span{flex:none;font-size:13px;color:var(--muted)}
+.home-link{border:0;background:none;padding:0;margin-top:10px;color:var(--ink);cursor:pointer;font:inherit;text-align:left;text-decoration:underline}
+.home-back{display:block;margin:0 0 14px}
+/* o cartão flutuante não cobre as portas: a página se estreita (360 px do cartão, mais as folgas) */
+@container (min-width:700px){.main:has(>.side.card.float) .home-in{max-width:none;padding-right:396px}}

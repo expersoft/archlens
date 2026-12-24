@@ -8,6 +8,7 @@ vi.mock('./bridge', async (orig) => ({ ...(await orig<typeof import('./bridge')>
 
 import * as api from './api';
 import { App } from './App';
+import { openPanorama } from './openPanorama';
 
 const getView = vi.mocked(api.getView);
 const getActions = vi.mocked(api.getActions);
@@ -65,7 +66,7 @@ beforeEach(() => {
 const settle = () => act(async () => { await new Promise((res) => setTimeout(res, 50)); });
 async function boot() {
   const r = render(<App />);
-  await screen.findByRole('navigation', { name: 'Trilha' });
+  await openPanorama();
   await settle(); // o srcDoc do jsdom termina de carregar
   const post = (data: Record<string, unknown>) => act(() => {
     window.dispatchEvent(new MessageEvent('message', { data: { source: 'archlens', ...data }, source: r.container.querySelector('iframe')!.contentWindow, origin: 'null' }));
@@ -206,6 +207,7 @@ describe('mapa resumido: a completa que vem sozinha', () => {
     await boot();
     await userEvent.selectOptions(screen.getByLabelText('Base'), 'c');
     expect(calls[0].signal.aborted).toBe(true);
+    await openPanorama();
     await waitFor(() => expect(shown()).toContain('da base c'));
     await answer(calls[0], DONE);
     expect(shown()).toContain('da base c');

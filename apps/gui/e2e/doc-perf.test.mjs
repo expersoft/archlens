@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startServer, DIST_DIR } from '../server/index.mjs';
+import { abrirPanorama } from './panorama.mjs';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
 import { renderViews } from '../../../scripts/lib/build.mjs';
 
@@ -94,11 +95,12 @@ const novaPagina = () => browser.newPage({ viewport: { width: 1600, height: 900 
 const noHtml = (p) => p.locator('svg [data-node]').first();
 const naGui = (p) => p.frameLocator('iframe[title="Diagrama"]').locator('[data-node]').first();
 
-/** Milissegundos de uma abertura, numa página nova, até o diagrama aparecer. */
-async function abrir(url, diagrama) {
+/** Milissegundos de uma abertura, numa página nova, até o diagrama aparecer; `antes` é o que falta fazer na página para ele vir. */
+async function abrir(url, diagrama, antes) {
   const p = await novaPagina();
   const inicio = performance.now();
   await p.goto(url, { waitUntil: 'commit' });
+  await antes?.(p);
   await diagrama(p).waitFor();
   const ms = performance.now() - inicio;
   await p.close();
@@ -110,10 +112,10 @@ async function abrir(url, diagrama) {
  * de verdade aparece em todas as aberturas, inclusive na mais rápida. As duas bases se alternam, e a que vem antes também;
  * a primeira abertura de cada uma só aquece.
  */
-async function medir(urlCom, urlSem, diagrama) {
+async function medir(urlCom, urlSem, diagrama, antes) {
   const com = [], sem = [];
-  const abrirCom = async () => { com.push(await abrir(urlCom, diagrama)); };
-  const abrirSem = async () => { sem.push(await abrir(urlSem, diagrama)); };
+  const abrirCom = async () => { com.push(await abrir(urlCom, diagrama, antes)); };
+  const abrirSem = async () => { sem.push(await abrir(urlSem, diagrama, antes)); };
   await abrirSem();
   await abrirCom();
   com.length = sem.length = 0;
@@ -169,7 +171,7 @@ test('GUI: o cartão Documentação traz o texto do nó só com o cartão aberto
   if (skip) return t.skip(skip);
   const p = await novaPagina();
   await p.addInitScript(() => localStorage.setItem('archlens-node-card:doc', 'false')); // cartão recolhido
-  await p.goto(srvCom.url);
+  await abrirPanorama(p, srvCom.url);
   await naGui(p).waitFor();
   await p.frameLocator('iframe[title="Diagrama"]').locator('[data-node="s1"]').click();
   const toggle = p.locator('[data-card="doc"] .np-toggle');
@@ -198,7 +200,7 @@ test('o HTML gerado abre com documentação como abre sem ela', async (t) => {
 
 test('a GUI abre com documentação como abre sem ela', async (t) => {
   if (skip) return t.skip(skip);
-  const { comDoc, semDoc } = await medir(srvCom.url, srvSem.url, naGui);
+  const { comDoc, semDoc } = await medir(srvCom.url, srvSem.url, naGui, abrirPanorama);
   console.log(`GUI, a melhor de ${ABERTURAS} aberturas até o svg: ${semDoc.toFixed(0)} ms sem documentação, ${comDoc.toFixed(0)} ms com`);
   assert.ok(comDoc <= semDoc * 1.10 + 10); // ms até o svg aparecer; 10 ms de folga para o ruído do relógio
 });

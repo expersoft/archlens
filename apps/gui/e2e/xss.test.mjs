@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startServer, DIST_DIR } from '../server/index.mjs';
+import { abrirPanorama } from './panorama.mjs';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
 import { xssOps, VIEWS, DOCS, IMAGE } from '../../../tests/fixtures/xss/base.mjs';
 
@@ -142,6 +143,9 @@ test('cargas de XSS na GUI: nada executa na página nem no diagrama', async (t) 
   };
 
   await page.goto(srv.url);
+  await page.getByRole('button', { name: 'Panorama da empresa' }).waitFor();
+  assert.deepEqual(await findings(page), CLEAN, 'página inicial');
+  await abrirPanorama(page);
   await frame().locator('[data-node="s1"]').waitFor();
 
   await t.test('panorama: cartões, propriedades, relações e documentação de cada nó', async () => {

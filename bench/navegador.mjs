@@ -115,6 +115,10 @@ async function medirGesto(gesto, { browser, staticDir, caminhoBase, raiz, alvos,
       const t0 = performance.now();
       await pagina.goto(srv.url, { waitUntil: 'commit' });
       let veio = null;
+      // a GUI abre na página inicial, e o panorama fica a um clique; nas raízes antigas ela abria nele
+      const panorama = pagina.getByRole('button', { name: 'Panorama da empresa', exact: true });
+      await panorama.or(pagina.locator(`${IFRAME}, .system-list li`)).first().waitFor();
+      if (await panorama.count()) await panorama.click();
       await esperar(async () => { ({ veio } = await naTela(pagina)); return veio; }, 'o diagrama, o mapa ou a lista', limiteMs);
       if (gesto === 'abrir-completo') {
         await esperarVisao(pagina, gesto, 'a visão completa', limiteMs, async () => (await naTela(pagina)).veio === 'diagrama');

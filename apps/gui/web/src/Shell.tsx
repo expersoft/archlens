@@ -1,4 +1,4 @@
-import { ArchlensMark, ChatIcon, MoonIcon, SunIcon, TreeIcon, ViewsIcon } from './icons';
+import { ArchlensMark, ChatIcon, HomeIcon, MoonIcon, SunIcon, TreeIcon, ViewsIcon } from './icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { BaseInfo, Info } from './api';
 import { useStoredState } from './store';
@@ -23,6 +23,8 @@ export interface ShellProps {
    */
   card: { pinned: boolean; selection: string | null; /** Um aviso no cartão: mostra-o mesmo sem seleção. */ notice?: boolean; /** A tela não tem cartão (o mapa resumido), haja ou não seleção. */ hidden?: boolean };
   children: ReactNode;
+  /** O botão Início, o primeiro da faixa, que age sobre o centro; `active`: a página inicial está na tela. */
+  home?: { active: boolean; onHome: () => void };
   presenting?: boolean;
   status?: ReactNode;
   /** Se informado, o tema é controlado por quem chama (App); senão o Shell guarda o seu. */
@@ -197,6 +199,7 @@ export function Shell(p: ShellProps) {
       <div className="main">
         {!presenting && !planning && (
           <nav className="rail" aria-label="Painel esquerdo">
+            {p.home && <button type="button" aria-label="Início" title="Início" aria-current={p.home.active ? 'page' : undefined} className={p.home.active ? 'on' : ''} onClick={p.home.onHome}><HomeIcon /></button>}
             <button aria-label="Conversa e histórico" title="Conversa e histórico (Ctrl+B)" className={left === 'chat' ? 'on' : ''} onClick={() => toggleLeft('chat')}><ChatIcon /></button>
             <button type="button" aria-label="Visões" title="Visões (Ctrl+B)" className={left === 'views' ? 'on' : ''} onClick={() => toggleLeft('views')}><ViewsIcon /></button>
             <button type="button" aria-label="Árvore da arquitetura" title="Árvore da arquitetura (Ctrl+B)" className={left === 'tree' ? 'on' : ''} onClick={() => toggleLeft('tree')}><TreeIcon /></button>

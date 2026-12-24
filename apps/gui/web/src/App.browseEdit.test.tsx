@@ -22,6 +22,7 @@ vi.mock('./plan/PlanPreview', async () => {
 import * as api from './api';
 import { load, save } from './plan/draftStore';
 import { App } from './App';
+import { openPanorama } from './openPanorama';
 
 const draft = { 'archlens-draft': 1, base: { id: 'b', version: 'v' }, delta: null, plan: null, note: 'n' };
 const edited = { ...draft, edits: { A: { properties: { dono: 'novo' } } } };
@@ -52,7 +53,7 @@ afterEach(() => vi.restoreAllMocks());
 
 async function boot() {
   const r = render(<App />);
-  await screen.findByRole('navigation', { name: 'Trilha' });
+  await openPanorama();
   await new Promise((res) => setTimeout(res, 50)); // deixa o srcDoc do jsdom terminar de carregar
   const frame = r.container.querySelector('iframe')!;
   const post = (data: Record<string, unknown>) => act(() => {
@@ -339,7 +340,8 @@ describe('App, editar o nó no Navegar', () => {
     expect((screen.getByLabelText('Valor de dono') as HTMLInputElement).value).toBe('novo');
     ask.mockReturnValue(true);
     fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'c' } });
-    await waitFor(() => expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova'));
+    await openPanorama();
+    expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova');
     expect(screen.queryByLabelText('Valor de dono')).toBeNull();
     expect(api.planEdit).not.toHaveBeenCalled();
     expect(load('b')).toBeNull();
@@ -456,7 +458,7 @@ describe('App, editar o nó no Navegar', () => {
 
   it('alfinete lembra', async () => {
     const r = render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     await new Promise((res) => setTimeout(res, 50));
     const frame = r.container.querySelector('iframe')!;
     act(() => { window.dispatchEvent(new MessageEvent('message', { data: { source: 'archlens', type: 'select', id: 'A' }, source: frame.contentWindow, origin: 'null' })); });
@@ -469,7 +471,7 @@ describe('App, editar o nó no Navegar', () => {
     expect(screen.getByRole('button', { name: 'Soltar o cartão' }).getAttribute('aria-pressed')).toBe('true');
     r.unmount();
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
     expect(screen.getByText('Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.')).toBeTruthy();
   });
@@ -527,7 +529,8 @@ describe('App, editar o nó no Navegar', () => {
     fireEvent.click(confirmBtn());
     await waitFor(() => expect(api.planEdit).toHaveBeenCalled());
     fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'c' } });
-    await waitFor(() => expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova'));
+    await openPanorama();
+    expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova');
     const real = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
       if (k.startsWith('archlens-gui-chat:')) throw new Error('cheio');
@@ -597,7 +600,8 @@ describe('App, editar o nó no Navegar', () => {
     fireEvent.click(confirmBtn());
     await waitFor(() => expect(api.planEdit).toHaveBeenCalled());
     fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'c' } });
-    await waitFor(() => expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova'));
+    await openPanorama();
+    expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova');
     await act(async () => { finish({ draft: edited, opsHash: 'h', screenConflicts: [] }); });
     expect(await screen.findByText('A edição foi guardada no rascunho de B')).toBeTruthy();
     expect(screen.getByTestId('side-right')).toBeTruthy(); // o aviso sozinho, sem o convite embaixo
@@ -616,7 +620,8 @@ describe('App, editar o nó no Navegar', () => {
     fireEvent.click(confirmBtn());
     await waitFor(() => expect(api.planEdit).toHaveBeenCalled());
     fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'c' } });
-    await waitFor(() => expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova'));
+    await openPanorama();
+    expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Nova');
     await act(async () => { fail(new Error('recusada')); });
     expect(await screen.findByText(/recusada/)).toBeTruthy();
     expect(load('b')).toBeNull();

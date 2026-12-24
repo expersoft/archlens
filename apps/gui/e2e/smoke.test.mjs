@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer, DIST_DIR } from '../server/index.mjs';
+import { abrirPanorama } from './panorama.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 let INICIAL; // título da visão inicial (landscape), lido da própria tela
@@ -45,8 +46,9 @@ const frame = () => page.frameLocator('iframe[title="Diagrama"]');
 
 test('GUI ponta a ponta', async (t) => {
   if (skip) return t.skip(skip);
-  const first = page.waitForResponse((r) => r.url().endsWith('/view') && r.request().method() === 'POST');
   await page.goto(srv.url);
+  const first = page.waitForResponse((r) => r.url().endsWith('/view') && r.request().method() === 'POST');
+  await abrirPanorama(page);
   const v0 = await (await first).json();
   INICIAL = v0.title;
 
