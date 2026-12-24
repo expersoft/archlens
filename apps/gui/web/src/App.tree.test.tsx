@@ -122,6 +122,28 @@ describe('árvore: um clique', () => {
     expect(card()).toBeNull();
   });
 
+  it('a página da visão anterior responde null ao nó que não desenha: a seleção fica; um null da pessoa ainda a limpa', async () => {
+    getView.mockImplementation(async (_b, spec) => (spec.k ? mkView('Com B', spec, ['B']) : mkView('Inicial', spec, ['A'])));
+    const { post } = await boot();
+    await userEvent.click(item('Elem C'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver em ArchiMate (camadas)' }));
+    await waitFor(() => expect(trail()).toBe('Inicial › Com B'));
+    // a visão nova já desenha B, mas o iframe ainda tem a página de antes
+    await userEvent.click(item('Elem B'));
+    expect(selects().at(-1)).toEqual({ type: 'select', id: 'B' });
+    post({ type: 'select', id: null });
+    expect(item('Elem B').getAttribute('aria-selected')).toBe('true');
+    expect(await screen.findByRole('heading', { name: 'Elem B' })).toBeTruthy();
+    send.mockClear();
+    post({ type: 'ready' });
+    expect(selects()).toEqual([{ type: 'select', id: 'B' }]);
+    post({ type: 'select', id: 'B' });
+    // sem resposta pendente, o null é a pessoa clicando no vazio
+    post({ type: 'select', id: null });
+    expect(card()).toBeNull();
+    expect(item('Elem B').getAttribute('aria-selected')).toBe('false');
+  });
+
   it('A e logo B: a resposta atrasada de A não aparece no cartão de B', async () => {
     await boot();
     const ea = deferred<api.ElementDetail>(); const aa = deferred<{ actions: api.Action[] }>();

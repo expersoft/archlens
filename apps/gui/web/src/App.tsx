@@ -543,8 +543,9 @@ export function App() {
       menuTicket.current++;
       setMenu(null);
       const prev = stateRef.current.selected;
-      const echo = echoes.current.indexOf(e.id);
-      if (echo >= 0) { echoes.current.splice(0, echo + 1); return; }
+      // null responde ao select mais antigo, tenha ele id ou não: a página (às vezes ainda a da visão anterior) não desenha o nó
+      const echo = e.id === null ? 0 : echoes.current.indexOf(e.id);
+      if (echo >= 0 && echoes.current.length > 0) { echoes.current.splice(0, echo + 1); return; }
       if (e.id === prev) return;
       const drawn = prev !== null && inView(prev);
       // Puts the previous selection back on the page; a node the view does not draw only clears the highlight.
