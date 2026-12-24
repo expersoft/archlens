@@ -292,6 +292,9 @@ O que é "grande demais" depende do número de caixas e de linhas: cabe a visão
 | 2 | a página não foi gerada: modelo inválido, ou nenhuma visão saiu |
 | 3 | `deliver` e `build`: há alerta de qualidade; com `--strict`, também quando alguma visão falhou, e a página anterior fica no lugar |
 
+Na prévia (`--delta` ou `--plan`), a visão que não resolve, por exemplo porque o delta removeu o elemento dela, é só um aviso: fica fora da página, e a
+saída continua 0. Só se nenhuma visão sair a saída é 2.
+
 ## Base em markdown (Obsidian, gbrain)
 
 Por padrão a base é `model.json`. Para ler e navegar nela como um vault, converta-a para o conector `markdown`:

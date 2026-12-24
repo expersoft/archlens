@@ -60,10 +60,13 @@ ligações`. O mapa aparece em dois casos:
 O que dá para fazer no mapa:
 
 - **Abrir uma unidade:** clique na caixa dela. A visão abre recortada naquela unidade e entra no histórico.
+- **Quando a visão tem um elemento em foco** (**Focar no selecionado**, a visão "O que muda"), a unidade abre junto com ele, porque ela mostra só o
+  que se liga ao foco. A barra diz o que vem junto.
 - **Abrir várias:** marque as unidades na barra e clique em **Abrir seleção**, para ver as unidades e as ligações entre elas.
 - **Sem unidade:** o que não pertence a nenhuma fica numa caixa própria. Ela não se marca: clicar nela abre a lista dos sistemas
   sem unidade.
-- **Desenhar tudo mesmo assim:** tenta a visão completa por até 5 minutos, com o tempo decorrido e o botão **Cancelar**. O mapa continua utilizável; abrir
+- **Desenhar tudo mesmo assim:** tenta a visão completa por até 5 minutos, com o tempo decorrido e o botão **Cancelar**. Se outro desenho desses
+  estiver na frente, este espera a vez, e a espera não conta nos 5 minutos. O mapa continua utilizável; abrir
   outra visão, trocar de base ou ir para o Planejar cancela o desenho. Se não der, a barra diz se faltou tempo ou memória, ou se houve erro.
 - **Matriz de impacto:** a tabela continua no botão **Matriz** da barra do diagrama.
 

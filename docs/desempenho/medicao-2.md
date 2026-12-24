@@ -23,7 +23,8 @@
 - **Abrir recortes na grande, no navegador:** uma unidade leva 3,74 s (json) e 3,54 s (markdown), e a
   intersecção, 2,13 s e 2,07 s. A meta é 2 s. Com json os dois gestos ficaram mais lentos que no ciclo 1.
 - **O contexto de um sistema central na grande não é desenhado:** aparece o mapa.
-- **Carregar o catálogo da grande** enquanto algo pesado é calculado leva cerca de 1,6 s, para uma meta de 500 ms.
+- **Carregar o catálogo da grande** enquanto algo pesado é calculado leva cerca de 1,6 s, para uma meta de 500 ms. Corrigido depois desta medição:
+  [103 ms com json](#2-catálogo-da-grande).
 - **O resto passou por menos de 1 s**; em quatro casos, por menos de 20 ms, por causa de uma espera fixa. A lista completa está em
   [O que passou da meta](#o-que-passou-da-meta).
 
@@ -244,7 +245,8 @@ dos 21. Esperar menos resolveria esses quatro e aproximaria `abrir` da meta, ao 
 
 ## Próximos cortes possíveis
 
-Conferências à parte, em 2026-12-24, na mesma máquina e no commit medido, com perfil de CPU. Uma medida por caso; não estão nos JSON. Nada foi mudado no código.
+Conferências à parte, em 2026-12-24, na mesma máquina e no commit medido, com perfil de CPU. Uma medida por caso; não estão nos JSON. Nada foi mudado no código durante
+as conferências; o corte 2 entrou depois.
 
 ### 1. Gravar uma edição em markdown
 
@@ -268,6 +270,11 @@ Conferências à parte, em 2026-12-24, na mesma máquina e no commit medido, com
 - **Risco: médio.** É o caminho que grava a base. A conferência antes da troca, que protege contra outra pessoa gravando ao mesmo tempo, tem de continuar olhando o conteúdo dos arquivos.
 
 ### 2. Catálogo da grande
+
+**Feito depois da medição, no mesmo ciclo.** `suggestViews` monta a lista de filhos uma vez, com o mesmo resultado nas três faixas e nos exemplos. Com json, enquanto
+"Desenhar tudo" é calculado, o catálogo caiu de 1,60 s (pior caso 1,91 s) para **103 ms (pior caso 273 ms)**, dentro da meta de 500 ms em todos os 212 pedidos. Foi uma rodada só, em
+2026-12-24, na mesma máquina, com `bench/run.mjs` e só o gesto `concorrencia`. Com markdown não foi medido de novo. As tabelas e os JSON desta página continuam os da medição;
+o texto abaixo é o da conferência que achou a causa.
 
 **Causa confirmada:** ao sugerir visões, `suggestViews` (`scripts/lib/suggest.mjs:15`) procura os filhos de cada sistema e de cada container percorrendo os 14 053 elementos toda vez
 (`childrenOf`, `scripts/lib/model.mjs:246`). São 0,62 s dos 0,64 s do cálculo.
@@ -326,8 +333,8 @@ tem 5 aberturas da unidade `bu-1` pelo Explorador, cada uma com servidor e pági
 depois de a página ficar pronta, para cair em pontos diferentes do ciclo de 5 s. As séries com e sem releitura
 (`pollMs` muito alto) foram intercaladas. Os valores são medianas, com a faixa entre parênteses.
 
-**O gesto não é o da medição 1.** A unidade tem 200 caixas e 264 ligações e hoje passa do limite do desenho: a GUI
-responde com a lista de sistemas, e o diagrama só vem com "Desenhar tudo mesmo assim". Os 10,2 s da medição 1 iam até o
+**O gesto não é o da medição 1.** A unidade tem 200 caixas e 264 ligações e, na época, passava do limite do desenho: a GUI
+respondia com a lista de sistemas, e o diagrama só vinha com "Desenhar tudo mesmo assim". Os 10,2 s da medição 1 iam até o
 diagrama; as duas etapas aparecem separadas aqui.
 
 | Etapa | Antes, com releitura | Antes, sem releitura | Depois, com conferência | Depois, sem conferência |
