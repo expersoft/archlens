@@ -45,6 +45,7 @@ barreira segurou.
 | Todo POST exige `content-type: application/json` e `Origin` igual ao `Host` | `apps/gui/server/app.test.mjs` |
 | CSP do host, `frame-ancestors 'self'`, `nosniff`, `referrer-policy`, `permissions-policy`, `cross-origin-opener-policy` em toda resposta | `apps/gui/server/app.test.mjs`, `apps/gui/e2e/smoke.test.mjs` |
 | Erro inesperado (incluindo erros do sistema, como `ENOENT`) responde texto genérico e o detalhe fica no log do servidor; nas mensagens do archlens (`E_*`), caminho absoluto vira só o nome do arquivo | `apps/gui/server/app.test.mjs`, `apps/gui/server/ask.test.mjs`, `apps/gui/server/redact.test.mjs` |
+| Um diagrama pesado não derruba nem trava o servidor: o desenho roda em threads à parte, com limite de memória (2 GB de heap cada) e de tempo (30 s; 5 min em "Desenhar tudo mesmo assim"), no máximo quatro ao mesmo tempo | `apps/gui/server/view-pool.test.mjs`, `apps/gui/server/views.test.mjs` |
 
 ### Servidor da GUI → rede (clone de repositórios)
 
@@ -102,7 +103,8 @@ destinos internos depende das regras do proxy, ou de `plan.gitHosts`.
    que sobra é de aparência.
 6. **Credenciais da máquina do servidor no clone.** URLs `ssh` e `https` de hosts fora de `plan.gitTokenHosts` usam
    as credenciais git da máquina. Num servidor sem login, quem alcança a porta lê o que essas credenciais leem.
-7. **Sem limite de uso por pessoa.** Há teto por mensagem (`maxTokens`, `maxRounds`), não por pessoa nem por período.
+7. **Sem limite de uso por pessoa.** Há teto por mensagem (`maxTokens`, `maxRounds`) e por desenho (tempo e memória), não por
+   pessoa nem por período. Só um "Desenhar tudo mesmo assim" roda por vez: quem pedir vários seguidos faz os dos outros esperarem.
 8. **A recusa do clone distingue "não resolve" de "rede interna".** Quem alcança a porta consegue descobrir se um nome
    existe no DNS interno. Fecha com o login (P06) ou com `plan.gitHosts`.
 9. **Faixas IPv6 de transição** (endereços compatíveis com IPv4, 6to4, Teredo) não estão na lista de rede interna. Os

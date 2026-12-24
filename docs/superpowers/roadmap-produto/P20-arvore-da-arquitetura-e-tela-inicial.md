@@ -24,6 +24,8 @@ nó da arquitetura, escolhido numa árvore.
 - **Na base média (200 sistemas) o panorama falha:** o layout estoura a pilha e a rota responde HTTP 500. Como a
   GUI abre nele, a primeira tela fica sem diagrama: no navegador, nenhum apareceu em 300 s. O que a tela mostra no
   lugar não foi conferido ([medição do P05](../../desempenho/medicao-1.md)).
+- **Depois do ciclo 2 do P05** as duas evidências acima mudaram: a GUI abre com um mapa resumido em 1,0 s na média e 2,5 s na pequena, e o panorama completo da
+  pequena sai em 6,8 s ([medição 2](../../desempenho/medicao-2.md), json). Rever no brainstorm o que ainda falta à tela inicial.
 - **Os recortes são rápidos.** Na base pequena, a visão de uma unidade, a interseção de duas e o contexto de um sistema
   comum ficam entre 0,2 s e 0,4 s no navegador; na média, entre 0,3 s e 0,9 s.
 - **Já existe uma árvore, mas escondida e sem os grupos.** O Explorador (`Explorer.tsx`) mostra os elementos abaixo da

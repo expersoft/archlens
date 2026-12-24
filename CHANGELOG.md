@@ -7,9 +7,15 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Mapa resumido para visões grandes (P05).** Uma visão grande demais para desenhar aparece como mapa: uma caixa por unidade e
+  o número de ligações entre elas. Na GUI, dá para abrir uma unidade ou várias juntas, e **Desenhar tudo mesmo assim** tenta a visão completa por
+  até 5 minutos, com **Cancelar**. Sem unidades para mapear, aparece a lista de sistemas. Uma visão que demora mais de 2 s mostra o mapa
+  enquanto é desenhada. Vale também para a página de diagramas salvos e para `render`, `deliver` e `build`, onde `--full` desenha por inteiro.
+  Veja o [guia da GUI](docs/GUI.md#visões-grandes-o-mapa-resumido) e o [da linha de comando](docs/GUIA.md#visões-grandes-demais).
 - **Medição de desempenho (P05).** `npm run bench` gera bases sintéticas de 50 a 1 000 sistemas, em `json` e
   `markdown`, mede os gestos da GUI (no servidor e no navegador) contra os orçamentos e os da CLI, e grava o resultado em
-  `bench/resultados/`, com uma tabela do que estourou. Veja [Medir desempenho](CONTRIBUTING.md#medir-desempenho).
+  `bench/resultados/`, com uma tabela do que estourou. Veja [Medir desempenho](CONTRIBUTING.md#medir-desempenho)
+  e o [antes e depois deste ciclo](docs/desempenho/medicao-2.md).
 - **Release em um passo e documentação por público (P14).** O workflow "Preparar versão" (Actions) sobe a versão,
   regrava os manifestos do plugin, regenera o archlens-ask, fecha esta seção do changelog e abre o PR; na promoção para a
   `main`, a tag e o release do GitHub saem sozinhos. O mesmo trabalho roda à mão com `npm run release`. O README ficou
@@ -74,6 +80,14 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Mudado
 
+- **Cada visão é desenhada por si (P05).** Em `render`, `deliver`, `build` e no **Aplicar** da GUI, uma visão que falha fica fora da página, com um aviso
+  que diz qual e por quê, e não impede as outras. A CLI sai com código 1 nesse caso. Com `--strict`, a página incompleta é recusada: código 3, e a
+  anterior fica no lugar.
+- **Desenho mais rápido (P05).** Diagramas C4 com mais de 60 caixas ou 120 linhas usam um posicionamento mais rápido: podem ficar mais largos e correr de
+  cima para baixo. Os menores não mudam. Em ArchiMate, `layout.style: "auto"` deixa de testar `bands-flow` quando isso custaria caro demais; quem pede o estilo
+  continua a recebê-lo. O `ARCHITECTURE.md` de bases grandes também é gerado mais depressa, com o mesmo conteúdo.
+- **GUI: os diagramas são calculados fora do servidor de pedidos (P05)**, em threads com limite de tempo e de memória: um diagrama pesado não prende mais a interface. A
+  base só é relida quando algum arquivo dela muda.
 - **GUI, mudança de comportamento no clone:** o servidor recusa clonar de endereços de rede interna (`localhost`,
   redes privadas, link-local). Para clonar de um Git interno, declare o host em `plan.gitHosts`; os hosts que já estão
   em `plan.gitTokenHosts` continuam valendo. Com `plan.gitHosts` definido, só os hosts listados são clonados.
@@ -89,6 +103,8 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **Panorama e matriz de impacto em bases grandes (P05).** Numa base de 200 sistemas a GUI abria sem diagrama nenhum, e aplicar uma edição gravava a base sem
+  atualizar os diagramas; com 1 000 sistemas, a matriz de impacto podia derrubar o servidor. Agora o que não cabe vira mapa resumido.
 - **gbrain (modo git) com git 2.56 ou mais novo:** o `apply` voltou a deixar intactas as branches de acompanhamento
   do clone do usuário (`origin/<branch>`). A partir do git 2.56, um push pela URL também move a branch de
   acompanhamento do remote que usa aquela URL; o conector agora a devolve ao valor anterior logo depois do push.

@@ -100,7 +100,8 @@ recorta com scope, focus, depth, anchor, traverse, layers, granularity, collapse
 | visão vazia | scope/anchor errado ou faltam ligações entre camadas (veja *Erros comuns*) |
 | erro de JS | bug do renderer: reporte com o HTML |
 
-`--strict` recusa substituir a saída se houver alerta.
+`--strict` recusa a página nova se houver alerta de qualidade ou se alguma visão falhar e ficar fora dela: sai com código 3 e a
+página anterior fica como estava (a recusada vai para `<out>.rejected.html`).
 
 ## Erros comuns
 

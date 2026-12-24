@@ -284,7 +284,7 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
    [primeiro relatório de desempenho](../../desempenho/medicao-1.md).
    *Decidido pelo dono (2026-12-23):* o que falta na v0, nesta ordem, antes do P00:
    1. **Ciclo 2 do P05:** corrigir e otimizar o que o relatório apontar como pior, a começar pela falha do panorama na
-      base média.
+      base média. *Feito (2026-12-24):* [segundo relatório](../../desempenho/medicao-2.md); o estado item a item está no [P05](P05-performance-e-escala.md#andamento).
    2. **P20:** tela inicial sem o panorama e árvore da arquitetura, como exceção à regra "v0 só recebe correção". As
       decisões de desenho continuam para o brainstorm dele.
    3. **P10, só os defeitos de visão** já registrados, para a v1 não ter de refazê-los depois de reorganizar o código.

@@ -712,7 +712,7 @@ function layoutArchimateRouted(view) {
 const MIX_TRACK = 16, GRID = 10;
 
 // Custo a partir do qual o "auto" desiste do bands-flow: linhas entre camadas × células da grade. O roteador percorre
-// a grade a cada linha; medido, 98 linhas × 1,7 milhão de células levam ~130 s, logo 12 milhões são ~10 s.
+// a grade a cada linha; medido, 98 linhas × 1,7 milhão de células levam ~130 s, logo 12 milhões são de 5 a 10 s.
 export const MAX_ROUTING = 12_000_000;
 
 /** Devolve `null`, antes de rotear, quando o roteamento custaria mais que `maxRouting` (só o "auto" impõe limite). */

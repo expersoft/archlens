@@ -62,6 +62,22 @@ test('ciclo, relação repetida e nos dois sentidos, elemento sem unidade, subst
   assert.ok(technology.includes('Nó no') && !technology.includes('Nó no-fim'), technology.join());
 });
 
+test('a corrente mais longa que o limite para no 12º elemento, nos dois sentidos', () => {
+  // A tabela e a visão usam a mesma travessia: só a lista escrita à mão percebe uma mudança no limite.
+  const LONG = 15, LIMIT = 12;
+  const names = (id, n) => Array.from({ length: n }, (_, i) => `Nó ${id}${i + 1}`);
+  const chain = (id, type) => Array.from({ length: LONG }, (_, i) => el(`${id}${i + 1}`, type));
+  const raw = { name: 'Corrente', model: {
+    elements: [app('a'), ...chain('proc', 'business-process'), ...chain('no', 'node')],
+    relationships: Array.from({ length: LONG }, (_, i) => [
+      rel(i ? `proc${i}` : 'a', 'serving', `proc${i + 1}`), // a → proc1 → … → proc15: quem depende de a
+      rel(`no${i + 1}`, 'serving', i ? `no${i}` : 'a'), // no15 → … → no1 → a: o que sustenta a
+    ]).flat(),
+  } };
+  assertSame(raw, 'corrente');
+  assert.deepEqual(appDependencies(normalizeModel(asBase(raw)))('a'), { business: names('proc', LIMIT), technology: names('no', LIMIT) });
+});
+
 test('bases sorteadas: a tabela diz o mesmo que a visão de cada aplicação', () => {
   const TYPES = ['application-component', 'application-component', 'business-process', 'business-service', 'capability', 'node', 'facility', 'data-object', 'goal'];
   const RELS = ['serving', 'serving', 'realization', 'assignment', 'access', 'composition', 'aggregation', 'influence', 'flow', 'association'];

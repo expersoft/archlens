@@ -261,7 +261,7 @@ archlens resolve  architecture/ --view containers --json        # IR da visão (
 | `check` | valida o modelo e confere se o `ARCHITECTURE.md` está em dia; código 1 se não (CI, pre-commit) |
 | `extract` | imprime o modelo canônico (JSON) da base |
 | `views` | lista as visões definidas e sugere outras (contexto por sistema, suporte por produto, impacto por aplicação…) |
-| `render` | HTML, sem checagem |
+| `render` | HTML, sem checagem. `--full` desenha por inteiro também a visão grande demais (vale para `deliver` e `build`) |
 | `deliver` | HTML + screenshots 1920×1080 e 1280×720 + checagem de largura (≥ 90%) e fonte (≥ 14px). `--strict` não substitui a saída se alguma checagem ou visão falhar |
 | `build` | `doc` + `deliver` de todas as visões |
 | `init` | cria a base (`archlens.json`) no repositório escolhido: `--store json\|markdown\|gbrain` |
@@ -272,6 +272,25 @@ archlens resolve  architecture/ --view containers --json        # IR da visão (
 Todos aceitam a pasta, o `ARCHITECTURE.md` gerado ou nada (procura a partir do diretório atual); bases 1.x são
 recusadas (`E_STORE_FORMAT`) até o `migrate`. O `migrate` é a exceção: recebe a pasta 1.x, o `.md` antigo ou um
 `model.json`.
+
+### Visões grandes demais
+
+Em `render`, `deliver` e `build`, cada visão é desenhada por si: um problema numa não impede as outras.
+
+- **Visão grande demais** entra na página como **mapa resumido**: uma caixa por unidade (agrupamento) e o número de ligações entre elas, com um
+  aviso fixo com os números da visão completa. O comando imprime um aviso por visão resumida. Isso **não é erro**.
+- **`--full`** desenha a visão por inteiro, seja qual for o tamanho. Pode levar minutos, ou não terminar: na CLI não há limite de tempo.
+- **Visão que falha**, ou que é grande demais e não tem ao menos duas unidades para resumir, fica **fora da página**. Um aviso na própria página diz o nome e o motivo.
+
+O que é "grande demais" depende do número de caixas e de linhas: cabe a visão que deve sair em até 20 s. Os limites medidos estão em
+[calibracao-limites.md](desempenho/calibracao-limites.md).
+
+| Código de saída | Quando |
+|---|---|
+| 0 | a página saiu com todas as visões, inteiras ou como mapa |
+| 1 | a página saiu, mas alguma visão ficou de fora |
+| 2 | a página não foi gerada: modelo inválido, ou nenhuma visão saiu |
+| 3 | `deliver` e `build`: há alerta de qualidade; com `--strict`, também quando alguma visão falhou, e a página anterior fica no lugar |
 
 ## Base em markdown (Obsidian, gbrain)
 
