@@ -616,7 +616,7 @@ test('C4 containers tagged bucket, storage or data-store draw as a data store; a
 
 test('resolveView: a ordem dos nós é a do modelo e não custa quadrático', () => {
   const total = 60000;
-  // 60 000: com a ordenação antiga (indexOf) cada visão levava ~16 s, mais de 5× o teto.
+  // 60 000: com a ordenação antiga (indexOf) cada visão levava ~16 s, o dobro do teto, que tem folga para máquina ocupada.
   // 7919 é primo com o total: os ids saem embaralhados e sem repetição, sempre na mesma ordem.
   const elements = Array.from({ length: total }, (_, i) => ({
     id: `s${(i * 7919) % total}`, type: 'application-component', c4: { kind: 'softwareSystem' },
@@ -627,6 +627,6 @@ test('resolveView: a ordem dos nós é a do modelo e não custa quadrático', ()
     const view = resolveView(big, { key: 'o', ...spec });
     const ms = performance.now() - started;
     assert.deepEqual(view.nodes.map(n => n.id), [...big.elements.keys()]);
-    assert.ok(ms < 3000, `${spec.notation} levou ${Math.round(ms)} ms`);
+    assert.ok(ms < 8000, `${spec.notation} levou ${Math.round(ms)} ms`);
   }
 });

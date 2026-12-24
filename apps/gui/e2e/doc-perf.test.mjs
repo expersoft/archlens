@@ -16,7 +16,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI = join(ROOT, 'scripts/archlens.mjs');
 const SISTEMAS = 6, CONTAINERS = 9; // 6 + 6 × 9 = 60 nós
 const TAMANHO = 5 * 1024;
-const ABERTURAS = 5;
+const ABERTURAS = 15;
 const INJECAO = '<script>window.__injetado = 1</script>\n\n<img src="x" onerror="window.__injetado = 1">';
 const marca = (id) => `marca-${id}-fim`;
 
@@ -55,8 +55,6 @@ async function criarBase(dir, { elementos, relacoes, visoes }, textos) {
   const { html } = await renderViews(raw, raw.views, { title: 'Medição', docs });
   return html;
 }
-
-const mediana = (ns) => [...ns].sort((a, b) => a - b)[Math.floor(ns.length / 2)];
 
 let tmp, browser, skip, srvCom, srvSem, htmlCom, htmlSem, arquivoCom, arquivoSem, textoTotal, ids;
 
@@ -107,16 +105,20 @@ async function abrir(url, diagrama) {
   return ms;
 }
 
-/** Medianas das aberturas, alternando as duas bases para o ruído da máquina cair sobre ambas; a primeira abertura só aquece. */
+/**
+ * O menor tempo de cada base. O ruído da máquina só soma tempo, e a mediana de poucas aberturas o deixava passar; um custo
+ * de verdade aparece em todas as aberturas, inclusive na mais rápida. As duas bases se alternam, e a que vem antes também;
+ * a primeira abertura de cada uma só aquece.
+ */
 async function medir(urlCom, urlSem, diagrama) {
-  await abrir(urlCom, diagrama);
-  await abrir(urlSem, diagrama);
   const com = [], sem = [];
-  for (let i = 0; i < ABERTURAS; i++) {
-    sem.push(await abrir(urlSem, diagrama));
-    com.push(await abrir(urlCom, diagrama));
-  }
-  return { comDoc: mediana(com), semDoc: mediana(sem) };
+  const abrirCom = async () => { com.push(await abrir(urlCom, diagrama)); };
+  const abrirSem = async () => { sem.push(await abrir(urlSem, diagrama)); };
+  await abrirSem();
+  await abrirCom();
+  com.length = sem.length = 0;
+  for (let i = 0; i < ABERTURAS; i++) for (const f of i % 2 ? [abrirCom, abrirSem] : [abrirSem, abrirCom]) await f();
+  return { comDoc: Math.min(...com), semDoc: Math.min(...sem) };
 }
 
 test('HTML gerado: o texto entra na página só ao clicar na aba Documentação, sem virar HTML ativo', async (t) => {
@@ -190,13 +192,13 @@ test('o texto não se repete por visão', (t) => {
 test('o HTML gerado abre com documentação como abre sem ela', async (t) => {
   if (skip) return t.skip(skip);
   const { comDoc, semDoc } = await medir(pathToFileURL(arquivoCom).href, pathToFileURL(arquivoSem).href, noHtml);
-  console.log(`HTML, mediana de ${ABERTURAS} aberturas até o svg: ${semDoc.toFixed(0)} ms sem documentação, ${comDoc.toFixed(0)} ms com`);
+  console.log(`HTML, a melhor de ${ABERTURAS} aberturas até o svg: ${semDoc.toFixed(0)} ms sem documentação, ${comDoc.toFixed(0)} ms com`);
   assert.ok(comDoc <= semDoc * 1.10 + 10); // ms até o svg aparecer; 10 ms de folga para o ruído do relógio
 });
 
 test('a GUI abre com documentação como abre sem ela', async (t) => {
   if (skip) return t.skip(skip);
   const { comDoc, semDoc } = await medir(srvCom.url, srvSem.url, naGui);
-  console.log(`GUI, mediana de ${ABERTURAS} aberturas até o svg: ${semDoc.toFixed(0)} ms sem documentação, ${comDoc.toFixed(0)} ms com`);
+  console.log(`GUI, a melhor de ${ABERTURAS} aberturas até o svg: ${semDoc.toFixed(0)} ms sem documentação, ${comDoc.toFixed(0)} ms com`);
   assert.ok(comDoc <= semDoc * 1.10 + 10); // ms até o svg aparecer; 10 ms de folga para o ruído do relógio
 });
