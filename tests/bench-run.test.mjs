@@ -10,7 +10,7 @@ import { executar, lerOpcoes, tabela } from '../bench/run.mjs';
 import { GESTOS } from '../bench/servidor.mjs';
 
 // As visões pesadas (paisagem, matriz, editar-aplicar) levam minutos; sem elas a CLI roda na base sem a paisagem salva.
-const PESADOS = ['paisagem', 'matriz-central', 'editar-aplicar'];
+const PESADOS = ['paisagem-mapa', 'paisagem', 'matriz-mapa', 'matriz-central', 'editar-aplicar', 'concorrencia'];
 const RAPIDO = { faixas: ['pequena'], niveis: [1], repeticoes: 1, aquecimento: 0, excluir: PESADOS, silencioso: true };
 let tmp;
 let navegadorSalvo;
@@ -43,6 +43,7 @@ test('executar grava o resultado: uma execução por conector, com os gestos do 
     assert.deepEqual(e.gestos.map((g) => g.gesto), esperados);
     for (const g of e.gestos) {
       assert.ok(!g.frio.erro, `${e.conector} ${g.gesto}: ${g.frio.erro}`);
+      if (GESTOS.includes(g.gesto)) assert.ok(g.memoriaMb > 30 && g.memoriaMb <= e.memoriaMb, `${g.gesto}: ${g.memoriaMb} MB`);
       assert.equal(g.passou, g.orcamento === null ? null : g.frio.mediana <= g.orcamento);
     }
     assert.equal(e.concorrencia, undefined);
@@ -55,7 +56,7 @@ test('executar com uma raiz sem o archlens termina com todos os gestos em erro, 
   const vazia = mkdtempSync(join(tmp, 'raiz-vazia-'));
   const r = await executar({ ...RAPIDO, conectores: ['json'], raiz: vazia, out: join(tmp, 'vazia.json') });
   const [e] = r.execucoes;
-  assert.equal(e.gestos.length, GESTOS.length - PESADOS.length + GESTOS_CLI.length);
+  assert.equal(e.gestos.length, [...GESTOS, ...GESTOS_CLI].filter((g) => !PESADOS.includes(g)).length);
   for (const g of e.gestos) {
     assert.ok(g.frio.erro, `${g.gesto} deveria ter erro`);
     assert.match(g.frio.erro, /a base não foi gravada com a raiz/, g.gesto);
@@ -102,10 +103,10 @@ test('lerOpcoes: faixas, conectores, níveis, limite e exclusões repetidas', ()
   assert.deepEqual(lerOpcoes(['--excluir', 'cli-build', '--excluir', 'concorrencia']).excluir, ['cli-build', 'concorrencia']);
 });
 
-test('orcamentoDe: sem orçamento para a matriz e para a paisagem da grande', () => {
+test('orcamentoDe: as visões completas que não cabem na faixa e a CLI sem meta não têm orçamento', () => {
   assert.equal(orcamentoDe('paisagem', 'grande'), null);
-  assert.equal(orcamentoDe('paisagem', 'media'), 2000);
-  assert.equal(orcamentoDe('matriz-central', 'pequena'), null);
+  assert.equal(orcamentoDe('paisagem', 'pequena'), 10000);
+  assert.equal(orcamentoDe('matriz-central', 'media'), null);
   assert.equal(orcamentoDe('cli-build', 'pequena'), null);
   assert.equal(orcamentoDe('abrir', 'grande'), 1000);
 });
@@ -119,7 +120,11 @@ test('tabela: ok, ESTOUROU, erro, sem orçamento e só servidor', () => {
         { gesto: 'buscar', frio: frio(400), orcamento: 300, passou: false },
         { gesto: 'paisagem', frio: { erro: 'passou de 60000 ms' }, orcamento: 2000, passou: null },
         { gesto: 'cli-validate', frio: frio(370), orcamento: null, passou: null },
-      ] },
+        { gesto: 'paisagem-mapa', frio: frio(900), orcamento: 2000, passou: true, apareceu: ['mapa'] },
+        { gesto: 'matriz-mapa', naoMedido: 'a raiz medida não conhece o `mode` da visão', orcamento: 2000, passou: null },
+      ], memoriaMb: 812, memoriaGesto: 'paisagem-mapa', concorrencia: { ampla: { ms: 300000, veio: 'mapa', motivo: 'tempo' }, pedidos: [
+        { gesto: 'buscar', orcamento: 500, n: 10, mediana: 40, p95: 90, pior: 700, fora: 1 },
+      ] } },
       { faixa: 'pequena', conector: 'json', nivel: 2, pulado: 'front não construído', gestos: [] },
     ],
   });
@@ -127,6 +132,11 @@ test('tabela: ok, ESTOUROU, erro, sem orçamento e só servidor', () => {
   assert.match(texto, /buscar\s+400\s+-\s+300\s+ESTOUROU · só servidor/);
   assert.match(texto, /paisagem\s+-\s+-\s+2000\s+erro: passou de 60000 ms/);
   assert.match(texto, /cli-validate\s+370\s+-\s+-\s+-$/m);
+  assert.match(texto, /paisagem-mapa\s+900\s+-\s+2000\s+ok · só servidor · veio mapa/);
+  assert.match(texto, /matriz-mapa\s+-\s+-\s+2000\s+não medido: a raiz/);
+  assert.match(texto, /ampla 300000 ms, veio mapa \(tempo\)/);
+  assert.match(texto, /buscar: mediana 40 ms, pior 700 ms, 1 de 10 fora de 500 ms/);
+  assert.match(texto, /pico de memória do servidor: 812 MB \(paisagem-mapa\)/);
   assert.match(texto, /nível 2 pulado: front não construído/);
   assert.match(texto, /1 estouro/);
 });

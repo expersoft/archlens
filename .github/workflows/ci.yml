@@ -169,7 +169,8 @@ jobs:
     env:
       BENCH_FLAGS: >-
         --faixa pequena --faixa media --nivel 1 --repeticoes 3 --limite 60000
-        --excluir paisagem --excluir matriz-central --excluir editar-aplicar --excluir cli-build --excluir cli-apply
+        --excluir paisagem --excluir matriz-central --excluir editar-aplicar --excluir cli-build --excluir concorrencia
+        --excluir paisagem-mapa --excluir aplicacao-mapa --excluir matriz-mapa
     steps:
       - uses: actions/checkout@v7
         with:
@@ -193,7 +194,9 @@ jobs:
         run: |
           npm ci
           npm --prefix apps/gui ci
-      # Fora daqui, até o ciclo 2 do P05: os gestos pesados (paisagem, matriz-central, editar-aplicar, cli-build e cli-apply).
+      # Fora daqui, pelo tempo que somariam: matriz-central, editar-aplicar, cli-build, concorrencia e paisagem. Esta leva 5 s aqui, mas
+      # 52 s por rodada numa base anterior ao ciclo 2 do P05: pode entrar quando o destino tiver o ciclo. Os gestos de mapa ficam fora
+      # porque, na pequena, quase só medem a espera fixa de 2 s do servidor.
       - name: Medir a base
         run: node bench/run.mjs $BENCH_FLAGS --raiz ../base --out base.json
       - name: Medir o PR

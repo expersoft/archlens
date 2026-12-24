@@ -52,8 +52,9 @@ cobertura no resumo do job) e os lançadores no Windows.
 
 Em PR para `develop-v2`, o job `Regressão de desempenho (P05)` mede a base e o PR (faixas `pequena` e `media`, nível 1, os dois conectores,
 3 repetições) com `bench/run.mjs`, compara com `bench/comparar.mjs` e falha se alguma mediana fria piorar mais de 25% (gestos
-abaixo de 50 ms nas duas medições não contam). Ficam de fora, até o ciclo 2 do P05, os gestos pesados (`paisagem`,
-`matriz-central`, `editar-aplicar`, `cli-build` e `cli-apply`), que demorariam demais no CI; os JSON sobem como artefato. Como a medição no runner compartilhado tem ruído, uma regressão
+abaixo de 50 ms nas duas medições não contam). Ficam de fora os gestos que demorariam demais no CI (`paisagem`, `matriz-central`,
+`editar-aplicar`, `cli-build` e `concorrencia`) e os de mapa (`paisagem-mapa`, `aplicacao-mapa` e `matriz-mapa`), que na
+`pequena` quase só medem a espera fixa do servidor. Os JSON sobem como artefato. Como a medição no runner compartilhado tem ruído, uma regressão
 na primeira comparação só falha o job se uma segunda medição (base e PR de novo, `--confirmar`) a confirmar. O job não é
 check obrigatório da proteção de branch. O bench importa módulos internos da árvore medida (`scripts/lib/query.mjs`,
 `scripts/lib/model.mjs`, `scripts/lib/store/index.mjs`, `apps/gui/server/ask/scripted.mjs`, `apps/gui/server/plan/draft.mjs` e a assinatura de
@@ -75,6 +76,12 @@ e o que estourou. Opções principais:
 
 - `--faixa`, `--conector` e `--nivel` (repetíveis) escolhem o que rodar; sem elas, roda tudo;
 - `--repeticoes N` (padrão 5) e `--excluir gesto` (repetível; nome desconhecido é recusado);
+- os gestos `paisagem-mapa`, `aplicacao-mapa` e `matriz-mapa` medem a primeira resposta da visão (o mapa, a lista ou o próprio diagrama,
+  o que vier antes; o resultado diz qual em `apareceu`), e `paisagem`, `aplicacao-unidade` e `matriz-central`, a visão completa: se ela não
+  cabe, o gesto é erro e diz o que veio. No nível 2, `abrir` e `abrir-completo` fazem a mesma distinção. Numa raiz anterior ao mapa
+  resumido, esses gestos saem como `naoMedido`;
+- a concorrência mede pedidos leves (meta de 500 ms) enquanto "Desenhar tudo" calcula a paisagem, que leva até 5 min por conector.
+  `memoriaMb` é o maior pico de memória do processo do servidor, workers incluídos, e `memoriaGesto` diz em que gesto;
 - `--limite ms` (padrão 10 min): limite de cada rodada, não do gesto. Cada medição do servidor, da concorrência e do
   navegador roda num processo filho, morto com tudo o que abriu (Chromium incluído) quando uma rodada passa do limite,
   mesmo no meio de um render síncrono; cada comando da CLI também é morto. O gesto vira erro (`passou de N ms`) e a
@@ -93,11 +100,11 @@ Com `--excluir paisagem`, os gestos da CLI rodam numa base sem a paisagem salva 
 visão `contexto-comum`; o resultado registra isso em `cli` (`base` e `visao`) de cada execução do nível 1, e as opções da rodada
 em `opcoes`. Só compare gestos da CLI de rodadas com a mesma variante.
 
-No nível 2, `abrir` inclui a visão inicial da GUI, que numa base real é a paisagem inteira; por isso não há `paisagem` à
-parte no nível 2 (o gesto `paisagem` e `--excluir paisagem` valem para o nível 1 e a CLI).
+No nível 2, `abrir` e `abrir-completo` já incluem a visão inicial da GUI, que numa base real é a paisagem inteira; por isso
+não há `paisagem` à parte no nível 2 (o gesto `paisagem` e `--excluir paisagem` valem para o nível 1 e a CLI).
 
-Por exemplo, `node bench/run.mjs --faixa pequena --nivel 1 --repeticoes 1`. A faixa `pequena` leva minutos; a `grande`,
-com as visões amplas, pode levar horas.
+Por exemplo, `node bench/run.mjs --faixa pequena --nivel 1 --repeticoes 1`. A faixa `pequena` leva minutos; a `grande` é a
+mais longa.
 
 ## Publicar uma versão
 

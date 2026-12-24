@@ -35,6 +35,7 @@ test('gestos da CLI: todos presentes e sem erro na faixa pequena', async () => {
   for (const x of g) {
     assert.ok(!x.frio.erro, `${x.gesto}: ${x.frio.erro}`);
     assert.equal(x.orcamento, null);
+    assert.equal(x.mapas, ['cli-render', 'cli-build'].includes(x.gesto) ? 0 : undefined, x.gesto);
   }
 });
 
@@ -50,14 +51,16 @@ test('concorrência devolve pedidos com orçamento e passou', async () => {
   assert.ok(!r.ampla.erro, r.ampla.erro);
   assert.ok(r.ampla.ms >= 0);
   assert.ok(r.pedidos.length >= 3);
-  assert.deepEqual(r.pedidos.slice(0, 3).map((p) => p.gesto), ['catalogo', 'buscar', 'unidade']);
+  assert.equal(r.ampla.veio, 'diagrama');
+  assert.ok(r.memoriaMb > 30);
+  assert.deepEqual(r.pedidos.slice(0, 4).map((p) => p.gesto), ['catalogo', 'buscar', 'visao-comum', 'unidade']);
   for (const p of r.pedidos) assert.equal(p.passou, p.ms <= p.orcamento);
 });
 
 test('concorrência com limite: a visão ampla que passa do limite vira erro e o laço para', async () => {
   const r = await medirConcorrencia({ caminhoBase: baseLeve, raiz: ROOT, alvos, visaoAmpla: 'interseccao', limiteMs: 1 });
   assert.match(r.ampla.erro, /passou de 1 ms/);
-  assert.deepEqual(r.pedidos.map((p) => p.gesto), ['catalogo', 'buscar', 'unidade']);
+  assert.deepEqual(r.pedidos.map((p) => p.gesto), ['catalogo', 'buscar', 'visao-comum', 'unidade']);
 });
 
 test('gestosCli mede só os gestos pedidos', async () => {

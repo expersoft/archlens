@@ -88,7 +88,7 @@ function vivo(pid) {
   return estado !== '' && !estado.startsWith('Z');
 }
 const semVivos = (lista, quem) => assert.deepEqual(lista.filter(vivo), [], `${quem}: sobrou processo`);
-const menos = (...ficam) => [...GESTOS.filter((g) => !ficam.includes(g)), 'cli-validate', 'cli-resolve', 'cli-render', 'cli-build', 'cli-plan', 'cli-apply'];
+const menos = (...ficam) => [...GESTOS.filter((g) => !ficam.includes(g)), 'concorrencia', 'cli-validate', 'cli-resolve', 'cli-render', 'cli-build', 'cli-plan', 'cli-apply'];
 const servidor = (raiz, gesto, extra = {}) => ({ caminhoBase, raiz, faixa: 'pequena', alvos, repeticoes: 1, aquecimento: 0, gestos: [gesto], ...extra });
 
 test('rodada presa em trabalho síncrono é morta no limite, queda vira erro e a medição segue; o parcial é gravado a cada gesto', opcoesTeste, async () => {
