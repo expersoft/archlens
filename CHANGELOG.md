@@ -13,6 +13,10 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   teclado; dois cliques abrem o gráfico principal do nó. O cartão do elemento ganha a seção **Gráficos**. Com duas ou mais
   unidades marcadas, **Ver o que cruza** mostra o que as liga e o que depende de duas delas, só por relações diretas. Veja o
   [guia da GUI](docs/GUI.md#entender-a-base-página-inicial-árvore-e-visões) e a [medição](docs/desempenho/medicao-3.md).
+- **GUI: identidade visual própria (P19, corte 1).** Nova paleta clara e escura, com contraste conferido, fonte Atkinson Hyperlegible
+  servida pela própria GUI, ícones e marca novos, e anel de foco visível nos controles. O cartão do elemento abre flutuando sobre o diagrama e pode ser
+  fixado; a barra do diagrama ganha o menu **Exportar**, a trilha da visão e um modo compacto para telas estreitas. O tema do diagrama
+  acompanha o da interface até você escolher outro.
 - **GUI: diagrama de uma pasta da árvore.** Dois cliques (ou `Enter`) numa categoria, como Dados ou Ofertas, abrem o diagrama de tudo o que há
   nela e do que se liga direto a isso; em Sistemas e nas camadas, dos elementos e das ligações entre eles.
 - **Mapa resumido para visões grandes (P05).** Uma visão grande demais para desenhar aparece como mapa: uma caixa por unidade e

@@ -52,8 +52,8 @@ sugerida e um brief por plano. Andamento:
 | [P05](roadmap-produto/P05-performance-e-escala.md), ciclo 2 | Visões grandes: mapa resumido, layout, documento e releitura ([medição 2](../desempenho/medicao-2.md)) | feito; [itens em aberto](roadmap-produto/P05-performance-e-escala.md#andamento) | [spec](specs/2026-12-23-performance-ciclo-2-design.md) · [plano](plans/2026-12-23-performance-ciclo-2.md) | PR #48 → `develop-v2` |
 | [P20](roadmap-produto/P20-arvore-da-arquitetura-e-tela-inicial.md) | Tela inicial sem o panorama e árvore da arquitetura ([medição 3](../desempenho/medicao-3.md)) | feito | [spec](specs/2026-12-24-arvore-e-tela-inicial-design.md) · [plano](plans/2026-12-24-arvore-e-tela-inicial.md) | PR #50 → `develop-v2` |
 | [P10](roadmap-produto/P10-visoes-que-faltam.md), só os defeitos | Defeitos de visão já registrados | feito | [spec](specs/2026-12-25-defeitos-de-visao-design.md) · [plano](plans/2026-12-25-defeitos-de-visao.md) | PR #52 → `develop-v2` |
-| Versão 0.x | Lançamento com o que está acima, como ponto de partida da v1 | a seguir | — | — |
-| [P00](roadmap-produto/P00-linhas-v0-e-v1.md) | Abertura da linha v1 | depois da versão 0.x | — | — |
+| Versão 0.7.0 | Lançamento com o que está acima, como ponto de partida da v1 | em lançamento | — | [changelog](../../CHANGELOG.md) |
+| [P00](roadmap-produto/P00-linhas-v0-e-v1.md) | Abertura da linha v1 | depois da versão 0.7.0 | — | — |
 | P02, P03, P04, P06, P08, P09, P10 (visões novas), P11 a P13, P15 a P18, P19 (corte 2) | Linha v1 e depois | não iniciados | [ordem e dependências](roadmap-produto/README.md) | — |
 
 ## Pendências registradas
