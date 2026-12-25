@@ -1,6 +1,6 @@
 {
   "name": "archlens",
-  "version": "0.7.0",
+  "version": "1.0.0-alpha.0",
   "description": "Skill: arquitetura como modelo (ArchiMate + perfil C4), diagramas como consultas, HTML animado para apresentação",
   "license": "MIT",
   "author": "expersoft",

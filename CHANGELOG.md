@@ -5,6 +5,14 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.0.0-alpha.0] — 2026-12-25
+
+### Mudado
+
+- **Abertura da linha 1.0.** A 1.0.0 passa a ser construída na branch `next`, em pré-versões; a 0.x continua na `main` e recebe só
+  correções, que também chegam aqui. Esta primeira pré-versão tem o mesmo conteúdo da 0.7.0. Para experimentar as pré-versões:
+  `claude plugin marketplace add expersoft/archlens@next`.
+
 ## [0.7.0] — 2026-12-25
 
 ### Adicionado
@@ -333,7 +341,8 @@ Primeira versão: arquitetura como modelo (ArchiMate 3.2 com perfil C4), diagram
 - Relações explicadas em português, HTML animado num arquivo único, checagem visual com screenshots.
 - `\n` força quebra de linha em nomes; `expand` no schema da visão (#2). Zoom/pan na tela inteira (#3).
 
-[Não lançado]: https://github.com/expersoft/archlens/compare/v0.7.0...HEAD
+[Não lançado]: https://github.com/expersoft/archlens/compare/v1.0.0-alpha.0...HEAD
+[1.0.0-alpha.0]: https://github.com/expersoft/archlens/compare/v0.7.0...v1.0.0-alpha.0
 [0.7.0]: https://github.com/expersoft/archlens/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/expersoft/archlens/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/expersoft/archlens/compare/v0.4.0...v0.5.0
