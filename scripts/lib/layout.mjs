@@ -343,9 +343,9 @@ function amGroup(n) {
 
 function amNodeBox(n) {
   const name = wrap(n.name, FONT.amName, AM_W - 44, 3);
-  // as a nesting box the name is one bold line at the top: 14px margin, room for the change/pending marks, the
+  // as a nesting box the name is one bold line at the top: 14px margin, room for the change/pending/inferred marks, the
   // icon (44px); bold glyphs measured as in frameChipWidth (0.58 × size)
-  const marks = (n.change ? 26 : 0) + (n.pending?.length ? 26 : 0);
+  const marks = (n.change ? 26 : 0) + (n.pending?.length ? 26 : 0) + (n.inferred ? 26 : 0);
   const nestW = Math.ceil(14 + marks + String(n.name).length * FONT.amName * 0.58 + 44);
   return { w: AM_W, h: Math.max(76, 30 + name.length * 22 + 18), lines: { title: name }, nestW };
 }

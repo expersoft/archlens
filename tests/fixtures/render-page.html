@@ -62,7 +62,6 @@ body.presenting .stage{inset:0}
 .node.k-component text{fill:var(--c4-component-ink)}
 .node.c4 .meta,.node.c4 .desc{opacity:.9}
 .node.focus .shape,.node.anchor .shape{stroke:var(--focus);stroke-width:5}
-.node.inferred .shape{stroke-dasharray:8 5}
 .node.st-deprecated{opacity:.55}
 .node.st-deprecated .shape{stroke-dasharray:3 4}
 .node.st-planned .shape{stroke-dasharray:14 5;stroke-width:3}
@@ -73,6 +72,7 @@ body.presenting .stage{inset:0}
 .sk-fill,.sk-line,.sk-edge,.sk-strike,.ch-outline{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .node.sketchy .sk-fill{stroke:var(--sk,var(--sketch-ink));stroke-width:1;stroke-opacity:.55}
 .node.sketchy .sk-line{stroke:var(--sketch-ink);stroke-width:1.8}
+.node.sketchy.st-planned .sk-line{stroke-dasharray:14 7}
 .node.c4.sketchy text,.node.am.sketchy text{fill:var(--sketch-ink)}
 .node.sketchy text{paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
 .edge .line.sk-under{stroke-opacity:0}

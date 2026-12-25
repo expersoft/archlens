@@ -93,10 +93,14 @@ function textLines(lines, cx, y, size, lh, cls, weight) {
 
 const statusClass = n => (n.status && n.status !== 'active' ? ` st-${n.status}` : '');
 const sketchy = n => n.status === 'draft' || n.change === 'added';
+const INFERRED = '⚠︎';
 const MARK = { added: '+', changed: '~', removed: '−', retired: '−' };
 const changeClass = n => `${n.change ? ` ch-${n.change}` : ''}${n.pending?.length ? ' pending' : ''}`;
 
-/** Preview decorations over a node: sketch outline (changed), sketch strike (removed/retired), corner markers. */
+/** Marks a nesting box shows in a row before its title (26px each; `amNodeBox` in layout.mjs makes the same room). */
+const rowMarks = n => (n.change ? 1 : 0) + (n.pending?.length ? 1 : 0) + (n.inferred ? 1 : 0);
+
+/** Decorations over a node: sketch outline (changed), sketch strike (removed/retired), corner markers. */
 function decorations(n, prefix, side = 'right') {
   const { x, y, w, h } = n;
   let out = '';
@@ -106,11 +110,13 @@ function decorations(n, prefix, side = 'right') {
   if (n.change === 'removed' || n.change === 'retired') {
     out += `<g class="strike">${sketchStrike(x, y, w, h, n.id)}</g>`;
   }
-  const mark = (cls, cx, glyph) => `<g class="mark ${cls}"><circle cx="${f(cx)}" cy="${f(y + 15)}" r="11"/>`
-    + `<text x="${f(cx)}" y="${f(y + 16)}" font-size="${glyph === '?' ? 15 : 16}" font-weight="700" text-anchor="middle" dominant-baseline="middle">${glyph}</text></g>`;
+  const mark = (cls, cx, glyph, cy = y + 15) => `<g class="mark ${cls}"><circle cx="${f(cx)}" cy="${f(cy)}" r="11"/>`
+    + `<text x="${f(cx)}" y="${f(cy + 1)}" font-size="${glyph === '?' ? 15 : glyph === INFERRED ? 14 : 16}" font-weight="700" text-anchor="middle" dominant-baseline="middle">${glyph}</text></g>`;
   const at = k => (side === 'left' ? x + 15 + 26 * k : x + w - 15 - 26 * k);
   if (n.change) out += mark(`m-${n.change}`, at(0), MARK[n.change]);
   if (n.pending?.length) out += mark('m-pending', at(n.change ? 1 : 0), '?');
+  // The bottom right corner is free on every shape; a nesting box has children there, so its mark joins the row.
+  if (n.inferred) out += n.isParent ? mark('m-inferred', at(rowMarks(n) - 1), INFERRED) : mark('m-inferred', x + w - 15, INFERRED, y + h - 15);
   return out;
 }
 
@@ -190,7 +196,7 @@ function amNode(n, i, prefix) {
   if (sketchy(n)) shape = handDrawn(shape, n.id, { w, h });
   if (n.isParent) {
     // A nesting box: the element's own shape (lighter), name at the top left, icon at the top right; children on top.
-    const shift = (n.change ? 26 : 0) + (n.pending?.length ? 26 : 0);
+    const shift = 26 * rowMarks(n);
     return `<g class="${cls}" data-node="${esc(n.id)}" data-distance="${n.distance ?? ''}" style="--i:${i}" tabindex="0" role="button" aria-label="${esc(tip)}">`
       + shape
       + (icon ? `<g class="icon" transform="translate(${f(x + w - 36)},${f(y + 8)})">${icon}</g>` : '')
@@ -287,8 +293,12 @@ function legend(v) {
   if (v.nodes.some(n => n.status === 'draft') || v.edges.some(e => e.status === 'draft')) {
     items.push(`<li><svg class="sample sketch-sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true">${handDrawn('<rect class="shape" x="4" y="3" width="56" height="14" rx="3"/>', 'legend', { w: 56, h: 14 })}</svg><span><b>rascunho</b> — em discussão (draft)</span></li>`);
   }
+  const markSample = (cls, glyph) => `<svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><g class="mark ${cls}"><circle cx="32" cy="10" r="9"/><text x="32" y="11" font-size="13" font-weight="700" text-anchor="middle" dominant-baseline="middle">${glyph}</text></g></svg>`;
+  if (v.nodes.some(n => n.status === 'planned')) {
+    items.push('<li><svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><rect x="4" y="3" width="56" height="14" rx="3" fill="none" stroke="var(--edge)" stroke-width="2" stroke-dasharray="9 4"/></svg><span><b>planejado</b> — ainda não existe</span></li>');
+  }
+  if (v.nodes.some(n => n.inferred)) items.push(`<li>${markSample('m-inferred', INFERRED)}<span><b>inferido</b> — deduzido, falta confirmar</span></li>`);
   if ([...v.nodes, ...v.edges].some(x => x.change || x.pending?.length)) {
-    const markSample = (cls, glyph) => `<svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><g class="mark ${cls}"><circle cx="32" cy="10" r="9"/><text x="32" y="11" font-size="13" font-weight="700" text-anchor="middle" dominant-baseline="middle">${glyph}</text></g></svg>`;
     items.push('<li><b>mudanças da prévia</b></li>',
       `<li>${markSample('m-added', '+')}<span>novo neste delta (em esboço)</span></li>`,
       `<li>${markSample('m-changed', '~')}<span>alterado (contorno em esboço)</span></li>`,
@@ -491,7 +501,6 @@ body.presenting .stage{inset:0}
 .node.k-component text{fill:var(--c4-component-ink)}
 .node.c4 .meta,.node.c4 .desc{opacity:.9}
 .node.focus .shape,.node.anchor .shape{stroke:var(--focus);stroke-width:5}
-.node.inferred .shape{stroke-dasharray:8 5}
 .node.st-deprecated{opacity:.55}
 .node.st-deprecated .shape{stroke-dasharray:3 4}
 .node.st-planned .shape{stroke-dasharray:14 5;stroke-width:3}
@@ -502,6 +511,7 @@ body.presenting .stage{inset:0}
 .sk-fill,.sk-line,.sk-edge,.sk-strike,.ch-outline{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .node.sketchy .sk-fill{stroke:var(--sk,var(--sketch-ink));stroke-width:1;stroke-opacity:.55}
 .node.sketchy .sk-line{stroke:var(--sketch-ink);stroke-width:1.8}
+.node.sketchy.st-planned .sk-line{stroke-dasharray:14 7}
 .node.c4.sketchy text,.node.am.sketchy text{fill:var(--sketch-ink)}
 .node.sketchy text{paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
 .edge .line.sk-under{stroke-opacity:0}
