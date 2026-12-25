@@ -3,7 +3,7 @@
 - **Data:** 2026-12-25
 - **Plano do roadmap:** [P10](../roadmap-produto/P10-visoes-que-faltam.md), só a parte de defeitos · **Linha:** v0
 - **Tamanho:** pequeno a médio, um PR
-- **Situação:** aguardando aprovação do dono
+- **Situação:** aprovado pelo dono em 2026-12-25
 
 ## Por quê
 
@@ -94,8 +94,8 @@ Com `granularity: "component"` nada muda. As visões C4 têm elevação própria
 ### 4. Planejado e inferido (`scripts/lib/render.mjs`)
 
 - O tracejado do nó passa a significar só ciclo de vida: `planned` (traço longo) e `deprecated` (como hoje).
-- `inferred` vira uma marca `⚠︎` num círculo claro, no canto inferior esquerdo, em C4 e ArchiMate, sem cobrir a
-  distância (`↓n`) nem as marcas da prévia (`+ ~ − ?`).
+- `inferred` vira uma marca `⚠︎` num círculo claro, no canto inferior direito, em C4 e ArchiMate, sem cobrir a
+  distância (`↓n`) nem as marcas da prévia (`+ ~ − ?`). Na caixa que guarda filhos, a marca vai no topo, junto às da prévia.
 - Num nó `planned` em esboço, o contorno à mão fica tracejado. A marca `⚠︎` também aparece no esboço.
 - A legenda explica `planned` e `⚠︎` quando a visão os tem.
 
