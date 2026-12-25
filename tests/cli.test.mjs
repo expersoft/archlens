@@ -406,7 +406,7 @@ test('check: 0 when the document is current, 1 when it was edited by hand or the
   writeFileSync(md, readFileSync(md, 'utf8').replace('# Loja Mini', '# Loja Mini editada'));
   const stale = run(['check', 'architecture'], dir);
   assert.equal(stale.status, 1);
-  assert.match(stale.stdout, /desatualizado[\s\S]*architecture\/notes/);
+  assert.match(stale.stdout, /desatualizado: rode "archlens build"/);
   const j = run(['check', '--json'], dir);
   assert.deepEqual(JSON.parse(j.stdout), { ok: false, errors: [], stale: true });
   run(['doc', 'architecture'], dir);
@@ -863,6 +863,41 @@ test('plan then apply writes the base and the document', () => {
   assert.equal(run(['check', 'architecture'], dir).status, 0);
 });
 
+test('apply imprime as etapas em ordem', () => {
+  const dir = setup();
+  addDelta(dir);
+  assert.equal(run(['plan', 'architecture', 'd.json', '--out', 'p.json'], dir).status, 0);
+  const r = run(['apply', 'architecture', 'p.json'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.stdout.split('\n').filter(l => l.startsWith('✓ '));
+  const at = t => lines.findIndex(l => l.startsWith(`✓ ${t}`));
+  assert.ok(at('Conferindo o plano com a base atual') >= 0, r.stdout);
+  assert.ok(at('Conferindo o plano com a base atual') < at('Gravando a base'));
+  assert.ok(at('Gravando a base') < at('Gerando o ARCHITECTURE.md'));
+  assert.match(lines[at('Gravando a base')], /^✓ Gravando a base \(.+\)$/);
+  assert.doesNotMatch(r.stdout, /\r|\x1b\[/);
+});
+
+test('apply sem mudanças: só = nada mudou', () => {
+  const dir = setup();
+  writeFileSync(join(dir, 'd.json'), JSON.stringify({ 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'r' }, ops: [] }));
+  assert.equal(run(['plan', 'architecture', 'd.json', '--out', 'p.json'], dir).status, 0);
+  const r = run(['apply', 'architecture', 'p.json'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /= nada mudou/);
+  assert.doesNotMatch(r.stdout, /^✓ (Conferindo|Gravando|Gerando)/m);
+});
+
+test('build imprime visão k de n', t => {
+  const dir = setup();
+  const r = run(['build', 'architecture'], dir);
+  if (/checagem visual pulada/.test(r.stderr + r.stdout)) return t.skip('sem Chromium');
+  assert.ok([0, 3].includes(r.status), r.stderr);
+  assert.match(r.stdout, /^… Regerando as visões salvas$/m);
+  assert.match(r.stdout, /^  visão 1 de \d+: \S+ \d+x\d+$/m);
+  assert.doesNotMatch(r.stdout, /\r|\x1b\[/);
+});
+
 test('apply on a changed base exits 2 and writes nothing', () => {
   const dir = setup();
   addDelta(dir, 'a', 'a.json');
@@ -1083,4 +1118,99 @@ test('serve --llm --env-file: sobe, cita o arquivo e nunca a chave', { timeout: 
   } finally { child.kill('SIGTERM'); }
   assert.ok(out.includes(`busca em texto: anthropic claude-haiku-5-5 (chave de ANTHROPIC_API_KEY, ${envFile})`), out);
   assert.ok(!out.includes('sk-x'));
+});
+
+test('check de um vault: editar o texto de uma página pede archlens build; build deixa em dia', () => {
+  const dir = setup();
+  const arch = join(dir, 'architecture');
+  assert.equal(run(['store', 'convert', 'architecture', '--to', 'markdown'], dir).status, 0);
+  assert.equal(run(['check', 'architecture'], dir).status, 0);
+  const page = join(arch, 'application-component', 'loja.api.md');
+  writeFileSync(page, readFileSync(page, 'utf8').trimEnd() + '\n\nTexto escrito à mão.\n');
+  const c = run(['check', 'architecture'], dir);
+  assert.equal(c.status, 1);
+  assert.match(c.stdout, /rode "archlens build"/);
+  assert.doesNotMatch(c.stdout, /foi editado à mão ou falta/);
+  const b = run(['build', 'architecture'], dir);
+  assert.ok([0, 3].includes(b.status), b.stderr);
+  assert.match(readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8'), /Texto escrito à mão\./);
+  assert.equal(run(['check', 'architecture'], dir).status, 0);
+});
+
+test('render e deliver de um vault com texto levam o bloco da documentação; base JSON não', () => {
+  const dir = setup();
+  const page = join(dir, 'architecture', 'application-component', 'loja.api.md');
+  const docsOf = f => { const m = readFileSync(f, 'utf8').match(/<script id="archlens-docs" type="application\/json">([\s\S]*?)<\/script>/); return m ? JSON.parse(m[1]) : undefined; };
+  assert.equal(run(['render', 'architecture', '--out', 'json.html'], dir).status, 0);
+  assert.equal(docsOf(join(dir, 'json.html')), undefined);
+  assert.equal(run(['store', 'convert', 'architecture', '--to', 'markdown'], dir).status, 0);
+  writeFileSync(page, readFileSync(page, 'utf8').trimEnd() + '\n\nTexto **da API** escrito à mão.\n');
+  const r = run(['render', 'architecture', '--out', 'vault.html'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(docsOf(join(dir, 'vault.html'))['loja.api'], /<strong>da API<\/strong>/);
+  const d = run(['deliver', 'architecture', '--out', 'deliver.html', '--shots', 'false'], dir);
+  assert.ok([0, 3].includes(d.status), d.stderr);
+  assert.match(docsOf(join(dir, 'deliver.html'))['loja.api'], /<strong>da API<\/strong>/);
+});
+
+/** Uma base com `views`, sem Chromium à vista: o build só grava a página. */
+const buildSetup = (raw, views) => {
+  const dir = mkdtempSync(join(tmpdir(), 'archlens-'));
+  saveFolder(join(dir, 'architecture'), asBase({ ...raw, views }), { notes: {} });
+  return dir;
+};
+const runNoBrowser = (args, cwd) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(cwd, 'sem-navegador') } });
+const pageOf = dir => join(dir, 'architecture', 'diagrams', 'architecture.html');
+const GOOD = { key: 'boa', notation: 'c4', level: 'context', scope: 'loja' };
+
+test('CLI build: página com falha é gravada, o aviso nomeia a visão e a saída é 1', () => {
+  const dir = buildSetup(shop(), [GOOD, { ...GOOD, key: 'velha', level: 'container', scope: 'cliente' }]);
+  const r = runNoBrowser(['build', 'architecture'], dir);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /aviso: visão "velha" ficou fora da página: E_VIEW_SCOPE/);
+  assert.match(readFileSync(pageOf(dir), 'utf8'), /class="failed-views"/);
+  assert.equal(runNoBrowser(['render', 'architecture', '--out', 'r.html'], dir).status, 1);
+  assert.ok(existsSync(join(dir, 'r.html')));
+  assert.equal(runNoBrowser(['deliver', 'architecture', '--out', 'd.html'], dir).status, 1);
+  assert.ok(existsSync(join(dir, 'd.html')));
+  const none = runNoBrowser(['render', 'architecture', '--view', 'velha', '--out', 'n.html'], dir);
+  assert.equal(none.status, 2);
+  assert.ok(!existsSync(join(dir, 'n.html')));
+});
+
+test('CLI --strict: visão que falhou não substitui a página boa e a saída é 3', () => {
+  const dir = buildSetup(shop(), [GOOD, { ...GOOD, key: 'velha', level: 'container', scope: 'cliente' }]);
+  mkdirSync(join(dir, 'architecture', 'diagrams'), { recursive: true });
+  const build = pageOf(dir), deliver = join(dir, 'd.html');
+  // sem Chromium não há checagem visual, mas a visão que falhou já basta para recusar
+  for (const [out, args] of [[build, ['build', 'architecture']], [deliver, ['deliver', 'architecture', '--out', 'd.html']]]) {
+    writeFileSync(out, 'página boa');
+    const r = runNoBrowser([...args, '--strict'], dir);
+    assert.equal(r.status, 3, r.stderr);
+    assert.match(r.stderr, /1 visão\(ões\) fora da página; saída anterior mantida \(--strict\)/);
+    assert.equal(readFileSync(out, 'utf8'), 'página boa');
+    assert.match(readFileSync(out.replace('.html', '.rejected.html'), 'utf8'), /class="failed-views"/);
+  }
+  const withBrowser = run(['deliver', 'architecture', '--out', 'd.html', '--strict'], dir);
+  assert.equal(withBrowser.status, 3, withBrowser.stderr);
+  assert.equal(readFileSync(deliver, 'utf8'), 'página boa');
+});
+
+test('CLI build: visão resumida avisa e sai com 0 ou 3, como hoje', () => {
+  // 160 sistemas em duas unidades, cada um ligado aos três anteriores: linhas acima do limite da C4, e rápido de desenhar com --full
+  const elements = [{ id: 'u0', type: 'grouping', name: 'Vendas' }, { id: 'u1', type: 'grouping', name: 'Frete' },
+    ...Array.from({ length: 160 }, (_, i) => ({ id: `s${i}`, type: 'application-component', name: `S${i}`, group: `u${i % 2}`, c4: { kind: 'softwareSystem' } }))];
+  const relationships = [1, 2, 3].flatMap(step => Array.from({ length: 160 - step }, (_, i) => ({ id: `r${i}-${step}`, from: `s${i + step}`, to: `s${i}`, type: 'serving' })));
+  const dir = buildSetup({ name: 'Grande', model: { elements, relationships } }, [{ key: 'tudo', notation: 'c4', level: 'landscape' }]);
+  const r = run(['build', 'architecture'], dir);
+  assert.ok([0, 3].includes(r.status), r.stderr);
+  assert.match(r.stderr, /aviso: "tudo": Mapa resumido: a visão completa tem 160 caixas e 474 ligações.*--full/);
+  assert.match(readFileSync(pageOf(dir), 'utf8'), /class="summary-note"/);
+  for (const [out, args] of [[join(dir, 'f.html'), ['render', 'architecture', '--out', 'f.html']],
+    [join(dir, 'g.html'), ['deliver', 'architecture', '--out', 'g.html']], [pageOf(dir), ['build', 'architecture']]]) {
+    const full = runNoBrowser([...args, '--full'], dir);
+    assert.equal(full.status, 0, full.stderr);
+    assert.doesNotMatch(full.stderr, /Mapa resumido/);
+    assert.match(readFileSync(out, 'utf8'), /data-node="s159"/, args[0]);
+  }
 });

@@ -5,6 +5,151 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [0.7.0] — 2026-12-25
+
+### Adicionado
+
+- **GUI: página inicial e árvore da arquitetura (P20).** A base abre numa página com quatro portas: a pergunta em texto (e até
+  duas perguntas prontas), o panorama com as unidades, as pastas da árvore e as visões prontas. A aba **Árvore da arquitetura**
+  organiza a base por unidade de negócio (com **Usa de outras unidades**) e por camada, com filtro, seletor de unidade e
+  teclado; dois cliques abrem o gráfico principal do nó. O cartão do elemento ganha a seção **Gráficos**. Com duas ou mais
+  unidades marcadas, **Ver o que cruza** mostra o que as liga e o que depende de duas delas, só por relações diretas. Veja o
+  [guia da GUI](docs/GUI.md#entender-a-base-página-inicial-árvore-e-visões) e a [medição](docs/desempenho/medicao-3.md).
+- **GUI: identidade visual própria (P19, corte 1).** Nova paleta clara e escura, com contraste conferido, fonte Atkinson Hyperlegible
+  servida pela própria GUI, ícones e marca novos, e anel de foco visível nos controles. O cartão do elemento abre flutuando sobre o diagrama e pode ser
+  fixado; a barra do diagrama ganha o menu **Exportar**, a trilha da visão e um modo compacto para telas estreitas. O tema do diagrama
+  acompanha o da interface até você escolher outro.
+- **GUI: diagrama de uma pasta da árvore.** Dois cliques (ou `Enter`) numa categoria, como Dados ou Ofertas, abrem o diagrama de tudo o que há
+  nela e do que se liga direto a isso; em Sistemas e nas camadas, dos elementos e das ligações entre eles.
+- **Mapa resumido para visões grandes (P05).** Uma visão grande demais para desenhar aparece como mapa: uma caixa por unidade e
+  o número de ligações entre elas. Na GUI, dá para abrir uma unidade ou várias juntas, e **Desenhar tudo mesmo assim** tenta a visão completa por
+  até 5 minutos, com **Cancelar**. Sem unidades para mapear, aparece a lista de sistemas. Uma visão que demora mais de 2 s mostra o mapa
+  enquanto é desenhada. Vale também para a página de diagramas salvos e para `render`, `deliver` e `build`, onde `--full` desenha por inteiro.
+  Veja o [guia da GUI](docs/GUI.md#visões-grandes-o-mapa-resumido) e o [da linha de comando](docs/GUIA.md#visões-grandes-demais).
+- **Medição de desempenho (P05).** `npm run bench` gera bases sintéticas de 50 a 1 000 sistemas, em `json` e
+  `markdown`, mede os gestos da GUI (no servidor e no navegador) contra os orçamentos e os da CLI, e grava o resultado em
+  `bench/resultados/`, com uma tabela do que estourou. Veja [Medir desempenho](CONTRIBUTING.md#medir-desempenho)
+  e o [antes e depois deste ciclo](docs/desempenho/medicao-2.md).
+- **Release em um passo e documentação por público (P14).** O workflow "Preparar versão" (Actions) sobe a versão,
+  regrava os manifestos do plugin, regenera o archlens-ask, fecha esta seção do changelog e abre o PR; na promoção para a
+  `main`, a tag e o release do GitHub saem sozinhos. O mesmo trabalho roda à mão com `npm run release`. O README ficou
+  curto; a configuração da GUI foi para [`docs/GUI.md`](docs/GUI.md), o fluxo de contribuição e de release para o
+  [`CONTRIBUTING.md`](CONTRIBUTING.md), e a referência da CLI é gerada em [`docs/cli.md`](docs/cli.md). O CI confere os
+  links e os comandos citados na documentação.
+- **Segurança da GUI e do HTML gerado (P07).** O diagrama da GUI roda isolado da página (iframe sem origem): um
+  script dentro dele não lê a interface, o armazenamento nem a API. O HTML gerado por `render` e `build` declara uma
+  política de conteúdo (CSP) em que só o script do próprio archlens roda e a página não fala com a rede; o servidor da
+  GUI envia CSP e cabeçalhos de segurança em toda resposta. Nenhum uso mudou: tema, exportações, apresentação e
+  atalhos seguem iguais. Novo [`SECURITY.md`](SECURITY.md) e [modelo de ameaças](docs/modelo-de-ameacas.md).
+- **GUI: Agrupar na barra, notação estável, espera por visão e etapas do Aplicar.** O diagrama ganha **Agrupar** na
+  barra. A notação fica estável: o menu e o clique duplo respeitam a notação da visão, e o clique duplo
+  em ArchiMate abre camadas aninhadas. Enquanto uma visão carrega, a barra e a linha de status mostram a espera (com
+  **Cancelar**) e a edição fica em pausa; o texto em edição é preservado, e a visão nova não desmarca mais o nó. O
+  **Aplicar** da GUI abre uma janela com o checklist das etapas e grava num worker. Na CLI, `archlens apply` imprime
+  `✓ Conferindo o plano com a base atual`, `✓ Gravando a base (…)` e `✓ Gerando o ARCHITECTURE.md`, e `archlens build`
+  imprime `visão k de n` na checagem visual. A skill `archlens-apply` passa a mostrar um checklist com esses passos.
+- **GUI: Navegar editável, editor ampliado, logo e avisos.** Com o Planejar ligado, `Editar` no painel do nó do Navegar
+  leva ao Planejar (aba **Nó**) com a mudança no Delta, somada ao rascunho existente, com exclusão mútua com o chat e a
+  gravação. O editor da documentação ganha janela ampliada com sumário, **Lado a lado**, formatação, `Esc`/`Ctrl+Enter`
+  e foco preso, e uma versão só de leitura. A aba **Nó** ganha o ícone "i"; o archlens ganha logo (lente) e favicon
+  novos; o bloco `brand` do `archlens-gui.json` troca a marca do topo pelo logo da empresa (versão para o tema escuro,
+  título da aba com o nome). Os avisos da visão saem da faixa e viram um selo ⚠ com painel e ações (agrupar, focar,
+  camada, apresentar); `alerts` segue igual para a CLI e o `embed`.
+- **GUI, rodapé de cada chamada:** na consulta e no Planejar, uma linha discreta com início, fim, duração e tokens
+  (entrada, saída e cache, como o provedor informa). Vale também para chamadas que terminam em erro, e no Planejar fica
+  salva com a conversa.
+- **GUI, modo Planejar** (`archlens serve … --plan` ou `plan` no `archlens-gui.json`; desligado por padrão, exige LLM com
+  ferramentas): chat que monta o delta e o plano, decisões por botões, prévia (diagrama, delta e plano), **Aplicar** com
+  confirmação que regrava a base, o `ARCHITECTURE.md` e os diagramas, e rascunho das notas de interpretação. Rascunho no
+  navegador, com `Abrir` e `Salvar`; anexar um repositório por URL git (um por rascunho), com token do git preso aos
+  hosts de `plan.gitTokenHosts` (obrigatório com `plan.gitTokenEnv`) e `file://` só com `plan.allowFileUrls`. Aplicar usa
+  o Chromium do servidor para os diagramas; sem ele a base é gravada e a GUI avisa. Com o modo ligado e fora de
+  `localhost`, o terminal avisa que qualquer um que alcance a porta pode aplicar.
+  Na tela: painel **Delta** na lateral direita (`Ctrl+Alt+B` ou `Ctrl+Shift+B`) com o que muda campo a campo;
+  **ArchiMate | C4** e menu de contexto/clique duplo navegando sobre a base com o delta; largura dos painéis por ícones;
+  `Ctrl+Enter` ou botão para enviar e **Limpar** (`/limpar`) para começar uma conversa nova. O teto `plan.maxTokens`
+  vale por mensagem.
+- **Limites do chat de planejamento:** o agente não tem ferramenta de gravar, de executar nem de rede; só planeja
+  arquitetura, com frase fixa de recusa. Avaliação dos limites com `npm --prefix apps/gui run eval -- --plan-limits`
+  (`--dry` sem chave), mais testes de servidor e ponta a ponta (`apps/gui/e2e/plan.test.mjs`).
+
+- **Documentação do nó** (base `markdown` ou `gbrain`): `docs` no delta escreve o texto livre da página, com a diferença
+  linha a linha no plano e pergunta `keep`/`take` ao trocar texto existente; a operação de store `putDoc` grava o texto e
+  a rodada registra quais nós mudaram (`doc N` no resumo), sem copiar o texto. Base `json` recusa com `E_STORE_DOC`.
+- **Documentação no painel do nó:** aba Documentação ao lado de Detalhes no HTML gerado e cartão Documentação no painel da GUI. O modo Planejar lê e edita o
+  texto, com a diferença no painel Delta. A documentação também aparece no cartão de `query --element`, na busca com LLM
+  e na seção `Documentação dos nós` do `ARCHITECTURE.md`.
+- **`archlens query <base> --element <id> --doc`:** imprime o texto como está na página, títulos e wikilinks intactos,
+  para editar sem perda.
+- **`where` nas visões:** filtro por valor de propriedade, com os ancestrais como moldura (`references/views.md`). Sem
+  resultado, a resposta diz que nenhum nó da visão tem o valor e quantos o têm fora dela. Um `where` malformado numa
+  visão salva é erro em `validate`, `check` e `plan` (`E_VIEW_WHERE`).
+- **GUI, painel do nó e edição no Planejar:** o painel do nó (Navegar e Planejar) vira cartões recolhíveis, com o
+  cabeçalho na cor da camada, tetos e "Mostrar mais". No Planejar, a lateral direita ganha as abas **Delta** e **Nó**;
+  propriedades (alterar, adicionar, remover) e documentação se editam pela tela, com `Confirmar`/`Cancelar` e tela cheia.
+  As edições entram no Delta com o selo **tela** (ou **chat**) e **desfazer**, ficam numa camada própria do rascunho
+  (sobrevivem a recarregar, `Salvar`/`Abrir` e `set_delta`) e, se o chat quiser mudar o mesmo valor, um aviso pede
+  **Manter o seu** ou **Usar o do chat**. Rotas `/plan/edit` e `/plan/element`.
+- **Delta:** `null` em `properties` remove a propriedade (com pergunta de conflito no merge).
+
+### Mudado
+
+- **GUI: a base não abre mais no panorama.** Abre na página inicial, e o panorama fica a um clique, em **Panorama da empresa**.
+- **GUI: o Explorador deu lugar a duas abas, Visões e Árvore da arquitetura.** Um clique num elemento da árvore seleciona e
+  mostra o cartão, sem trocar o diagrama; o diagrama abre com dois cliques, `Enter` ou pela seção **Gráficos**. O gráfico
+  principal respeita a notação em uso: em ArchiMate, um sistema abre em camadas, e não no Contexto (C4).
+- **GUI: as relações, o pai e os filhos no cartão são botões.** Dá para ir de um elemento ao outro só com o teclado, e nomes longos quebram
+  a linha em vez de sair do cartão.
+- **GUI: em base JSON, o cartão Documentação diz por que não há texto.** Antes a seção sumia sem explicação.
+- **Cada visão é desenhada por si (P05).** Em `render`, `deliver`, `build` e no **Aplicar** da GUI, uma visão que falha fica fora da página, com um aviso
+  que diz qual e por quê, e não impede as outras. A CLI sai com código 1 nesse caso. Com `--strict`, a página incompleta é recusada: código 3, e a
+  anterior fica no lugar.
+- **Desenho mais rápido (P05).** Diagramas C4 com mais de 60 caixas ou 120 linhas usam um posicionamento mais rápido: podem ficar mais largos e correr de
+  cima para baixo. Os menores não mudam. Em ArchiMate, `layout.style: "auto"` deixa de testar `bands-flow` quando isso custaria caro demais; quem pede o estilo
+  continua a recebê-lo. O `ARCHITECTURE.md` de bases grandes também é gerado mais depressa, com o mesmo conteúdo.
+- **GUI: os diagramas são calculados fora do servidor de pedidos (P05)**, em threads com limite de tempo e de memória: um diagrama pesado não prende mais a interface. A
+  base só é relida quando algum arquivo dela muda.
+- **GUI, mudança de comportamento no clone:** o servidor recusa clonar de endereços de rede interna (`localhost`,
+  redes privadas, link-local). Para clonar de um Git interno, declare o host em `plan.gitHosts`; os hosts que já estão
+  em `plan.gitTokenHosts` continuam valendo. Com `plan.gitHosts` definido, só os hosts listados são clonados.
+- **GUI: erro inesperado do servidor** (incluindo erros do sistema, como arquivo sem permissão) responde "erro interno
+  do servidor"; o detalhe fica no log do servidor. Nas demais mensagens, o caminho absoluto de um arquivo vira só o
+  nome dele.
+- **Imagens na documentação de um nó:** com a política de conteúdo, só imagens `https` (e embutidas) aparecem; imagem
+  por `http` ou por caminho relativo deixa de carregar.
+- **`archlens check`:** a mensagem de documento desatualizado agora manda rodar `archlens build` e cita a documentação de
+  um nó entre as causas.
+- **Núcleo:** aplicar, documentar e construir os diagramas viraram funções do núcleo (`scripts/lib/apply-flow.mjs` e
+  `scripts/lib/build.mjs`), usadas pela CLI e pela GUI; o comportamento da CLI não muda.
+
+### Corrigido
+
+- **Remover relações paralelas podia apagar a relação errada.** Com três ou mais relações iguais (mesmas pontas e mesmo tipo)
+  gravadas **sem `id`**, um delta que removia duas podia apagar uma que ninguém pediu e manter outra. Se você já removeu mais de
+  uma paralela na mesma rodada, numa base cujas relações não têm `id`, confira as que ficaram (o git mostra o antes e o
+  depois). A prévia também passa a marcar a relação certa.
+- **Trocar uma relação por duas paralelas numa rodada só.** O delta que remove a antiga e traz as duas novas não gera mais um
+  conflito falso, e a prévia mostra uma removida e duas novas.
+- **Sistemas sem ligações nas visões ArchiMate com `granularity`.** A relação de um container ou componente escondido sobe
+  para o sistema ou container visível, com ou sem âncora, como relação derivada. As setas que pulavam o sistema somem.
+- **Planejado e inferido não se confundem mais.** O inferido tem a marca `⚠︎`; o tracejado fica só para o ciclo de vida, também
+  no esboço da prévia, e a legenda explica os dois.
+- **A prévia mostra as decisões sobre a própria visão**, numa etiqueta no canto do diagrama. No Planejar da GUI, uma visão
+  salva que só muda na definição passa a entrar na prévia.
+- **Panorama e matriz de impacto em bases grandes (P05).** Numa base de 200 sistemas a GUI abria sem diagrama nenhum, e aplicar uma edição gravava a base sem
+  atualizar os diagramas; com 1 000 sistemas, a matriz de impacto podia derrubar o servidor. Agora o que não cabe vira mapa resumido.
+- **gbrain (modo git) com git 2.56 ou mais novo:** o `apply` voltou a deixar intactas as branches de acompanhamento
+  do clone do usuário (`origin/<branch>`). A partir do git 2.56, um push pela URL também move a branch de
+  acompanhamento do remote que usa aquela URL; o conector agora a devolve ao valor anterior logo depois do push.
+- **`check-docs`:** confere o destino de badges (`[![img](...)](destino)`), aceita parênteses no destino
+  (`notas(1).md`), só fecha um bloco de código com a mesma cerca, sem texto e de tamanho igual ou maior (CommonMark), e
+  recusa link relativo que sai do repositório.
+- **Workflow "Preparar versão":** se o PR da versão abrir e o CI não for disparado, o job termina com um aviso e o
+  comando para rodar o CI à mão, em vez de ficar vermelho sem caminho de retomada.
+- **`ARCHITECTURE.md` com aplicação ou oferta `retired`:** o documento volta a ser gerado (antes parava com
+  `E_VIEW_STATUS`). A "Rastreabilidade" deixa de fora o que está `retired` e o que está dentro dele; o elemento
+  aposentado continua em "Ciclo de vida". Uma visão salva ancorada nele fica fora da página, com aviso, até ser ajustada.
+
 ## [0.6.0] — 2026-11-03
 
 ### Adicionado
@@ -188,7 +333,8 @@ Primeira versão: arquitetura como modelo (ArchiMate 3.2 com perfil C4), diagram
 - Relações explicadas em português, HTML animado num arquivo único, checagem visual com screenshots.
 - `\n` força quebra de linha em nomes; `expand` no schema da visão (#2). Zoom/pan na tela inteira (#3).
 
-[Não lançado]: https://github.com/expersoft/archlens/compare/v0.6.0...HEAD
+[Não lançado]: https://github.com/expersoft/archlens/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/expersoft/archlens/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/expersoft/archlens/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/expersoft/archlens/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/expersoft/archlens/compare/v0.3.0...v0.4.0

@@ -510,6 +510,16 @@
       "derived": false
     },
     {
+      "from": "loja.pedidos",
+      "to": "loja.bff",
+      "type": "serving",
+      "sentence": "API de Pedidos serve BFF.",
+      "derived": true,
+      "via": [
+        "Carrinho Service"
+      ]
+    },
+    {
       "from": "loja.cache",
       "to": "loja.pedidos",
       "type": "serving",
@@ -517,6 +527,16 @@
       "derived": true,
       "via": [
         "Carrinho Service"
+      ]
+    },
+    {
+      "from": "loja.db-pedidos",
+      "to": "loja.pedidos",
+      "type": "serving",
+      "sentence": "DB Pedidos serve API de Pedidos.",
+      "derived": true,
+      "via": [
+        "Pedido Repository"
       ]
     },
     {
@@ -540,26 +560,6 @@
       ]
     },
     {
-      "from": "loja.db-pedidos",
-      "to": "loja.pedidos",
-      "type": "serving",
-      "sentence": "DB Pedidos serve API de Pedidos.",
-      "derived": true,
-      "via": [
-        "Pedido Repository"
-      ]
-    },
-    {
-      "from": "loja.pedidos",
-      "to": "do-pedido",
-      "type": "access",
-      "sentence": "API de Pedidos lê e grava Registro de Pedido.",
-      "derived": true,
-      "via": [
-        "Pedido Repository"
-      ]
-    },
-    {
       "from": "loja.eventos",
       "to": "loja.pedidos",
       "type": "serving",
@@ -567,16 +567,6 @@
       "derived": true,
       "via": [
         "Publicador de Eventos"
-      ]
-    },
-    {
-      "from": "loja.pedidos",
-      "to": "loja.bff",
-      "type": "serving",
-      "sentence": "API de Pedidos serve BFF.",
-      "derived": true,
-      "via": [
-        "Checkout Controller"
       ]
     },
     {
@@ -597,6 +587,16 @@
       "derived": true,
       "via": [
         "Pagamento Adapter"
+      ]
+    },
+    {
+      "from": "loja.pedidos",
+      "to": "do-pedido",
+      "type": "access",
+      "sentence": "API de Pedidos grava Registro de Pedido.",
+      "derived": true,
+      "via": [
+        "Pedido Repository"
       ]
     }
   ],

@@ -1,12 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, cpSync, writeFileSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, dirname } from 'node:path';
+import { join, resolve, dirname, relative } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { request } from 'node:http';
 import { startServer } from './app.mjs';
+import { HOST_CSP } from './headers.mjs';
+import { CLIENT_SCRIPT_HASH } from '../../../scripts/lib/render.mjs';
 import { createBaseRegistry } from './bases.mjs';
+import { runTool } from './ask/tools.mjs';
+import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
+import { initBase } from '../../../scripts/lib/store/config.mjs';
+import { diffRaw } from '../../../scripts/lib/store/ops.mjs';
+import { createViewPool } from './view-pool.mjs';
+import { chainBase, PANORAMA, poolWith, viewError } from './test-bases.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const ex = n => join(root, 'examples', n, 'architecture');
@@ -21,12 +30,85 @@ async function withServer(fn, opts = {}) {
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 const LAND = { notation: 'c4', level: 'landscape' };
 
+/** Two people over one gbrain git remote, base already written; git is hermetic, and the workers inherit process.env. */
+function gbrainUsers() {
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' };
+  Object.assign(process.env, env);
+  const sh = (cwd, ...args) => {
+    const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env });
+    assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  };
+  const d = tmp();
+  const remote = join(d, 'remote.git');
+  sh(d, 'init', '-q', '--bare', '-b', 'main', remote);
+  const user = name => {
+    const clone = join(d, `${name}-clone`);
+    sh(d, 'clone', '-q', remote, clone);
+    sh(clone, 'config', 'user.name', name);
+    sh(clone, 'config', 'user.email', `${name}@example.com`);
+    const at = join(d, `${name}-base`);
+    initBase(at, { name: 'Empresa', store: { kind: 'gbrain', mode: 'git', repo: relative(at, clone), branch: 'main' } });
+    return { dir: at, store: () => openStore(resolveBase(at)) };
+  };
+  const ana = user('ana'), bia = user('bia');
+  const s = ana.store();
+  s.apply(diffRaw(s.read(), { notes: {}, raw: {
+    archlens: '2.0', name: 'Empresa',
+    model: { elements: [{ id: 'vendas', type: 'application-component', name: 'Vendas', c4: { kind: 'softwareSystem' } }], relationships: [] },
+    changelog: [{ id: '2026-10-01-01', date: '2026-10-01', summary: 'início', added: [], changed: [], status: {}, removed: [], decisions: [] }],
+  } }), { baseVersion: s.version() });
+  return { ana, bia, remote };
+}
+
 test('GET /api/bases lista as duas bases de exemplo', () => withServer(async url => {
   const r = await fetch(`${url}/api/bases`);
   assert.equal(r.status, 200);
   const l = await r.json();
   assert.deepEqual(l.map(b => b.id), ['loja-online', 'telemedicina']);
   assert.ok(l.every(b => b.ok));
+}));
+
+test('POST crossing: a visão do que cruza entre duas unidades', () => withServer(async url => {
+  const r = await post(`${url}/api/bases/loja-online/crossing`, { units: ['plat-vendas', 'plat-backoffice'] });
+  assert.equal(r.status, 200);
+  const x = await r.json();
+  assert.match(x.title, /: o que cruza$/);
+  assert.ok('archimate' in x && 'c4' in x);
+}));
+
+test('POST crossing: recusas em 400, com mensagem em português', async () => {
+  const dir = join(tmp(), 'architecture');
+  initBase(dir, { name: 'Unidades', store: { kind: 'json' } });
+  const s = openStore(resolveBase(dir));
+  const unit = (id, extra) => ({ id, type: 'grouping', name: id, ...extra });
+  s.apply(diffRaw(s.read(), { notes: {}, raw: {
+    archlens: '2.0', name: 'Unidades',
+    model: { elements: [unit('pg'), unit('lg'), unit('velha', { status: 'retired' }), { id: 'f', type: 'business-function', name: 'F' }], relationships: [] },
+    changelog: [{ id: '2026-10-01-01', date: '2026-10-01', summary: 'início', added: [], changed: [], status: {}, removed: [], decisions: [] }],
+  } }), { baseVersion: s.version() });
+  await withServer(async url => {
+    const recusa = async (body, message) => {
+      const r = await post(`${url}/api/bases/u/crossing`, body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+      assert.match((await r.json()).error, message);
+    };
+    for (const body of [{}, { units: 'pg' }, { units: ['pg'] }, { units: ['pg', 'pg'] }, null]) await recusa(body, /pelo menos duas unidades diferentes/);
+    await recusa({ units: ['pg', 'nada'] }, /"nada" não existe na base/);
+    await recusa({ units: ['pg', 'f'] }, /"F" não é uma unidade de negócio/);
+    await recusa({ units: ['pg', 'velha'] }, /"velha" está aposentada/);
+    const ok = await post(`${url}/api/bases/u/crossing`, { units: ['pg', 'lg'] });
+    assert.deepEqual(await ok.json(), { title: 'pg e lg: o que cruza', archimate: null, c4: null });
+  }, { config: { port: 0, bases: [{ id: 'u', path: dir }] } });
+});
+
+test('POST folder: a visão de uma pasta da árvore; pedido inválido dá 400', () => withServer(async url => {
+  const rota = `${url}/api/bases/loja-online/folder`;
+  const r = await post(rota, { ids: ['loja'], title: 'Sistemas', notation: 'c4' });
+  assert.equal(r.status, 200);
+  const x = await r.json();
+  assert.equal(x.open, 'c4');
+  assert.equal(x.archimate.title, 'Sistemas');
+  for (const body of [{}, { ids: ['nada'] }, null]) assert.equal((await post(rota, body)).status, 400);
 }));
 
 test('POST view: landscape da loja, embutida e com cache', () => withServer(async url => {
@@ -61,6 +143,15 @@ test('GET elements: id com ponto; id desconhecido codificado dá 400', () => wit
   assert.equal((await bad.json()).code, 'E_UNKNOWN_REF');
 }));
 
+test('POST elements/:id/actions com {notation}: vale a notação escolhida, sem visão na tela; valor inválido dá 400', () => withServer(async url => {
+  const rota = `${url}/api/bases/telemedicina/elements/tele/actions`;
+  const principal = async body => (await (await post(rota, body)).json()).actions.find(a => a.main)?.label;
+  assert.equal(await principal({}), 'Contexto (C4)');
+  assert.equal(await principal({ notation: 'c4' }), 'Contexto (C4)');
+  assert.equal(await principal({ notation: 'archimate' }), 'Ver em ArchiMate (camadas)');
+  assert.equal((await post(rota, { notation: 'uml' })).status, 400);
+}));
+
 test('GET elements/:id/actions: só as ações; id desconhecido dá 400', () => withServer(async url => {
   const r = await fetch(`${url}/api/bases/telemedicina/elements/${encodeURIComponent('tele.api')}/actions`);
   assert.equal(r.status, 200);
@@ -70,6 +161,28 @@ test('GET elements/:id/actions: só as ações; id desconhecido dá 400', () => 
   const bad = await fetch(`${url}/api/bases/telemedicina/elements/nao-existe/actions`);
   assert.equal(bad.status, 400);
   assert.equal((await bad.json()).code, 'E_UNKNOWN_REF');
+}));
+
+test('ações com a visão atual ArchiMate: clique duplo em camadas', () => withServer(async url => {
+  const spec = { notation: 'archimate', viewpoint: 'layered', anchor: 'loja' };
+  const r = await post(`${url}/api/bases/loja-online/elements/${encodeURIComponent('loja')}/actions`, { spec });
+  assert.equal(r.status, 200);
+  const { actions } = await r.json();
+  const primary = actions.find(a => a.primary && a.spec);
+  assert.equal(primary.spec.notation, 'archimate');
+  // sem spec no corpo, a primária segue a de hoje (C4)
+  const plain = (await (await post(`${url}/api/bases/loja-online/elements/${encodeURIComponent('loja')}/actions`, {})).json()).actions;
+  assert.equal(plain.find(a => a.primary && a.spec).spec.notation, 'c4');
+}));
+
+test('método não suportado numa rota existente continua 405', () => withServer(async url => {
+  const r = await fetch(`${url}/api/bases/loja-online/elements/loja/actions`, { method: 'PUT' });
+  assert.equal(r.status, 405);
+}));
+
+test('spec que não é objeto: 400', () => withServer(async url => {
+  const r = await post(`${url}/api/bases/loja-online/elements/${encodeURIComponent('loja')}/actions`, { spec: 'x' });
+  assert.equal(r.status, 400);
 }));
 
 test('o cartão sai do snapshot em memória, sem reler o conector', async () => {
@@ -85,6 +198,87 @@ test('o cartão sai do snapshot em memória, sem reler o conector', async () => 
     assert.equal(r.status, 200);
     assert.equal((await r.json()).card.element.id, id);
   } finally { await srv.close(); registry.close(); }
+});
+
+// --- Documentation of a node: its own route, read when the tab opens. ---
+const END = '<!-- archlens:end -->';
+const PEDIDOS = 'application-component/loja.pedidos.md';
+const MARK = 'MARCADOR-DA-DOCUMENTACAO';
+/** What a person does in the editor: only the part after the archlens block changes. */
+const editPage = (dir, text, rel = PEDIDOS) => {
+  const t = readFileSync(join(dir, rel), 'utf8');
+  writeFileSync(join(dir, rel), `${t.slice(0, t.indexOf(END) + END.length)}\n\n${text}\n`);
+};
+async function withVault(fn) {
+  const dir = join(tmp(), 'arch');
+  cpSync(join(root, 'examples/loja-online-vault/architecture'), dir, { recursive: true });
+  editPage(dir, `${MARK} com [[loja/pagamentos|Pagamentos]].`);
+  const cfg = { port: 0, bases: [{ id: 'v', path: dir }] };
+  const registry = createBaseRegistry(cfg, { pollMs: 100000 });
+  const srv = await startServer({ config: cfg, registry });
+  try { await fn(srv.url, dir); } finally { await srv.close(); registry.close(); }
+}
+const docUrl = (url, id = 'loja.pedidos', base = 'v') => `${url}/api/bases/${base}/elements/${encodeURIComponent(id)}/doc`;
+
+test('GET doc: o texto do nó sem wikilink, null quando não há, e id desconhecido é 400', () => withVault(async url => {
+  assert.deepEqual(await (await fetch(docUrl(url))).json(), { text: `${MARK} com Pagamentos.` });
+  assert.deepEqual(await (await fetch(docUrl(url, 'loja.web'))).json(), { text: null });
+  const bad = await fetch(docUrl(url, 'nao-existe'));
+  assert.equal(bad.status, 400);
+  assert.equal((await bad.json()).code, 'E_UNKNOWN_REF');
+}));
+
+test('o cartão e a visão não transportam a documentação', () => withVault(async url => {
+  const card = await (await fetch(`${url}/api/bases/v/elements/loja.pedidos`)).text();
+  assert.equal(JSON.parse(card).docs, true);
+  assert.ok(!card.includes(MARK));
+  const view = await (await post(`${url}/api/bases/v/view`, { spec: { notation: 'c4', level: 'container', scope: 'loja' } })).text();
+  assert.ok(view.includes('loja.pedidos'));
+  assert.ok(!view.includes(MARK));
+}));
+
+test('edição direta aparece sem reiniciar', () => withVault(async (url, dir) => {
+  editPage(dir, 'Texto novo, escrito no editor.');
+  assert.deepEqual(await (await fetch(docUrl(url))).json(), { text: 'Texto novo, escrito no editor.' });
+}));
+
+test('`docs` é false em base JSON', () => withServer(async url => {
+  assert.equal((await (await fetch(`${url}/api/bases/loja-online/elements/loja`)).json()).docs, false);
+  assert.deepEqual(await (await fetch(docUrl(url, 'loja', 'loja-online'))).json(), { text: null });
+}));
+
+test('base gbrain git: a rota lê fora da thread principal e devolve o texto atual do remoto', async () => {
+  const { ana, bia } = gbrainUsers();
+  const put = text => { const s = ana.store(); s.apply([{ op: 'putDoc', id: 'vendas', text }], { baseVersion: s.version() }); };
+  put('Primeiro texto');
+  const cfg = { port: 0, bases: [{ id: 'g', path: bia.dir }] };
+  const registry = createBaseRegistry(cfg, { pollMs: 100000, remotePollMs: 100000 });
+  const srv = await startServer({ config: cfg, registry });
+  try {
+    const { store } = registry.get('g');
+    store.readDoc = store.read = () => assert.fail('leu o remoto na thread principal');
+    const route = async () => (await fetch(docUrl(srv.url, 'vendas', 'g'))).json();
+    assert.deepEqual(await route(), { text: 'Primeiro texto' });
+    put('Texto mudou no remoto');
+    // The reads of one base share the worktree of the tip: alongside the check, none trips over another.
+    const [a, b] = await Promise.all([route(), route(), registry.refresh()]);
+    assert.deepEqual([a, b], [{ text: 'Texto mudou no remoto' }, { text: 'Texto mudou no remoto' }]);
+    assert.equal(registry.list()[0].error, undefined);
+    const card = await runTool(registry.get('g'), 'element_card', { id: 'vendas' });
+    assert.ok(card.content.includes('Texto mudou no remoto'), card.content);
+  } finally { await srv.close(); registry.close(); }
+});
+
+test('base gbrain git: sem o remoto, element_card traz o cartão e avisa que o texto não foi lido', async () => {
+  const { bia, remote } = gbrainUsers();
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'g', path: bia.dir }] }, { pollMs: 100000, remotePollMs: 100000 });
+  try {
+    rmSync(remote, { recursive: true });
+    const r = await runTool(registry.get('g'), 'element_card', { id: 'vendas' });
+    assert.ok(r.ok, r.content);
+    assert.ok(r.content.startsWith('# Vendas\n'));
+    assert.match(r.content, /\n\[documentação indisponível: .+\]\n$/);
+  } finally { registry.close(); }
 });
 
 test('GET find: busca por nome', () => withServer(async url => {
@@ -206,13 +400,76 @@ test('Host: com host configurado aceita esse nome; com 0.0.0.0 aceita qualquer u
   } finally { await b.close(); }
 });
 
-test('toda resposta proíbe o enquadramento por outra origem', () => withServer(async url => {
-  for (const r of [await fetch(`${url}/api/bases`), await fetch(`${url}/api/nada`), await rawGet(`${url}/api/bases`, 'evil.example')]) {
+test('toda resposta traz a CSP do host e os cabeçalhos de segurança', () => withServer(async url => {
+  assert.equal(HOST_CSP, `default-src 'self'; script-src 'self' '${CLIENT_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`);
+  const want = {
+    'content-security-policy': HOST_CSP,
+    'x-frame-options': 'SAMEORIGIN',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+    'cross-origin-opener-policy': 'same-origin',
+  };
+  const view = await post(`${url}/api/bases/telemedicina/view`, { spec: LAND });
+  for (const r of [await fetch(`${url}/api/bases`), await fetch(`${url}/api/info`), await fetch(`${url}/api/nada`), view, await rawGet(`${url}/api/bases`, 'evil.example')]) {
     const h = r.headers instanceof Headers ? k => r.headers.get(k) : k => r.headers[k];
-    assert.equal(h('x-frame-options'), 'SAMEORIGIN');
-    assert.equal(h('content-security-policy'), "frame-ancestors 'self'");
+    for (const [k, v] of Object.entries(want)) assert.equal(h(k), v, k);
   }
 }));
+
+test('arquivos estáticos (a página da GUI) também trazem a CSP do host', async () => {
+  const dist = tmp();
+  writeFileSync(join(dist, 'index.html'), '<!doctype html><title>x</title>');
+  const srv = await startServer({ config: config(), staticDir: dist });
+  try {
+    const r = await fetch(`${srv.url}/`);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-security-policy'), HOST_CSP);
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  } finally { await srv.close(); }
+});
+
+test('erro inesperado responde texto genérico: o detalhe (caminhos da máquina) fica só no log', async (t) => {
+  const registry = createBaseRegistry(config());
+  registry.list = () => { throw new Error('ENOENT: /home/alguem/segredo.txt não existe'); };
+  const logged = t.mock.method(console, 'error', () => {});
+  const srv = await startServer({ config: config(), registry });
+  try {
+    const r = await fetch(`${srv.url}/api/bases`);
+    assert.equal(r.status, 500);
+    assert.deepEqual(await r.json(), { error: 'erro interno do servidor' });
+    assert.equal(logged.mock.callCount(), 1);
+    assert.match(String(logged.mock.calls[0].arguments[0]?.message), /segredo\.txt/);
+  } finally { await srv.close(); }
+});
+
+test('nenhuma resposta de erro leva caminho da máquina: base inválida, erro do sistema com código, erro inesperado', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const d = tmp();
+  const bad = join(d, 'architecture');
+  cpSync(ex('telemedicina'), bad, { recursive: true });
+  writeFileSync(join(bad, 'model.json'), '{ isto não é json');
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'ruim', path: bad }, { id: 'telemedicina', path: ex('telemedicina') }] });
+  const srv = await startServer({ config: { port: 0, bases: [] }, registry });
+  const clean = (text, what) => {
+    assert.doesNotMatch(text, new RegExp(d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), what);
+    assert.ok(!text.includes(tmpdir()), what);
+  };
+  try {
+    const list = await (await fetch(`${srv.url}/api/bases`)).text();
+    assert.match(list, /"id":"ruim"[^}]*"ok":false/);
+    assert.match(list, /model\.json/, 'a mensagem ainda diz qual arquivo');
+    clean(list, 'GET /api/bases');
+    const cat = await fetch(`${srv.url}/api/bases/ruim/catalog`);
+    assert.equal(cat.status, 400);
+    clean(await cat.text(), 'catálogo da base inválida');
+    // um erro do sistema tem `code`, mas não foi escrito para pessoas
+    registry.list = () => { throw Object.assign(new Error(`EACCES: permission denied, open '${join(d, 'segredo.txt')}'`), { code: 'EACCES' }); };
+    const sys = await fetch(`${srv.url}/api/bases`);
+    assert.equal(sys.status, 500);
+    assert.deepEqual(await sys.json(), { error: 'erro interno do servidor' });
+  } finally { await srv.close(); }
+});
 
 test('catálogo, busca e cartão trazem typeLabel e c4Label', () => withServer(async url => {
   const c = await (await fetch(`${url}/api/bases/telemedicina/catalog`)).json();
@@ -227,4 +484,233 @@ test('catálogo, busca e cartão trazem typeLabel e c4Label', () => withServer(a
   const el = await (await fetch(`${url}/api/bases/telemedicina/elements/tele.api`)).json();
   assert.equal(el.card.element.typeLabel, 'Application Component');
   assert.equal(el.card.element.c4Label, 'Container');
+}));
+
+test('/api/info traz brand e /api/brand/logo serve o arquivo com CSP', async () => {
+  const d = tmp();
+  writeFileSync(join(d, 'l.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  writeFileSync(join(d, 'd.png'), 'PNG');
+  const cfg = { ...config(), brand: { name: 'Acme', logo: join(d, 'l.svg'), logoDark: join(d, 'd.png') } };
+  const srv = await startServer({ config: cfg });
+  try {
+    const info = await (await fetch(`${srv.url}/api/info`)).json();
+    assert.deepEqual(info.brand, { name: 'Acme', logo: '/api/brand/logo', logoDark: '/api/brand/logo-dark' });
+    const r = await fetch(`${srv.url}/api/brand/logo`);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-type'), 'image/svg+xml');
+    assert.equal(r.headers.get('content-security-policy'), "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(await r.text(), /<svg/);
+    const dk = await fetch(`${srv.url}/api/brand/logo-dark`);
+    assert.equal(dk.headers.get('content-type'), 'image/png');
+  } finally { await srv.close(); }
+});
+
+test('logo que sumiu ou cresceu depois da configuração: o servidor não sobe e diz por quê', async () => {
+  const d = tmp();
+  await assert.rejects(startServer({ config: { ...config(), brand: { logo: join(d, 'sumiu.svg') } } }),
+    e => e.code === 'E_GUI_CONFIG' && /brand\.logo: não foi possível ler .*sumiu\.svg/.test(e.message));
+  writeFileSync(join(d, 'l.svg'), '<svg/>');
+  writeFileSync(join(d, 'grande.png'), Buffer.alloc(1024 * 1024 + 1));
+  await assert.rejects(startServer({ config: { ...config(), brand: { logo: join(d, 'l.svg'), logoDark: join(d, 'grande.png') } } }),
+    e => e.code === 'E_GUI_CONFIG' && /brand\.logoDark passa de 1 MB/.test(e.message));
+});
+
+test('/api/brand/logo-dark sem logoDark responde 404; sem brand também', async () => {
+  const d = tmp();
+  writeFileSync(join(d, 'l.svg'), '<svg/>');
+  const srv = await startServer({ config: { ...config(), brand: { logo: join(d, 'l.svg') } } });
+  try {
+    assert.equal((await fetch(`${srv.url}/api/brand/logo-dark`)).status, 404);
+    assert.equal((await fetch(`${srv.url}/api/brand/logo`)).status, 200);
+    assert.equal((await (await fetch(`${srv.url}/api/info`)).json()).brand.name, undefined);
+  } finally { await srv.close(); }
+  await withServer(async url => {
+    assert.equal((await fetch(`${url}/api/brand/logo`)).status, 404);
+    assert.equal((await (await fetch(`${url}/api/info`)).json()).brand, undefined);
+  });
+});
+
+test('logo é lido uma vez: trocar o arquivo depois não muda a resposta', async () => {
+  const d = tmp();
+  writeFileSync(join(d, 'l.svg'), '<svg id="um"/>');
+  const srv = await startServer({ config: { ...config(), brand: { logo: join(d, 'l.svg') } } });
+  try {
+    writeFileSync(join(d, 'l.svg'), '<svg id="dois"/>');
+    assert.match(await (await fetch(`${srv.url}/api/brand/logo`)).text(), /id="um"/);
+  } finally { await srv.close(); }
+});
+
+// --- Views through the pool. ---
+const chained = opts => ({ port: 0, bases: [{ id: 'c', path: chainBase(opts) }] });
+const viewOf = async (url, body, base = 'c') => { const r = await post(`${url}/api/bases/${base}/view`, body); return { status: r.status, body: await r.json() }; };
+
+test('view: a que não cabe volta como mapa, ou como lista sem unidades; force desenha tudo', async () => {
+  const cfg = chained();
+  cfg.bases.push({ id: 'sem', path: chainBase({ units: false }) });
+  await withServer(async url => {
+    const { status, body: map } = await viewOf(url, { spec: PANORAMA });
+    assert.equal(status, 200);
+    assert.equal(map.summary.note, 'Mapa resumido: a visão completa tem 151 caixas e 447 ligações');
+    assert.deepEqual([map.summary.kind, map.pending, map.title, map.nest, map.cached], ['map', undefined, 'Panorama', null, false]);
+    assert.deepEqual(map.spec, PANORAMA);
+    assert.match(map.html, /data-node="u0"/);
+    assert.equal((await viewOf(url, { spec: PANORAMA, mode: 'full' })).body.cached, true);
+
+    const { body: list } = await viewOf(url, { spec: PANORAMA }, 'sem');
+    assert.deepEqual([list.summary.kind, list.html, list.data, list.title, list.summary.systems.length], ['list', null, null, 'Panorama', 151]);
+
+    const { body: all } = await viewOf(url, { spec: PANORAMA, mode: 'force' });
+    assert.deepEqual([all.nodes.length, all.summary, all.title], [151, undefined, 'Panorama']);
+    assert.equal((await viewOf(url, { spec: PANORAMA })).body.nodes.length, 151, 'auto passa a devolver a completa');
+  }, { config: cfg });
+});
+
+test('view: modo desconhecido → 400', () => withServer(async url => {
+  const r = await viewOf(url, { spec: LAND, mode: 'tudo' }, 'loja-online');
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /auto, full, force/);
+}));
+
+test('view: a demora responde o mapa com pending, e full devolve o mapa com o motivo da falha', async () => {
+  let fail;
+  const pool = poolWith(real => ({ view: r => { const job = real.view(r); return { ...job, full: new Promise((_, no) => { fail = no; }) }; } }));
+  await withServer(async url => {
+    const { body: early } = await viewOf(url, { spec: PANORAMA });
+    assert.deepEqual([early.pending, early.summary.kind], [true, 'map']);
+    fail(viewError('E_VIEW_TIMEOUT'));
+    const { status, body: late } = await viewOf(url, { spec: PANORAMA, mode: 'full' });
+    assert.equal(status, 200);
+    assert.deepEqual([late.pending, late.summary.reason, late.html === early.html], [undefined, 'tempo', true]);
+  }, { config: chained({ n: 70 }), pool, viewWaitMs: 0 });
+});
+
+/** Um pool cujos workers avisam que começaram e nunca terminam. */
+function endlessPool() {
+  const wire = new BroadcastChannel('endless-test');
+  const started = new Promise(done => { wire.onmessage = () => { wire.close(); done(); }; });
+  const code = `import { parentPort } from 'node:worker_threads';
+    const wire = new BroadcastChannel('endless-test');
+    parentPort.on('message', () => { wire.postMessage(1); setImmediate(() => { for (;;); }); });`;
+  return { started, pool: createViewPool({ workerUrl: new URL(`data:text/javascript,${encodeURIComponent(code)}`) }) };
+}
+
+test('durante um force que não termina, GET /find responde em menos de 500 ms, e close termina logo', async () => {
+  const { pool, started } = endlessPool();
+  const srv = await startServer({ config: config(), pool });
+  let closed = false;
+  try {
+    const forced = post(`${srv.url}/api/bases/loja-online/view`, { spec: LAND, mode: 'force' }).then(r => r.text()).catch(e => e);
+    await started;
+    const t0 = performance.now();
+    const hits = await (await fetch(`${srv.url}/api/bases/loja-online/find?q=pedidos`)).json();
+    const ms = performance.now() - t0;
+    assert.ok(hits.length);
+    assert.ok(ms < 500, `${ms} ms`);
+    const t1 = performance.now();
+    await srv.close();
+    closed = true;
+    assert.ok(performance.now() - t1 < 5000);
+    assert.ok(await forced instanceof Error, 'o pedido em andamento cai com o servidor');
+  } finally { if (!closed) await srv.close(); }
+});
+
+test('view: fechar a conexão libera o pedido, uma vez', async () => {
+  let asked, released;
+  const askedOnce = new Promise(done => { asked = done; }), releasedOnce = new Promise(done => { released = done; });
+  let times = 0;
+  const never = new Promise(() => {});
+  const pool = poolWith(() => ({ view: () => { asked(); return { map: never, full: never, release: () => { times++; released(); } }; } }));
+  await withServer(async url => {
+    const ctl = new AbortController();
+    const r = fetch(`${url}/api/bases/loja-online/view`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec: LAND, mode: 'full' }), signal: ctl.signal });
+    await askedOnce;
+    assert.equal(times, 0, 'ler o corpo do pedido não o libera');
+    ctl.abort();
+    await assert.rejects(r, { name: 'AbortError' });
+    await releasedOnce;
+    assert.equal(times, 1);
+  }, { pool });
+});
+
+test('view: a resposta de erro do pool não traz caminho da máquina; o original vai para o log', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const cause = new Error('quebrou em /srv/segredo/worker.mjs');
+  const e = Object.assign(new Error('falhou em /srv/segredo/worker.mjs', { cause }), { code: 'E_VIEW_CRASH' });
+  const failed = Promise.reject(e);
+  failed.catch(() => {});
+  const pool = poolWith(() => ({ view: () => ({ map: failed, full: failed, release() {} }) }));
+  await withServer(async url => {
+    const { status, body } = await viewOf(url, { spec: LAND }, 'loja-online');
+    assert.equal(status, 500);
+    assert.deepEqual(body, { error: 'falhou em worker.mjs', code: 'E_VIEW_CRASH' });
+    assert.ok(logged.mock.calls.some(c => c.arguments.includes(cause)));
+  }, { pool });
+});
+
+// --- force keeps the connection alive. ---
+const FORCED = { html: '<p>tudo</p>', data: {}, alerts: [], alertInfo: [], nodes: ['a'], layoutStyle: null, ms: { resolve: 1, layout: 1, render: 1 } };
+
+/** Um force cujo fim o teste decide, com o setInterval parado: `next()` espera o próximo pedaço do corpo. */
+async function withForce(t, fn) {
+  let finish, fail, released;
+  const releasedOnce = new Promise(done => { released = done; });
+  const full = new Promise((ok, no) => { finish = ok; fail = no; });
+  full.catch(() => {});
+  const pool = poolWith(() => ({ view: () => ({ map: Promise.resolve(null), full, release: () => released() }), draw: async () => { throw viewError('E_VIEW_TIMEOUT'); } }));
+  await withServer(async url => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const cleared = t.mock.method(globalThis, 'clearInterval');
+    const ctl = new AbortController();
+    const res = await fetch(`${url}/api/bases/loja-online/view`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec: LAND, mode: 'force' }), signal: ctl.signal });
+    const reader = res.body.getReader(), decoder = new TextDecoder();
+    const next = async () => { const { value, done } = await reader.read(); return done ? null : decoder.decode(value); };
+    const rest = async () => { let all = ''; for (let s = await next(); s !== null; s = await next()) all += s; return all; };
+    await fn({ res, next, rest, finish, fail, ctl, releasedOnce, cleared, tick: ms => t.mock.timers.tick(ms) });
+  }, { pool });
+}
+
+test('force: cabeçalhos na hora, um espaço a cada 15 s e o resultado no fim', t => withForce(t, async ({ res, next, rest, finish, tick, cleared }) => {
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /^application\/json/);
+  assert.ok(res.headers.get('content-security-policy'));
+  tick(14_999);
+  tick(1);
+  assert.equal(await next(), ' ', 'só um até aqui');
+  tick(15_000);
+  assert.equal(await next(), ' ');
+  finish(FORCED);
+  const v = JSON.parse(await rest());
+  assert.deepEqual([v.html, v.title, v.cached], [FORCED.html, 'Paisagem', false]);
+  assert.equal(cleared.mock.callCount(), 1);
+}));
+
+test('force: erro tardio vem no corpo, na forma de sempre, com status 200 e sem caminho da máquina', t => {
+  const logged = t.mock.method(console, 'error', () => {});
+  return withForce(t, async ({ res, next, rest, fail, tick, cleared }) => {
+    tick(15_000);
+    assert.equal(await next(), ' ');
+    const cause = new Error('quebrou');
+    fail(Object.assign(new Error('falhou em /srv/segredo/worker.mjs', { cause }), { code: 'E_VIEW_CRASH' }));
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(await rest()), { error: 'falhou em worker.mjs', code: 'E_VIEW_CRASH' });
+    assert.equal(cleared.mock.callCount(), 1);
+    assert.ok(logged.mock.calls.some(c => c.arguments.includes(cause)));
+  });
+});
+
+test('force: fechar a conexão libera o pedido e para o temporizador', t => withForce(t, async ({ ctl, releasedOnce, cleared }) => {
+  assert.equal(cleared.mock.callCount(), 0);
+  ctl.abort();
+  await releasedOnce;
+  await new Promise(done => { setImmediate(done); });
+  assert.equal(cleared.mock.callCount(), 1);
+}));
+
+test('force: pedido recusado continua 400, antes de qualquer cabeçalho', () => withServer(async url => {
+  for (const [body, base] of [[{ mode: 'force' }], [{ spec: LAND, mode: 'force' }, 'nao-existe'], [{ spec: { notation: 'c4', level: 'container', scope: 'sumiu' }, mode: 'force' }], [{ spec: { ...LAND, where: { owner: 'ninguém' } }, mode: 'force' }]]) {
+    const r = await viewOf(url, body, base ?? 'loja-online');
+    assert.equal(r.status, 400, JSON.stringify(body));
+    assert.ok(r.body.error);
+  }
 }));

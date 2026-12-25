@@ -9,7 +9,20 @@ const props = { turns: [] as Turn[], enabled: true, model: 'm1', onAsk: noop, on
 
 afterEach(() => vi.restoreAllMocks());
 
+const OFF = 'A busca por nome funciona. Para fazer perguntas em texto livre, quem administra precisa ligar um modelo de linguagem.';
+
 describe('Conversation', () => {
+  it('o rodapé da chamada aparece na resposta e no erro; em andamento, não', () => {
+    const call = { startedAt: 0, endedAt: 2000, usage: { input: 10, output: 5, cacheRead: 0 } };
+    const turns: Turn[] = [
+      { id: 1, question: 'a', status: 'done', call },
+      { id: 2, question: 'b', status: 'error', error: 'caiu', call },
+      { id: 3, question: 'c', status: 'running' },
+    ];
+    render(<Conversation {...props} turns={turns} />);
+    expect(screen.getAllByText(/15 tokens/)).toHaveLength(2);
+  });
+
   it('Enter envia o texto e limpa; Shift+Enter quebra linha', async () => {
     const onAsk = vi.fn();
     const u = userEvent.setup();
@@ -21,18 +34,22 @@ describe('Conversation', () => {
     await u.keyboard('{Enter}');
     expect(onAsk).toHaveBeenCalledWith('o que há\naqui');
     expect(box.value).toBe('');
-    expect(screen.getByText('via m1')).toBeTruthy();
+    expect(screen.getByText('Pergunte o que sustenta um produto, o que depende de um sistema ou o que mudou.').getAttribute('title')).toBe('via m1');
+    expect(screen.queryByText('via m1')).toBeNull();
   });
 
   it('desligada mostra como ligar e não aceita texto', () => {
     render(<Conversation {...props} enabled={false} />);
-    expect(screen.getByText('Busca em texto desligada. Suba com archlens serve <base> --llm anthropic.')).toBeTruthy();
+    expect(screen.getByText(OFF)).toBeTruthy();
+    expect(screen.queryByText(/archlens serve/)).toBeNull();
     expect((screen.getByLabelText('Pergunta') as HTMLTextAreaElement).disabled).toBe(true);
   });
 
   it('desligada por falta de chave cita a variável', () => {
     render(<Conversation {...props} enabled={false} offReason="defina ANTHROPIC_API_KEY (ambiente ou .env) para a busca em texto" />);
-    expect(screen.getByText('Busca em texto desligada: defina ANTHROPIC_API_KEY (ambiente ou .env) para a busca em texto.')).toBeTruthy();
+    expect(screen.getByText(OFF).getAttribute('title')).toBe('defina ANTHROPIC_API_KEY (ambiente ou .env) para a busca em texto');
+    expect(screen.getByTitle('defina ANTHROPIC_API_KEY (ambiente ou .env) para a busca em texto')).toBeTruthy();
+    expect(screen.queryByText(/Busca em texto desligada/)).toBeNull();
     expect((screen.getByLabelText('Pergunta') as HTMLTextAreaElement).disabled).toBe(true);
   });
 

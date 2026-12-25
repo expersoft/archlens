@@ -1,11 +1,14 @@
 export class ApiError extends Error {
   code?: string;
   status: number;
-  constructor(message: string, code: string | undefined, status: number) {
+  /** The rest of the error body (e.g. the new draft of a 409 E_GUI_PLAN_CHANGED). */
+  extra: Record<string, unknown>;
+  constructor(message: string, code: string | undefined, status: number, extra: Record<string, unknown> = {}) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
+    this.extra = extra;
   }
 }
 
@@ -15,16 +18,46 @@ export interface ElementEntry {
   id: string; name: string; type: string; layer: string; kind?: string | null; parent?: string | null; group?: string | null;
   /** Nome ArchiMate do tipo e nome C4 do tipo (null sem tipo C4), já prontos para mostrar. */
   typeLabel?: string; c4Label?: string | null;
+  /** A unidade do elemento (dele ou herdada do pai); null sem nenhuma. */
+  unit?: string | null;
+  status?: string; external?: boolean;
+  /** Uma unidade sem nenhum elemento que as visões mostrem: não há o que abrir. */
+  empty?: boolean;
 }
-export interface Catalog { id: string; name: string; views: ViewEntry[]; elements: ElementEntry[] }
+export interface Catalog {
+  id: string; name: string; views: ViewEntry[]; elements: ElementEntry[];
+  /** Por unidade, os ids dos elementos de outras unidades que sustentam algum dela. */
+  uses?: Record<string, string[]>;
+  /** Perguntas prontas da página inicial, respondidas sem modelo de linguagem. */
+  starters?: { title: string; spec: ViewSpec }[];
+}
 export interface FindHit { id: string; name: string; type: string; kind?: string | null; typeLabel?: string; c4Label?: string | null; score: number }
 export type ViewSpec = { level?: string; [k: string]: unknown };
 /** Estado do aninhamento da visão (null: C4 ou sem pai visual). */
 export interface NestState { mode: 'edges' | 'nested'; except: string[]; holders: string[]; open: string[] }
+/** Aviso estruturado da visão (o `text` é o mesmo de `alerts`). */
+export interface AlertInfo { kind: 'size' | 'layout' | 'legibility'; text: string; nodes?: number; minFontPx?: number }
+/** Uma unidade do mapa resumido; `spec` é a visão recortada nela (null: "Sem unidade", que não se recorta). */
+export interface SummaryUnit { id: string; name: string; count: number; what: 'sistemas' | 'elementos'; spec: ViewSpec | null }
+export interface SummarySystem { id: string; name: string; links: number; /** Ids das unidades em que ele aparece; `summary:none` sem nenhuma. */ units: string[]; spec: ViewSpec }
+/** O resumo de uma visão que não foi desenhada inteira; `reason`: o desenho parou por isso. */
+export interface ViewSummary {
+  /** list: não há unidades para um mapa. */
+  kind: 'map' | 'list';
+  note: string;
+  full: { nodes: number; edges: number };
+  units: SummaryUnit[];
+  /** Só numa visão com foco: a frase que diz o que abre junto com qualquer unidade. */
+  along?: string;
+  systems: SummarySystem[];
+  reason?: 'tempo' | 'memoria';
+}
 export interface ViewResult {
-  html: string;
+  /** Null só com `summary.kind` 'list': não há o que desenhar. */
+  html: string | null;
   data: unknown;
   alerts: string[];
+  alertInfo?: AlertInfo[];
   nodes: unknown;
   layoutStyle?: string;
   ms: { resolve: number; layout: number; render: number };
@@ -32,21 +65,29 @@ export interface ViewResult {
   title: string;
   nest?: NestState | null;
   cached: boolean;
+  /** `html` é o mapa resumido, não a visão. */
+  summary?: ViewSummary;
+  /** A visão completa ainda está sendo calculada: `mode: 'full'` espera por ela. */
+  pending?: boolean;
 }
-export interface Action { label: string; spec?: ViewSpec; sub?: Action[]; primary?: boolean; matrix?: boolean }
+export interface Action { label: string; spec?: ViewSpec; sub?: Action[]; primary?: boolean; matrix?: boolean; /** O gráfico principal do nó. */ main?: true }
+/** O que cruza entre unidades; visões nulas quando não há o que mostrar (em C4, sem sistema nem pessoa). */
+export interface Crossing { title: string; archimate: ViewSpec | null; c4: ViewSpec | null }
+/** O diagrama de uma pasta da árvore; `open`: a notação que abre. */
+export interface FolderView { archimate: ViewSpec | null; c4: ViewSpec | null; open: Notation }
 export interface ViewNode {
   name: string; typeLabel?: string; c4Label?: string | null; layer?: string; technology?: string | null; description?: string | null;
-  role?: string | null; isAnchor?: boolean; distance?: number | null; status?: string;
+  role?: string | null; isAnchor?: boolean; distance?: number | null; status?: string; whereFrame?: boolean;
 }
 export interface ViewEdge {
   id: string; from: string; to: string; type: string; label?: string | null; technology?: string | null; derived?: boolean;
   help?: { sentence?: string };
 }
-export interface ViewData { nodes: Record<string, ViewNode>; edges: ViewEdge[] }
+export interface ViewData { nodes: Record<string, ViewNode>; edges: ViewEdge[]; /** As unidades emolduradas na visão. */ frames?: Record<string, { name?: string }> }
 export interface Ref { id: string; name: string; type?: string }
 export interface RelRef extends Ref { label?: string | null; technology?: string | null; sentence?: string }
 export interface Card {
-  element: { id: string; name: string; type: string; kind?: string | null; typeLabel?: string; c4Label?: string | null; status?: string; technology?: string | null; description?: string | null; aliases?: string[] };
+  element: { id: string; name: string; type: string; kind?: string | null; layer?: string; typeLabel?: string; c4Label?: string | null; status?: string; technology?: string | null; description?: string | null; aliases?: string[] };
   parent: Ref | null;
   children: Ref[];
   outgoing: Record<string, RelRef[]>;
@@ -55,19 +96,21 @@ export interface Card {
   sources?: { kind?: string; ref?: string; excerpt?: string; date?: string }[];
   rounds?: { id?: string; date?: string; summary?: string; how?: string[] }[];
 }
-export interface ElementDetail { card: Card | null; actions: Action[] }
+export interface ElementDetail { card: Card | null; actions: Action[]; docs?: boolean }
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, body === undefined ? undefined : {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   });
   let data: unknown = null;
   try { data = await res.json(); } catch { /* corpo não JSON */ }
+  if (signal?.aborted) throw new DOMException('pedido cancelado', 'AbortError');
   if (!res.ok) {
-    const e = (data ?? {}) as { error?: string; code?: string };
-    throw new ApiError(e.error ?? `HTTP ${res.status}`, e.code, res.status);
+    const { error, code, ...extra } = (data ?? {}) as { error?: string; code?: string };
+    throw new ApiError(error ?? `HTTP ${res.status}`, code, res.status, extra);
   }
   return data as T;
 }
@@ -77,13 +120,33 @@ const b = (base: string) => `/api/bases/${encodeURIComponent(base)}`;
 export const getBases = () => call<BaseInfo[]>('/api/bases');
 export const getCatalog = (base: string) => call<Catalog>(`${b(base)}/catalog`);
 export const find = (base: string, q: string) => call<FindHit[]>(`${b(base)}/find?q=${encodeURIComponent(q)}`);
-export const getView = (base: string, spec: ViewSpec) => call<ViewResult>(`${b(base)}/view`, { spec });
+/**
+ * `full` espera a visão completa; `force` a calcula com o limite longo, sem olhar o tamanho. O `force` responde 200 antes
+ * de calcular: a falha vem no corpo, e uma conexão que cai no meio deixa o corpo cortado.
+ */
+export async function getView(base: string, spec: ViewSpec, { mode, signal }: { mode?: 'full' | 'force'; signal?: AbortSignal } = {}): Promise<ViewResult> {
+  const r = await call<(ViewResult & { error?: string; code?: string }) | null>(`${b(base)}/view`, { spec, mode }, signal);
+  if (!r) throw new ApiError('o servidor não terminou a resposta', undefined, 200);
+  if (r.error) throw new ApiError(r.error, r.code, 200);
+  return r;
+}
 export const getElement = (base: string, id: string) => call<ElementDetail>(`${b(base)}/elements/${encodeURIComponent(id)}`);
-/** Só as ações (menu de contexto, duplo clique, Explorador), sem o cartão. */
-export const getActions = (base: string, id: string) => call<{ actions: Action[] }>(`${b(base)}/elements/${encodeURIComponent(id)}/actions`);
+export const getDoc = (base: string, id: string) => call<{ text: string | null }>(`${b(base)}/elements/${encodeURIComponent(id)}/doc`);
+/** Só as ações (menu de contexto, cliques duplos, gráficos do cartão), sem o cartão. */
+/** `current`: a visão na tela ou, sem visão, só a notação a manter. */
+export const getActions = (base: string, id: string, current?: ViewSpec | Notation) =>
+  call<{ actions: Action[] }>(`${b(base)}/elements/${encodeURIComponent(id)}/actions`,
+    typeof current === 'string' ? { notation: current } : current ? { spec: current } : undefined);
 export const flip = (base: string, spec: ViewSpec) => call<{ spec: ViewSpec }>(`${b(base)}/flip`, { spec });
 
-export interface Info { ask: { enabled: false; reason?: string } | { enabled: true; provider: string; model: string; mode: 'tools' | 'json'; /** Perguntas anteriores enviadas junto (llm.maxHistory). */ maxHistory?: number } }
+export const getCrossing = (base: string, units: string[]) => call<Crossing>(`${b(base)}/crossing`, { units });
+
+export const getFolder = (base: string, folder: { title: string; ids: string[]; around: boolean; near?: string; notation?: Notation }) =>
+  call<FolderView>(`${b(base)}/folder`, folder);
+
+export interface Info { brand?: { name?: string; logo: string; logoDark?: string }
+  ask: { enabled: false; reason?: string } | { enabled: true; provider: string; model: string; mode: 'tools' | 'json'; /** Perguntas anteriores enviadas junto (llm.maxHistory). */ maxHistory?: number }
+  plan?: { enabled: false; reason?: string } | { enabled: true; maxRounds: number; timeoutMs: number; /** Chromium available on the server (needed to apply). */ build?: boolean } }
 export const getInfo = () => call<Info>('/api/info');
 
 export interface AskOption { id: string; name: string; typeLabel?: string; c4Label?: string | null; type?: string }
@@ -107,28 +170,32 @@ export interface AskRequest {
   chosen?: string;
   history?: { question: string; title?: string }[];
 }
+export interface Usage { input: number; output: number; cacheRead: number }
+/** Last event of a call; `usage` is what the provider reported, summed over the rounds. */
+export interface CallMetrics { total: number; usage?: Usage; [k: string]: unknown }
 export type AskEvent =
   | { type: 'stage'; stage: string }
   | { type: 'tool'; name: string; ok: boolean; ms: number }
   | { type: 'result'; result: AskResult; view?: ViewResult; answer?: ViewAnswer; markdown?: string }
   | { type: 'error'; error: string; code?: string }
-  | { type: 'done'; metrics: { total: number; [k: string]: unknown } };
+  | { type: 'done'; metrics: CallMetrics };
 
-/** A pergunta como fluxo NDJSON: um evento por linha. Abortar o sinal fecha a conexão (e o servidor para o agente). */
-export async function ask(base: string, body: AskRequest, onEvent: (e: AskEvent) => void, signal: AbortSignal): Promise<void> {
-  const res = await fetch(`${b(base)}/ask`, {
+/** POST que responde em NDJSON: um evento por linha. Abortar o sinal fecha a conexão (e o servidor para o agente). */
+async function stream<E>(path: string, body: unknown, onEvent: (e: E) => void, signal: AbortSignal): Promise<void> {
+  const res = await fetch(path, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal,
   });
   if (!res.ok) {
     let data: { error?: string; code?: string } = {};
-    try { data = await res.json(); } catch { /* corpo não JSON */ }
-    throw new ApiError(data.error ?? `HTTP ${res.status}`, data.code, res.status);
+    try { data = (await res.json()) ?? {}; } catch { /* corpo não JSON */ }
+    const { error, code, ...extra } = data;
+    throw new ApiError(error ?? `HTTP ${res.status}`, code, res.status, extra);
   }
   if (!res.body) throw new ApiError('resposta sem corpo', undefined, res.status);
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = '';
-  const flush = (line: string) => { if (line.trim()) onEvent(JSON.parse(line) as AskEvent); };
+  const flush = (line: string) => { if (line.trim()) onEvent(JSON.parse(line) as E); };
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -138,3 +205,154 @@ export async function ask(base: string, body: AskRequest, onEvent: (e: AskEvent)
   }
   flush(buf + dec.decode());
 }
+
+/** A pergunta como fluxo NDJSON. */
+export const ask = (base: string, body: AskRequest, onEvent: (e: AskEvent) => void, signal: AbortSignal) =>
+  stream<AskEvent>(`${b(base)}/ask`, body, onEvent, signal);
+
+/** O rascunho é opaco para a web (só `base.id`, `plan` e `repo` são lidos). */
+export type Draft = Record<string, unknown>;
+/** Valor de uma propriedade de nó. */
+export type PropValue = string | number | boolean | string[];
+/**
+ * Uma edição feita na tela, no Planejar: as propriedades do nó (todas as editadas; `null` remove a chave da base), a
+ * documentação, desfazer as edições do nó, ou responder um aviso de conflito com o chat.
+ */
+export type ScreenEdit =
+  | { op: 'properties'; id: string; properties: Record<string, PropValue | null> }
+  | { op: 'doc'; id: string; text: string }
+  | { op: 'undo'; id: string }
+  | { op: 'resolve'; id: string; field: string; choice: 'mine' | 'theirs' };
+/** O chat propõe, para um campo editado na tela (`properties.<k>` ou `doc`), outro valor; espera a resposta do usuário. */
+export interface ScreenConflict { id: string; field: string; mine: PropValue | null; theirs: PropValue | null }
+/** Origem de uma mudança no Delta. */
+export type ChangeOrigin = 'tela' | 'chat';
+export interface PlanItem { n: number; key: string; question: string; options: string[]; recommendation: string; reason?: string }
+export type PlanReply =
+  | { kind: 'text'; text: string; warning?: string }
+  | { kind: 'decision'; item: PlanItem; warning?: string }
+  | { kind: 'question'; question: string; warning?: string }
+  | { kind: 'notes'; overview: string; notes: string; warning?: string }
+  | { kind: 'none'; warning?: string };
+/** Um repositório anexado por URL git (o servidor clona; credencial só pelo ambiente do servidor). */
+export interface RepoAttach { url: string; ref?: string }
+export interface AppliedRound { summary: string; added: string[]; changed: string[]; removed: string[] }
+export interface PlanRequest {
+  draft?: Draft;
+  message?: string;
+  attach?: RepoAttach;
+  answer?: { key: string; resolution: string };
+  /** A rodada recém-aplicada (do changelog), para o rascunho das notas. */
+  applied?: AppliedRound;
+  /** Só os turnos anteriores; o texto atual vai em `message`. */
+  history: { role: 'user' | 'assistant'; text: string }[];
+}
+export type PlanEvent =
+  | { type: 'stage'; stage: string }
+  | { type: 'tool'; name: string; ok: boolean; ms: number }
+  | { type: 'result'; draft: Draft; reply: PlanReply; previews: ViewSpec[]; opsHash?: string | null; screenConflicts?: ScreenConflict[] }
+  | { type: 'error'; error: string; code?: string; draft: Draft; previews: ViewSpec[]; warning?: string }
+  | { type: 'done'; metrics: CallMetrics };
+
+export const planTurn = (base: string, body: PlanRequest, onEvent: (e: PlanEvent) => void, signal: AbortSignal) =>
+  stream<PlanEvent>(`${b(base)}/plan`, body, onEvent, signal);
+/** Valida o rascunho no servidor e o replaneja contra a base atual. */
+export const planOpen = (base: string, draft: Draft) =>
+  call<{ draft: Draft; warning?: string; opsHash?: string | null; screenConflicts?: ScreenConflict[] }>(`${b(base)}/plan/open`, { draft });
+/**
+ * Põe uma edição da tela no rascunho e o replaneja; 400 com a mensagem do servidor quando a edição é recusada. Sem
+ * rascunho (null), o servidor começa um novo (o Navegar antes de qualquer planejamento).
+ */
+export const planEdit = (base: string, draft: Draft | null, edit: ScreenEdit) =>
+  call<{ draft: Draft; warning?: string; opsHash: string | null; screenConflicts: ScreenConflict[] }>(`${b(base)}/plan/edit`, { draft, edit });
+/** Um nó como o rascunho o deixa: o cartão sobre a prévia e a documentação (a do rascunho, senão a da base). */
+export interface PlanElement {
+  card: Card;
+  /** Documentação para mostrar (wikilinks como nomes); null sem documentação. */
+  doc: string | null;
+  /** A mesma documentação como escrita, com os wikilinks: o texto que o editor carrega. */
+  docRaw: string | null;
+  /** A base guarda documentação (markdown ou gbrain). */
+  docs: boolean;
+  /** O rascunho remove o nó. */
+  removed: boolean;
+}
+/** Sem rascunho (null), o nó como na base. */
+export const planElement = (base: string, draft: Draft | null, id: string) => call<PlanElement>(`${b(base)}/plan/element`, { draft, id });
+
+export interface PreviewView { key: string; title: string; html?: string | null; viewData?: unknown; kind: 'change' | 'saved' | 'asked'; error?: string; spec: ViewSpec; alertInfo?: AlertInfo[]; summary?: ViewSummary }
+/** `field` é `properties.<k>` para cada chave de propriedade que muda ('—' quando ausente). */
+export interface PreviewField { field: string; before: string; after: string; origin: ChangeOrigin }
+export interface PreviewChange {
+  sign: '+' | '~' | '−'; kind: 'element' | 'relationship' | 'doc'; id: string; name: string;
+  /** Element type label, or the relationship type. */
+  type?: string; description?: string; fields?: PreviewField[];
+  /** A relationship's ends (ids). */
+  ends?: string[];
+  /** A doc's line diff, whole: ' ' is a line kept. */
+  diff?: { sign: ' ' | '-' | '+'; line: string }[];
+  /** A doc's lines added and removed. */
+  lines?: { added: number; removed: number };
+  /** Who made it: the screen, the chat, or both (a doc is only 'tela' or 'chat'). */
+  origin: ChangeOrigin | 'ambos';
+}
+export interface PreviewQuestion { key: string; question: string; options: string[]; assumed: string | null }
+export interface PlanPreviewResult {
+  views: PreviewView[];
+  skipped: { key: string; error: string }[];
+  summary: string;
+  changes: PreviewChange[];
+  questions: PreviewQuestion[];
+  /** Plan report (markdown); null while the draft has no plan. */
+  report: string | null;
+  /** Hash of the final plan's ops (what apply must be confirmed with); null while the plan is not final. */
+  opsHash?: string | null;
+  /** Chat × screen conflicts still to answer (they block the apply like an open question). */
+  screenConflicts?: ScreenConflict[];
+  warning?: string;
+}
+/** Draws the draft: the default views, or exactly `specs` (drawn with the delta applied). */
+export type Notation = 'archimate' | 'c4';
+/** `notation` picks the notation of the change view (the server picks one if absent). Aborting `signal` stops the server. */
+export const planPreview = (base: string, draft: Draft, specs?: ViewSpec[], notation?: Notation, signal?: AbortSignal) =>
+  call<PlanPreviewResult>(`${b(base)}/plan/preview`, { draft, ...(specs ? { specs } : {}), ...(notation ? { notation } : {}) }, signal);
+/** Context-menu actions and notation flip over the preview (the base as the draft leaves it). */
+export const planActions = (base: string, draft: Draft, id: string, spec?: ViewSpec) =>
+  call<{ actions: Action[] }>(`${b(base)}/plan/actions`, { draft, id, ...(spec ? { spec } : {}) });
+export const planFlip = (base: string, draft: Draft, spec: ViewSpec) => call<{ spec: ViewSpec }>(`${b(base)}/plan/flip`, { draft, spec });
+
+export interface QualityResult { key: string; viewport: string; fill: number | null; minFontPx: number | null; issues: string[] }
+/** Uma visão salva que não saiu inteira na página regerada. */
+export interface BuiltView { key: string; title: string; reason?: string; [k: string]: unknown }
+export interface PlanApplyResult {
+  /** Null when the plan changed nothing. */
+  entry: Record<string, unknown> | null;
+  /** The regenerated document; `{ error }` when the base was written but the document was not regenerated. */
+  doc: string | { error: string } | null;
+  build: { available: boolean; problems: number; results: QualityResult[]; reason?: string; error?: string; code?: string;
+    /** Views drawn as the summary map, and views left out of the page. */
+    summarized?: BuiltView[]; failed?: BuiltView[] } | null;
+  /** Where the text of removed nodes went, relative to the base. */
+  preserved: string[];
+  notesDraftNeeded: boolean;
+  /** The commit made, in a gbrain base in git mode. */
+  commit?: string;
+}
+/** Writes the confirmed plan; `confirm` is the opsHash the user was shown. */
+export const planApply = (base: string, draft: Draft, confirm: string) => call<PlanApplyResult>(`${b(base)}/plan/apply`, { draft, confirm });
+/** A step of the apply: checking the plan, writing the base, the document, the saved views. */
+export type ApplyStepId = 'check' | 'write' | 'doc' | 'views';
+/**
+ * The apply as a stream: each step starting and ending (with a detail), the checks of the saved views (k of n), and
+ * the result; or an error, saying whether the base was already written.
+ */
+export type ApplyEvent =
+  | { type: 'step'; step: ApplyStepId; state: 'start' | 'done'; detail?: string }
+  | { type: 'check'; done: number; total: number; key: string; viewport?: string }
+  | ({ type: 'result' } & PlanApplyResult)
+  | { type: 'error'; error: string; code?: string; written: boolean };
+/** Writes the confirmed plan telling its steps; a refusal before the stream (409, 400) is thrown as by `planApply`. */
+export const planApplyStream = (base: string, draft: Draft, confirm: string, onEvent: (e: ApplyEvent) => void, signal: AbortSignal) =>
+  stream<ApplyEvent>(`${b(base)}/plan/apply`, { draft, confirm, stream: true }, onEvent, signal);
+/** Writes the approved interpretation notes. */
+export const planNotes = (base: string, notes: { overview?: string; notes?: string }) => call<{ doc: string }>(`${b(base)}/plan/notes`, notes);

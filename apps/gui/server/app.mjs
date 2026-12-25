@@ -1,17 +1,25 @@
 // HTTP server of the GUI: JSON API over the base registry, plus optional static files.
 import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve, sep, extname } from 'node:path';
 import { query } from '../../../scripts/lib/api.mjs';
 import { createBaseRegistry } from './bases.mjs';
 import { catalog, findElements, labelsOf } from './catalog.mjs';
-import { renderSpec, createViewCache } from './views.mjs';
-import { actionsFor, flipSpec } from './navigation.mjs';
+import { createViews, MODES } from './views.mjs';
+import { createViewPool } from './view-pool.mjs';
+import { resolveFilled } from '../../../scripts/lib/view-build.mjs';
+import { actionsFor, crossing, currentOf, flipSpec, folderView } from './navigation.mjs';
 import { viewAnswer, formatViewAnswer } from '../../../scripts/lib/query-md.mjs';
+import { plainWikilinks } from '../../../scripts/lib/node-doc.mjs';
 import { createProvider } from './ask/providers.mjs';
 import { DEFAULT_MAX_HISTORY } from './ask/context.mjs';
 import { runAsk } from './ask/agent.mjs';
 import { createTelemetry, summarize } from './ask/telemetry.mjs';
+import { planRoutes } from './plan/routes.mjs';
+import { configError, LOGO_MAX } from './config.mjs';
+import { SAFE_HEADERS } from './headers.mjs';
+import { hideMachinePaths } from './redact.mjs';
 
 const BODY_LIMIT = 1024 * 1024;
 const QUESTION_MAX = 2000;
@@ -19,11 +27,10 @@ const STREAMED = Symbol('streamed');
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8',
-  '.png': 'image/png', '.ico': 'image/x-icon',
+  '.png': 'image/png', '.ico': 'image/x-icon', '.webp': 'image/webp',
 };
 
-// Every response: no framing by another origin.
-const SAFE_HEADERS = { 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self'" };
+const NDJSON_HEADERS = { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', ...SAFE_HEADERS };
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 /** Hostname part of a Host header, lowercased (keeps the brackets of an IPv6 literal). */
@@ -46,6 +53,20 @@ function hostAllowed(header, configured) {
   return !!c && (h === c || h === `[${c}]`);
 }
 
+/**
+ * What an error says to the client: `{ error, code? }`. An archlens error (code E_*) or an http one carries a message
+ * written for people; absolute paths in it are cut to the file name. Anything else, system errors (ENOENT, EACCES…)
+ * included, is unexpected: it goes to the server log only.
+ */
+export function clientError(e) {
+  if (e?.status || /^E_/.test(e?.code ?? '')) return { error: hideMachinePaths(e.message ?? String(e)), ...(e.code ? { code: e.code } : {}) };
+  console.error(e);
+  return { error: 'erro interno do servidor' };
+}
+
+// What stopped a drawing is not the request's fault.
+const DRAW_STATUS = { E_VIEW_TIMEOUT: 500, E_VIEW_MEMORY: 500, E_VIEW_CRASH: 500, E_VIEW_CANCELLED: 503 };
+
 const httpError = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 
 // CSRF guard for every POST: a cross-site page can send text/plain without a preflight and spend the user's LLM quota.
@@ -67,17 +88,41 @@ function send(res, status, body, headers = {}) {
   res.end(buf);
 }
 
-function readJson(req) {
+/** Aborts when the client leaves before the answer. On res, not req: req 'close' also fires once the request body is read. */
+function abortOnClose(res) {
+  const ctl = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) ctl.abort(); });
+  return ctl;
+}
+
+/** How often an answer that takes minutes sends something, so that nobody on the way takes the connection for dead. */
+const KEEP_ALIVE_MS = 15_000;
+
+/**
+ * The JSON of `work()`, with the headers sent now and a space (which JSON ignores before the value) at each interval until it
+ * ends. The status is already 200 by then: an error goes in the body, in the usual form.
+ */
+async function sendKeepingAlive(res, work) {
+  res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', ...SAFE_HEADERS });
+  res.flushHeaders();
+  const beat = setInterval(() => res.write(' '), KEEP_ALIVE_MS);
+  let body;
+  try { body = await work(); } catch (e) { body = clientError(e); } finally { clearInterval(beat); }
+  res.end(JSON.stringify(body));
+  return STREAMED;
+}
+
+function readJson(req, limit = BODY_LIMIT) {
   return new Promise((resolveBody, reject) => {
     const chunks = [];
     let size = 0, over = false;
     req.on('data', c => {
       size += c.length;
-      if (size > BODY_LIMIT) over = true; else chunks.push(c);
+      if (size > limit) over = true; else chunks.push(c);
     });
     req.on('error', reject);
     req.on('end', () => {
-      if (over) return reject(httpError(413, 'corpo da requisição acima de 1 MB'));
+      if (over) return reject(httpError(413, `corpo da requisição acima de ${Math.round(limit / 1048576 * 10) / 10} MB`));
       const text = Buffer.concat(chunks).toString('utf8');
       if (!text.trim()) return resolveBody({});
       try { resolveBody(JSON.parse(text)); } catch { reject(httpError(400, 'JSON inválido no corpo da requisição')); }
@@ -102,21 +147,53 @@ async function serveStatic(res, staticDir, pathname) {
   }
 }
 
-export async function startServer({ config, staticDir, registry, provider } = {}) {
+/** Whether Chromium is installed here (what `build` needs to apply a plan): a file check, no browser launch. Never throws. */
+async function chromiumUsable() {
+  try {
+    const { chromium } = await import('playwright-core');
+    return existsSync(chromium.executablePath());
+  } catch { return false; }
+}
+
+/** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.mjs. */
+export async function startServer({ config, staticDir, registry, provider, applyWorker, pool = createViewPool(), viewWaitMs } = {}) {
   // Throws E_GUI_CONFIG (no key) before anything listens; a test/e2e provider replaces the configured one.
   // A missing key for an `llm` from the config file only turns the search off (`askOff`): the diagrams stay usable.
   let askOff = null;
   if (!provider && config?.llm) {
     try { provider = createProvider(config.llm, { env: config.env ?? {} }); } catch (e) {
-      if (!(e.missing && config.llmSource === 'file')) throw e;
+      // `--plan` on the command line makes a missing key fatal even when the llm comes from the file.
+      if (!(e.missing && config.llmSource === 'file') || (config.plan && config.planSource === 'cli')) throw e;
       provider = null;
       askOff = e.message;
     }
   }
   provider ??= null;
+  // Planning needs an LLM with tools; when it cannot run, `planOff` says why (and /plan* stay 404).
+  let planOff = null;
+  if (config?.plan) {
+    if (!provider) planOff = askOff ?? 'o planejamento exige um LLM (llm)';
+    else if (!provider.tools) planOff = 'o planejamento exige um LLM com ferramentas (llm.tools)';
+  }
+  const planOn = !!config?.plan && !planOff;
+  const canBuild = planOn ? await chromiumUsable() : undefined; // once: applying a plan rebuilds the saved diagrams with screenshots
   const ownRegistry = !registry;
   registry ??= createBaseRegistry(config);
-  const cache = createViewCache();
+  const views = createViews({ pool, waitMs: viewWaitMs });
+  // The logos are read once (size and place were checked at config load): later changes to the files do not matter.
+  const logos = {};
+  if (config?.brand) {
+    const readLogo = async (key) => {
+      const file = config.brand[key];
+      let data;
+      try { data = await readFile(file); } catch (e) { throw configError(`brand.${key}: não foi possível ler ${file} (${e.code ?? e.message})`); }
+      if (data.length > LOGO_MAX) throw configError(`brand.${key} passa de 1 MB`); // it may have grown since the config was loaded
+      return data;
+    };
+    logos.logo = await readLogo('logo');
+    if (config.brand.logoDark) logos['logo-dark'] = await readLogo('logoDark');
+  }
+  const logoType = { logo: config?.brand?.logo, 'logo-dark': config?.brand?.logoDark };
   const telemetry = createTelemetry(config?.telemetry ?? {});
 
   // The question as an NDJSON stream: agent events, then result (or error), then done. A closed connection aborts.
@@ -127,10 +204,8 @@ export async function startServer({ config, staticDir, registry, provider } = {}
     if (!question) throw httpError(400, 'informe a pergunta em {question}');
     if (question.length > QUESTION_MAX) throw httpError(400, `a pergunta passa de ${QUESTION_MAX} caracteres`);
     const ctx = registry.get(b);
-    const ctl = new AbortController();
-    // res, not req: req 'close' also fires once the request body is read.
-    res.on('close', () => { if (!res.writableEnded) ctl.abort(); });
-    res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', ...SAFE_HEADERS });
+    const ctl = abortOnClose(res);
+    res.writeHead(200, NDJSON_HEADERS);
     const write = ev => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
     const t0 = Date.now();
     const mode = provider.tools ? 'tools' : 'json';
@@ -138,7 +213,7 @@ export async function startServer({ config, staticDir, registry, provider } = {}
     let outcome = 'error', render = 0;
     try {
       const out = await runAsk(ctx, { ...body, question }, {
-        provider, signal: ctl.signal, emit: write, maxRounds: config?.llm?.maxRounds, maxHistory: config?.llm?.maxHistory, timeoutMs: config?.llm?.timeoutMs,
+        provider, draw: pool.draw, signal: ctl.signal, emit: write, maxRounds: config?.llm?.maxRounds, maxHistory: config?.llm?.maxHistory, timeoutMs: config?.llm?.timeoutMs,
       });
       metrics = out.metrics;
       const { result } = out;
@@ -146,7 +221,7 @@ export async function startServer({ config, staticDir, registry, provider } = {}
       if (result.kind === 'view') {
         const spec = result.title ? { ...result.spec, title: result.title } : result.spec;
         const r0 = Date.now();
-        ev.view = await renderSpec(ctx, spec, cache);
+        ev.view = await views.view(ctx, spec, { signal: ctl.signal });
         render = Date.now() - r0;
         if (result.answer) {
           ev.answer = viewAnswer(ctx.model, result.spec);
@@ -156,8 +231,8 @@ export async function startServer({ config, staticDir, registry, provider } = {}
       outcome = result.kind;
       write(ev);
     } catch (e) {
-      metrics.total = Date.now() - t0;
-      if (e.code !== 'E_LLM_ABORT' || !ctl.signal.aborted) write({ type: 'error', error: e.message ?? String(e), ...(e.code ? { code: e.code } : {}) });
+      metrics = { ...(e.metrics ?? metrics), total: Date.now() - t0 };
+      if (e.code !== 'E_LLM_ABORT' || !ctl.signal.aborted) write({ type: 'error', ...clientError(e) });
     }
     metrics = { ...metrics, render };
     write({ type: 'done', metrics });
@@ -175,24 +250,48 @@ export async function startServer({ config, staticDir, registry, provider } = {}
   const routes = [
     ['GET', /^\/api\/info$/, async () => ({
       ask: provider ? { enabled: true, provider: provider.name, model: provider.model, mode: provider.tools ? 'tools' : 'json', maxHistory: config?.llm?.maxHistory ?? DEFAULT_MAX_HISTORY } : { enabled: false, ...(askOff ? { reason: askOff } : {}) },
+      ...(config?.brand ? { brand: { ...(config.brand.name ? { name: config.brand.name } : {}), logo: '/api/brand/logo', ...(config.brand.logoDark ? { logoDark: '/api/brand/logo-dark' } : {}) } } : {}),
+      plan: planOn ? { enabled: true, maxRounds: config.plan.maxRounds, timeoutMs: config.plan.timeoutMs, build: canBuild } : { enabled: false, ...(planOff ? { reason: planOff } : {}) },
     })],
+    ['GET', /^\/api\/brand\/(logo|logo-dark)$/, async (_req, [which], _url, res) => {
+      const data = logos[which];
+      if (!data) throw httpError(404, 'sem logo configurado');
+      send(res, 200, data, {
+        'content-type': TYPES[extname(logoType[which]).toLowerCase()], 'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'", 'cache-control': 'no-cache',
+      });
+      return STREAMED;
+    }],
     ['GET', /^\/api\/telemetry$/, async () => summarize(telemetry.recent())],
     ['POST', /^\/api\/bases\/([^/]+)\/ask$/, (req, [b], _url, res) => ask(req, res, b)],
+    ...(planOn ? planRoutes({ registry, provider, config, telemetry, applyWorker, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS } }) : []),
     ['GET', /^\/api\/bases$/, async () => registry.list()],
     ['GET', /^\/api\/bases\/([^/]+)\/catalog$/, async (_req, [b]) => catalog(registry.get(b))],
     ['GET', /^\/api\/bases\/([^/]+)\/find$/, async (_req, [b], url) =>
       findElements(registry.get(b), url.searchParams.get('q') ?? '')],
-    ['POST', /^\/api\/bases\/([^/]+)\/view$/, async (req, [b]) => {
-      const { spec } = await readJson(req);
+    ['POST', /^\/api\/bases\/([^/]+)\/view$/, async (req, [b], _url, res) => {
+      const { signal } = abortOnClose(res);
+      const { spec, mode = 'auto' } = await readJson(req);
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw httpError(400, 'informe {spec} no corpo');
-      return renderSpec(registry.get(b), spec, cache);
+      if (!MODES.includes(mode)) throw httpError(400, `mode deve ser ${MODES.join(', ')}`);
+      const ctx = registry.get(b);
+      if (mode !== 'force') return views.view(ctx, spec, { mode, signal });
+      resolveFilled(ctx.model, spec); // a refused spec is still a 400
+      return sendKeepingAlive(res, () => views.view(ctx, spec, { mode, signal }));
     }],
     ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)$/, async (_req, [b, id]) => {
       const ctx = registry.get(b);
       const card = query(ctx.snapshot, { element: id, format: 'json' });
       const el = ctx.model.elements.get(id);
       if (card?.element && el) Object.assign(card.element, labelsOf(ctx, el));
-      return { card, actions: actionsFor(ctx, id) };
+      return { card, actions: actionsFor(ctx, id), docs: ctx.store.supportsDocs };
+    }],
+    // The documentation of a node, only when its tab opens: the current text, not the one of the snapshot in memory.
+    ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)\/doc$/, async (_req, [b, id]) => {
+      const ctx = registry.get(b);
+      if (!ctx.model.elements.has(id)) throw httpError(400, `"${id}" não existe na base`, 'E_UNKNOWN_REF');
+      const text = await ctx.readDoc(id);
+      return { text: text ? plainWikilinks(text) : null };
     }],
     // Only the actions (context menu, double click): from the model in memory, no card.
     ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)\/actions$/, async (_req, [b, id]) => {
@@ -200,6 +299,20 @@ export async function startServer({ config, staticDir, registry, provider } = {}
       if (!ctx.model.elements.has(id)) throw httpError(400, `"${id}" não existe na base`, 'E_UNKNOWN_REF');
       return { actions: actionsFor(ctx, id) };
     }],
+    // The same, knowing the view on screen: its notation is kept by the actions. Sem visão na tela, vale só a `notation`.
+    ['POST', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)\/actions$/, async (req, [b, id]) => {
+      const { spec, notation } = await readJson(req);
+      if (spec !== undefined && (!spec || typeof spec !== 'object' || Array.isArray(spec))) throw httpError(400, 'spec deve ser uma visão');
+      if (notation !== undefined && !['archimate', 'c4'].includes(notation)) throw httpError(400, 'notation deve ser archimate ou c4');
+      const ctx = registry.get(b);
+      if (!ctx.model.elements.has(id)) throw httpError(400, `"${id}" não existe na base`, 'E_UNKNOWN_REF');
+      return { actions: actionsFor(ctx, id, spec ? currentOf(ctx.model, spec) : notation && { spec: { notation } }) };
+    }],
+    ['POST', /^\/api\/bases\/([^/]+)\/crossing$/, async (req, [b]) => {
+      const body = await readJson(req);
+      return crossing(registry.get(b), body?.units);
+    }],
+    ['POST', /^\/api\/bases\/([^/]+)\/folder$/, async (req, [b]) => folderView(registry.get(b), await readJson(req) ?? undefined)],
     ['POST', /^\/api\/bases\/([^/]+)\/flip$/, async (req, [b]) => {
       const { spec } = await readJson(req);
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw httpError(400, 'informe {spec} no corpo');
@@ -215,25 +328,26 @@ export async function startServer({ config, staticDir, registry, provider } = {}
       const { pathname } = url;
       if (pathname === '/api' || pathname.startsWith('/api/')) {
         if (req.method === 'POST') checkPostOrigin(req);
+        let wrongMethod = false;
         for (const [method, re, fn] of routes) {
           const m = re.exec(pathname);
           if (!m) continue;
-          if (req.method !== method) throw httpError(405, `método ${req.method} não permitido`);
+          if (req.method !== method) { wrongMethod = true; continue; } // another route may take this path with this method
           let params;
           try { params = m.slice(1).map(decodeURIComponent); } catch { throw httpError(400, 'URL com codificação inválida'); }
           const out = await fn(req, params, url, res);
           return out === STREAMED ? undefined : send(res, 200, out);
         }
+        if (wrongMethod) throw httpError(405, `método ${req.method} não permitido`);
         throw httpError(404, 'rota desconhecida');
       }
       if (staticDir && (req.method === 'GET' || req.method === 'HEAD')) return await serveStatic(res, staticDir, pathname);
       throw httpError(404, 'rota desconhecida');
     } catch (e) {
       if (res.headersSent) return void res.end();
-      if (e.status) return send(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}) });
-      if (e.code) return send(res, 400, { error: e.message, code: e.code });
-      console.error(e);
-      send(res, 500, { error: e.message ?? String(e) });
+      if (e.status) return send(res, e.status, { ...clientError(e), ...e.extra });
+      if (/^E_/.test(e.code ?? '')) return send(res, DRAW_STATUS[e.code] ?? 400, clientError(e));
+      send(res, 500, clientError(e));
     }
   };
 
@@ -247,12 +361,12 @@ export async function startServer({ config, staticDir, registry, provider } = {}
     telemetry,
     provider,
     askOff,
+    planOff,
     close() {
-      return new Promise(done => {
-        server.close(() => done());
-        server.closeAllConnections?.();
-        if (ownRegistry) registry.close();
-      });
+      const closed = new Promise(done => { server.close(() => done()); });
+      server.closeAllConnections?.();
+      if (ownRegistry) registry.close();
+      return Promise.all([closed, pool.close()]).then(() => {});
     },
   };
 }

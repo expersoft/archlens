@@ -4,6 +4,7 @@ import { LAYER_ORDER, LAYER_LABELS, RELATIONSHIP_TYPES, ELEMENT_TYPES, supportDi
 import { c4KindOf } from './model.mjs';
 import { viewError, matchesPattern } from './query-util.mjs';
 import { groupSpec, groupOf, cutByGroups, cutEdges, frameGroups } from './query-groups.mjs';
+import { whereSpec, cutByWhere } from './query-where.mjs';
 
 const VIEWPOINT_LAYERS = {
   business: ['business'],
@@ -26,10 +27,11 @@ const VIEWPOINT_TITLES = {
   layered: 'Visão em Camadas', impact: 'Matriz de Impacto', 'product-support': 'Suporte ao Produto', custom: 'Visão Personalizada',
 };
 const DEFAULT_VIA = ['composition', 'aggregation', 'assignment', 'realization', 'serving', 'access', 'influence'];
+const DEFAULT_DEPTH = 12;
 const DEFAULT_MODE = { impact: 'both', 'product-support': 'supporters' };
 const DEFAULT_GRANULARITY = { impact: 'container', 'product-support': 'container' };
 
-export function resolveArchimate(model, spec) {
+export function resolveArchimate(model, spec, { keep = new Set() } = {}) {
   const viewpoint = spec.viewpoint ?? 'layered';
   if (!VIEWPOINT_LAYERS[viewpoint]) throw viewError('E_VIEW_VIEWPOINT', `viewpoint desconhecido "${viewpoint}"`, `use ${Object.keys(VIEWPOINT_LAYERS).join(' | ')}`);
   const layers = spec.layers ?? VIEWPOINT_LAYERS[viewpoint];
@@ -49,11 +51,12 @@ export function resolveArchimate(model, spec) {
     const mode = spec.traverse?.mode ?? DEFAULT_MODE[viewpoint] ?? 'supporters';
     if (!['supporters', 'dependents', 'both'].includes(mode)) throw viewError('E_VIEW_TRAVERSE', `modo "${mode}" inválido`, 'use supporters | dependents | both');
     const via = new Set(spec.traverse?.via ?? (viewpoint === 'impact' ? [...DEFAULT_VIA, 'flow'] : DEFAULT_VIA));
-    const maxDepth = spec.traverse?.maxDepth ?? 12;
+    const maxDepth = spec.traverse?.maxDepth ?? DEFAULT_DEPTH;
     const hierarchy = spec.traverse?.hierarchy ?? true;
     info.set(anchor.id, { distance: 0, role: 'anchor' });
-    const s = mode !== 'dependents' ? traverse(model, anchor.id, 'supporters', via, maxDepth, hierarchy) : new Map();
-    const t = mode !== 'supporters' ? traverse(model, anchor.id, 'dependents', via, maxDepth, hierarchy) : new Map();
+    const index = supportIndex(model, via, hierarchy);
+    const s = mode !== 'dependents' ? traverse(model, index, anchor.id, 'supporters', maxDepth) : new Map();
+    const t = mode !== 'supporters' ? traverse(model, index, anchor.id, 'dependents', maxDepth) : new Map();
     for (const [id, i] of s) info.set(id, i);
     for (const [id, i] of t) {
       const prev = info.get(id);
@@ -84,6 +87,10 @@ export function resolveArchimate(model, spec) {
     const cut = cutByGroups(model, gs, kept, model.relationships, { depth: spec.depth ?? 0, keepIds: anchor ? [anchor.id] : [] });
     for (const id of [...kept]) if (!cut.has(id)) kept.delete(id);
   }
+  // The anchor may leave here: roles and distances stay measured from it, without drawing it.
+  const where = whereSpec(spec);
+  const whereCut = where ? cutByWhere(model, where, kept, { include: spec.include ?? [] }) : null;
+  if (whereCut) for (const id of [...kept]) if (!whereCut.kept.has(id)) kept.delete(id);
 
   // Real + implicit (nesting) edges among kept elements.
   const edges = [];
@@ -106,7 +113,26 @@ export function resolveArchimate(model, spec) {
     }
   }
 
-  // Derived edges: walk the traversal tree through hidden elements back to a visible one.
+  // The visible element that stands for `id`: itself, or the nearest ancestor when only the granularity hides what is in between.
+  // With an anchor, what the traversal did not reach stands for nothing, so siblings do not leak in.
+  const stands = new Map();
+  const visibleFor = id => {
+    if (stands.has(id)) return stands.get(id);
+    let el = anchor && !info.has(id) ? null : model.elements.get(id);
+    while (el && !kept.has(el.id)) el = allowed(el) && tooFine(el) ? model.elements.get(el.parent) : null;
+    stands.set(id, el?.id ?? null);
+    return stands.get(id);
+  };
+  if (derive && granularity !== 'component') {
+    // In a preview, a line that is only on its way out (`keep`) does not stand in for what rises between the same two.
+    const live = new Set(edges.filter(e => !e.relIds.length || e.relIds.some(id => !keep.has(id))).flatMap(e => [pairKey(e.from, e.to), pairKey(e.to, e.from)]));
+    for (const e of liftEdges(model, kept, live, visibleFor, keep)) {
+      edges.push(e);
+      linked.add(pairKey(e.from, e.to)); linked.add(pairKey(e.to, e.from));
+    }
+  }
+
+  // Derived edges: walk the traversal tree through hidden elements back to a visible one, or to the one that stands for it.
   if (anchor && derive) {
     const seen = new Set();
     for (const id of kept) {
@@ -122,6 +148,8 @@ export function resolveArchimate(model, spec) {
         cur = i.pred;
         if (kept.has(cur)) break;
         via.push(cur);
+        const stand = granularity === 'component' ? null : visibleFor(cur);
+        if (stand && stand !== id) { cur = stand; break; }
       }
       if (via.length === 0 || !kept.has(cur)) continue;
       const type = chain.reduce((w, t) => RELATIONSHIP_TYPES[t].strength < RELATIONSHIP_TYPES[w].strength ? t : w, chain[0]);
@@ -138,13 +166,14 @@ export function resolveArchimate(model, spec) {
   }
 
   const shownEdges = cutEdges(model, gs, edges);
-  const order = [...model.elements.keys()];
-  const nodes = [...kept].sort((a, b) => order.indexOf(a) - order.indexOf(b)).map(id => {
+  const pos = new Map([...model.elements.keys()].map((id, i) => [id, i]));
+  const nodes = [...kept].sort((a, b) => pos.get(a) - pos.get(b)).map(id => {
     const el = model.elements.get(id);
     const i = info.get(id);
     return {
       id, name: el.name, type: el.type, typeLabel: ELEMENT_TYPES[el.type].label, layer: el.layer, aspect: el.aspect,
       c4Kind: kind(el), technology: el.technology, description: el.description, tags: el.tags, properties: el.properties,
+      ...(whereCut && !whereCut.results.has(id) ? { whereFrame: true } : {}),
       isAnchor: id === anchor?.id, distance: i?.distance ?? null, role: i?.role ?? null, inferred: !!el.inferred, status: el.status ?? 'active', statusReason: el.statusReason,
       ...(groupOf(model, id) ? { group: groupOf(model, id) } : {}),
     };
@@ -193,7 +222,38 @@ export function resolveArchimate(model, spec) {
     layers: presentLayers, nodes, edges: outEdges, matrix,
     nesting,
     ...(groups ? { groups } : {}),
+    ...(whereCut ? { whereResults: nodes.filter(n => whereCut.results.has(n.id)).map(n => n.id) } : {}),
   };
+}
+
+/**
+ * Derived edges for the relationships with an end the granularity hides, moved to the element that stands for it: one per
+ * pair of elements not yet `linked`, the strongest (the first of the model when they tie), with the ids of all that rose to
+ * it in `relIds`. A relationship a preview shows only because it is leaving (`keep`) gives way to one that stays.
+ */
+function liftEdges(model, kept, linked, visibleFor, keep) {
+  const within = (id, box) => { for (let el = model.elements.get(id); el; el = model.elements.get(el.parent)) if (el.id === box) return true; return false; };
+  const best = new Map(); // pair → { rel, from, to, relIds, accessType }
+  for (const r of model.relationships) {
+    if (kept.has(r.from) && kept.has(r.to)) continue;
+    const from = visibleFor(r.from), to = visibleFor(r.to);
+    if (!from || !to || linked.has(`${from}|${to}`) || within(from, to) || within(to, from)) continue;
+    const pair = from < to ? `${from}|${to}` : `${to}|${from}`;
+    const prev = best.get(pair);
+    const relIds = [...(prev?.relIds ?? []), r.id];
+    const rank = x => (keep.has(x.id) ? 0 : 100) + RELATIONSHIP_TYPES[x.type].strength;
+    if (prev && rank(prev.rel) >= rank(r)) {
+      prev.relIds = relIds;
+      if (r.type === 'access' && rank(prev.rel) === rank(r) && prev.accessType !== r.accessType) prev.accessType = 'readwrite';
+    } else best.set(pair, { rel: r, from, to, relIds, accessType: r.accessType });
+  }
+  return [...best.values()].map(({ rel, from, to, relIds, accessType }) => {
+    const viaIds = [rel.from, rel.to].filter(id => !kept.has(id));
+    return {
+      id: `derived:${from}-${rel.type}-${to}`, from, to, type: rel.type, derived: true, ...(accessType ? { accessType } : {}),
+      label: '', technology: '', via: viaIds.map(v => model.elements.get(v).name), viaIds, chain: [rel.type], relIds,
+    };
+  });
 }
 
 /** The view's nesting ("edges" by default): { mode, depth, except? } with depth null = every level. */
@@ -270,37 +330,56 @@ export function nestElements(kept, edges, model, { depth, mode = 'nested', excep
   return { nestedIn, replaced, tips, level };
 }
 
-/**
- * BFS from `start` along support edges. Nesting counts as composition: a part supports its whole.
- * Moving to the whole for context is always allowed, but after an upward hop we never descend
- * again, so the siblings of a part do not leak into the result.
- * @returns Map<id, { distance, role, pred, moveType }>
- */
-function traverse(model, start, mode, via, maxDepth, hierarchy) {
-  const sup = new Map(); // supported → [{ id, type }]
-  const dep = new Map(); // supporter → [{ id, type }]
-  const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+/** What `traverse` walks: the support edges of `via` in both directions and, with `hierarchy`, the parts of each whole. */
+function supportIndex(model, via, hierarchy) {
+  const supporters = new Map(); // supported → [{ id, type }]
+  const dependents = new Map(); // supporter → [{ id, type }]
+  const push = (m, k, v) => { const list = m.get(k); if (list) list.push(v); else m.set(k, [v]); };
   for (const r of model.relationships) {
     if (!via.has(r.type)) continue;
     const d = supportDirection(r);
     if (!d) continue;
-    push(sup, d[1], { id: d[0], type: r.type });
-    push(dep, d[0], { id: d[1], type: r.type });
+    push(supporters, d[1], { id: d[0], type: r.type });
+    push(dependents, d[0], { id: d[1], type: r.type });
   }
   const children = new Map();
   if (hierarchy) for (const e of model.elements.values()) if (e.parent) push(children, e.parent, e.id);
+  return { supporters, dependents, children, hierarchy };
+}
 
+/**
+ * The supporters and the dependents of any element of `model`, as an anchored view with the default traversal finds them, for
+ * who asks about many: the model is indexed once.
+ * @returns (id) => { supporters, dependents }, each a Map<id, { distance, role, pred, moveType }>
+ */
+export function supportReach(model) {
+  const index = supportIndex(model, new Set(DEFAULT_VIA), true);
+  return id => ({
+    supporters: traverse(model, index, id, 'supporters', DEFAULT_DEPTH),
+    dependents: traverse(model, index, id, 'dependents', DEFAULT_DEPTH),
+  });
+}
+
+/**
+ * BFS from `start` along the support edges of `index` (see supportIndex). Nesting counts as composition: a part supports its whole.
+ * Moving to the whole for context is always allowed, but after an upward hop we never descend
+ * again, so the siblings of a part do not leak into the result.
+ * @returns Map<id, { distance, role, pred, moveType }>
+ */
+function traverse(model, index, start, mode, maxDepth) {
+  const { children, hierarchy } = index;
+  const linked = index[mode];
   const role = mode === 'supporters' ? 'supporter' : 'dependent';
   const found = new Map();
-  const expanded = new Set();
+  const expanded = new Set(); // reached by a way that may still descend
+  const expandedUp = new Set(); // reached by an upward hop
   let frontier = [{ id: start, cameUp: false }];
   for (let d = 1; d <= maxDepth && frontier.length; d++) {
     const next = [];
     for (const { id, cameUp } of frontier) {
-      const key = `${id}|${cameUp}`;
-      if (expanded.has(key) || (cameUp && expanded.has(`${id}|false`))) continue;
-      expanded.add(key);
-      const moves = ((mode === 'supporters' ? sup : dep).get(id) || []).map(n => ({ id: n.id, type: n.type, up: false }));
+      if (expanded.has(id) || (cameUp && expandedUp.has(id))) continue;
+      (cameUp ? expandedUp : expanded).add(id);
+      const moves = (linked.get(id) || []).map(n => ({ id: n.id, type: n.type, up: false }));
       const parent = model.elements.get(id).parent;
       if (hierarchy && parent) moves.push({ id: parent, type: 'composition', up: true });
       if (hierarchy && !cameUp) for (const c of children.get(id) || []) moves.push({ id: c, type: 'composition', up: false });

@@ -7,6 +7,7 @@ import { aliasKey, findCandidates } from './match.mjs';
 import { addSources, deltaSources } from './sources.mjs';
 import { indexTree, orderDelta, attach, detach, descendantsOf } from './raw-tree.mjs';
 import { FORMAT, canonicalElements, canonicalRelationship, sortParentsFirst } from './canonical.mjs';
+import { docHash, checkDocText } from './node-doc.mjs';
 
 export const PLAN_VERSION = '1.0';
 const ELEMENT_FIELDS = ['type', 'name', 'description', 'technology', 'external', 'c4', 'owner', 'url', 'status', 'statusReason', 'group'];
@@ -44,6 +45,7 @@ const isoToday = () => new Date().toISOString().slice(0, 10);
 /**
  * `answers` (Map or object, key → resolution) pre-fills questions answered in an earlier plan, so that
  * a possible duplicate answered "same" is planned (and its follow-up questions asked) as apply will see it.
+ * `docs` (id → text): the documentation of the base's nodes, which travels apart from the model.
  */
 export function planMerge(baseRaw, delta, opts = {}) {
   return planContext(baseRaw, delta, opts).plan;
@@ -58,10 +60,10 @@ export function previewMerge(baseRaw, delta, opts = {}) {
   return { plan, raw: ctx.raw, idMap: ctx.idMap };
 }
 
-function planContext(baseRaw, delta, { base = 'ARCHITECTURE.md', today, answers, storeVersion } = {}) {
+function planContext(baseRaw, delta, { base = 'ARCHITECTURE.md', today, answers, storeVersion, docs } = {}) {
   checkDelta(delta);
   const earlier = answers instanceof Map ? answers : new Map(Object.entries(answers ?? {}));
-  const ctx = runMerge(baseRaw, delta, { mode: 'plan', resolutions: earlier });
+  const ctx = runMerge(baseRaw, delta, { mode: 'plan', resolutions: earlier, docs });
   const errors = [...ctx.errors, ...validateModel(ctx.raw).errors];
   const summary = {};
   for (const it of ctx.items) if (!it.when) summary[it.class] = (summary[it.class] ?? 0) + 1;
@@ -72,7 +74,8 @@ function planContext(baseRaw, delta, { base = 'ARCHITECTURE.md', today, answers,
   return { ctx, plan };
 }
 
-export function applyPlan(baseRaw, plan, { today } = {}) {
+/** `docs` as in planMerge; the result's `docs` is the whole documentation in the end, not only what the plan changed. */
+export function applyPlan(baseRaw, plan, { today, docs } = {}) {
   if (plan?.['archlens-plan'] !== PLAN_VERSION) throw mergeError('E_PLAN_SCHEMA', 'o arquivo não é um plano do archlens (gere com "archlens merge --plan")');
   // Plans made against a connector carry its version, which the connector checks when it applies the ops.
   if (!('storeVersion' in plan) && hashRaw(baseRaw) !== plan.baseHash) throw mergeError('E_PLAN_STALE', 'a base mudou depois que o plano foi gerado; rode "archlens merge --plan" de novo');
@@ -82,12 +85,14 @@ export function applyPlan(baseRaw, plan, { today } = {}) {
   const bad = open.filter(i => !validResolution(i, i.resolution));
   if (bad.length) throw mergeError('E_PLAN_RESOLUTION', `resposta inválida no(s) item(ns) ${bad.map(i => `${i.n} ("${i.resolution}")`).join(', ')}`);
   const date = today ?? isoToday();
-  const ctx = runMerge(baseRaw, plan.delta, { mode: 'apply', resolutions });
+  // The text each documentation item was reviewed against: its hash in a key is not enough once the text is gone.
+  const reviewed = new Map(plan.items.filter(i => i.kind === 'doc').map(i => [i.target, i.base]));
+  const ctx = runMerge(baseRaw, plan.delta, { mode: 'apply', resolutions, docs, reviewed });
   const errors = [...ctx.errors, ...validateModel(ctx.raw).errors];
   if (errors.length) throw mergeError('E_MERGE_INVALID', `o resultado do merge é inválido (${errors.length} erro(s)); nada foi gravado`, { errors });
   // What the merge's decisions relied on, and the possible duplicates of each new element (answered or not).
-  const seen = { read: ctx.read, candidates: Object.fromEntries(ctx.candidates) };
-  if (baseRaw && canonicalJson(ctx.raw) === canonicalJson(baseRaw)) return { raw: baseRaw, entry: null, ...seen };
+  const seen = { read: ctx.read, candidates: Object.fromEntries(ctx.candidates), docs: Object.fromEntries([...ctx.docs].filter(([id]) => ctx.tree.has(id))) };
+  if (baseRaw && !ctx.log.docs.length && canonicalJson(ctx.raw) === canonicalJson(baseRaw)) return { raw: baseRaw, entry: null, ...seen };
   const entry = changelogEntry(ctx, date);
   ctx.raw.changelog = [...(ctx.raw.changelog || []), entry];
   return { raw: ctx.raw, entry, ...seen };
@@ -111,7 +116,7 @@ export const openQuestions = plan => questionsOf(plan).applicable.filter(i => !v
 
 const isQuestion = it => it.class === 'conflict' || it.class === 'possible-duplicate'
   || (it.class === 'op' && !it.noop && !it.error && (it.op === 'remove' || (it.op === 'status' && it.status === 'retired')));
-const resolutionKind = it => (it.class === 'conflict' && it.kind === 'view' ? 'view-conflict' : it.class);
+export const resolutionKind = it => (it.class === 'conflict' && (it.kind === 'view' || it.kind === 'doc') ? 'view-conflict' : it.class);
 
 function checkDelta(delta) {
   if (!delta || typeof delta !== 'object' || delta['archlens-delta'] !== '1.0') {
@@ -119,6 +124,10 @@ function checkDelta(delta) {
   }
   for (const [i, op] of (delta.ops || []).entries()) {
     if (!op || !op.op || !op.id) throw mergeError('E_DELTA_SCHEMA', `ops[${i}] precisa de "op" e "id"`);
+  }
+  if (delta.docs !== undefined && !Array.isArray(delta.docs)) throw mergeError('E_DELTA_SCHEMA', '"docs" precisa ser uma lista de { id, text }');
+  for (const [i, d] of (delta.docs || []).entries()) {
+    if (!d?.id || typeof d.text !== 'string') throw mergeError('E_DELTA_SCHEMA', `docs[${i}] precisa de "id" e "text"`);
   }
 }
 
@@ -129,7 +138,7 @@ function emptyBase(delta) {
   };
 }
 
-function runMerge(baseRaw, delta, { mode, resolutions = new Map() }) {
+function runMerge(baseRaw, delta, { mode, resolutions = new Map(), docs = {}, reviewed = new Map() }) {
   const raw = baseRaw ? structuredClone(baseRaw) : emptyBase(delta);
   raw.model.elements ??= [];
   raw.model.relationships ??= [];
@@ -137,8 +146,8 @@ function runMerge(baseRaw, delta, { mode, resolutions = new Map() }) {
   const ctx = {
     raw, delta, mode, resolutions, items: [], errors: [],
     tree: indexTree(raw), aliases: new Map(), idMap: new Map(), fresh: new Set(), freshSources: new WeakSet(),
-    log: { added: [], changed: new Set(), status: {}, removed: [], decisions: [] },
-    read: new Set(), candidates: new Map(),
+    log: { added: [], changed: new Set(), status: {}, removed: [], decisions: [], docs: [] },
+    read: new Set(), candidates: new Map(), docs: new Map(Object.entries(docs)), reviewed,
   };
   // The base's own objects, so that only they enter the read set (not what this delta adds).
   ctx.inBase = { elements: new Set(ctx.tree.keys()), relationships: new Set(raw.model.relationships), views: new Set((raw.views || []).map(v => v?.key)) };
@@ -162,6 +171,7 @@ function runMerge(baseRaw, delta, { mode, resolutions = new Map() }) {
   mergeViews(ctx);
   mergeAssumptions(ctx);
   runOps(ctx);
+  mergeDocs(ctx);
   raw.model.elements = sortParentsFirst(raw.model.elements);
   return ctx;
 }
@@ -285,7 +295,12 @@ function fieldsOf(target, incoming, names) {
   return [
     // "group": null takes the element out of its group: the key is removed, not set to null.
     ...names.map(f => [f, target[f] ?? (f === 'status' ? 'active' : undefined), incoming[f], v => { if (f === 'group' && v === null) delete target[f]; else target[f] = v; }]),
-    ...Object.entries(incoming.properties || {}).map(([k, v]) => [`properties.${k}`, target.properties?.[k], v, x => { (target.properties ??= {})[k] = x; }]),
+    // Own keys only: a property named like an Object member (constructor, __proto__) is just a property.
+    ...Object.entries(incoming.properties || {}).map(([k, v]) => [`properties.${k}`, target.properties && Object.hasOwn(target.properties, k) ? target.properties[k] : undefined, v, x => {
+      // "properties": { k: null } removes the property (and the empty object it leaves).
+      if (x === null) { if (target.properties) { delete target.properties[k]; if (!Object.keys(target.properties).length) delete target.properties; } return; }
+      Object.defineProperty(target.properties ??= {}, k, { value: x, writable: true, enumerable: true, configurable: true });
+    }]),
   ];
 }
 
@@ -295,6 +310,7 @@ function reconcile(ctx, { fields, keyPrefix, kind, target, dry = false, when }) 
   let changed = false;
   for (const [field, bv, dv, apply] of fields) {
     if (dv === undefined || sameValue(field, bv, dv)) continue;
+    if (dv === null && bv === undefined && field.startsWith('properties.')) continue; // nothing to remove
     if (bv === undefined || bv === '') {
       if (field === 'group' && dv === null) continue; // no group already
       if (!dry) { apply(dv); filled = true; }
@@ -388,6 +404,11 @@ function mergeElementInto(ctx, baseId, el, parentId, { dry = false, when, aliase
 function insertElement(ctx, el, parentId) {
   const { source, sources, parent, ...rest } = el;
   const node = structuredClone(rest);
+  // A null property removes a key; on a new element there is none to remove.
+  if (node.properties && typeof node.properties === 'object') {
+    for (const [k, v] of Object.entries(node.properties)) if (v === null) delete node.properties[k];
+    if (!Object.keys(node.properties).length) delete node.properties;
+  }
   const srcs = deltaSources(el, ctx.delta.source);
   if (srcs.length) node.sources = srcs;
   attach(ctx.raw, ctx.tree, node, parentId);
@@ -454,11 +475,13 @@ function mergeRelationships(ctx) {
     if (k) byKey.set(k, [...(byKey.get(k) ?? []), r]);
   };
   for (const [r, id] of ids) index(r, id, relKey(ctx, r));
+  // What the delta's ops remove is never the match (as ctx.removing for elements): one relationship can give way to two.
+  const removing = new Set([...ids].filter(([, id]) => ctx.removing.has(id)).map(([r]) => r));
   (ctx.delta.model?.relationships || []).forEach((dr, i) => {
     const ends = { ...dr, from: resolveRef(ctx, dr.from), to: resolveRef(ctx, dr.to) };
     const r = canonicalRelationship(ends, ctx.typeOf) ?? ends; // an unknown type stays, so validation reports it
     const k = relKey(ctx, r);
-    const base = (r.id && byId.get(r.id)) || (k && sameRelationship(byKey.get(k) ?? [], r, fresh));
+    const base = (r.id && byId.get(r.id)) || (k && sameRelationship(byKey.get(k) ?? [], r, fresh, removing));
     if (base) {
       readRelationship(ctx, base, ids.get(base));
       mergeRelInto(ctx, base, ids.get(base), r, i);
@@ -484,10 +507,15 @@ function mergeRelationships(ctx) {
  * Which relationship of a from|type|to group the delta relationship `r` is: the one with the same description,
  * else the same technology; else the first one already in the base (a changed description is a conflict).
  * Relationships this delta added only match on description/technology, so parallels in one delta stay distinct.
+ * Those the delta removes (`removing`) never match; and when it removes one of the group, `r` may be what replaces it, so
+ * the first in the base is not a guess worth making: it would rewrite a parallel nobody mentioned.
  */
-function sameRelationship(group, r, fresh) {
+function sameRelationship(all, r, fresh, removing) {
+  const group = all.filter(g => !removing.has(g));
   const same = f => r[f] !== undefined && group.find(g => g[f] !== undefined && sameValue(f, g[f], r[f]));
-  return same('description') || same('technology') || group.find(g => !fresh.has(g)) || null;
+  const bare = x => x.description === undefined && x.technology === undefined;
+  const guess = group.length === all.length ? () => true : g => bare(g) && bare(r);
+  return same('description') || same('technology') || group.find(g => !fresh.has(g) && guess(g)) || null;
 }
 
 function mergeRelInto(ctx, base, id, r, i) {
@@ -544,12 +572,15 @@ function mergeAssumptions(ctx) {
   note(ctx, { key: 'assumptions', class: 'new', kind: 'assumption', target: `${extra.length} premissa(s)`, added: extra });
 }
 
+/** The relationship an op names, by the ids fixed when the ops started; one an earlier op removed is gone. */
 function findRelationship(ctx, id) {
-  for (const [r, rid] of relIds(ctx)) if (rid === id) return r;
+  for (const [r, rid] of ctx.relIds) if (rid === id) return ctx.raw.model.relationships.includes(r) ? r : null;
   return null;
 }
 
 function runOps(ctx) {
+  // Fixed once: the "#2", "#3"… of id-less parallels are positions, which each removal would shift under the next op.
+  ctx.relIds = relIds(ctx);
   (ctx.delta.ops || []).forEach((op, i) => {
     const key = `op:${i}`;
     const opError = (code, message, hint) => {
@@ -560,7 +591,7 @@ function runOps(ctx) {
     const el = ctx.tree.get(elId)?.el ?? null;
     const rel = el ? null : findRelationship(ctx, op.id);
     if (!el && !rel) return opError('E_UNKNOWN_REF', `"${op.id}" não existe`, 'use o id (ou alias) de um elemento, ou o id de uma relação');
-    const id = el ? elId : relIds(ctx).get(rel);
+    const id = el ? elId : ctx.relIds.get(rel);
     if (rel) readRelationship(ctx, rel, id);
     const target = el ?? rel;
     switch (op.op) {
@@ -614,6 +645,45 @@ function runOps(ctx) {
   });
 }
 
+/**
+ * The delta's documentation, after the ops, so a node they remove is refused. Filling an empty node needs no question;
+ * replacing a text does, and its key carries the hash of that text: an answer given for it does not hold for another.
+ * Neither does it vanish when the text was emptied since: the node then asks again, with the hash of the empty text.
+ * Apply refuses a text other than the one the plan's item was reviewed against.
+ */
+function mergeDocs(ctx) {
+  const seen = new Set();
+  (ctx.delta.docs || []).forEach((d, i) => {
+    const fail = message => { ctx.errors.push({ code: 'E_DELTA_DOC', path: `docs[${i}]`, message: `docs[${i}]: ${message}` }); };
+    const id = resolveRef(ctx, d.id);
+    if (!ctx.tree.has(id)) return fail(ctx.log.removed.includes(id) ? `"${id}" é removido por este delta` : `"${d.id}" não existe`);
+    if (seen.has(id)) return fail(`"${id}" aparece mais de uma vez`);
+    seen.add(id);
+    try { checkDocText(d.text, id); } catch (e) { return fail(e.message.slice(e.code.length + 2)); }
+    const base = ctx.docs.get(id) ?? '';
+    const seenBase = ctx.reviewed.get(id);
+    if (seenBase !== undefined && seenBase.trim() !== base.trim()) {
+      throw mergeError('E_PLAN_REPLAN', `a documentação de "${id}" mudou depois que o plano foi revisado; nada foi gravado. Gere o plano de novo reaproveitando as respostas: archlens plan <base> --answers <plano> --out <novo>`);
+    }
+    const item = { kind: 'doc', target: id, field: 'doc', base, delta: d.text };
+    const write = () => {
+      if (d.text.trim()) ctx.docs.set(id, d.text); else ctx.docs.delete(id);
+      ctx.log.docs.push(id);
+    };
+    if (d.text.trim() === base.trim()) return note(ctx, { key: `doc:${id}`, class: 'unchanged', ...item });
+    const prefix = `doc:${id}:`;
+    const answeredBefore = [...ctx.resolutions.keys()].some(k => k.startsWith(prefix) && k.length === prefix.length + 12);
+    if (!base.trim() && !answeredBefore) {
+      write();
+      return note(ctx, { key: `doc:${id}`, class: 'enrich', ...item });
+    }
+    if (decide(ctx, { key: `${prefix}${docHash(base).slice(7, 19)}`, class: 'conflict', ...item }, 'take') !== 'take') return undefined;
+    write();
+    ctx.log.decisions.push(`documentação de ${id}: take`); // never the text: the round only says who changed
+    return undefined;
+  });
+}
+
 /** Saved views that stop resolving when `id` (and what is nested in it) is retired: it is their scope, anchor, focus or a group in groups.only. */
 function viewsHiding(ctx, id) {
   const hidden = new Set([id, ...descendantsOf(ctx.tree, id)]);
@@ -627,7 +697,7 @@ function viewsHiding(ctx, id) {
 function removalCascade(ctx, id) {
   if (ctx.typeOf(id) === 'grouping') return groupingCascade(ctx, id);
   const gone = new Set([id, ...descendantsOf(ctx.tree, id)]);
-  const ids = relIds(ctx);
+  const ids = ctx.relIds;
   const rels = ctx.raw.model.relationships.filter(r => gone.has(r?.from) || gone.has(r?.to));
   const views = [];
   for (const v of ctx.raw.views || []) {
@@ -693,11 +763,11 @@ function applyRemoval(ctx, cascade, rels) {
 
 function changelogEntry(ctx, date) {
   const seq = (ctx.raw.changelog || []).filter(e => e.date === date).length + 1;
-  const { added, changed, status, removed, decisions } = ctx.log;
+  const { added, changed, status, removed, decisions, docs } = ctx.log;
   return {
     id: `${date}-${String(seq).padStart(2, '0')}`, date,
     ...(ctx.delta.source ? { source: ctx.delta.source } : {}),
-    summary: ctx.delta.summary ?? `+${added.length} ~${changed.size} −${removed.length}`,
-    added, changed: [...changed].filter(id => !added.includes(id)), status, removed, decisions,
+    summary: ctx.delta.summary ?? `+${added.length} ~${changed.size} −${removed.length}${docs.length ? ` doc ${docs.length}` : ''}`,
+    added, changed: [...changed].filter(id => !added.includes(id)), status, removed, decisions, ...(docs.length ? { docs } : {}),
   };
 }

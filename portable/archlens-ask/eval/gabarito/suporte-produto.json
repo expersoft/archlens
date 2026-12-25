@@ -669,10 +669,30 @@
       "derived": false
     },
     {
-      "from": "antifraude",
-      "to": "as-pagamento",
+      "from": "loja.cache",
+      "to": "loja.pedidos",
       "type": "serving",
-      "sentence": "Serviço Antifraude serve Serviço de Pagamento.",
+      "sentence": "Cache de Carrinho serve API de Pedidos.",
+      "derived": true,
+      "via": [
+        "Carrinho Service"
+      ]
+    },
+    {
+      "from": "loja.db-pedidos",
+      "to": "loja.pedidos",
+      "type": "serving",
+      "sentence": "DB Pedidos serve API de Pedidos.",
+      "derived": true,
+      "via": [
+        "Pedido Repository"
+      ]
+    },
+    {
+      "from": "antifraude",
+      "to": "loja.pedidos",
+      "type": "serving",
+      "sentence": "Serviço Antifraude serve API de Pedidos.",
       "derived": true,
       "via": [
         "Pagamento Adapter"
@@ -680,34 +700,52 @@
     },
     {
       "from": "gateway",
-      "to": "as-pagamento",
+      "to": "loja.pedidos",
       "type": "serving",
-      "sentence": "Gateway de Pagamentos serve Serviço de Pagamento.",
+      "sentence": "Gateway de Pagamentos serve API de Pedidos.",
       "derived": true,
       "via": [
         "Pagamento Adapter"
       ]
     },
     {
-      "from": "loja.cache",
-      "to": "as-checkout",
+      "from": "loja.eventos",
+      "to": "loja.pedidos",
       "type": "serving",
-      "sentence": "Cache de Carrinho serve Serviço de Checkout.",
+      "sentence": "Barramento de Eventos serve API de Pedidos.",
       "derived": true,
       "via": [
-        "Carrinho Service",
+        "Publicador de Eventos"
+      ]
+    },
+    {
+      "from": "loja.pedidos",
+      "to": "as-checkout",
+      "type": "realization",
+      "sentence": "API de Pedidos realiza Serviço de Checkout.",
+      "derived": true,
+      "via": [
         "Checkout Controller"
       ]
     },
     {
-      "from": "loja.db-pedidos",
-      "to": "as-checkout",
-      "type": "serving",
-      "sentence": "DB Pedidos serve Serviço de Checkout.",
+      "from": "loja.pedidos",
+      "to": "as-pagamento",
+      "type": "realization",
+      "sentence": "API de Pedidos realiza Serviço de Pagamento.",
       "derived": true,
       "via": [
-        "Pedido Repository",
-        "Checkout Controller"
+        "Pagamento Adapter"
+      ]
+    },
+    {
+      "from": "loja.pedidos",
+      "to": "do-pedido",
+      "type": "access",
+      "sentence": "API de Pedidos grava Registro de Pedido.",
+      "derived": true,
+      "via": [
+        "Pedido Repository"
       ]
     }
   ],

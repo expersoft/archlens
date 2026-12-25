@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), getBases: vi.fn(), getCatalog: vi.fn(), getView: vi.fn(), getElement: vi.fn(), getActions: vi.fn(), flip: vi.fn(), find: vi.fn() }));
+vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), getBases: vi.fn(), getCatalog: vi.fn(), getView: vi.fn(), getElement: vi.fn(), getActions: vi.fn(), flip: vi.fn(), find: vi.fn(), getDoc: vi.fn() }));
 vi.mock('./bridge', async (orig) => ({ ...(await orig<typeof import('./bridge')>()), send: vi.fn() }));
 
 import * as api from './api';
 import * as bridge from './bridge';
 import { App } from './App';
+import { openPanorama } from './openPanorama';
 
 type Deferred<T> = { promise: Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void };
 function deferred<T>(): Deferred<T> {
@@ -36,19 +37,26 @@ beforeEach(() => {
   });
   getView.mockImplementation(async (_b, spec) => mkView(spec.level === 'landscape' ? 'Inicial' : String(spec.k), spec));
   getElement.mockResolvedValue({ card: null, actions: [] }); // o cartão da seleção
+  getActions.mockResolvedValue({ actions: [] }); // os gráficos do cartão
+  localStorage.setItem('archlens-left', 'chat'); // o histórico e a conversa à vista
 });
 
 async function boot() {
   const r = render(<App />);
-  await screen.findByRole('navigation', { name: 'Trilha' });
+  await openPanorama();
   await new Promise((res) => setTimeout(res, 50)); // deixa o srcDoc do jsdom terminar de carregar
   const frame = r.container.querySelector('iframe')!;
   const post = (data: Record<string, unknown>) => act(() => {
-    window.dispatchEvent(new MessageEvent('message', { data: { source: 'archlens', ...data }, source: frame.contentWindow }));
+    window.dispatchEvent(new MessageEvent('message', { data: { source: 'archlens', ...data }, source: frame.contentWindow, origin: 'null' }));
   });
   return { frame, post };
 }
 const trail = () => screen.getByRole('navigation', { name: 'Trilha' }).textContent;
+/** Escolhe um elemento pela busca do topo, que acha um só. */
+async function pick(id: string) {
+  find.mockResolvedValueOnce([{ id, name: `Elem ${id}`, type: 't', score: 1 }]);
+  await userEvent.type(screen.getByLabelText('Buscar'), `elem ${id}{Enter}`);
+}
 const primary = (k: string) => ({ actions: [{ label: 'Abrir', spec: { k }, primary: true }] });
 
 describe('App', () => {
@@ -64,24 +72,25 @@ describe('App', () => {
     expect(trail()).toBe('Inicial › vb');
   });
 
-  it('(b) flip lento superado por escolha do menu: a visão virada não aparece', async () => {
-    const { post } = await boot();
+  it('(b) flip lento superado por uma busca: a visão virada não aparece', async () => {
+    await boot();
     const f = deferred<{ spec: api.ViewSpec }>();
     flip.mockReturnValue(f.promise);
     fireEvent.click(screen.getByRole('button', { name: 'C4' }));
-    getActions.mockResolvedValue({ actions: [{ label: 'Ver', spec: { k: 'menu' } }] });
-    post({ type: 'context', id: 'A', x: 5, y: 5 });
-    await userEvent.click(await screen.findByText('Ver'));
+    getActions.mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { k: 'menu' } }] });
+    find.mockResolvedValueOnce([{ id: 'A', name: 'Elem A', type: 't', score: 1 }]);
+    await userEvent.type(screen.getByLabelText('Buscar'), 'elem{Enter}');
     await waitFor(() => expect(trail()).toContain('menu'));
     await act(async () => { f.resolve({ spec: { k: 'flipped' } }); });
     expect(trail()).not.toContain('flipped');
-    expect(getView).not.toHaveBeenCalledWith('b', { k: 'flipped' });
+    expect(getView).not.toHaveBeenCalledWith('b', { k: 'flipped' }, expect.anything());
   });
 
   it('(c) getActions falho no duplo clique mostra erro na barra e mantém os passos', async () => {
     const { post } = await boot();
     getActions.mockRejectedValue(new Error('falhou geral'));
     post({ type: 'expand', id: 'A' });
+    expect(getActions).toHaveBeenCalledWith('b', 'A', { level: 'landscape' }); // o clique duplo manda a visão mostrada
     await waitFor(() => expect(document.querySelector('.status')!.textContent).toBe('falhou geral'));
     expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Inicial');
   });
@@ -91,6 +100,7 @@ describe('App', () => {
     getActions.mockResolvedValue({ actions: [{ label: 'Ver', spec: { k: 'x' } }] });
     post({ type: 'context', id: 'A', x: 5, y: 5 });
     await screen.findByText('Ver');
+    expect(getActions).toHaveBeenCalledWith('b', 'A', { level: 'landscape' }); // o menu manda a visão mostrada
     post({ type: 'select', id: 'B' });
     expect(screen.queryByText('Ver')).toBeNull();
   });
@@ -115,11 +125,41 @@ describe('App', () => {
     expect(matrixCalls()).toBe(2);
   });
 
-  it('(f) escolher no Explorador um elemento fora da visão abre o Contexto pelo caminho com ticket', async () => {
+  it('(f) escolher na busca um elemento fora da visão abre o Contexto pelo caminho com ticket', async () => {
     await boot();
     getActions.mockResolvedValue({ actions: [{ label: 'Outra', spec: { k: 'o' } }, { label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
-    await userEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await userEvent.click(await screen.findByText('Elem A'));
+    await pick('A');
+    await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
+    expect(getActions).toHaveBeenCalledWith('b', 'A', { level: 'landscape' }); // no pickElement a visão atual é a mostrada
+  });
+
+  it('escolha na busca numa visão ArchiMate abre em ArchiMate', async () => {
+    getView.mockImplementation(async (_b, spec) => mkView(spec.level === 'landscape' ? 'Inicial' : String(spec.k), spec.level === 'landscape' ? { level: 'landscape', notation: 'archimate' } : spec));
+    await boot();
+    getActions.mockResolvedValue({ actions: [
+      { label: 'Contexto (C4)', spec: { k: 'ctx', notation: 'c4' } },
+      { label: 'Ver em ArchiMate (camadas)', spec: { k: 'am', notation: 'archimate' } }] });
+    await pick('A');
+    await waitFor(() => expect(trail()).toBe('Inicial › am'));
+  });
+
+  it('escolha na busca numa visão C4 segue abrindo o contexto', async () => {
+    getView.mockImplementation(async (_b, spec) => mkView(spec.level === 'landscape' ? 'Inicial' : String(spec.k), spec.level === 'landscape' ? { level: 'landscape', notation: 'c4' } : spec));
+    await boot();
+    getActions.mockResolvedValue({ actions: [
+      { label: 'Ver em ArchiMate (camadas)', spec: { k: 'am', notation: 'archimate' } },
+      { label: 'Contexto (C4)', spec: { k: 'ctx', notation: 'c4' } }] });
+    await pick('A');
+    await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
+  });
+
+  it('escolha na busca numa visão sem notação explícita (landscape por level) segue abrindo o contexto', async () => {
+    getView.mockImplementation(async (_b, spec) => mkView(spec.level === 'landscape' ? 'Inicial' : String(spec.k), spec));
+    await boot();
+    getActions.mockResolvedValue({ actions: [
+      { label: 'Ver em ArchiMate (camadas)', spec: { k: 'am', notation: 'archimate' } },
+      { label: 'Contexto (C4)', spec: { k: 'ctx', notation: 'c4' } }] });
+    await pick('A');
     await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
   });
 
@@ -127,10 +167,20 @@ describe('App', () => {
     vi.mocked(api.getView).mockResolvedValue({ ...mkView('Inicial', { level: 'landscape' }), data: { nodes: { A: { name: 'Elem A' } }, edges: [] } });
     await boot();
     getActions.mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
-    await userEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await userEvent.click(await screen.findByText('Elem A'));
+    await pick('A');
     expect(send).toHaveBeenCalledWith(expect.anything(), { type: 'select', id: 'A', focus: true });
     expect(trail()).toBe('Inicial');
+  });
+
+  it('status sem repetição: com visão aberta e sem erro, o status fica vazio', async () => {
+    await boot();
+    expect(document.querySelector('.status')!.textContent).toBe('');
+  });
+
+  it('o painel esquerdo não repete o título "Conversa e histórico"', async () => {
+    await boot();
+    expect(screen.getByTestId('side-left')).toBeTruthy();
+    expect(screen.queryByText('Conversa e histórico')).toBeNull();
   });
 
   it('(h) busca: nada, um e vários resultados', async () => {
@@ -153,30 +203,32 @@ describe('App', () => {
     const sel = screen.getByLabelText('Base') as HTMLSelectElement;
     expect(Array.from(sel.options).find((o) => o.value === 'd')!.disabled).toBe(true);
     expect(Array.from(sel.options).find((o) => o.value === 'd')!.title).toBe('quebrada');
-    vi.mocked(api.getCatalog).mockResolvedValueOnce({ id: 'c', name: 'Outra', views: [{ key: 'w', title: 'Nova', spec: { level: 'landscape', z: 1 }, saved: true }], elements: [] });
+    vi.mocked(api.getCatalog).mockResolvedValueOnce({ id: 'c', name: 'Outra', views: [{ key: 'w', title: 'Nova', spec: { level: 'landscape', z: 1 }, saved: true }], elements: [{ id: 'A', name: 'Elem A', type: 't', layer: 'l' }] });
     getView.mockResolvedValueOnce(mkView('Nova'));
     await userEvent.selectOptions(sel, 'c');
+    await openPanorama();
     await waitFor(() => expect(trail()).toBe('Nova'));
-    expect(getView).toHaveBeenLastCalledWith('c', { level: 'landscape', z: 1 });
+    expect(getView).toHaveBeenLastCalledWith('c', { level: 'landscape', z: 1 }, { signal: expect.any(AbortSignal) });
   });
 
   it('(j) catálogo lento da base antiga não sobrescreve a base escolhida depois', async () => {
     vi.mocked(api.getBases).mockResolvedValue([{ id: 'b', name: 'B', ok: true }, { id: 'c', name: 'C', ok: true }]);
     const slow = deferred<api.Catalog>();
     vi.mocked(api.getCatalog).mockImplementation((id) => (id === 'b' ? slow.promise : Promise.resolve({
-      id: 'c', name: 'Outra', views: [{ key: 'w', title: 'Nova', spec: { level: 'landscape', z: 1 }, saved: true }], elements: [],
+      id: 'c', name: 'Outra', views: [{ key: 'w', title: 'Nova', spec: { level: 'landscape', z: 1 }, saved: true }], elements: [{ id: 'A', name: 'Elem A', type: 't', layer: 'l' }],
     })));
     getView.mockImplementation(async (_b, spec) => mkView(spec.z ? 'Nova' : 'Antiga', spec));
     render(<App />);
     const sel = (await screen.findByLabelText('Base')) as HTMLSelectElement;
     await waitFor(() => expect(sel.options.length).toBe(2));
     await userEvent.selectOptions(sel, 'c');
+    await openPanorama();
     await waitFor(() => expect(trail()).toBe('Nova'));
     await act(async () => { slow.resolve({ id: 'b', name: 'Base', views: [{ key: 'v', title: 'Antiga', spec: { level: 'landscape' }, saved: true }], elements: [] }); });
     await new Promise((r) => setTimeout(r, 50));
     expect(trail()).toBe('Nova');
     expect((screen.getByLabelText('Base') as HTMLSelectElement).value).toBe('c');
-    expect(getView).not.toHaveBeenCalledWith('b', expect.anything());
+    expect(getView).not.toHaveBeenCalledWith('b', expect.anything(), expect.anything());
   });
   it('(k) carga em andamento: "Carregando…" na barra e aria-busy no diagrama, some ao chegar ou falhar', async () => {
     const { post } = await boot();
@@ -187,12 +239,19 @@ describe('App', () => {
     getView.mockReturnValueOnce(v.promise);
     getActions.mockResolvedValue({ actions: [{ label: 'Ver', spec: { k: 'lenta' } }] });
     post({ type: 'context', id: 'A', x: 5, y: 5 });
-    await userEvent.click(await screen.findByText('Ver'));
-    await waitFor(() => expect(status()).toBe('Carregando…'));
-    expect(busy()).toBe('true');
+    const ver = await screen.findByText('Ver');
+    vi.useFakeTimers(); // o aviso na barra espera os 300 ms de useDelayed: o relógio é do teste
+    try {
+      fireEvent.click(ver);
+      expect(busy()).toBe('true'); // o bloqueio vem na hora
+      act(() => { vi.advanceTimersByTime(300); });
+      expect(status()).toBe('Carregando “Ver: Elem A”…');
+    } finally {
+      vi.useRealTimers();
+    }
     await act(async () => { v.resolve(mkView('lenta')); });
     await waitFor(() => expect(trail()).toContain('lenta'));
-    expect(status()).not.toBe('Carregando…');
+    expect(status()).not.toContain('Carregando');
     expect(busy()).not.toBe('true');
     const w = deferred<api.ViewResult>();
     getView.mockReturnValueOnce(w.promise);
@@ -269,12 +328,13 @@ describe('App', () => {
 describe('App: aninhamento', () => {
   const nestOf = (open: string[]): api.NestState => ({ mode: 'edges', except: [], holders: ['A'], open });
   it('agrupar tudo troca a visão e o voltar desfaz', async () => {
-    const spec = { notation: 'archimate', k: 'x' };
+    const spec = { notation: 'archimate', level: 'landscape', k: 'x' };
     getView.mockImplementation(async (_b, s) => ({ ...mkView('Inicial', s), nest: s.nesting ? { ...nestOf(['A']), mode: 'nested' } : nestOf([]) }));
-    vi.mocked(api.getCatalog).mockResolvedValue({ id: 'b', name: 'Base', views: [{ key: 'v', title: 'Inicial', spec, saved: true }], elements: [] });
+    vi.mocked(api.getCatalog).mockResolvedValue({ id: 'b', name: 'Base', views: [{ key: 'v', title: 'Inicial', spec, saved: true }], elements: [{ id: 'A', name: 'Elem A', type: 't', layer: 'l' }] });
     await boot();
-    await userEvent.click(screen.getByRole('button', { name: 'Agrupar tudo' }));
-    await waitFor(() => expect(getView).toHaveBeenLastCalledWith('b', { ...spec, nesting: 'nested' }));
+    const bar = () => screen.getByRole('toolbar', { name: 'Ferramentas do diagrama' });
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Agrupar tudo' }));
+    await waitFor(() => expect(getView).toHaveBeenLastCalledWith('b', { ...spec, nesting: 'nested' }, { signal: expect.any(AbortSignal) }));
     await screen.findByRole('button', { name: 'Desagrupar tudo' });
     expect(trail()).toBe('Inicial › Inicial');
     getView.mockClear();
@@ -285,6 +345,72 @@ describe('App: aninhamento', () => {
     getView.mockImplementation(async (_b, s) => ({ ...mkView('Inicial', s), nest: null }));
     await boot();
     expect(screen.queryByRole('button', { name: /Agrupar tudo|Desagrupar tudo/ })).toBeNull();
+  });
+});
+
+describe('App: espera por visão', () => {
+  const nestOf = (open: string[]): api.NestState => ({ mode: 'edges', except: [], holders: ['A'], open });
+  it('durante a espera, botão direito e clique duplo no diagrama não fazem nada', async () => {
+    const { post } = await boot();
+    flip.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: 'C4' }));
+    getActions.mockResolvedValue(primary('x'));
+    post({ type: 'context', id: 'A', x: 5, y: 5 });
+    post({ type: 'expand', id: 'A' });
+    expect(getActions).not.toHaveBeenCalled();
+    expect(screen.queryByText('Carregando…')).toBeNull();
+  });
+  it('durante a espera, um clique no diagrama devolve a seleção anterior', async () => {
+    getView.mockImplementation(async (_b, spec) => ({ ...mkView('Inicial', spec), data: { nodes: { A: { name: 'Elem A' }, B: { name: 'Elem B' } }, edges: [] } }));
+    const { post } = await boot();
+    post({ type: 'select', id: 'A' });
+    flip.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: 'C4' }));
+    send.mockClear();
+    post({ type: 'select', id: 'B' });
+    expect(send).toHaveBeenCalledWith(expect.anything(), { type: 'select', id: 'A' });
+    expect(getElement).not.toHaveBeenCalledWith('b', 'B');
+  });
+  it('ArchiMate | C4 e Agrupar desabilitados durante a espera', async () => {
+    const spec = { notation: 'archimate', level: 'landscape', k: 'x' };
+    getView.mockImplementation(async (_b, s) => ({ ...mkView('Inicial', s), nest: nestOf([]) }));
+    vi.mocked(api.getCatalog).mockResolvedValue({ id: 'b', name: 'Base', views: [{ key: 'v', title: 'Inicial', spec, saved: true }], elements: [{ id: 'A', name: 'Elem A', type: 't', layer: 'l' }] });
+    await boot();
+    const HINT = 'Disponível quando a visão terminar de carregar';
+    const nest = () => screen.getByRole('button', { name: 'Agrupar tudo' }) as HTMLButtonElement;
+    const c4 = () => screen.getByRole('button', { name: 'C4' }) as HTMLButtonElement;
+    const am = () => screen.getByRole('button', { name: 'ArchiMate' }) as HTMLButtonElement;
+    expect(nest().disabled).toBe(false);
+    expect(c4().disabled).toBe(false);
+    const v = deferred<api.ViewResult>();
+    getView.mockReturnValueOnce(v.promise);
+    fireEvent.click(nest());
+    expect(nest().disabled).toBe(true);
+    expect(nest().title).toBe(HINT);
+    expect(c4().disabled).toBe(true);
+    expect(am().disabled).toBe(true);
+    expect(c4().title).toBe(HINT);
+    await act(async () => { v.resolve({ ...mkView('Inicial', { ...spec, nesting: 'nested' }), nest: { ...nestOf(['A']), mode: 'nested' } }); });
+    await waitFor(() => expect(c4().disabled).toBe(false));
+    expect((screen.getByRole('button', { name: 'Desagrupar tudo' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+  it('aviso visual só depois de 300 ms', async () => {
+    await boot();
+    vi.useFakeTimers();
+    try {
+      flip.mockReturnValue(new Promise(() => {}));
+      fireEvent.click(screen.getByRole('button', { name: 'C4' }));
+      expect(screen.queryByRole('progressbar')).toBeNull();
+      expect(document.querySelector('.status')!.textContent).toBe('');
+      act(() => { vi.advanceTimersByTime(299); });
+      expect(screen.queryByRole('progressbar')).toBeNull();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(screen.getByRole('progressbar', { name: 'Carregando' })).toBeTruthy();
+      expect(document.querySelector('.status')!.textContent).toBe('Carregando “Ver em C4”…');
+      expect(screen.getByRole('button', { name: 'Cancelar' })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -329,7 +455,7 @@ describe('App: busca em texto', () => {
 
   it('pergunta abre a visão do resultado', async () => {
     const r = render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     const box = await askBox();
     getView.mockClear();
     await userEvent.type(box, 'o que suporta o checkout?{Enter}');
@@ -343,7 +469,7 @@ describe('App: busca em texto', () => {
   it('segunda pergunta cancela a primeira', async () => {
     handler = (n, signal) => (n === 1 ? hang(signal) : nd(...viewEv('Segunda')));
     const r = render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     const box = await askBox();
     await userEvent.type(box, 'primeira pergunta?{Enter}');
     await waitFor(() => expect(signals).toHaveLength(1));
@@ -358,22 +484,20 @@ describe('App: busca em texto', () => {
   it('clique de navegação cancela a pergunta em andamento', async () => {
     handler = (_n, signal) => hang(signal);
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     const box = await askBox();
     await userEvent.type(box, 'primeira pergunta?{Enter}');
     await waitFor(() => expect(signals).toHaveLength(1));
     getActions.mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
-    await userEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await userEvent.click(await screen.findByText('Elem A'));
+    await pick('A');
     await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
     expect(signals[0].aborted).toBe(true);
-    await userEvent.click(screen.getByRole('button', { name: 'Conversa e histórico' }));
     expect(screen.getByText('cancelada')).toBeTruthy();
   });
 
   it('busca do topo com pergunta vai para o agente', async () => {
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     await askBox();
     await userEvent.type(screen.getByLabelText('Buscar'), 'o que sustenta o checkout{Enter}');
     await waitFor(() => expect(trail()).toBe('Inicial › Resposta'));
@@ -383,7 +507,7 @@ describe('App: busca em texto', () => {
 
   it('busca do topo sem resultado por nome vira pergunta; nome com resultado segue a busca', async () => {
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     await askBox();
     find.mockResolvedValueOnce([]);
     await userEvent.type(screen.getByLabelText('Buscar'), 'pedidos{Enter}');
@@ -396,7 +520,7 @@ describe('App: busca em texto', () => {
       ? nd({ type: 'result', result: { kind: 'clarify', question: 'Qual?', options: [{ id: 'loja.pedidos', name: 'Pedidos', typeLabel: 'Sistema' }] } }, { type: 'done', metrics: { total: 1 } })
       : nd(...viewEv('Escolhida')));
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     const box = await askBox();
     await userEvent.type(box, 'quem usa pedidos?{Enter}');
     await userEvent.click(await screen.findByRole('button', { name: 'Pedidos · Sistema' }));
@@ -408,24 +532,49 @@ describe('App: busca em texto', () => {
   it('erro do agente aparece no status e a navegação segue', async () => {
     handler = () => nd({ type: 'error', error: 'provedor fora do ar' }, { type: 'done', metrics: { total: 1 } });
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     const box = await askBox();
     await userEvent.type(box, 'o que suporta o checkout?{Enter}');
     await waitFor(() => expect(document.querySelector('.status')!.textContent).toBe('provedor fora do ar'));
     getActions.mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
-    await userEvent.click(screen.getByRole('button', { name: 'Explorador' }));
-    await userEvent.click(await screen.findByText('Elem B'));
+    await pick('B');
     await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
+  });
+
+  it('o cartão Documentação segue o que a rota do cartão diz da base', async () => {
+    handler = () => nd({ type: 'result', result: { kind: 'element', id: 'A' } }, { type: 'done', metrics: { total: 1 } });
+    getElement.mockResolvedValue({ card: null, actions: [], docs: true });
+    vi.mocked(api.getDoc).mockResolvedValue({ text: 'Texto do nó A' });
+    render(<App />);
+    await openPanorama();
+    await userEvent.type(await askBox(), 'onde fica o elemento A?{Enter}');
+    expect(await screen.findByText('Texto do nó A')).toBeTruthy();
+    expect(api.getDoc).toHaveBeenCalledWith('b', 'A');
   });
 
   it('resultado element seleciona o elemento e abre os detalhes', async () => {
     handler = () => nd({ type: 'result', result: { kind: 'element', id: 'A' } }, { type: 'done', metrics: { total: 1 } });
     render(<App />);
-    await screen.findByRole('navigation', { name: 'Trilha' });
+    await openPanorama();
     const box = await askBox();
     getActions.mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
     await userEvent.type(box, 'onde fica o elemento A?{Enter}');
     await waitFor(() => expect(getElement).toHaveBeenCalledWith('b', 'A'));
     await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
+  });
+
+  it('(i) Mostrar só uma camada do selo abre a visão com a spec da camada', async () => {
+    const big = { kind: 'legibility', text: 't', nodes: 50, minFontPx: 9 } as const;
+    getView.mockImplementation(async (_b, spec) => ({
+      ...mkView(spec.level === 'landscape' ? 'Inicial' : String(spec.k), spec),
+      alertInfo: [big],
+      data: { nodes: { A: { name: 'A', layer: 'business' }, B: { name: 'B', layer: 'technology' } }, edges: [] },
+    }));
+    await boot();
+    await userEvent.click(await screen.findByRole('button', { name: 'Avisos da visão (1)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Mostrar só uma camada' }));
+    getView.mockClear();
+    await userEvent.click(screen.getByRole('button', { name: 'Tecnologia' }));
+    await waitFor(() => expect(getView).toHaveBeenCalledWith('b', { level: 'landscape', layers: ['technology'] }, { signal: expect.any(AbortSignal) }));
   });
 });

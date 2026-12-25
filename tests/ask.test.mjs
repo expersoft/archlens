@@ -61,9 +61,9 @@ test('buildGabarito marks derived edges with the hidden elements they pass throu
   const { buildGabarito } = await import('../scripts/gen-ask.mjs');
   const spec = { notation: 'archimate', viewpoint: 'layered', anchor: 'bp-checkout', traverse: { mode: 'supporters' }, granularity: 'container' };
   const g = JSON.parse(buildGabarito([{ id: 'd', pergunta: 'x', spec }]).get('portable/archlens-ask/eval/gabarito/d.json'));
-  const derived = g.edges.find(e => e.from === 'loja.cache' && e.to === 'as-checkout');
+  const derived = g.edges.find(e => e.from === 'loja.cache' && e.to === 'loja.pedidos');
   assert.equal(derived.derived, true);
-  assert.deepEqual(derived.via, ['Carrinho Service', 'Checkout Controller']);
+  assert.deepEqual(derived.via, ['Carrinho Service']);
   assert.equal(g.edges.find(e => e.from === 'as-checkout' && e.to === 'bp-checkout').derived, false);
 });
 
@@ -71,4 +71,12 @@ test('buildGabarito queries the base a question names', async () => {
   const { buildGabarito } = await import('../scripts/gen-ask.mjs');
   const g = buildGabarito([{ id: 't', pergunta: 'x', base: 'examples/telemedicina/architecture', element: 'pep' }]);
   assert.equal(JSON.parse(g.get('portable/archlens-ask/eval/gabarito/t.json')).element.id, 'pep');
+});
+
+test('the card of the package reads the documentation of a node after the archlens block', () => {
+  const rules = readFileSync(new URL('../portable/archlens-ask/RULES.md', import.meta.url), 'utf8');
+  const card = rules.slice(rules.indexOf('**Cartão do elemento**'));
+  assert.match(card.slice(0, card.indexOf('## 8.')), /documentação[\s\S]*<!-- archlens:end -->/i);
+  assert.match(buildReference(), /texto depois de `<!-- archlens:end -->`/);
+  assert.match(readFileSync(new URL('../portable/archlens-ask/EXAMPLES.md', import.meta.url), 'utf8'), /> ## Documentação/);
 });

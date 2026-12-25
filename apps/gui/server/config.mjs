@@ -1,11 +1,11 @@
 // GUI configuration: a JSON file listing the bases, or a single base given on the command line.
-import { readFileSync } from 'node:fs';
-import { basename, dirname, resolve } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, extname, resolve, sep } from 'node:path';
 import { loadEnv } from './envfile.mjs';
 
 export const DEFAULT_PORT = 5180;
 
-const configError = message => Object.assign(new Error(message), { code: 'E_GUI_CONFIG' });
+export const configError = message => Object.assign(new Error(message), { code: 'E_GUI_CONFIG' });
 
 /** Each base needs a non-empty string id and path; ids are unique. */
 function checkBases(list, file) {
@@ -47,11 +47,85 @@ function checkLlm(llm) {
   return llm;
 }
 
+const HOSTNAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
+const inRange = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+
+/** The `plan` block (`true` or an object): defaults filled, ranges checked; it needs an `llm`. Returns null when off. */
+function checkPlan(plan, hasLlm) {
+  if (plan === undefined || plan === false) return null;
+  if (plan !== true && !isObj(plan)) throw configError('plan deve ser verdadeiro ou um objeto');
+  const p = plan === true ? {} : plan;
+  const bad = what => { throw configError(`plan: ${what}`); };
+  if (!hasLlm) bad('plan exige llm (configure "llm" ou use --llm)');
+  if (p.maxRounds !== undefined && !inRange(p.maxRounds, 1, 100)) bad('maxRounds deve ser um inteiro de 1 a 100');
+  if (p.timeoutMs !== undefined && !inRange(p.timeoutMs, 10000, 1800000)) bad('timeoutMs deve ser um inteiro de 10000 a 1800000');
+  if (p.maxTokens !== undefined && !(Number.isInteger(p.maxTokens) && p.maxTokens >= 1)) bad('maxTokens deve ser um inteiro positivo');
+  if (p.gitTokenEnv !== undefined && (typeof p.gitTokenEnv !== 'string' || !p.gitTokenEnv)) bad('gitTokenEnv deve ser texto (nome da variável de ambiente)');
+  if (p.gitUser !== undefined && (typeof p.gitUser !== 'string' || !p.gitUser.trim())) bad('gitUser deve ser texto não vazio');
+  if (p.cloneTimeoutMs !== undefined && !inRange(p.cloneTimeoutMs, 1000, 1800000)) bad('cloneTimeoutMs deve ser um inteiro de 1000 a 1800000');
+  if (p.cloneMaxMb !== undefined && !inRange(p.cloneMaxMb, 1, 10000)) bad('cloneMaxMb deve ser um inteiro de 1 a 10000');
+  // The token goes only to these hosts (never to whatever host a GUI user names).
+  if (p.gitTokenHosts !== undefined && !(Array.isArray(p.gitTokenHosts) && p.gitTokenHosts.length && p.gitTokenHosts.every(h => typeof h === 'string' && HOSTNAME.test(h)))) {
+    bad('gitTokenHosts deve ser uma lista de nomes de host (minúsculos, sem esquema), como ["github.com"]');
+  }
+  if (p.gitTokenEnv !== undefined && p.gitTokenHosts === undefined) throw configError('plan.gitTokenHosts é obrigatório com plan.gitTokenEnv');
+  // Clone allowlist: with it, only these hosts are cloned, and a listed host may be on the server's own network.
+  if (p.gitHosts !== undefined && !(Array.isArray(p.gitHosts) && p.gitHosts.length && p.gitHosts.every(h => typeof h === 'string' && HOSTNAME.test(h)))) {
+    bad('gitHosts deve ser uma lista de nomes de host (minúsculos, sem esquema), como ["github.com", "git.interno"]');
+  }
+  if (p.gitHosts !== undefined && (p.gitTokenHosts ?? []).some(h => !p.gitHosts.includes(h))) throw configError('plan.gitTokenHosts deve estar contido em plan.gitHosts');
+  if (p.allowFileUrls !== undefined && typeof p.allowFileUrls !== 'boolean') bad('allowFileUrls deve ser verdadeiro ou falso');
+  return {
+    maxRounds: p.maxRounds ?? 40, timeoutMs: p.timeoutMs ?? 600000, maxTokens: p.maxTokens ?? 400000,
+    ...(p.gitTokenEnv !== undefined ? { gitTokenEnv: p.gitTokenEnv, gitTokenHosts: p.gitTokenHosts } : {}),
+    gitUser: p.gitUser ?? 'x-access-token', cloneTimeoutMs: p.cloneTimeoutMs ?? 120000, cloneMaxMb: p.cloneMaxMb ?? 200,
+    allowFileUrls: p.allowFileUrls ?? false,
+    ...(p.gitHosts !== undefined ? { gitHosts: p.gitHosts } : {}),
+  };
+}
+
+/** The plan part: `plan` + where it came from, only when planning is on. */
+function planPart(plan, llmCfg, source) {
+  const checked = checkPlan(plan, !!llmCfg.llm);
+  return checked ? { plan: checked, planSource: source } : {};
+}
+
 function checkTelemetry(t, dir) {
   if (!isObj(t)) throw configError('telemetry deve ser um objeto');
   if (t.file !== undefined && (typeof t.file !== 'string' || !t.file)) throw configError('telemetry.file deve ser texto');
   if (t.questions !== undefined && typeof t.questions !== 'boolean') throw configError('telemetry.questions deve ser verdadeiro ou falso');
   return { ...(t.file ? { file: resolve(dir, t.file) } : {}), ...(t.questions !== undefined ? { questions: t.questions } : {}) };
+}
+
+const LOGO_EXT = new Set(['.svg', '.png', '.webp']);
+export const LOGO_MAX = 1024 * 1024;
+
+/** The `brand` block: company logo (and an optional dark-theme one) inside the config file's folder; absolute paths out. */
+function checkBrand(brand, dir) {
+  if (!isObj(brand)) throw configError('brand deve ser um objeto');
+  if (brand.name !== undefined && (typeof brand.name !== 'string' || !brand.name.trim())) throw configError('brand.name deve ser texto não vazio');
+  const one = (key, required) => {
+    const v = brand[key];
+    if (v === undefined && !required) return undefined;
+    if (typeof v !== 'string' || !v.trim()) throw configError(required ? `brand.${key} é obrigatório` : `brand.${key}, se informado, precisa ser um caminho`);
+    const lexical = resolve(dir, v);
+    const inside = (p, root) => p.startsWith(root.endsWith(sep) ? root : root + sep);
+    if (!inside(lexical, resolve(dir))) throw configError(`brand.${key} precisa ficar dentro da pasta do archlens-gui.json`);
+    const abs = lexical;
+    if (!LOGO_EXT.has(extname(abs).toLowerCase())) throw configError(`brand.${key}: use .svg, .png ou .webp`);
+    let real, st;
+    try { real = realpathSync(abs); st = statSync(real); } catch { throw configError(`brand.${key}: arquivo não encontrado: ${abs}`); }
+    if (!st.isFile()) throw configError(`brand.${key}: arquivo não encontrado: ${abs}`);
+    // A link inside the folder must not lead out of it.
+    if (!inside(real, realpathSync(dir))) throw configError(`brand.${key} precisa ficar dentro da pasta do archlens-gui.json`);
+    // The route's content type comes from the real file: a link named .svg to a .txt or .html is refused too.
+    if (!LOGO_EXT.has(extname(real).toLowerCase())) throw configError(`brand.${key}: use .svg, .png ou .webp`);
+    if (st.size > LOGO_MAX) throw configError(`brand.${key} passa de 1 MB`);
+    return real;
+  };
+  const logo = one('logo', true);
+  const logoDark = one('logoDark', false);
+  return { logo, ...(logoDark ? { logoDark } : {}), ...(brand.name ? { name: brand.name } : {}) };
 }
 
 /**
@@ -64,8 +138,8 @@ function llmPart(llm, envFile, dir, source) {
   return { llm: checkLlm(llm), llmSource: source, env, envFile: file };
 }
 
-/** @returns {{ port: number, bases: { id: string, name?: string, path: string }[], llm?: object, llmSource?: 'cli'|'file', env?: object, envFile?: string|null, telemetry?: object }} */
-export function loadConfig({ file, base, port, host, llm, envFile } = {}) {
+/** @returns {{ port: number, bases: { id: string, name?: string, path: string }[], llm?: object, llmSource?: 'cli'|'file', plan?: object, planSource?: 'cli'|'file', env?: object, envFile?: string|null, telemetry?: object }} */
+export function loadConfig({ file, base, port, host, llm, envFile, plan } = {}) {
   if (file) {
     const abs = resolve(file);
     const dir = dirname(abs);
@@ -79,17 +153,21 @@ export function loadConfig({ file, base, port, host, llm, envFile } = {}) {
     const h = host ?? cfg.host;
     if (cfg.envFile !== undefined && typeof cfg.envFile !== 'string') throw configError('envFile deve ser texto');
     const ef = envFile ? resolve(envFile) : cfg.envFile ? resolve(dir, cfg.envFile) : undefined;
+    const llmCfg = llmPart(llm ?? cfg.llm, ef, dir, llm ? 'cli' : 'file');
     return {
       port: port ?? cfg.port ?? DEFAULT_PORT, ...(h ? { host: h } : {}), bases,
-      ...llmPart(llm ?? cfg.llm, ef, dir, llm ? 'cli' : 'file'),
+      ...llmCfg,
+      ...(plan ? planPart(isObj(cfg.plan) ? cfg.plan : true, llmCfg, 'cli') : planPart(cfg.plan, llmCfg, 'file')),
+      ...(cfg.brand !== undefined ? { brand: checkBrand(cfg.brand, dir) } : {}),
       ...(cfg.telemetry !== undefined ? { telemetry: checkTelemetry(cfg.telemetry, dir) } : {}),
     };
   }
   const common = { port: port ?? DEFAULT_PORT, ...(host ? { host } : {}) };
   const llmCfg = llmPart(llm, envFile ? resolve(envFile) : undefined, process.cwd(), 'cli');
+  const planCfg = planPart(plan ? true : undefined, llmCfg, 'cli');
   if (base) {
     const abs = resolve(base);
-    return { ...common, bases: [{ id: basename(abs), path: abs }], ...llmCfg };
+    return { ...common, bases: [{ id: basename(abs), path: abs }], ...llmCfg, ...planCfg };
   }
-  return { ...common, bases: [], ...llmCfg };
+  return { ...common, bases: [], ...llmCfg, ...planCfg };
 }

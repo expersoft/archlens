@@ -1,0 +1,160 @@
+# Contribuindo com o archlens
+
+Este arquivo é para quem muda o archlens: o fluxo de trabalho, as obrigações de cada PR, o CI e como sair uma versão.
+Para usar o archlens, veja o [guia](docs/GUIA.md); para operar a GUI, [docs/GUI.md](docs/GUI.md).
+
+## Fluxo de trabalho
+
+Toda mudança que não é trivial passa por um ciclo de SDD (desenvolvimento guiado por especificação), registrado no
+repositório:
+
+1. **Brief**: o problema e o que se quer. Os planos do roadmap de produto já têm o seu em
+   [`docs/superpowers/roadmap-produto/`](docs/superpowers/roadmap-produto/README.md).
+2. **Spec**: as decisões, as abordagens consideradas e os critérios de aceite, em
+   `docs/superpowers/specs/AAAA-MM-DD-<tema>-design.md`, aprovado antes de construir.
+3. **Plano**: as tarefas, cada uma com o teste que a prova, em `docs/superpowers/plans/AAAA-MM-DD-<tema>.md`.
+4. **Execução**: teste que falha primeiro, depois o código; um commit por passo que se sustenta sozinho.
+5. **Revisão**: uma revisão do diff inteiro antes do PR.
+
+Com o plugin [superpowers](https://github.com/obra/superpowers), as skills `brainstorming`, `writing-plans`,
+`executing-plans` (ou `subagent-driven-development`) e `requesting-code-review` conduzem esse ciclo. Sem ele, o brief
+serve de entrada do mesmo jeito.
+
+**Branch e PR por plano.** Cada plano (ou correção) tem a sua branch, criada a partir da linha certa (`develop-v2` para a
+0.x), e entra por PR. O PR que entrega um plano atualiza o andamento em
+[`docs/superpowers/roadmap.md`](docs/superpowers/roadmap.md).
+
+## Obrigações de cada PR
+
+As regras completas estão no [`AGENTS.md`](AGENTS.md). Em resumo:
+
+- **archlens-ask:** avaliar se a mudança toca o que ele copia. Se tocar, `npm run ask` e atualizar à mão
+  `INSTRUCTIONS.md`, `RULES.md`, `EXAMPLES.md` e, se for o caso, `eval/perguntas.json`. Se não tocar, escrever
+  "archlens-ask: sem impacto" na descrição do PR.
+- **GUI:** em mudanças de `render.mjs`, `query*.mjs`, `view-build.mjs` ou `store/`, avaliar o impacto e rodar
+  `npm run gui:test`; mudou o cliente do diagrama ou o servidor, rodar também `npm --prefix apps/gui run test:e2e`.
+  Prompts da GUI desatualizados: `npm --prefix apps/gui run prompt`.
+- **Exemplos são documentação viva:** testes de snapshot leem `tests/fixtures/`, nunca `examples/`. Quem edita um
+  exemplo roda `npm run ask`.
+- **Referência da CLI:** mudou o texto de ajuda em `scripts/archlens.mjs`? `npm run cli-doc` regenera `docs/cli.md`.
+- **Lint como catraca:** não rebaixe regra nova a aviso para um PR passar.
+- **Changelog:** o que muda para quem usa entra em `## [Não lançado]` no [`CHANGELOG.md`](CHANGELOG.md), escrito à mão.
+
+Antes de abrir o PR: `npm run ci` (lint, derivados, links e comandos da documentação e a suíte da raiz) e, se a mudança
+toca a GUI, `npm run gui:test`.
+
+## Verificação automática (CI)
+
+Todo PR roda `.github/workflows/ci.yml`: lint (Biome), derivados em dia (`check-plugin`, `check-ask`, `check-schemas`,
+`check-cli-doc`, `prompt:check`), links e comandos da documentação (`check-docs`), `npm audit`, a suíte da raiz e a
+suíte e o build da GUI em Node 20, 22 e 24, os testes com Chromium (e2e da GUI e checagem visual, com relatório de
+cobertura no resumo do job) e os lançadores no Windows.
+
+Em PR para `develop-v2`, o job `Regressão de desempenho (P05)` mede a base e o PR (faixas `pequena` e `media`, nível 1, os dois conectores,
+3 repetições) com `bench/run.mjs`, compara com `bench/comparar.mjs` e falha se alguma mediana fria piorar mais de 25% (gestos
+abaixo de 50 ms nas duas medições não contam). Ficam de fora os gestos que demorariam demais no CI (`paisagem`, `matriz-central`,
+`editar-aplicar`, `cli-build` e `concorrencia`) e os de mapa (`paisagem-mapa`, `aplicacao-mapa` e `matriz-mapa`), que na
+`pequena` quase só medem a espera fixa do servidor. O `cli-apply` roda só na `pequena`: uma regressão do
+`apply` que só aparece em base maior não é pega pelo CI. Os JSON sobem como artefato. Como a medição no runner compartilhado tem ruído, uma regressão
+na primeira comparação só falha o job se uma segunda medição (base e PR de novo, `--confirmar`) a confirmar. O job não é
+check obrigatório da proteção de branch. O bench importa módulos internos da árvore medida (`scripts/lib/query.mjs`,
+`scripts/lib/model.mjs`, `scripts/lib/store/index.mjs`, `apps/gui/server/ask/scripted.mjs`, `apps/gui/server/plan/draft.mjs` e a assinatura de
+`startServer`): um PR que os renomeia ou muda deve esperar gestos ausentes no lado da base do `desempenho`.
+
+A integração com um gbrain real (`.github/workflows/gbrain.yml`) roda à mão e uma vez por semana; não bloqueia PR.
+
+**Proteção de branch (configurar no GitHub, em `develop-v2` e `main`):** exigir PR, exigir os checks `Lint e derivados`,
+`Núcleo e CLI (Node 20)`, `(Node 22)`, `(Node 24)`, `GUI (Node 20)`, `(Node 22)`, `(Node 24)`,
+`Testes com Chromium (e2e e checagem visual)` e `Lançadores no Windows`, e exigir a branch em dia com o destino.
+
+## Medir desempenho
+
+`npm run bench` gera bases sintéticas (faixas `pequena`, `media` e `grande`, de 50 a 1 000 sistemas, nos conectores
+`json` e `markdown`), mede os gestos da GUI no servidor (nível 1), a CLI e, com o front construído
+(`npm run gui:build`) e o Chromium, os gestos no navegador (nível 2). Grava o resultado em
+`bench/resultados/<data>-<commit>.json` (fora do git) e imprime uma tabela com a mediana fria de cada gesto, o orçamento
+e o que estourou. Opções principais:
+
+- `--faixa`, `--conector` e `--nivel` (repetíveis) escolhem o que rodar; sem elas, roda tudo;
+- `--repeticoes N` (padrão 5) e `--excluir gesto` ou `--excluir faixa:gesto`, só naquela faixa (repetível; nome desconhecido é recusado);
+- os gestos `paisagem-mapa`, `aplicacao-mapa` e `matriz-mapa` medem a primeira resposta da visão (o mapa, a lista ou o próprio diagrama,
+  o que vier antes; o resultado diz qual em `apareceu`), e `paisagem`, `aplicacao-unidade` e `matriz-central`, a visão completa: se ela não
+  cabe, o gesto é erro e diz o que veio. No nível 2, `panorama` e `panorama-completo` fazem a mesma distinção. Numa raiz anterior ao mapa
+  resumido, esses gestos saem como `naoMedido`;
+- a concorrência mede pedidos leves (meta de 500 ms) enquanto "Desenhar tudo" calcula a paisagem, que leva até 5 min por conector.
+  `memoriaMb` é o maior pico de memória do processo do servidor, workers incluídos, e `memoriaGesto` diz em que gesto; `memoriaSem` lista
+  os que ficaram fora dele, mortos pelo limite ou com erro. Só contam os pedidos feitos com a paisagem ainda em cálculo;
+- `--limite ms` (padrão 10 min): limite de cada rodada, não do gesto. Cada medição do servidor, da concorrência e do
+  navegador roda num processo filho, morto com tudo o que abriu (Chromium incluído) quando uma rodada passa do limite,
+  mesmo no meio de um render síncrono; cada comando da CLI também é morto. O gesto vira erro (`passou de N ms`) e a
+  medição segue no próximo. A concorrência inteira conta como uma rodada com o dobro do limite. O nível 2 usa um limite
+  fixo de 300 s por espera. Fora das rodadas (preparar e encerrar), cada trecho tem um limite fixo de 10 min;
+- `--raiz DIR` mede outro checkout do archlens; `--out arquivo.json` muda o destino; `--guardar-base DIR` guarda as
+  bases geradas para abrir com `archlens serve` (apaga e regrava as bases dentro dessa pasta).
+
+A cada gesto concluído, o que já foi medido é gravado ao lado do resultado, em `<resultado>.parcial.json` (com
+`"parcial": true`): se a máquina cair ou a medição for interrompida, ele fica. O arquivo de resultado só é escrito no fim,
+quando o parcial é apagado; até lá, um resultado anterior com o mesmo nome continua intacto. O parcial deixado por uma
+medição interrompida é guardado com outro nome quando a próxima começa. `bench/comparar.mjs` recusa um resultado parcial
+(sai com 2).
+
+Com `--excluir paisagem`, os gestos da CLI rodam numa base sem a paisagem salva e `cli-resolve` e `cli-render` usam a
+visão `contexto-comum`; o resultado registra isso em `cli` (`base` e `visao`) de cada execução do nível 1, e as opções da rodada
+em `opcoes`. Só compare gestos da CLI de rodadas com a mesma variante.
+
+No nível 2, `abrir` vai do endereço até a página inicial utilizável (título, colunas e "Panorama da empresa" clicável),
+com o servidor no ar; `panorama` e `panorama-completo` vão do clique até a primeira resposta e até o diagrama completo;
+`arvore-abrir` abre a pasta "Sistemas" e `arvore-filtrar` vai da última tecla até a lista. O panorama da empresa numa base
+real é a paisagem inteira; por isso não há `paisagem` à parte no nível 2 (o gesto `paisagem` e `--excluir paisagem` valem
+para o nível 1 e a CLI). Numa raiz sem página inicial ou sem árvore, os gestos que dependem delas saem como `naoMedido`;
+o `abrir` de lá vai até a primeira coisa útil e não se compara com o de agora.
+
+Por exemplo, `node bench/run.mjs --faixa pequena --nivel 1 --repeticoes 1`. A faixa `pequena` leva minutos; a `grande` é a
+mais longa.
+
+## Publicar uma versão
+
+A versão do plugin vem do `package.json`; nunca edite `.claude-plugin/*.json` à mão (o `npm version` regrava os dois
+manifestos, e um teste recusa manifestos fora de sincronia). O Claude Code guarda o plugin instalado por versão: só chega
+a quem usa o que sai numa versão nova.
+
+1. **Escreva o changelog.** A seção `## [Não lançado]` do `CHANGELOG.md` precisa dizer o que muda; vazia, o release é
+   recusado.
+2. **Prepare a versão.** No GitHub, Actions → **Preparar versão** → *Run workflow*: escolha o tipo (`patch`, `minor`,
+   `major`) e a branch (`develop-v2`). O workflow sobe a versão, regrava os manifestos do plugin, regenera o
+   archlens-ask, fecha a seção do changelog com a data, roda `npm run ci` e abre o PR `chore/release-<versão>`, disparando
+   o CI nele.
+3. **Revise e faça o merge** do PR de release em `develop-v2`. Antes, se tiver o Claude Code à mão, `claude plugin validate .`
+   no checkout da branch do release confere a estrutura do plugin (o CI só confere a sincronia das versões).
+4. **Promova para a `main`** com um PR `develop-v2` → `main`. É esse passo que entrega a versão a quem instala pelo
+   marketplace. No merge, o workflow **Tag e release** cria a tag `v<versão>` e o release do GitHub com as notas do
+   changelog.
+
+Recusas, todas antes de mexer em qualquer arquivo: árvore suja, versão atual ainda sem tag (promova-a antes de preparar
+outra), tag da nova versão já existente e changelog vazio. Pré-versões (`premajor`, `preminor`, `prerelease`, com
+`--preid alpha`) saem só da linha v1, nunca de `develop-v2`.
+
+**Sem o Actions (plano B).** O mesmo trabalho roda na sua máquina, a partir de um checkout limpo:
+
+```bash
+npm run release -- minor          # ou patch / major; imprime a versão nova (os manifestos do plugin ficam staged)
+npm run ci
+claude plugin validate .
+```
+
+Depois crie a branch com a versão impressa, comite tudo e abra o PR para `develop-v2`:
+
+```bash
+git switch -c chore/release-<versão>
+git add -A && git commit -m "chore(release): versão <versão>"
+```
+
+Em seguida, os passos 3 e 4 acima. `npm run test:gbrain` (integração com um gbrain real; precisa do
+bun e de rede) é opcional.
+
+**Configuração do repositório que o fluxo precisa.** "Allow GitHub Actions to create and approve pull requests" ligado em
+Settings → Actions → General. Se as checagens do CI não aparecerem no PR aberto pelo workflow, crie um token próprio
+(segredo `RELEASE_TOKEN`) e use-o no push e no `gh pr create` do `release.yml`. Se o workflow abrir o PR mas não conseguir disparar o CI, ele
+termina com um aviso no resumo do job; rode o CI à mão na branch do release (`gh workflow run ci.yml --ref
+chore/release-<versão>` ou Actions → CI → Run workflow). Rodar "Preparar versão" de novo não resolve: ele recusa a branch
+que já existe.

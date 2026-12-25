@@ -4,6 +4,9 @@ import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './app.mjs';
 import { scripted } from './ask/scripted.mjs';
+import { runAsk } from './ask/agent.mjs';
+import { runPlan } from './plan/agent.mjs';
+import { chainBase, PANORAMA, poolWith } from './test-bases.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const config = () => ({ port: 0, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] });
@@ -93,6 +96,17 @@ test('provider error ends the stream with error', () => withServer({
   assert.equal(evs.at(-1).type, 'done');
 }));
 
+test('erro inesperado na busca: o fluxo leva o texto genérico, sem o detalhe da máquina', async t => {
+  const logged = t.mock.method(console, 'error', () => {});
+  await withServer({ provider: scripted([new Error('EACCES: /home/alguem/.config/segredo')]) }, async url => {
+    const evs = await lines(await ask(url, Q));
+    const err = evs.find(e => e.type === 'error');
+    assert.deepEqual(err, { type: 'error', error: 'erro interno do servidor' });
+    assert.equal(evs.at(-1).type, 'done');
+  });
+  assert.ok(logged.mock.calls.some(c => /segredo/.test(String(c.arguments[0]?.message))));
+});
+
 test('conexão fechada aborta o agente', () => {
   let sig;
   const provider = {
@@ -140,4 +154,93 @@ test('POST cross-site: text/plain é 415 e o provedor não é chamado; origem de
     assert.equal(ok.status, 200);
     await ok.text();
   });
+});
+
+const planInfo = async url => (await (await fetch(`${url}/api/info`)).json()).plan;
+const PLAN = { maxRounds: 40, timeoutMs: 600000 };
+
+test('app: plan desligado → POST /api/bases/x/plan responde 404', () => withServer({ provider: scripted([]) }, async url => {
+  const off = await planInfo(url);
+  assert.deepEqual(off, { enabled: false });
+  assert.equal('build' in off, false);
+  const res = await fetch(`${url}/api/bases/loja/plan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(res.status, 404);
+}));
+
+test('app: plan ligado com provedor com ferramentas → info.plan enabled', async () => {
+  const srv = await startServer({ config: { ...config(), plan: { ...PLAN, maxTokens: 1 } }, provider: scripted([]) });
+  try {
+    assert.equal(srv.planOff, null);
+    const { build, ...rest } = await planInfo(srv.url);
+    assert.deepEqual(rest, { enabled: true, ...PLAN });
+    assert.equal(typeof build, 'boolean'); // one Chromium probe at startup; the web turns Aplicar off when false
+  } finally { await srv.close(); }
+});
+
+test('app: plan do arquivo com llm sem chave → info.plan.enabled false com reason; servidor sobe', async () => {
+  const srv = await startServer({ config: { ...config(), llm: { provider: 'anthropic' }, llmSource: 'file', env: {}, plan: PLAN, planSource: 'file' } });
+  try {
+    assert.match(srv.planOff, /ANTHROPIC_API_KEY/);
+    const p = await planInfo(srv.url);
+    assert.equal(p.enabled, false);
+    assert.match(p.reason, /ANTHROPIC_API_KEY/);
+  } finally { await srv.close(); }
+});
+
+test('app: --plan com llm sem chave → startServer rejeita com E_GUI_CONFIG', async () => {
+  await assert.rejects(startServer({ config: { ...config(), llm: { provider: 'anthropic' }, llmSource: 'cli', env: {}, plan: PLAN, planSource: 'cli' } }),
+    e => e.code === 'E_GUI_CONFIG' && /ANTHROPIC_API_KEY/.test(e.message));
+});
+
+test('app: provedor sem ferramentas → info.plan desligado com motivo', () => withServer({ config: { ...config(), plan: PLAN }, provider: scripted([], { tools: false }) }, async url => {
+  assert.deepEqual(await planInfo(url), { enabled: false, reason: 'o planejamento exige um LLM com ferramentas (llm.tools)' });
+}));
+
+test('app: llm do arquivo sem chave com --plan na linha de comando → startServer rejeita', async () => {
+  await assert.rejects(startServer({ config: { ...config(), llm: { provider: 'anthropic' }, llmSource: 'file', env: {}, plan: PLAN, planSource: 'cli' } }),
+    e => e.code === 'E_GUI_CONFIG' && /ANTHROPIC_API_KEY/.test(e.message));
+});
+
+test('ask: visão que não cabe responde com o mapa', () => withServer({
+  config: { port: 0, bases: [{ id: 'loja', path: chainBase() }] }, provider: scripted([turn([['show_view', { spec: PANORAMA, confirmLarge: true }]])]),
+}, async url => {
+  const { view } = (await lines(await ask(url, Q))).find(e => e.type === 'result');
+  assert.equal(view.summary.kind, 'map');
+  assert.equal(view.pending, undefined);
+  assert.match(view.html, /data-node="u0"/);
+}));
+
+test('ask: interromper a conversa libera o desenho', async () => {
+  let asked, released;
+  const askedOnce = new Promise(done => { asked = done; }), releasedOnce = new Promise(done => { released = done; });
+  const never = new Promise(() => {});
+  const pool = poolWith(() => ({ view: () => { asked(); return { map: never, full: never, release: released }; } }));
+  await withServer({ provider: scripted([turn([['show_view', { spec: SUPORTE }]])]), pool }, async url => {
+    const ctl = new AbortController();
+    const res = await ask(url, Q, { signal: ctl.signal });
+    await askedOnce;
+    ctl.abort();
+    await assert.rejects(res.text());
+    await releasedOnce;
+  });
+});
+
+test('ask e plan: try_view e add_preview desenham pelo pool', async () => {
+  const drawn = [];
+  const pool = poolWith(() => ({ draw: async ({ view }) => { drawn.push(view.anchor); return { html: '', data: {}, alertInfo: [{ kind: 'layout', text: 'aviso do pool' }] }; } }));
+  const calls = scripted([turn([['try_view', { spec: SUPORTE }]]), turn([['show_element', { id: 'loja' }]]),
+    turn([['try_view', { spec: SUPORTE }], ['add_preview', { spec: SUPORTE }]]), turn([['reply', { text: 'ok' }]])]);
+  await withServer({ config: { ...config(), llm: { provider: 'anthropic' }, plan: PLAN }, provider: calls, pool }, async url => {
+    assert.equal((await lines(await ask(url, Q))).find(e => e.type === 'result').result.kind, 'element');
+    assert.equal(drawn.length, 1);
+    const planned = await fetch(`${url}/api/bases/loja/plan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'mostre', history: [] }) });
+    assert.equal((await lines(planned)).find(e => e.type === 'result').previews.length, 1);
+    assert.equal(drawn.length, 3);
+    const told = calls.seen.flatMap(s => s.input.results ?? []).filter(r => r.content.includes('aviso do pool'));
+    assert.equal(told.length, 3);
+  });
+});
+
+test('runAsk e runPlan sem draw recusam: nada desenha na thread do servidor sem querer', async () => {
+  for (const run of [runAsk, runPlan]) await assert.rejects(run({}, { draft: {} }, { provider: scripted([]) }), /draw/);
 });

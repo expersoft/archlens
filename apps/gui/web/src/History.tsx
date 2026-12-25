@@ -9,7 +9,7 @@ export interface HistoryProps {
 const total = (s: Step) => Math.round(s.ms);
 
 export function History({ steps, cur, onGo }: HistoryProps) {
-  if (steps.length === 0) return <div className="ph">Sem histórico</div>;
+  if (steps.length === 0) return <div className="history-empty">Sem histórico</div>;
   const count = (s: Step) => (Array.isArray(s.view.nodes) ? s.view.nodes.length : 0);
   return (
     <ol className="history" aria-label="Histórico">

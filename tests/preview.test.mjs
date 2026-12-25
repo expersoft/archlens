@@ -6,7 +6,8 @@ import { planMerge, applyPlan, canonicalJson } from '../scripts/lib/merge.mjs';
 import { normalizeModel } from '../scripts/lib/model.mjs';
 import { resolveView } from '../scripts/lib/query.mjs';
 import { validateModel } from '../scripts/lib/validate.mjs';
-import { asBase } from './helpers.mjs';
+import { asBase, memStore } from './helpers.mjs';
+import { plan as planOf, finalize, preview as previewOf } from '../scripts/lib/api.mjs';
 
 const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));
 const SRC = { kind: 'prompt', ref: 'rodada 1', date: '2026-10-01' };
@@ -105,6 +106,15 @@ test('a delta on a missing base previews everything as added', () => {
   assert.equal(previewSummary(p), '+1 ~0 −0');
 });
 
+test('the summary counts the documentation the delta would write', () => {
+  const docs = { 'loja.api': 'velho', 'loja.web': 'igual' };
+  const d = delta({}, { docs: [{ id: 'loja.api', text: 'novo' }, { id: 'loja.web', text: 'igual' }, { id: 'loja.db', text: 'texto' }] });
+  assert.equal(previewSummary(previewModel(shop(), { delta: d, docs })), '+0 ~0 −0 doc 2, 1 decisão(ões) pendente(s)');
+  const plan = planMerge(shop(), d, { ...TODAY, docs });
+  for (const it of plan.items) if (it.class === 'conflict') it.resolution = 'keep';
+  assert.equal(previewSummary(previewModel(shop(), { plan, docs })), '+0 ~0 −0 doc 1');
+});
+
 test('ghosts keep a top-level parent when the child is listed before it', () => {
   const base = asBase({ archlens: '1.0', name: 'X', model: {
     elements: [{ id: 'c', type: 'c4:container', name: 'C', parent: 'a' }, { id: 'a', type: 'c4:softwareSystem', name: 'A' }],
@@ -148,6 +158,31 @@ test('removing one of two parallel relationships ghosts that one and leaves the 
   const v = annotateView(resolveView(normalizeModel(p.raw), { key: 'c', notation: 'c4', level: 'container', scope: 'loja' }, { keep: p.keep }), p);
   const edges = v.edges.filter(e => e.relIds?.includes(ghostId));
   assert.ok(edges.length && edges.every(e => e.change === 'removed' || (e.relIds.length > 1 && e.change === 'changed')));
+});
+
+test('the question lands on each removed parallel', () => {
+  const base = shop();
+  for (const description of ['um', 'dois', 'três']) base.model.relationships.push({ from: 'pagamentos', to: 'cliente', type: 'serving', description });
+  const p = previewModel(base, { delta: delta({}, { ops: ['', '#2'].map(s => ({ op: 'remove', id: `pagamentos-serving-cliente${s}` })) }) });
+  const described = id => p.raw.model.relationships.find(r => r.id === id)?.description;
+  const removed = [...p.relChanges].filter(([, c]) => c.kind === 'removed').map(([id]) => [described(id), p.pending.get(id)?.map(q => q.key)]);
+  assert.deepEqual(removed, [['um', ['op:0']], ['dois', ['op:1']]]);
+});
+
+test('one relationship traded for two shows one removed and two added, for the delta and for the final plan', () => {
+  const base = shop();
+  base.model.relationships.push({ from: 'pagamentos', to: 'cliente', type: 'serving', description: 'usa' });
+  const d = delta({ relationships: ['lê', 'grava'].map(description => ({ from: 'pagamentos', to: 'cliente', type: 'archimate:serving', description })) },
+    { ops: [{ op: 'remove', id: 'pagamentos-serving-cliente' }] });
+  const kinds = p => Object.fromEntries([...p.relChanges].map(([id, c]) => [p.raw.model.relationships.find(r => r.id === id).description, c.kind]));
+  const expected = { usa: 'removed', lê: 'added', grava: 'added' };
+  assert.deepEqual(kinds(previewModel(base, { delta: d })), expected);
+  const store = memStore(base);
+  const { plan } = planOf(store, d, TODAY);
+  for (const it of plan.items) if ('resolution' in it) it.resolution = 'yes';
+  const { plan: final } = finalize(store, plan, TODAY);
+  assert.equal(final.state, 'final');
+  assert.deepEqual(kinds(previewOf(store, { plan: final }).preview), expected);
 });
 
 test('views: base views stay resolvable in their base form; the delta views come in; dropped or trimmed ones are listed', () => {
@@ -230,4 +265,37 @@ test('diffModels agrees with previewModel on a fully answered plan', () => {
   assert.deepEqual([...dm.changes], [...via.changes]);
   assert.deepEqual([...dm.relChanges], [...via.relChanges]);
   assert.equal(dm.pending.size, 0);
+});
+
+test('a question about a saved view sits on that view only', () => {
+  const p = previewModel(shop(), { delta: delta({}, { views: [{ key: 'ctx', notation: 'c4', level: 'context', scope: 'loja', title: 'Outro título' }] }) });
+  const m = normalizeModel(p.raw);
+  const at = key => annotateView(resolveView(m, p.views.find(v => v.key === key), { keep: p.keep }), p);
+  assert.equal(at('ctx').pending?.length, 1);
+  assert.equal(at('suporte-venda').pending, undefined);
+});
+
+// ---------- marks on the relationships the granularity lifts
+
+const lifted = (rels, model, ops) => {
+  const el = (id, kind, parent) => ({ id, name: id, type: 'application-component', c4: { kind }, ...(parent ? { parent } : {}) });
+  const base = asBase({ name: 'l', views: [], model: { elements: [el('s', 'softwareSystem'), el('x', 'softwareSystem'), el('s.k', 'container', 's'), el('s.j', 'container', 's')], relationships: rels } });
+  const p = previewModel(base, { delta: delta(model, ops ? { ops } : {}) });
+  const v = annotateView(resolveView(normalizeModel(p.raw), { key: 'v', notation: 'archimate', viewpoint: 'application', granularity: 'system' }, { keep: p.keep }), p);
+  return v.edges.map(e => [e.type, e.change, e.pending?.length ?? 0]);
+};
+const KX = { from: 's.k', to: 'x', type: 'realization' };
+const JX = { from: 's.j', to: 'x', type: 'serving' };
+
+test('a lifted relationship shows that it is removed (with its question) or added', () => {
+  assert.deepEqual(lifted([KX], {}, [{ op: 'remove', id: 's.k-realization-x' }]), [['realization', 'removed', 1]]);
+  assert.deepEqual(lifted([], { relationships: [{ ...JX, type: 'archimate:serving' }] }), [['serving', 'added', 0]]);
+  assert.deepEqual(lifted([KX], {}), [['realization', undefined, 0]]);
+});
+
+test('a relationship on its way out does not hide the one that stays or comes in', () => {
+  const swap = lifted([KX], { relationships: [{ ...JX, type: 'archimate:serving' }] }, [{ op: 'remove', id: 's.k-realization-x' }]);
+  assert.deepEqual(swap, [['serving', 'changed', 1]]);
+  const real = lifted([{ from: 's', to: 'x', type: 'realization' }, JX], {}, [{ op: 'remove', id: 's-realization-x' }]);
+  assert.deepEqual(real, [['realization', 'removed', 1], ['serving', undefined, 0]]);
 });

@@ -23,6 +23,7 @@ Chame exatamente uma:
 - Use ids só do catálogo ou de `find_elements`; nunca invente um id.
 - Prefira uma visão salva que responda à pergunta.
 - Visão com mais de 40 nós: aplique o recorte da tabela de alertas da referência antes de mostrar (ou `confirmLarge: true` se o usuário pediu tudo explicitamente).
+- `where` sem resultado: chame `show_view` com a spec; a resposta diz que nenhum nó da visão tem o valor e quantos o têm fora dela.
 - Meta de uma rodada: se o catálogo e a referência bastam, chame a resposta final direto.
 
 # Contexto
@@ -44,6 +45,7 @@ de visões novas sem remodelar. Campos comuns:
 | `include` | ids forçados na visão |
 | `exclude` | padrões: `"<id>"`, `"tag:<tag>"`, `"type:<tipo ArchiMate ou kind C4>"`, `"layer:<camada>"`, `"external"` |
 | `status` | status mostrados (padrão: todos menos `retired`). Esconder um elemento esconde o que está aninhado nele. As-is: `["active","deprecated"]`; to-be: `["draft","planned","active"]`. `draft` aparece em esboço. |
+| `where` | só os nós com estes valores de propriedade, ex.: `{ "squad": "Checkout", "canais": ["web", "app"] }` (veja "Filtro por propriedade") |
 | `layout` | `{ "direction": "RIGHT" \| "DOWN" \| "auto", "aspectRatio": 1.78, "style": "auto" \| "flow" \| "bands" \| "bands-flow" }` (`style` só vale para ArchiMate) |
 | `animation` | `trace` (padrão C4), `story` (dinâmica), `impact` (ArchiMate com âncora), `layers` |
 | `edgeLabels` | mostra rótulos das relações sempre (padrão: C4 sim, ArchiMate só ao destacar/tecla R) |
@@ -93,7 +95,7 @@ Exemplo, containers com foco na API e seus vizinhos imediatos:
 | `traverse.hierarchy` | considera a hierarquia (`parent`) como composição (padrão true) |
 | `granularity` | `component` (tudo), `container` (esconde componentes C4 e o sistema-pai quando seus containers aparecem), `system`. Padrão: `container` em `product-support`/`impact`, `component` nos demais |
 | `collapse` | tipos a esconder, com derivação através deles (ex.: `["application-service"]`) |
-| `derive` | cria relações derivadas através do que ficou oculto (padrão true) |
+| `derive` | cria relações derivadas através do que ficou oculto, inclusive as que a granularidade faz subir (padrão true) |
 | `nesting` | `"edges"` (padrão: pai e filho ligados pelo losango de composição), `"nested"` (filhos dentro da caixa do pai) ou `{ "mode": "edges" \| "nested", "depth": <inteiro ≥ 1>, "except": ["id", …] }` (`depth` aninha só até esse nível; abaixo dele, o elemento fica na caixa do ancestral aninhado mais próximo, ligado pelo losango. `except` lista os elementos que **fazem o contrário** do `mode`: em `nested`, não guardam os filhos, que ficam ao lado dele, ligados pelo losango; em `edges`, são os únicos que guardam os filhos dentro. Id inexistente: `E_UNKNOWN_REF`; id fora da visão é ignorado). Valor inválido: `E_VIEW_NESTING` |
 | `output` | `["diagram","matrix"]` gera a matriz de dependência (sempre ativa em `impact`) |
 
@@ -120,12 +122,25 @@ Cada relação define quem **sustenta** quem:
 
 ### Derivação
 
-Quando um elemento some da visão (por camada, `collapse` ou `granularity`), a cadeia que passava
+**Granularidade: as relações sobem.** Com `granularity` `container` ou `system`, a relação de um componente ou container
+escondido passa para o ancestral visível mais próximo, com ou sem âncora:
+
+- só sobe o que a **granularidade** esconde; o que sai por camada, `types`, `collapse`, `exclude`, `where` ou grupos não sobe;
+- com `anchor`, só sobem relações cujas duas pontas a travessia alcançou: os irmãos não vazam para a visão;
+- a relação que sobe é **derivada** e mantém o tipo, com o elemento escondido em "via …"; entre partes do
+  mesmo ancestral, ou entre um elemento e uma parte dele, some;
+- há uma linha por par de elementos: a relação real, se existe; senão a de tipo mais forte (no empate, a primeira do modelo).
+  Leitura e escrita sobre o mesmo dado aparecem juntas ("lê e grava").
+
+Exemplo: `tele.api realization as-agenda`, em `granularity: "system"`, aparece como `tele ⇢ realization ⇢ as-agenda`.
+
+**Cadeias.** Quando um elemento some da visão (por camada, `collapse` ou `granularity`) e nada subiu entre as duas pontas, a cadeia que passava
 por ele vira uma **relação derivada** (tracejada, tooltip "via …"). O tipo é o mais fraco da cadeia
 (composition > aggregation > assignment > realization > serving > access > influence), como nas
 regras de derivação do ArchiMate. Exemplo: `k8s serving container` + `container ⊃ componente` +
 `componente realization app-service` + `app-service serving processo` ⇒ `k8s ⇢ serving ⇢ processo`.
-É uma derivação simplificada: segue o caminho mais curto até a âncora, um por elemento.
+É uma derivação simplificada: segue o caminho mais curto até a âncora, um por elemento, e para no primeiro elemento
+visível ou no ancestral visível de um que a granularidade escondeu. `derive: false` desliga as duas formas.
 
 ### Receitas
 
@@ -185,6 +200,11 @@ Camada de aplicação sem ruído de componentes:
   "groups": { "only": ["plat-autorizacao", "plat-credito"], "crossOnly": false, "frames": true } }
 ```
 
+**Limite:** em ArchiMate, o recorte por agrupamento olha só as relações gravadas entre os elementos visíveis, antes de a
+granularidade fazer as outras subirem. Com `granularity: "system"` e `crossOnly`, sistemas ligados só por containers ficam
+de fora; use `granularity: "component"` ou o panorama C4 (`level: "landscape"`), que já soma as dos containers.
+
+
 - **`only`**: restringe a visão aos membros desses grupos e às relações entre eles. Compõe com notação, nível,
   viewpoint, camadas e `status`.
 - **`depth` com `only`**: acrescenta vizinhos externos aos grupos até a distância pedida.
@@ -208,6 +228,38 @@ do grupo dele, e as setas ligam elementos, nunca a moldura. **ArchiMate:** uma m
 atravessa faixas). `bands` não agrupa: com molduras, `auto` escolhe entre `flow` e `bands-flow`, e `bands` pedido
 vira `bands-flow` com aviso no build. Com `nesting` aninhado, `bands` também vira `bands-flow`.
 
+## Filtro por propriedade
+
+`where` responde "quais sistemas têm squad Checkout?": a visão fica só com os nós que têm o valor em `properties`.
+
+```json
+{ "key": "squad-checkout", "notation": "c4", "level": "landscape",
+  "where": { "squad": "Checkout", "canais": ["web", "app"] } }
+```
+
+- **Valores:** cada chave recebe texto, número, booleano ou uma lista desses. Todas as chaves precisam casar (E); dentro
+  de uma chave, basta um dos valores (OU). A comparação ignora caixa e espaços nas pontas, e uma propriedade em lista
+  casa se algum item casar.
+- **Sem herança:** só vale a propriedade do próprio nó. O valor de um sistema não vale para seus containers e
+  componentes.
+- **Só o que a visão mostraria:** `where` recorta os nós da visão, sem mudar o nível. Para perguntar por sistemas, use
+  uma visão que mostre sistemas (`landscape`); por containers, `container`.
+- **Moldura:** os ancestrais de um nó que entrou ficam como contexto, mesmo sem o valor, e não contam como resultado.
+  No diagrama aparecem esmaecidos; na consulta em markdown, com `(moldura)` depois do nome.
+- **Escopo e âncora:** o filtro é estrito, ao contrário de `groups.only`. Sem o valor, seguem a regra dos ancestrais:
+  ficam como moldura se tiverem filhos no resultado e saem nos demais casos. A fronteira do `scope` só aparece se restar
+  nó interno. Uma âncora fora da visão continua medindo `role` e `distance`, e a matriz de impacto continua inteira.
+- **`depth` e `focus`:** `depth` não traz vizinhos sem o valor. Um `focus` sem o valor deixa a visão vazia.
+- **`include`:** vence o filtro, porque é pedido nominal, e conta como resultado.
+- **`granularity`:** age antes de `where`. Em `impact` e `product-support`, cujo padrão é `container`, um sistema com o
+  valor pode ficar de fora quando seus containers estão na visão; use `granularity: "system"` ou uma visão C4.
+- **Dinâmica** (`level: "dynamic"`): ignora `where`, porque os passos são autorais, e a resposta avisa.
+- **Resultado vazio:** não é erro. A consulta responde `Nenhum nó desta visão tem esse valor em "where".` e, se o modelo
+  tem o valor fora da visão, completa com quantos e em que nível C4 ou tipo: `Fora dela, 3 nós têm o valor: container 2,
+  business-process 1.` Uma visão salva vazia gera aviso com a mesma frase no build e é pulada.
+- `E_VIEW_WHERE`: `where` que não é um objeto não vazio de texto, número, booleano ou lista desses. Numa visão salva, o
+  `validate` e o `check` acusam e o plano sai bloqueado.
+
 ## Layout
 
 - **C4:** ELK *layered* com boundaries aninhados. O padrão é `RIGHT` (paisagem, 16:9). Se `RIGHT` sair alto e
@@ -220,7 +272,7 @@ vira `bands-flow` com aviso no build. Com `nesting` aninhado, `bands` também vi
   | `flow` | ELK *layered* com cada camada numa partição. As cadeias de dependência definem a ordem e as arestas são ortogonais, como no C4. As camadas viram faixas (`DOWN`) ou colunas (`RIGHT`, o que render maior; `layout.direction` força) | cadeias longas, visões de impacto, camada única |
   | `bands` | Faixas horizontais com linhas pela convenção ArchiMate (serviços em cima, comportamento no meio, estrutura embaixo), nós por baricentro, arestas ortogonais com um trilho próprio no vão, e vãos que crescem com o número de arestas | poucas dependências dentro da camada, leitura "clássica" |
   | `bands-flow` | Faixas horizontais, com o fluxo de dependências da esquerda para a direita *dentro* de cada faixa (ELK por faixa). As faixas são alinhadas entre si, e as arestas entre camadas passam por um roteador ortogonal que desvia das caixas | visões em camadas com dependências dentro e entre camadas |
-  | `auto` (padrão) | Gera os três e fica com o de menor custo em `layoutQuality`: cruzamentos, arestas sobre caixas e dobras por aresta, mais uma penalidade leve para texto < 18px no encaixe inicial e um pedágio pequeno para colunas | quando o pedido não diz nada |
+  | `auto` (padrão) | Gera os estilos que servem à visão e fica com o de menor custo. `bands` fica de fora com molduras ou aninhamento; `bands-flow`, quando desviar as linhas das caixas levaria tempo demais (mais de 5 a 10 s), e aí só sai se for pedido. O custo vem de `layoutQuality`: cruzamentos, arestas sobre caixas e dobras por aresta, mais uma penalidade leve para texto < 18px no encaixe inicial e um pedágio pequeno para colunas | quando o pedido não diz nada |
 
   O build mostra o estilo escolhido e as notas (`layout "k": bands-flow (auto; …)`). Se o usuário pedir
   um estilo, grave-o na visão e ele deixa de ser automático.
@@ -243,11 +295,14 @@ bin/archlens query architecture/ --element loja.pedidos --depth 1               
 - elementos agrupados por camada (ArchiMate) ou por nível (C4): tabela `nome · tipo/kind · status · tecnologia`;
 - relações: uma linha por aresta, com a frase da ajuda sobre relações (abaixo);
 - viewpoint `impact`: a matriz de dependência como tabela markdown;
-- visões com mais de 40 nós: nota no fim sugerindo recortar.
+- visões com mais de 40 nós: nota no fim sugerindo recortar;
+- com `where`: ancestrais marcados com `(moldura)` e nota quando nenhum nó da visão tem o valor ou a visão dinâmica o
+  ignora.
 
 **Cartão de elemento** (`--element id [--depth N] [--via t1,t2]`): nome, tipo, perfil C4, status, tecnologia,
-descrição, pai e filhos, relações de saída e de entrada agrupadas por tipo, propriedades, fontes (proveniência) e as
-rodadas do histórico que citam o id. Lê só o subgrafo em volta do elemento (padrão `depth: 1`); `--depth N` inclui os
+descrição, pai e filhos, relações de saída e de entrada agrupadas por tipo, propriedades, fontes (proveniência), as
+rodadas do histórico que citam o id e a Documentação do nó, quando há texto (títulos rebaixados, wikilinks como nomes;
+`--doc` imprime só o texto, como está na página). Lê só o subgrafo em volta do elemento (padrão `depth: 1`); `--depth N` inclui os
 vizinhos a N saltos numa seção "Em volta", e `--via` limita a travessia a esses tipos de relação. Id inexistente:
 `E_UNKNOWN_REF` com sugestões por nome e alias.
 
@@ -284,6 +339,7 @@ por visão.
 | interações entre os sistemas de A e de B | acrescente `groups:{only:["A","B"]}` (molduras aparecem sozinhas) |
 | só o que cruza entre A e B | `groups:{only:["A","B"], crossOnly:true}` |
 | sem molduras | `groups:{frames:false}` |
+| quais sistemas têm squad S / só o que tem a propriedade P com valor V | `{notation:"c4", level:"landscape", where:{squad:"S"}}`; em outro recorte, acrescente `where:{P:"V"}` |
 | containers dentro do sistema, "caixas dentro de caixas" (ArchiMate) | acrescente `nesting:"nested"` (ou `nesting:{mode:"nested", depth:1}`) |
 | C4 sem as setas derivadas por serviços e interfaces | acrescente `derive:false` |
 | como está hoje (as-is) | acrescente `status:["active","deprecated"]` |
@@ -313,4 +369,5 @@ recorta com scope, focus, depth, anchor, traverse, layers, granularity, collapse
 | visão vazia | scope/anchor errado ou faltam ligações entre camadas (veja *Erros comuns*) |
 | erro de JS | bug do renderer: reporte com o HTML |
 
-`--strict` recusa substituir a saída se houver alerta.
+`--strict` recusa a página nova se houver alerta de qualidade ou se alguma visão falhar e ficar fora dela: sai com código 3 e a
+página anterior fica como estava (a recusada vai para `<out>.rejected.html`).

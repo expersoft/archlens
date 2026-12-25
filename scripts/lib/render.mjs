@@ -1,8 +1,10 @@
 // Renderer: laid-out views → one self-contained, animated HTML page (inline SVG + CSS + JS, no network).
+import { createHash } from 'node:crypto';
 import { ELEMENT_TYPES, LAYER_LABELS, RELATIONSHIP_TYPES } from './registry.mjs';
 import { MIN_SCREEN_PX, frameChipWidth } from './layout.mjs';
 import { ICONS } from './icons.mjs';
 import { explainEdge, GLOSSARY } from './explain.mjs';
+import { summaryNote } from './view-summary.mjs';
 import { sketchShape as handDrawn, sketchOutline, seedOf, sketchStrike, sketchEdge } from './sketch.mjs';
 
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -91,10 +93,14 @@ function textLines(lines, cx, y, size, lh, cls, weight) {
 
 const statusClass = n => (n.status && n.status !== 'active' ? ` st-${n.status}` : '');
 const sketchy = n => n.status === 'draft' || n.change === 'added';
+const INFERRED = '⚠︎';
 const MARK = { added: '+', changed: '~', removed: '−', retired: '−' };
 const changeClass = n => `${n.change ? ` ch-${n.change}` : ''}${n.pending?.length ? ' pending' : ''}`;
 
-/** Preview decorations over a node: sketch outline (changed), sketch strike (removed/retired), corner markers. */
+/** Marks a nesting box shows in a row before its title (26px each; `amNodeBox` in layout.mjs makes the same room). */
+const rowMarks = n => (n.change ? 1 : 0) + (n.pending?.length ? 1 : 0) + (n.inferred ? 1 : 0);
+
+/** Decorations over a node: sketch outline (changed), sketch strike (removed/retired), corner markers. */
 function decorations(n, prefix, side = 'right') {
   const { x, y, w, h } = n;
   let out = '';
@@ -104,11 +110,13 @@ function decorations(n, prefix, side = 'right') {
   if (n.change === 'removed' || n.change === 'retired') {
     out += `<g class="strike">${sketchStrike(x, y, w, h, n.id)}</g>`;
   }
-  const mark = (cls, cx, glyph) => `<g class="mark ${cls}"><circle cx="${f(cx)}" cy="${f(y + 15)}" r="11"/>`
-    + `<text x="${f(cx)}" y="${f(y + 16)}" font-size="${glyph === '?' ? 15 : 16}" font-weight="700" text-anchor="middle" dominant-baseline="middle">${glyph}</text></g>`;
+  const mark = (cls, cx, glyph, cy = y + 15) => `<g class="mark ${cls}"><circle cx="${f(cx)}" cy="${f(cy)}" r="11"/>`
+    + `<text x="${f(cx)}" y="${f(cy + 1)}" font-size="${glyph === '?' ? 15 : glyph === INFERRED ? 14 : 16}" font-weight="700" text-anchor="middle" dominant-baseline="middle">${glyph}</text></g>`;
   const at = k => (side === 'left' ? x + 15 + 26 * k : x + w - 15 - 26 * k);
   if (n.change) out += mark(`m-${n.change}`, at(0), MARK[n.change]);
   if (n.pending?.length) out += mark('m-pending', at(n.change ? 1 : 0), '?');
+  // The bottom right corner is free on every shape; a nesting box has children there, so its mark joins the row.
+  if (n.inferred) out += n.isParent ? mark('m-inferred', at(rowMarks(n) - 1), INFERRED) : mark('m-inferred', x + w - 15, INFERRED, y + h - 15);
   return out;
 }
 
@@ -139,7 +147,7 @@ function c4Node(n, i, prefix) {
   let t = textLines(L.title, cx, top, 20, 25, 'title', 700);
   t += textLines(L.meta, cx, top + L.title.length * 25 + 6, 15, 19, 'meta');
   if (L.desc.length) t += textLines(L.desc, cx, top + L.title.length * 25 + 6 + L.meta.length * 19 + 10, 15, 19, 'desc');
-  const tip = `${n.name} [${n.c4Label}${n.technology ? `: ${n.technology}` : ''}]${n.description ? `\n${n.description}` : ''}`;
+  const tip = `${n.name}${n.c4Label === '' ? '' : ` [${n.c4Label}${n.technology ? `: ${n.technology}` : ''}]`}${n.description ? `\n${n.description}` : ''}`;
   return `<g class="${cls}" data-node="${esc(n.id)}" style="--i:${i}" tabindex="0" role="button" aria-label="${esc(tip)}">${shape}${t}${decorations(n, prefix)}</g>`;
 }
 
@@ -180,7 +188,7 @@ function amNode(n, i, prefix) {
   const spec = ELEMENT_TYPES[n.type];
   const lv = LAYER_VAR[n.layer];
   const rx = spec.icon === 'service' ? h / 2 : spec.aspect === 'behavior' ? 14 : spec.icon === 'value-stream' ? 4 : 3;
-  const cls = `node am${n.isParent ? ' parent' : ''} l-${lv}${n.isAnchor ? ' anchor' : ''}${n.role ? ` r-${n.role}` : ''}${n.inferred ? ' inferred' : ''}${statusClass(n)}${sketchy(n) ? ' sketchy' : ''}${changeClass(n)}`;
+  const cls = `node am${n.isParent ? ' parent' : ''} l-${lv}${n.whereFrame ? ' where-frame' : ''}${n.isAnchor ? ' anchor' : ''}${n.role ? ` r-${n.role}` : ''}${n.inferred ? ' inferred' : ''}${statusClass(n)}${sketchy(n) ? ' sketchy' : ''}${changeClass(n)}`;
   const icon = ICONS[spec.icon] ?? '';
   const nameTop = y + (h - n.lines.title.length * 22) / 2;
   const tip = `${n.name} — ${spec.label}${n.technology ? ` [${n.technology}]` : ''}${n.description ? `\n${n.description}` : ''}${n.nestTip ? `\n${n.nestTip}` : ''}`;
@@ -188,7 +196,7 @@ function amNode(n, i, prefix) {
   if (sketchy(n)) shape = handDrawn(shape, n.id, { w, h });
   if (n.isParent) {
     // A nesting box: the element's own shape (lighter), name at the top left, icon at the top right; children on top.
-    const shift = (n.change ? 26 : 0) + (n.pending?.length ? 26 : 0);
+    const shift = 26 * rowMarks(n);
     return `<g class="${cls}" data-node="${esc(n.id)}" data-distance="${n.distance ?? ''}" style="--i:${i}" tabindex="0" role="button" aria-label="${esc(tip)}">`
       + shape
       + (icon ? `<g class="icon" transform="translate(${f(x + w - 36)},${f(y + 8)})">${icon}</g>` : '')
@@ -213,7 +221,7 @@ function band(b, layers) {
 // ------------------------------------------------------------------ edges
 
 function edge(e, prefix, showLabel) {
-  const st = EDGE_STYLE[e.type] ?? {};
+  const st = e.undirected ? { dash: EDGE_STYLE[e.type]?.dash } : EDGE_STYLE[e.type] ?? {};
   let start = st.start, end = st.end;
   if (e.type === 'access') {
     if (e.accessType === 'read') { start = 'open-s'; end = undefined; }
@@ -224,7 +232,7 @@ function edge(e, prefix, showLabel) {
   if (!d) return '';
   const dash = e.derived ? '12 7' : st.dash;
   const m = (which, name) => name ? ` marker-${which}="url(#${prefix}-${name}-base)" data-m${which[0]}="${name}"` : '';
-  const title = `${e.derived ? 'derivado: ' : ''}${e.type}${e.label ? ` — ${e.label}` : ''}${e.technology ? ` [${e.technology}]` : ''}${e.via?.length ? `\nvia ${e.via.join(' → ')}` : ''}`;
+  const title = e.undirected ? e.label : `${e.derived ? 'derivado: ' : ''}${e.type}${e.label ? ` — ${e.label}` : ''}${e.technology ? ` [${e.technology}]` : ''}${e.via?.length ? `\nvia ${e.via.join(' → ')}` : ''}`;
   let label = '';
   let badgeAt = null;
   if (e.labelBox && e.labelLines?.length) {
@@ -242,7 +250,7 @@ function edge(e, prefix, showLabel) {
   const badge = at ? `<g class="mark m-pending"><circle cx="${f(at.x)}" cy="${f(at.y)}" r="10"/>`
     + `<text x="${f(at.x)}" y="${f(at.y + 1)}" font-size="14" font-weight="700" text-anchor="middle" dominant-baseline="middle">?</text></g>` : '';
   const sketchLine = e.status === 'draft' || e.change === 'added' || e.change === 'changed';
-  return `<g class="edge t-${e.type}${e.derived ? ' derived' : ''}${e.implicit ? ' implicit' : ''}${e.status === 'draft' || e.change === 'added' ? ' sketchy' : ''}${e.change ? ` ch-${e.change}` : ''}" data-edge="${esc(e.id)}" data-from="${esc(e.from)}" data-to="${esc(e.to)}"${e.step ? ` data-step="${e.step}"` : ''} aria-label="${esc(title)}">`
+  return `<g class="edge t-${e.type}${e.undirected ? ' undirected' : ''}${e.derived ? ' derived' : ''}${e.implicit ? ' implicit' : ''}${e.status === 'draft' || e.change === 'added' ? ' sketchy' : ''}${e.change ? ` ch-${e.change}` : ''}" data-edge="${esc(e.id)}" data-from="${esc(e.from)}" data-to="${esc(e.to)}"${e.step ? ` data-step="${e.step}"` : ''} aria-label="${esc(title)}">`
     + `<path class="hit" d="${d}"/>`
     // Hand-drawn edges keep the plain line (invisible) for its arrowheads, with the sketch stroke on top.
     + `<path class="line${sketchLine ? ' sk-under' : ''}" d="${d}"${dash ? ` stroke-dasharray="${dash}"` : ''}${m('start', start)}${m('end', end)}/>`
@@ -265,10 +273,12 @@ function legend(v) {
   const items = [];
   if (v.notation === 'c4') {
     const kinds = new Map();
-    for (const n of v.nodes) kinds.set(n.external ? 'external' : n.c4Kind, n.external ? 'Externo' : n.c4Label);
+    for (const n of v.nodes) if (n.c4Label !== '') kinds.set(n.external ? 'external' : n.c4Kind, n.external ? 'Externo' : n.c4Label);
     for (const [k, l] of kinds) items.push(`<li><i class="sw c4-${k === 'softwareSystem' ? 'system' : k}"></i>${esc(l)}</li>`);
     if (v.nodes.some(n => n.queue)) items.push(`<li><svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><path d="M8,2 h48 a6,8 0 0,1 0,16 h-48 a6,8 0 0,1 0,-16 z M56,2 a6,8 0 0,0 0,16" fill="var(--c4-container)" stroke="var(--edge)" stroke-width="1.4"/></svg><span><b>fila / tópico</b> — mensageria (publica → tópico ← consome)</span></li>`);
-    items.push(`<li>${relSample('uses')}<span><b>usa</b> — consumidor → provedor</span></li>`);
+    items.push(v.summary
+      ? '<li><i class="ln dash"></i><span><b>ligações</b> — entre as duas unidades, somados os dois sentidos</span></li>'
+      : `<li>${relSample('uses')}<span><b>usa</b> — consumidor → provedor</span></li>`);
   } else {
     for (const l of v.layers) items.push(`<li><i class="sw am-${LAYER_VAR[l]}"></i>${esc(LAYER_LABELS[l])}</li>`);
     for (const t of [...new Set(v.edges.map(e => e.type))]) {
@@ -283,14 +293,19 @@ function legend(v) {
   if (v.nodes.some(n => n.status === 'draft') || v.edges.some(e => e.status === 'draft')) {
     items.push(`<li><svg class="sample sketch-sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true">${handDrawn('<rect class="shape" x="4" y="3" width="56" height="14" rx="3"/>', 'legend', { w: 56, h: 14 })}</svg><span><b>rascunho</b> — em discussão (draft)</span></li>`);
   }
-  if ([...v.nodes, ...v.edges].some(x => x.change || x.pending?.length)) {
-    const markSample = (cls, glyph) => `<svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><g class="mark ${cls}"><circle cx="32" cy="10" r="9"/><text x="32" y="11" font-size="13" font-weight="700" text-anchor="middle" dominant-baseline="middle">${glyph}</text></g></svg>`;
+  const markSample = (cls, glyph) => `<svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><g class="mark ${cls}"><circle cx="32" cy="10" r="9"/><text x="32" y="11" font-size="13" font-weight="700" text-anchor="middle" dominant-baseline="middle">${glyph}</text></g></svg>`;
+  if (v.nodes.some(n => n.status === 'planned')) {
+    items.push('<li><svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><rect x="4" y="3" width="56" height="14" rx="3" fill="none" stroke="var(--edge)" stroke-width="2" stroke-dasharray="9 4"/></svg><span><b>planejado</b> — ainda não existe</span></li>');
+  }
+  if (v.nodes.some(n => n.inferred)) items.push(`<li>${markSample('m-inferred', INFERRED)}<span><b>inferido</b> — deduzido, falta confirmar</span></li>`);
+  if (v.pending?.length || [...v.nodes, ...v.edges].some(x => x.change || x.pending?.length)) {
     items.push('<li><b>mudanças da prévia</b></li>',
       `<li>${markSample('m-added', '+')}<span>novo neste delta (em esboço)</span></li>`,
       `<li>${markSample('m-changed', '~')}<span>alterado (contorno em esboço)</span></li>`,
       `<li>${markSample('m-removed', '−')}<span>removido ou desativado (riscado)</span></li>`,
       `<li>${markSample('m-pending', '?')}<span>decisão pendente no plano</span></li>`);
   }
+  if (v.summary) return `<ul>${items.join('')}</ul>`;
   return `<ul>${items.join('')}</ul><button class="linkish" data-act="glossary">Como ler as relações?</button>`;
 }
 
@@ -311,6 +326,14 @@ function glossaryHtml(types) {
 }
 
 // ------------------------------------------------------------------ page
+
+/** The questions about the view itself (they have no box to sit on): a label in the corner that opens the list. */
+function viewPending(v) {
+  if (!v.pending?.length) return '';
+  const n = v.pending.length;
+  return `<div class="view-pending"><details><summary><i aria-hidden="true">?</i>${n === 1 ? '1 decisão pendente nesta visão' : `${n} decisões pendentes nesta visão`}</summary></details>`
+    + `<ul>${v.pending.map(q => `<li>${esc(q.question)}</li>`).join('')}</ul></div>`;
+}
 
 function viewSvg(v, idx) {
   const prefix = `v${idx}`;
@@ -352,21 +375,29 @@ export function viewData(v) {
       name: n.name, typeLabel: ELEMENT_TYPES[n.type]?.label, c4Label: n.c4Label ?? null, layer: n.layer,
       technology: n.technology ?? '', description: n.description ?? '', tags: n.tags ?? [], properties: n.properties ?? {},
       distance: n.distance ?? null, role: n.role ?? null, isAnchor: !!n.isAnchor, inferred: !!n.inferred, status: n.status ?? 'active', statusReason: n.statusReason ?? '', change: n.change ?? null, changeFields: n.changeFields ?? [], pending: n.pending ?? [],
-      nestedIn: n.nestedIn ?? null, band: band(n),
+      nestedIn: n.nestedIn ?? null, band: band(n), ...(n.whereFrame ? { whereFrame: true } : {}),
       x: n.x, y: n.y, w: n.w, h: n.h,
     }])),
     edges: v.edges.map(e => ({
       id: e.id, from: e.from, to: e.to, type: e.type, label: e.label ?? '', technology: e.technology ?? '', derived: !!e.derived, via: e.via ?? [], step: e.step ?? null, change: e.change ?? null, pending: e.pending ?? [],
       help: explainEdge(e, Object.fromEntries(v.nodes.map(n => [n.id, { name: n.name, type: n.type }])), v.notation),
     })),
-    matrix: v.matrix ?? null,
+    matrix: v.matrix ?? null, pending: v.pending ?? [],
+    ...(v.summary ? { summary: v.summary } : {}),
   };
 }
 
-export function renderHtml({ title, subtitle = '', views, preview, embed = false }) {
+// `docs`: id -> safe HTML (node-doc.docToHtml). Kept once per node, in a block of its own after the page script (the browser
+// reaches it with the diagram already up) that is parsed only when a drawer opens, and only for nodes in some view; the
+// embed has no drawer, so it never carries them.
+// `failed` ({ title, reason }): the views left out of the page, listed in a fixed notice.
+export function renderHtml({ title, subtitle = '', views, preview, embed = false, docs, failed = [] }) {
   const data = views.map(viewData);
+  const inViews = new Set(views.flatMap(v => v.nodes.map(n => n.id)));
+  const pageDocs = embed ? {} : Object.fromEntries(Object.entries(docs ?? {}).filter(([id, h]) => inViews.has(id) && h));
   const json = JSON.stringify({ title, minScreenPx: MIN_SCREEN_PX, views: data, ...(embed ? { embed: true } : {}) }).replace(/</g, '\\u003c');
-  const sections = views.map((v, i) => `<section class="view" data-view="${esc(v.key)}" data-index="${i}"${i ? ' hidden' : ''}>${viewSvg(v, i)}<div class="legend" hidden>${legend(v)}</div></section>`).join('');
+  const docsBlock = Object.keys(pageDocs).length ? `<script id="archlens-docs" type="application/json">${JSON.stringify(pageDocs).replace(/</g, '\\u003c')}</script>` : '';
+  const sections = views.map((v, i) => `<section class="view" data-view="${esc(v.key)}" data-index="${i}"${i ? ' hidden' : ''}>${viewSvg(v, i)}<div class="legend" hidden>${legend(v)}</div>${v.summary && !embed ? `<div class="summary-note" role="note">${esc(summaryNote(v.summary))}</div>` : ''}${viewPending(v)}</section>`).join('');
   const options = views.map((v, i) => `<option value="${esc(v.key)}"${i ? '' : ' selected'}>${i + 1}. ${esc(v.title)}</option>`).join('');
   // Embed: the bar is gone, so its height is zero. Keep the space in ":root {": scripts/gen-ask.mjs (themeColors)
   // reads the first ":root" followed directly by "{" in this file, which must stay the theme block of CSS.
@@ -374,9 +405,10 @@ export function renderHtml({ title, subtitle = '', views, preview, embed = false
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${DIAGRAM_CSP}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<style>${CSS}</style>${embed ? '\n<style>:root {--bar-h:0px}</style>' : ''}
+<style>${CSS}</style>${embed ? '\n<style>:root {--bar-h:0px}</style>' : ''}${views.some(v => v.summary) ? `\n<style>${SUMMARY_CSS}</style>` : ''}${views.some(v => v.pending?.length) ? `\n<style>${PENDING_CSS}</style>` : ''}${failed.length ? `\n<style>${FAILED_CSS}</style>` : ''}
 </head>
 <body${preview ? ' class="preview"' : ''}>
 ${embed ? '' : `<header class="bar">
@@ -401,7 +433,7 @@ ${embed ? '' : `<header class="bar">
 `}${preview ? `<div class="preview-banner" role="status">PRÉVIA · não é a base oficial — ${esc(preview.label)}</div>` : ''}
 <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">${markerDefs('lg')}</svg>
 <main class="stage">${sections}</main>
-<div class="hovercard" role="tooltip" hidden></div>
+${failed.length ? failedNotice(failed) : ''}<div class="hovercard" role="tooltip" hidden></div>
 <div class="caption" hidden></div>
 ${embed ? '' : `<div class="legibility" hidden></div>
 <aside class="drawer" aria-hidden="true"><button class="close" data-act="close" aria-label="Fechar">×</button><div class="drawer-body"></div></aside>
@@ -414,7 +446,7 @@ ${embed ? '' : `<div class="legibility" hidden></div>
   ${glossaryHtml(new Set(views.flatMap(v => v.edges.map(e => e.type))))}
 </div>
 <script id="archlens-data" type="application/json">${json}</script>
-<script>${JS}</script>
+<script>${JS}</script>${docsBlock}
 </body>
 </html>
 `;
@@ -477,7 +509,6 @@ body.presenting .stage{inset:0}
 .node.k-component text{fill:var(--c4-component-ink)}
 .node.c4 .meta,.node.c4 .desc{opacity:.9}
 .node.focus .shape,.node.anchor .shape{stroke:var(--focus);stroke-width:5}
-.node.inferred .shape{stroke-dasharray:8 5}
 .node.st-deprecated{opacity:.55}
 .node.st-deprecated .shape{stroke-dasharray:3 4}
 .node.st-planned .shape{stroke-dasharray:14 5;stroke-width:3}
@@ -488,6 +519,7 @@ body.presenting .stage{inset:0}
 .sk-fill,.sk-line,.sk-edge,.sk-strike,.ch-outline{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .node.sketchy .sk-fill{stroke:var(--sk,var(--sketch-ink));stroke-width:1;stroke-opacity:.55}
 .node.sketchy .sk-line{stroke:var(--sketch-ink);stroke-width:1.8}
+.node.sketchy.st-planned .sk-line{stroke-dasharray:14 7}
 .node.c4.sketchy text,.node.am.sketchy text{fill:var(--sketch-ink)}
 .node.sketchy text{paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
 .edge .line.sk-under{stroke-opacity:0}
@@ -497,6 +529,7 @@ body.presenting .stage{inset:0}
 .sketch-sample .shape{fill:none;stroke:none}.sketch-sample .sk-fill{stroke:var(--c4-container);stroke-width:.8;stroke-opacity:.55}.sketch-sample .sk-line{stroke:var(--sketch-ink);stroke-width:1.4}
 .node.sketchy.focus .shape,.node.sketchy.anchor .shape{stroke:var(--focus);stroke-width:5}
 .node.ch-removed,.node.ch-retired,.edge.ch-removed{opacity:.5}
+.node.where-frame{opacity:.55}
 .edge.ch-changed .sk-edge{stroke-width:3}
 .node .sk-strike{stroke:var(--removed);stroke-width:3}
 .node .ch-outline{fill:none;stroke:var(--sketch-ink);stroke-width:2.2}
@@ -585,6 +618,13 @@ body.presenting.reveal-right .drawer.open{transform:none}
 .drawer h3{font-size:14px;margin:16px 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .drawer ul{margin:0;padding-left:18px}
 .drawer li{margin:2px 0;cursor:pointer}
+.dtabs{display:flex;gap:4px;margin:0 28px 12px 0;border-bottom:1px solid var(--line)}
+.dtabs button{border:0;background:none;color:var(--muted);font:inherit;padding:6px 10px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.dtabs button.on{color:var(--ink);border-bottom-color:var(--ink)}
+.drawer .doc{overflow-wrap:anywhere}
+.drawer .doc li{cursor:auto}
+.drawer .doc img{max-inline-size:100%}
+.drawer .doc pre{overflow:auto}
 .chip{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--bg);border:1px solid var(--line);font-size:13px;margin:2px 4px 2px 0}
 .warn{color:var(--down)}
 .caption{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 18px;font-size:18px;box-shadow:0 8px 30px rgba(0,0,0,.15);z-index:25;max-width:calc(100vw - 32px)}
@@ -656,6 +696,41 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;paddi
 @media (prefers-reduced-motion:reduce){.intro .node,.intro .edge,.intro .band,.intro .boundary,.intro .gframe{animation:none}body.flowing .edge .flow,.edge.pv .flow,.edge.up .flow,.edge.down .flow{animation:none}.edge.pv .flow{opacity:0}.flash{animation:none}}
 `;
 
+// Só nas páginas com mapa resumido: as demais ficam como sempre foram. As linhas do mapa não têm sentido, então o destaque
+// usa uma cor só, no lugar do laranja de quem é usado.
+const SUMMARY_CSS = `
+.summary-note{position:absolute;left:50%;top:12px;transform:translateX(-50%);max-width:calc(100% - 24px);background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--focus);border-radius:10px;padding:8px 14px;font-size:15px;font-weight:600;z-index:4}
+.view:has(.summary-note) svg.diagram{height:calc(100% - 64px);margin-top:64px}
+.view:has(.summary-note) .legend{top:64px;max-height:calc(100% - 76px)}
+.edge.undirected{--down:var(--c4-system)}
+`;
+
+// Só nas páginas com pergunta sobre a própria visão (depois de SUMMARY_CSS: com mapa, a etiqueta fica abaixo da nota).
+const PENDING_CSS = `
+.view-pending{position:absolute;left:12px;top:12px;max-width:min(420px,calc(100% - 24px));background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--pending);border-radius:10px;font-size:15px;z-index:6}
+.view-pending summary{display:flex;align-items:center;gap:8px;padding:7px 12px;cursor:pointer;font-weight:600;list-style:none}
+.view-pending summary::-webkit-details-marker{display:none}
+.view-pending summary i{flex:0 0 auto;width:20px;height:20px;border-radius:50%;background:var(--pending);color:#1a1a1a;font-style:normal;font-weight:700;font-size:13px;display:grid;place-items:center}
+.view-pending ul{display:none;margin:0;padding:0 14px 10px 32px}
+.view-pending details[open]+ul,.view-pending:hover ul{display:block}
+.view-pending li{margin-top:4px;overflow-wrap:anywhere}
+.view:has(.view-pending) .legend{top:60px;max-height:calc(100% - 72px)}
+.view:has(.summary-note) .view-pending{top:64px}
+.view:has(.summary-note):has(.view-pending) .legend{top:112px;max-height:calc(100% - 124px)}
+`;
+
+// Só nas páginas em que alguma visão falhou. Fica à direita, longe do aviso de legibilidade, e a lista recolhe.
+const FAILED_CSS = `
+.failed-views{position:fixed;right:12px;bottom:12px;max-width:min(420px,calc(100vw - 24px));max-height:30vh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--down);border-radius:10px;padding:8px 14px;font-size:14px;z-index:23}
+body.presenting .failed-views{display:none}
+.failed-views summary{cursor:pointer;font-weight:600}
+.failed-views ul{margin:6px 0 0;padding-left:18px}
+.failed-views li{overflow-wrap:anywhere}
+`;
+
+const failedNotice = failed => `<details class="failed-views" open><summary>${failed.length === 1 ? '1 visão ficou' : `${failed.length} visões ficaram`} fora desta página</summary>`
+  + `<ul>${failed.map(f => `<li><b>${esc(f.title)}</b>: ${esc(f.reason)}</li>`).join('')}</ul></details>\n`;
+
 const JS = String.raw`
 (() => {
   const DATA = JSON.parse(document.getElementById('archlens-data').textContent);
@@ -670,8 +745,13 @@ const JS = String.raw`
 
   // ---------- theme
   const root = document.documentElement;
-  try { root.dataset.theme = localStorage.getItem('archlens-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch { root.dataset.theme = 'light'; }
+  // Inside the GUI the iframe is sandboxed without an origin: no localStorage there. The host sets data-theme on <html>.
+  const savedTheme = () => { try { return localStorage.getItem('archlens-theme'); } catch { return null; } };
+  const systemTheme = () => { try { return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; } catch { return 'light'; } };
+  root.dataset.theme = root.dataset.theme === 'dark' || root.dataset.theme === 'light' ? root.dataset.theme : savedTheme() || systemTheme();
   const EMBED = !!DATA.embed; // inside the GUI iframe: no toolbar/drawer, talks to the parent via postMessage
+  // Target '*' on purpose: this page does not know who embeds it. Only the GUI can (frame-ancestors 'self'), and the
+  // messages carry node ids, theme, keys and toolbar state, nothing else.
   const post = m => { try { window.parent.postMessage({ source: 'archlens', ...m }, '*'); } catch {} };
   const tb = s => $(s) || { classList: { toggle() {}, remove() {}, add() {} }, addEventListener() {} }; // toolbar bits are absent when embedded
   const toggleTheme = () => { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('archlens-theme', root.dataset.theme); } catch {} if (EMBED) post({ type: 'theme', theme: root.dataset.theme }); };
@@ -682,11 +762,12 @@ const JS = String.raw`
   const svg = () => $('svg', sec());
   function show(i, fromHash) {
     if (i < 0 || i >= sections.length) return;
-    stop(); clearTrace(); clearPreview(); unpin();
+    stop(); clearTrace(selected === null); clearPreview(); unpin(); // nothing selected (the page loading): the host's selection stays
     sections.forEach((s, k) => { s.hidden = k !== i; });
     current = i;
     tb('#viewSelect').value = view().key;
     if (!fromHash) history.replaceState(null, '', '#' + encodeURIComponent(view().key));
+    $('#glossary').hidden = !!view().summary; // the lines of the summary map are not ArchiMate relations
     tb('[data-act=matrix]').hidden = !view().matrix;
     if (!view().matrix) $('.sheet').hidden = true; else if (!$('.sheet').hidden) renderMatrix();
     tb('[data-act=legend]').classList.toggle('on', !$('.legend', sec()).hidden);
@@ -814,7 +895,7 @@ const JS = String.raw`
     return '<div class="hc-kind">' + escH(n.c4Label || n.typeLabel) + (n.technology ? ' · ' + escH(n.technology) : '') + '</div><p class="hc-sent">' + escH(n.name) + '</p>'
       + (n.description ? '<p>' + escH(n.description) + '</p>' : '')
       + (rels.length ? '<ul>' + rels.slice(0, 6).map(e => '<li>' + escH(e.help.sentence) + '</li>').join('') + (rels.length > 6 ? '<li>+' + (rels.length - 6) + ' relações</li>' : '') + '</ul>' : '')
-      + '<p class="hc-read">Clique para rastrear a cadeia completa.</p>';
+      + '<p class="hc-read">' + (v.summary ? 'Clique para destacar as ligações diretas.' : 'Clique para rastrear a cadeia completa.') + '</p>';
   }
   function placeCard(x, y) {
     card.hidden = false;
@@ -847,7 +928,7 @@ const JS = String.raw`
   function pinCard(id, x, y) {
     pinned = id;
     card.classList.add('pinned');
-    card.innerHTML = cardHtml('edge', id) + '<button class="linkish" data-act="glossary" data-type="' + escH(edgeById(id).type) + '">Como ler este tipo de relação?</button>';
+    card.innerHTML = cardHtml('edge', id) + (view().summary ? '' : '<button class="linkish" data-act="glossary" data-type="' + escH(edgeById(id).type) + '">Como ler este tipo de relação?</button>');
     placeCard(x, y);
   }
   function unpin() { pinned = null; card.hidden = true; card.classList.remove('pinned'); }
@@ -899,6 +980,10 @@ const JS = String.raw`
     return SUPPORTED_FIRST[e.type] ? [e.from, e.to] : [e.to, e.from];
   }
   function walk(start, dir) {
+    if (view().summary) { // lines of the summary map have no direction and do not chain: only the direct ones, all as 'down'
+      const direct = dir === 'down' ? view().edges.filter(e => e.from === start || e.to === start) : [];
+      return { nodes: new Set([start, ...direct.flatMap(e => [e.from, e.to])]), edges: new Set(direct.map(e => e.id)) };
+    }
     const seen = new Set([start]), out = new Set(); let frontier = [start];
     while (frontier.length) {
       const next = [];
@@ -952,6 +1037,12 @@ const JS = String.raw`
     $('.drawer-body').innerHTML = h;
     $('.drawer').classList.add('open');
   }
+  // the documentation block, parsed once, on the first drawer that needs it
+  let docsRead;
+  function pageDocs() {
+    if (!docsRead) { const block = document.getElementById('archlens-docs'); if (block) docsRead = JSON.parse(block.textContent); }
+    return docsRead;
+  }
   function openDrawer(id) {
     const v = view(), n = v.nodes[id]; if (!n) return;
     if (EMBED) { post({ type: 'select', id }); return; }
@@ -976,11 +1067,21 @@ const JS = String.raw`
     for (const [k, val] of Object.entries(n.properties || {})) h += '<dt>' + escH(k) + '</dt><dd>' + escH(val) + '</dd>';
     h += '</dl>';
     if (n.tags && n.tags.length) h += n.tags.map(t => '<span class="chip">' + escH(t) + '</span>').join('');
-    if (rels.length) h += '<h3>Relações</h3><ul>' + rels.map(e => '<li data-go="' + escH(e.from === id ? e.to : e.from) + '">' + rel(e) + '</li>').join('') + '</ul><button class="linkish" data-act="glossary">Como ler as relações?</button>';
-    h += '<p style="color:var(--muted);font-size:13px;margin-top:18px">' + (v.notation === 'c4' ? 'Laranja: o que ele usa (downstream) · Azul: quem o usa (upstream).' : 'Laranja: o que o sustenta · Azul: o que depende dele.') + ' <kbd>F</kbd> foca, <kbd>Esc</kbd> limpa.</p>';
-    $('.drawer-body').innerHTML = h;
+    if (rels.length) h += '<h3>Relações</h3><ul>' + rels.map(e => '<li data-go="' + escH(e.from === id ? e.to : e.from) + '">' + rel(e) + '</li>').join('') + '</ul>' + (v.summary ? '' : '<button class="linkish" data-act="glossary">Como ler as relações?</button>');
+    h += '<p style="color:var(--muted);font-size:13px;margin-top:18px">' + (v.summary ? 'Em destaque: as ligações diretas, nos dois sentidos.' : v.notation === 'c4' ? 'Laranja: o que ele usa (downstream) · Azul: quem o usa (upstream).' : 'Laranja: o que o sustenta · Azul: o que depende dele.') + ' <kbd>F</kbd> foca, <kbd>Esc</kbd> limpa.</p>';
+    const docs = pageDocs(), doc = docs && docs[id];
+    $('.drawer-body').innerHTML = doc ? '<div class="dtabs" role="tablist"><button role="tab" class="on" data-tab="details" aria-selected="true">Detalhes</button><button role="tab" data-tab="doc" aria-selected="false">Documentação</button></div><div class="dpane" data-pane="details">' + h + '</div><div class="dpane doc" data-pane="doc" data-id="' + escH(id) + '" hidden></div>' : h;
     $('.drawer').classList.add('open');
   }
+  tb('.drawer').addEventListener('click', e => {
+    const t = e.target.closest('[data-tab]');
+    if (!t) return;
+    const body = $('.drawer-body'), doc = $('[data-pane="doc"]', body);
+    // the text of the documentation enters the DOM on the first click on its tab
+    if (t.dataset.tab === 'doc' && !doc.firstChild) doc.innerHTML = pageDocs()[doc.dataset.id];
+    $$('[data-tab]', body).forEach(b => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    $$('[data-pane]', body).forEach(p => { p.hidden = p.dataset.pane !== t.dataset.tab; });
+  });
   tb('.drawer').addEventListener('click', e => { const li = e.target.closest('[data-go]'); if (li) { trace(li.dataset.go); } });
 
   // ---------- animations: story (C4 dynamic), impact (anchored ArchiMate), layers, reveal
@@ -1048,7 +1149,9 @@ const JS = String.raw`
   function renderMatrix() {
     const v = view(); if (!v.matrix) return;
     const role = r => ({ dependent: 'depende', supporter: 'sustenta', both: 'ambos' }[r] || r);
-    let h = '<p style="color:var(--muted)">Âncora: <b>' + escH(v.nodes[v.anchor].name) + '</b>. "Depende": impactado se a âncora falhar. "Sustenta": a âncora precisa dele.</p><table><thead><tr><th>Elemento</th><th>Tipo</th><th>Camada</th><th>Relação</th><th>Dist.</th><th>Caminho</th></tr></thead><tbody>';
+    // a "where" filter may leave the anchor out of the drawing; the summary map has no such node and brings its name
+    const anchor = v.nodes[v.anchor] || (v.summary && v.summary.anchor ? { name: v.summary.anchor } : null);
+    let h = '<p style="color:var(--muted)">' + (anchor ? 'Âncora: <b>' + escH(anchor.name) + '</b>. ' : '') + '"Depende": impactado se a âncora falhar. "Sustenta": a âncora precisa dele.</p><table><thead><tr><th>Elemento</th><th>Tipo</th><th>Camada</th><th>Relação</th><th>Dist.</th><th>Caminho</th></tr></thead><tbody>';
     for (const r of v.matrix) h += '<tr data-id="' + escH(r.id) + '"><td><b>' + escH(r.name) + '</b>' + (r.shown ? '' : ' <span class="chip">oculto na visão</span>') + '</td><td>' + escH(r.typeLabel) + '</td><td>' + escH(r.layerLabel) + '</td><td class="tag-' + r.role + '">' + role(r.role) + '</td><td>' + r.distance + '</td><td>' + r.path.map(p => escH(p.via) + ' → ' + escH(p.name)).join(' · ') + '</td></tr>';
     $('.sheet-body').innerHTML = h + '</tbody></table>';
   }
@@ -1100,6 +1203,7 @@ const JS = String.raw`
     close: clearTrace,
     help: () => { $('.help').hidden = !$('.help').hidden; },
     glossary: b => {
+      if (view().summary) return;
       $('.help').hidden = false;
       const t = (b && b.dataset && b.dataset.type && document.getElementById('gl-' + b.dataset.type)) || document.getElementById('glossary');
       const d = t.closest('details'); if (d) d.open = true;
@@ -1112,6 +1216,7 @@ const JS = String.raw`
   tb('#viewSelect').addEventListener('change', e => show(DATA.views.findIndex(v => v.key === e.target.value)));
   document.addEventListener('keydown', e => {
     if (e.target.matches('select, input, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === ' ' && e.target.closest('summary')) return; // the browser opens it
     switch (e.key) {
       case 'ArrowRight': case 'PageDown': show(current + 1); break;
       case 'ArrowLeft': case 'PageUp': show(current - 1); break;
@@ -1141,6 +1246,13 @@ const JS = String.raw`
     else if (m.type === 'theme' && (m.theme === 'light' || m.theme === 'dark')) root.dataset.theme = m.theme;
     else if (m.type === 'select') { if (m.id && view().nodes[m.id]) { trace(m.id); if (m.focus) focusNode(m.id); } else clearTrace(); }
   });
+  // The host cannot listen inside a sandboxed iframe: its shortcuts (Ctrl/Meta+B, Ctrl/Meta+K) and Escape go over the bridge.
+  if (EMBED) addEventListener('keydown', e => {
+    const gui = (e.ctrlKey || e.metaKey) && (e.code === 'KeyB' || e.code === 'KeyK');
+    if (!gui && e.key !== 'Escape') return;
+    if (gui) e.preventDefault();
+    post({ type: 'key', key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey });
+  });
   addEventListener('hashchange', () => { const i = DATA.views.findIndex(v => '#' + encodeURIComponent(v.key) === location.hash); if (i >= 0 && i !== current) show(i, true); });
 
   const start = DATA.views.findIndex(v => '#' + encodeURIComponent(v.key) === location.hash);
@@ -1149,3 +1261,10 @@ const JS = String.raw`
   window.archlens = { show, fit, focusNode, trace, play, stop, present, preview, pinCard, data: DATA, get current() { return current; } };
 })();
 `;
+
+// Second barrier behind the escaping above: only the client script of this file runs (by hash, it is the same in every
+// page of a version) and the page loads nothing from the network, except https images: a node's documentation (markdown
+// people write) may show them. The GUI server puts the same hash in its own policy,
+// because the embedded page (iframe srcdoc) inherits the policy of the page that embeds it.
+export const CLIENT_SCRIPT_HASH = `sha256-${createHash('sha256').update(JS).digest('base64')}`;
+export const DIAGRAM_CSP = `default-src 'none'; script-src '${CLIENT_SCRIPT_HASH}'; style-src 'unsafe-inline'; img-src data: blob: https:; base-uri 'none'; form-action 'none'`;

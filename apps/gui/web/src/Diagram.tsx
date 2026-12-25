@@ -1,49 +1,83 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { parseMessage, send, type Act, type BridgeEvent } from './bridge';
+import { forwardRef, type ReactNode, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { parseMessage, send, withTheme, type Act, type BridgeEvent } from './bridge';
 import type { ViewResult } from './api';
-import { DIAGRAM_THEME_KEY, type Theme } from './theme';
-import { isGuiShortcut } from './shortcuts';
+import { AlertBadge, type AlertAction } from './AlertBadge';
+import type { Theme } from './theme';
+import { ChevronDownIcon, MoonIcon, PlayIcon, SunIcon } from './icons';
 
 export interface DiagramProps {
-  view: ViewResult;
-  /** Uma visão nova está sendo carregada: escurece o diagrama e marca aria-busy. */
+  view: { html: string } & { alertInfo?: ViewResult['alertInfo'] };
+  /** Ações do painel de avisos além de "Apresentar com zoom" (que o diagrama mesmo oferece). */
+  alertActions?: AlertAction[];
+  /** Uma visão nova está sendo carregada: escurece o diagrama, barra os cliques nele e marca aria-busy. */
   busy?: boolean;
   /** Tema do diagrama (independente do tema da interface). */
   theme: Theme;
   /** Se informado, mostra na barra do diagrama o botão que alterna o tema do diagrama. */
   onThemeChange?: (t: Theme) => void;
   onEvent: (e: BridgeEvent) => void;
+  /** Antes de Apresentar (tela cheia esconde as laterais): false não apresenta. */
+  canPresent?: () => boolean;
+  /** Trilha de navegação, à esquerda da barra. */
+  trail?: ReactNode;
+  /** Botão Agrupar/Desagrupar tudo da barra. Ausente esconde o botão. */
+  nest?: { label: string; onToggle: () => void; disabled?: boolean; hint?: string };
 }
 
 type Flags = { flowing: boolean; labels: boolean; legend: boolean; matrix: boolean };
 const OFF: Flags = { flowing: false, labels: false, legend: false, matrix: false };
 
-const BUTTONS: { act: Act; label: string; flag?: keyof Flags }[] = [
-  { act: 'play', label: 'Animar' },
+const TOGGLES: { act: Act; label: string; flag: keyof Flags }[] = [
   { act: 'flow', label: 'Fluxo', flag: 'flowing' },
   { act: 'labels', label: 'Rótulos', flag: 'labels' },
   { act: 'legend', label: 'Legenda', flag: 'legend' },
   { act: 'matrix', label: 'Matriz', flag: 'matrix' },
-  { act: 'fit', label: 'Ajustar' },
-  { act: 'svg', label: 'Exportar SVG' },
-  { act: 'png', label: 'Exportar PNG' },
-  { act: 'present', label: 'Apresentar' },
 ];
 
-export const Diagram = forwardRef<HTMLIFrameElement, DiagramProps>(function Diagram({ view, theme, onThemeChange, onEvent, busy = false }, ref) {
+/** Menu Exportar: fecha com Esc, clique fora e blur da janela (mesmo padrão de AlertBadge). */
+function ExportMenu({ onAct }: { onAct: (a: Act) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) close(); };
+    window.addEventListener('keydown', key);
+    window.addEventListener('blur', close);
+    document.addEventListener('mousedown', down);
+    return () => { window.removeEventListener('keydown', key); window.removeEventListener('blur', close); document.removeEventListener('mousedown', down); };
+  }, [open]);
+  const pick = (a: Act) => { setOpen(false); onAct(a); };
+  return (
+    <span className="export-menu" ref={box}>
+      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>Exportar <ChevronDownIcon size={14} /></button>
+      {open && (
+        <div className="menu-pop" role="menu" aria-label="Exportar">
+          <button type="button" role="menuitem" onClick={() => pick('svg')}>Exportar SVG</button>
+          <button type="button" role="menuitem" onClick={() => pick('png')}>Exportar PNG</button>
+        </div>
+      )}
+    </span>
+  );
+}
+
+export const Diagram = forwardRef<HTMLIFrameElement, DiagramProps>(function Diagram({ view, theme, onThemeChange, onEvent, busy = false, alertActions = [], canPresent, nest, trail }, ref) {
   const frame = useRef<HTMLIFrameElement>(null);
   useImperativeHandle(ref, () => frame.current as HTMLIFrameElement);
   const [flags, setFlags] = useState<Flags>(OFF);
   // Cada visão (e cada carga do iframe) começa com tudo desligado; o iframe reporta o estado real por `state`.
-  useEffect(() => { setFlags(OFF); }, [view]);
+  useEffect(() => { setFlags(OFF); }, [view.html]);
   const themeRef = useRef(theme);
   themeRef.current = theme;
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
+  const canPresentRef = useRef(canPresent);
+  canPresentRef.current = canPresent;
 
-  // O iframe lê o tema do localStorage (mesma origem do srcDoc): o host grava antes de carregar.
-  const writeTheme = (t: Theme) => { try { localStorage.setItem(DIAGRAM_THEME_KEY, t); } catch { /* sem storage */ } };
-  writeTheme(theme);
+  // O iframe não tem origem (não lê o localStorage do host): cada documento novo já nasce com o tema marcado.
+  // Depende só de view.html: trocar o tema vai pela ponte, sem recarregar o diagrama.
+  const srcDoc = useMemo(() => withTheme(view.html, themeRef.current), [view.html]);
 
   useEffect(() => { send(frame.current, { type: 'theme', theme }); }, [theme]);
 
@@ -53,14 +87,35 @@ export const Diagram = forwardRef<HTMLIFrameElement, DiagramProps>(function Diag
       if (!e) return;
       if (e.type === 'state') setFlags({ flowing: e.flowing, labels: e.labels, legend: e.legend, matrix: e.matrix });
       if (e.type === 'ready') { setFlags(OFF); send(frame.current, { type: 'theme', theme: themeRef.current }); }
+      if (e.type === 'key') {
+        // Atalhos da GUI e Escape com o foco dentro do diagrama: repete no window do host, onde a GUI escuta.
+        const { type: _t, ...init } = e;
+        window.dispatchEvent(new KeyboardEvent('keydown', init));
+        return;
+      }
       onEventRef.current(e);
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
   }, []);
 
+  // O foco de teclado rola a trilha até a visão anterior focada; quando ele sai da trilha, ela volta a mostrar o fim
+  // (a visão aberta).
+  const trailBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = trailBox.current;
+    if (!box) return;
+    const out = (e: FocusEvent) => {
+      if (box.contains(e.relatedTarget as Node | null)) return;
+      for (const n of box.querySelectorAll('nav')) n.scrollLeft = 0;
+    };
+    box.addEventListener('focusout', out);
+    return () => box.removeEventListener('focusout', out);
+  }, []);
+
   const act = useCallback((a: Act) => {
     if (a === 'present') {
+      if (canPresentRef.current && !canPresentRef.current()) return;
       // O host é o único dono do fullscreen: requestFullscreen exige ativação do usuário (este clique)
       // e não se manda act:'present' ao iframe.
       try { void frame.current?.requestFullscreen?.()?.catch(() => {}); } catch { /* sem fullscreen */ }
@@ -69,62 +124,38 @@ export const Diagram = forwardRef<HTMLIFrameElement, DiagramProps>(function Diag
     send(frame.current, { type: 'act', act: a });
   }, []);
 
-  // Atalhos da GUI com o foco dentro do iframe (srcdoc, mesma origem): reencaminha ao window do host.
-  const cleanup = useRef<() => void>(() => {});
-  const onLoad = useCallback(() => {
-    cleanup.current();
-    const w = frame.current?.contentWindow;
-    if (!w) return;
-    const h = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape' }));
-        return;
-      }
-      if (!isGuiShortcut(e)) return;
-      e.preventDefault();
-      window.dispatchEvent(new KeyboardEvent('keydown', {
-        code: e.code, key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey,
-      }));
-    };
-    w.addEventListener('keydown', h);
-    cleanup.current = () => w.removeEventListener('keydown', h);
-  }, []);
-  useEffect(() => () => cleanup.current(), []);
-
   return (
     <div className="diagram" aria-busy={busy || undefined}>
       <div className="toolbar" role="toolbar" aria-label="Ferramentas do diagrama">
-        {BUTTONS.map((b) => (
-          <button
-            key={b.act}
-            type="button"
-            aria-pressed={b.flag ? flags[b.flag] : undefined}
-            className={b.flag && flags[b.flag] ? 'on' : ''}
-            onClick={() => act(b.act)}
-          >
-            {b.label}
-          </button>
-        ))}
+        <div className="bar-trail" ref={trailBox}>{trail}</div>
+        <div className="seg" role="group" aria-label="Mostrar no diagrama">
+          {TOGGLES.map((b) => (
+            <button key={b.act} type="button" aria-pressed={flags[b.flag]} className={flags[b.flag] ? 'on' : ''} onClick={() => act(b.act)}>{b.label}</button>
+          ))}
+        </div>
+        <button type="button" className="play" title="Animar" onClick={() => act('play')}><PlayIcon size={14} /><span className="lbl"> Animar</span></button>
+        {nest && <button type="button" className="nest" disabled={nest.disabled} title={nest.disabled ? nest.hint : undefined} onClick={nest.onToggle}>{nest.label}</button>}
+        <AlertBadge alerts={view.alertInfo ?? []} actions={[...alertActions, { id: 'present', label: 'Apresentar com zoom', run: () => act('present') }]} />
+        <ExportMenu onAct={act} />
+        <button type="button" className="primary" onClick={() => act('present')}>Apresentar</button>
+      </div>
+      <div className="corner" role="toolbar" aria-label="Controles do diagrama">
+        <button type="button" onClick={() => act('fit')}>Ajustar</button>
         {onThemeChange && (
           <button
             type="button"
-            aria-label="Alternar tema do diagrama"
+            aria-label={`Tema do diagrama: ${theme === 'dark' ? 'escuro' : 'claro'}`}
             title="Tema do diagrama, independente do tema da interface (T no diagrama)"
             onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')}
           >
-            {theme === 'dark' ? '☀' : '☾'}
+            {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
           </button>
         )}
       </div>
-      {view.alerts.length > 0 && (
-        <div className="alerts" role="status">
-          {view.alerts.map((a, i) => <div key={i}>{a}</div>)}
-        </div>
-      )}
       {busy && <div className="busy" aria-hidden="true" />}
-      {/* allow-same-origin só existe para o iframe ler o mesmo localStorage `archlens-theme` do host;
-          com allow-scripts junto ele NÃO isola nada (o srcdoc é da base, conteúdo confiável). */}
-      <iframe ref={frame} title="Diagrama" srcDoc={view.html} sandbox="allow-scripts allow-same-origin allow-downloads allow-modals" allow="fullscreen" onLoad={onLoad} />
+      {/* Sem allow-same-origin: o documento do diagrama vem do conteúdo da base e roda sem origem. Ele não lê a
+          página, o armazenamento nem a API do host; a conversa é só pela ponte (postMessage). */}
+      <iframe ref={frame} title="Diagrama" srcDoc={srcDoc} sandbox="allow-scripts allow-downloads" allow="fullscreen" />
     </div>
   );
 });

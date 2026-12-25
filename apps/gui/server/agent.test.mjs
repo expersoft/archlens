@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createBaseRegistry } from './bases.mjs';
 import { scripted } from './ask/scripted.mjs';
 import { runAsk } from './ask/agent.mjs';
+import { drawHere } from './ask/tools.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const open = () => {
@@ -21,10 +22,22 @@ const run = async (turns, opts = {}, scriptOpts) => {
   try {
     const provider = opts.provider ?? scripted(turns, scriptOpts);
     const events = [];
-    const out = await runAsk(ctx, opts.req ?? REQ, { provider, emit: e => events.push(e), ...opts.run });
+    const out = await runAsk(ctx, opts.req ?? REQ, { provider, draw: drawHere, emit: e => events.push(e), ...opts.run });
     return { ...out, provider, events };
   } finally { registry.close(); }
 };
+
+test('a failure carries what was spent so far', async () => {
+  const { registry, ctx } = open();
+  try {
+    const provider = scripted([turn([['find_elements', { query: 'pedidos' }]]), new Error('provedor caiu')]);
+    await assert.rejects(runAsk(ctx, REQ, { provider, draw: drawHere }), e => {
+      assert.deepEqual(e.metrics.usage, USAGE);
+      assert.equal(e.metrics.rounds, 2);
+      return true;
+    });
+  } finally { registry.close(); }
+});
 
 test('one round: show_view straight away', async () => {
   const { result, metrics, provider, events } = await run([turn([['show_view', { spec: SUPORTE }]])]);
@@ -61,6 +74,28 @@ test('texto sem ferramenta recebe lembrete', async () => {
   const { result, provider } = await run([text('talvez'), turn([['clarify', { question: 'qual?', options: ['loja.pedidos'] }]])]);
   assert.ok(provider.seen[1].input.text.includes('show_view, show_element ou clarify'));
   assert.equal(result.kind, 'clarify');
+});
+
+const NINGUEM = { notation: 'c4', level: 'landscape', where: { owner: 'ninguém' } };
+const NO_VALUE = { kind: 'none', warning: 'Nenhum nó desta visão tem esse valor em "where".' };
+
+test('tools mode: an empty where ends in one round with the answer', async () => {
+  const { result, metrics } = await run([turn([['show_view', { spec: NINGUEM }]])]);
+  assert.deepEqual(result, NO_VALUE);
+  assert.equal(metrics.rounds, 1);
+});
+
+test('tools mode: try_view then show_view on an empty where', async () => {
+  const { result, metrics, provider } = await run([turn([['try_view', { spec: NINGUEM }]]), turn([['show_view', { spec: NINGUEM }]])]);
+  assert.ok(provider.seen[1].input.results[0].content.includes('Nenhum nó desta visão tem esse valor'));
+  assert.deepEqual(result, NO_VALUE);
+  assert.equal(metrics.rounds, 2);
+});
+
+test('json mode: an empty where ends in one round with the answer', async () => {
+  const { result, metrics } = await run([text(JSON.stringify({ show_view: { spec: NINGUEM } }))], {}, { tools: false });
+  assert.deepEqual(result, NO_VALUE);
+  assert.equal(metrics.rounds, 1);
 });
 
 test('round ceiling returns the best view with a warning', async () => {

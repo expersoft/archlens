@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { planMerge, applyPlan, previewMerge, relationshipIds, canonicalJson } from '../scripts/lib/merge.mjs';
+import { planMerge, applyPlan, previewMerge, relationshipIds, canonicalJson, validResolution, openQuestions } from '../scripts/lib/merge.mjs';
+import { docHash } from '../scripts/lib/node-doc.mjs';
 import { normalizeModel } from '../scripts/lib/model.mjs';
 import { validateModel } from '../scripts/lib/validate.mjs';
 import { formatPlanReport } from '../scripts/lib/merge-report.mjs';
@@ -429,6 +430,77 @@ test('remove on the first of two parallel relationships keeps the other one', ()
   assert.deepEqual(left.map(r => r.description), ['grava']);
 });
 
+const threeParallels = () => {
+  const base = shop();
+  for (const description of ['um', 'dois', 'três']) base.model.relationships.push({ from: 'pagamentos', to: 'cliente', type: 'serving', description });
+  return base;
+};
+const parallelsOf = raw => raw.model.relationships.filter(r => r.from === 'pagamentos' && r.to === 'cliente');
+const PARALLEL = 'pagamentos-serving-cliente';
+
+for (const [ops, left] of [
+  [['', '#2'], ['três']], [['#2', ''], ['três']], [['#2', '#3'], ['um']], [['#3', ''], ['dois']],
+]) {
+  test(`removing parallels ${ops.map(o => o || '#1').join(' and ')} keeps the one not asked for`, () => {
+    const d = delta({}, { ops: ops.map(s => ({ op: 'remove', id: `${PARALLEL}${s}` })) });
+    const plan = planMerge(threeParallels(), d, TODAY);
+    assert.equal(plan.blocked, false, JSON.stringify(plan.errors));
+    const { raw } = applyPlan(threeParallels(), answer(plan, { 'op:0': 'yes', 'op:1': 'yes' }), TODAY);
+    assert.deepEqual(parallelsOf(raw).map(r => r.description), left);
+    assert.ok(parallelsOf(raw).every(r => r.id === undefined), 'the base gains no ids');
+  });
+}
+
+test('removing the same relationship twice is an unknown reference', () => {
+  const plan = planMerge(threeParallels(), delta({}, { ops: [{ op: 'remove', id: PARALLEL }, { op: 'remove', id: PARALLEL }] }), TODAY);
+  assert.deepEqual(plan.errors.map(e => [e.code, e.path]), [['E_UNKNOWN_REF', 'ops[1]']]);
+});
+
+test('removing a parallel that already fell with its element is an unknown reference', () => {
+  const plan = planMerge(threeParallels(), delta({}, { ops: [{ op: 'remove', id: 'pagamentos' }, { op: 'remove', id: `${PARALLEL}#2` }] }), TODAY);
+  assert.deepEqual(plan.errors.map(e => [e.code, e.path]), [['E_UNKNOWN_REF', 'ops[1]']]);
+});
+
+const oneRelationship = fields => {
+  const base = shop();
+  base.model.relationships.push({ from: 'pagamentos', to: 'cliente', type: 'serving', ...fields });
+  return base;
+};
+const splitInTwo = () => delta({ relationships: ['lê', 'grava'].map(description => ({ from: 'pagamentos', to: 'cliente', type: 'archimate:serving', description })) },
+  { ops: [{ op: 'remove', id: PARALLEL }] });
+
+for (const [name, fields] of [['with a description', { description: 'usa' }], ['without a description', {}]]) {
+  for (const [res, left] of [['yes', ['lê', 'grava']], ['no', [fields.description, 'lê', 'grava']]]) {
+    test(`one relationship ${name} becomes two in one delta (removal: ${res})`, () => {
+      const plan = planMerge(oneRelationship(fields), splitInTwo(), TODAY);
+      assert.deepEqual(plan.items.filter(i => 'resolution' in i).map(i => i.key), ['op:0'], 'only the removal is asked');
+      const { raw } = applyPlan(oneRelationship(fields), answer(plan, { 'op:0': res }), TODAY);
+      assert.deepEqual(parallelsOf(raw).map(r => r.description), left);
+    });
+  }
+}
+
+test('trading one relationship for two leaves an unrelated parallel alone', () => {
+  const base = () => { const b = oneRelationship({ description: 'usa' }); b.model.relationships.push({ from: 'pagamentos', to: 'cliente', type: 'serving', description: 'outra' }); return b; };
+  const plan = planMerge(base(), splitInTwo(), TODAY);
+  assert.deepEqual(plan.items.filter(i => 'resolution' in i).map(i => i.key), ['op:0']);
+  const { raw } = applyPlan(base(), answer(plan, { 'op:0': 'yes' }), TODAY);
+  assert.deepEqual(parallelsOf(raw).map(r => r.description), ['outra', 'lê', 'grava']);
+});
+
+test('a delta that repeats a bare parallel while removing another does not duplicate it', () => {
+  const base = () => { const b = oneRelationship({ description: 'usa' }); b.model.relationships.push({ from: 'pagamentos', to: 'cliente', type: 'serving' }); return b; };
+  const plan = planMerge(base(), delta({ relationships: [{ from: 'pagamentos', to: 'cliente', type: 'archimate:serving' }] }, { ops: [{ op: 'remove', id: PARALLEL }] }), TODAY);
+  const { raw } = applyPlan(base(), answer(plan, { 'op:0': 'yes' }), TODAY);
+  assert.deepEqual(parallelsOf(raw).map(r => r.description), [undefined]);
+});
+
+test('an explicit id in the delta still matches a relationship being removed', () => {
+  const base = oneRelationship({ id: 'rel-x', description: 'usa' });
+  const plan = planMerge(base, delta({ relationships: [{ id: 'rel-x', from: 'pagamentos', to: 'cliente', type: 'archimate:serving', description: 'lê' }] }, { ops: [{ op: 'remove', id: 'rel-x' }] }), TODAY);
+  assert.equal(plan.items.find(i => i.key === 'rel:0').target, 'rel-x');
+});
+
 test('removing an element lists and removes each parallel relationship once', () => {
   const plan = planMerge(parallelBase(), delta({}, { ops: [{ op: 'remove', id: 'pagamentos' }] }), TODAY);
   const rels = plan.items[0].cascade.relationships;
@@ -442,6 +514,12 @@ test('a delta view with a non-list status blocks the plan', () => {
   const plan = planMerge(shop(), delta({}, { views: [{ key: 'tobe', notation: 'c4', level: 'landscape', status: 'planned' }] }), TODAY);
   assert.equal(plan.blocked, true);
   assert.ok(plan.errors.some(e => e.code === 'E_VIEW_STATUS'));
+});
+
+test('a delta view with a malformed where blocks the plan', () => {
+  const plan = planMerge(shop(), delta({}, { views: [{ key: 'squad', notation: 'c4', level: 'landscape', where: 'squad' }] }), TODAY);
+  assert.equal(plan.blocked, true);
+  assert.ok(plan.errors.some(e => e.code === 'E_VIEW_WHERE'));
 });
 
 test('a delta element with non-list aliases blocks the plan instead of matching letters', () => {
@@ -807,4 +885,167 @@ test('nesting.except: a name in a delta view resolves to the element id', () => 
   const d = delta({}, { views: [{ key: 'n', notation: 'archimate', layer: 'application', nesting: { mode: 'edges', except: ['orders-service'] } }] });
   const { raw } = applyPlan(base, planMerge(base, d, TODAY), TODAY);
   assert.deepEqual(raw.views.find(v => v.key === 'n').nesting.except, ['loja.api']);
+});
+
+const docBase = () => asBase({ archlens: '1.0', model: { elements: [{ id: 'a', type: 'c4:softwareSystem', name: 'A' }, { id: 'b', type: 'c4:softwareSystem', name: 'B' }], relationships: [] } });
+const docsDelta = (...docs) => ({ 'archlens-delta': '1.0', summary: 'docs', docs });
+const docItems = p => p.items.filter(i => i.kind === 'doc');
+
+test('docs: texto igual, base vazia e base com texto viram unchanged, enrich e conflict', () => {
+  const key = `doc:b:${docHash('velho').slice(7, 19)}`;
+  const p = planMerge(docBase(), docsDelta({ id: 'a', text: '  igual\n' }, { id: 'b', text: 'novo' }), { docs: { a: 'igual', b: 'velho' } });
+  assert.deepEqual(docItems(p).map(({ key: k, class: c, kind, field, target, base, delta }) => ({ k, c, kind, field, target, base, delta })), [
+    { k: 'doc:a', c: 'unchanged', kind: 'doc', field: 'doc', target: 'a', base: 'igual', delta: '  igual\n' },
+    { k: key, c: 'conflict', kind: 'doc', field: 'doc', target: 'b', base: 'velho', delta: 'novo' },
+  ]);
+  const q = planMerge(docBase(), docsDelta({ id: 'a', text: 'novo' }));
+  assert.deepEqual(docItems(q).map(i => [i.key, i.class, i.base, 'resolution' in i]), [['doc:a', 'enrich', '', false]]);
+  assert.equal(openQuestions(q).length, 0);
+});
+
+test('docs: só keep e take respondem à pergunta da documentação', () => {
+  const item = docItems(planMerge(docBase(), docsDelta({ id: 'a', text: 'novo' }), { docs: { a: 'velho' } }))[0];
+  assert.ok(validResolution(item, 'keep') && validResolution(item, 'take'));
+  assert.ok(!validResolution(item, 'value:outro'));
+  assert.ok(!validResolution(item, 'yes'));
+});
+
+test('docs: applyPlan devolve o estado final completo e registra só o que mudou', () => {
+  const docs = { a: 'velho', b: 'fica' };
+  const p = planMerge(docBase(), docsDelta({ id: 'a', text: 'novo' }), { docs });
+  for (const it of p.items) if (it.class === 'conflict') it.resolution = 'take';
+  const res = applyPlan(docBase(), p, { docs, today: '2026-10-01' });
+  assert.deepEqual(res.docs, { a: 'novo', b: 'fica' });
+  assert.deepEqual(res.entry.docs, ['a']);
+  assert.ok(res.entry.decisions.some(d => d.includes('documentação de a')));
+  assert.ok(!res.entry.decisions.some(d => d.includes('novo')), 'a rodada não copia o texto');
+  assert.deepEqual(docs, { a: 'velho', b: 'fica' }, 'não muda o que recebeu');
+});
+
+test('docs: o resumo padrão conta a documentação, e um resumo do delta continua valendo', () => {
+  const { summary, ...d } = docsDelta({ id: 'a', text: 'novo' }, { id: 'b', text: 'outro' });
+  const entryOf = delta => applyPlan(docBase(), planMerge(docBase(), delta, {}), { docs: {}, today: '2026-10-01' }).entry;
+  assert.equal(entryOf(d).summary, '+0 ~0 −0 doc 2');
+  assert.equal(entryOf({ ...d, summary: 'textos' }).summary, 'textos');
+});
+
+test('docs: limpar tira o id do estado final; manter não cria rodada, mas devolve o estado', () => {
+  const docs = { a: 'velho', b: 'fica' };
+  const run = (text, resolution) => {
+    const p = planMerge(docBase(), docsDelta({ id: 'a', text }), { docs });
+    for (const it of p.items) if (it.class === 'conflict') it.resolution = resolution;
+    return applyPlan(docBase(), p, { docs, today: '2026-10-01' });
+  };
+  assert.deepEqual(run('   ', 'take').docs, { b: 'fica' });
+  const kept = run('novo', 'keep');
+  assert.equal(kept.entry, null);
+  assert.deepEqual(kept.docs, docs);
+});
+
+test('docs: um plano sem documentação na base nem no delta segue sem docs na rodada', () => {
+  const d = { 'archlens-delta': '1.0', summary: 's', model: { elements: [{ id: 'c', type: 'c4:softwareSystem', name: 'C' }] } };
+  const res = applyPlan(docBase(), planMerge(docBase(), d), { today: '2026-10-01' });
+  assert.ok(!('docs' in res.entry));
+  assert.deepEqual(res.docs, {});
+});
+
+test('docs: o elemento removido sai do estado final', () => {
+  const docs = { a: 'texto', b: 'fica' };
+  const d = { 'archlens-delta': '1.0', ops: [{ op: 'remove', id: 'a' }] };
+  const p = planMerge(docBase(), d, { docs });
+  for (const it of p.items) if (it.op === 'remove') it.resolution = 'yes';
+  assert.deepEqual(applyPlan(docBase(), p, { docs, today: '2026-10-01' }).docs, { b: 'fica' });
+});
+
+test('docs: id que é membro de Object não confunde o estado', () => {
+  const base = asBase({ archlens: '1.0', model: { elements: [{ id: 'constructor', type: 'c4:softwareSystem', name: 'C' }], relationships: [] } });
+  const p = planMerge(base, docsDelta({ id: 'constructor', text: 'novo' }));
+  assert.deepEqual(docItems(p).map(i => [i.class, i.base]), [['enrich', '']]);
+  assert.equal(applyPlan(base, p, { today: '2026-10-01' }).docs.constructor, 'novo');
+});
+
+test('docs: delta malformado recusa com E_DELTA_SCHEMA', () => {
+  for (const docs of [{}, [null], [{ id: 'a' }], [{ text: 'x' }], [{ id: 'a', text: 1 }]]) {
+    assert.throws(() => planMerge(docBase(), { 'archlens-delta': '1.0', docs }), e => e.code === 'E_DELTA_SCHEMA');
+  }
+});
+
+test('docs: previewMerge usa o texto da base', () => {
+  const { plan: p } = previewMerge(docBase(), docsDelta({ id: 'a', text: 'novo' }), { docs: { a: 'velho' } });
+  assert.equal(docItems(p)[0].class, 'conflict');
+});
+
+test('docs: o relatório do plano mostra o texto novo de um nó vazio, que não tem pergunta', () => {
+  const out = formatPlanReport(planMerge(docBase(), docsDelta({ id: 'a', text: 'linha 1\nlinha 2' })));
+  assert.match(out, /Documentação nova de a:\n {6}\+ linha 1\n {6}\+ linha 2/);
+});
+
+test('docs: o relatório do plano mostra a pergunta com as linhas trocadas', () => {
+  const p = planMerge(docBase(), docsDelta({ id: 'a', text: 'igual\nnovo' }), { docs: { a: 'igual\nantigo' } });
+  const out = formatPlanReport(p);
+  assert.match(out, /documentação de a: o texto existente será trocado {2}→ keep \| take/);
+  assert.match(out, /^ {6}- antigo$/m);
+  assert.match(out, /^ {6}\+ novo$/m);
+  assert.match(out, /^ {8}igual$/m);
+});
+
+const lojaComProps = () => {
+  const b = shop();
+  find(b.raw ?? b, 'loja').properties = { owner: 'Squad Checkout', criticidade: 'alta' };
+  return b;
+};
+const removeDelta = () => delta({ elements: [{ id: 'loja', properties: { criticidade: null } }] });
+
+test('properties com null remove a chave quando a resposta é take', () => {
+  const plan = planMerge(lojaComProps(), removeDelta(), TODAY);
+  const it = plan.items.find(i => i.key === 'el:loja:properties.criticidade');
+  assert.equal(it.class, 'conflict');
+  assert.equal(it.delta, null);
+  const { raw } = applyPlan(lojaComProps(), answer(structuredClone(plan), { 'el:loja:properties.criticidade': 'take' }), TODAY);
+  assert.deepEqual(find(raw, 'loja').properties, { owner: 'Squad Checkout' });
+});
+
+test('take na última propriedade apaga também o objeto properties', () => {
+  const b = shop();
+  find(b.raw ?? b, 'loja').properties = { criticidade: 'alta' };
+  const plan = planMerge(b, removeDelta(), TODAY);
+  const { raw } = applyPlan(b, answer(structuredClone(plan), { 'el:loja:properties.criticidade': 'take' }), TODAY);
+  assert.equal('properties' in find(raw, 'loja'), false);
+});
+
+test('null numa chave que a base não tem não gera item nem mudança', () => {
+  const plan = planMerge(shop(), removeDelta(), TODAY);
+  assert.equal(plan.items.some(i => i.key === 'el:loja:properties.criticidade'), false);
+  assert.equal(plan.items.some(i => i.class === 'conflict'), false);
+  assert.equal(find(applyPlan(shop(), plan, TODAY).raw, 'loja').properties, undefined);
+});
+
+test('keep mantém a propriedade', () => {
+  const plan = planMerge(lojaComProps(), removeDelta(), TODAY);
+  const { raw } = applyPlan(lojaComProps(), answer(structuredClone(plan), { 'el:loja:properties.criticidade': 'keep' }), TODAY);
+  assert.deepEqual(find(raw, 'loja').properties, { owner: 'Squad Checkout', criticidade: 'alta' });
+});
+
+test('o relatório descreve a remoção da propriedade', () => {
+  const out = formatPlanReport(planMerge(lojaComProps(), removeDelta(), TODAY));
+  assert.match(out, /remover a propriedade "criticidade" \(base "alta"\)  → keep \| take/);
+});
+
+test('elemento novo descarta propriedades null (e o objeto properties vazio)', () => {
+  const novo = props => delta({ elements: [{ id: 'novo-svc', name: 'Novo', type: 'c4:softwareSystem', properties: props }] });
+  const { raw } = applyPlan(shop(), planMerge(shop(), novo({ a: '1', b: null }), TODAY), TODAY);
+  assert.deepEqual(find(raw, 'novo-svc').properties, { a: '1' });
+  const { raw: raw2 } = applyPlan(shop(), planMerge(shop(), novo({ b: null }), TODAY), TODAY);
+  assert.equal('properties' in find(raw2, 'novo-svc'), false);
+});
+
+test('propriedade com nome de membro do Object (constructor, __proto__) não vira conflito nem troca o protótipo', () => {
+  const props = JSON.parse('{"constructor":"x","__proto__":"y","toString":"z"}');
+  const plan = planMerge(lojaComProps(), delta({ elements: [{ id: 'loja', properties: props }] }), TODAY);
+  assert.equal(plan.items.filter(i => i.class === 'conflict').length, 0, 'nada na base: preencher sem perguntar');
+  const { raw } = applyPlan(lojaComProps(), plan, TODAY);
+  const p = find(raw, 'loja').properties;
+  assert.equal(Object.getPrototypeOf(p), Object.prototype, 'o protótipo continua o de Object');
+  assert.deepEqual(Object.keys(p).sort(), ['__proto__', 'constructor', 'criticidade', 'owner', 'toString']);
+  assert.equal(JSON.parse(JSON.stringify(p))['__proto__'], 'y');
 });

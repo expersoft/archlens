@@ -370,6 +370,56 @@
       "derived": false
     },
     {
+      "from": "loja.cache",
+      "to": "loja.pedidos",
+      "type": "serving",
+      "sentence": "Cache de Carrinho serve API de Pedidos.",
+      "derived": true,
+      "via": [
+        "Carrinho Service"
+      ]
+    },
+    {
+      "from": "loja.db-pedidos",
+      "to": "loja.pedidos",
+      "type": "serving",
+      "sentence": "DB Pedidos serve API de Pedidos.",
+      "derived": true,
+      "via": [
+        "Pedido Repository"
+      ]
+    },
+    {
+      "from": "antifraude",
+      "to": "loja.pedidos",
+      "type": "serving",
+      "sentence": "Serviço Antifraude serve API de Pedidos.",
+      "derived": true,
+      "via": [
+        "Pagamento Adapter"
+      ]
+    },
+    {
+      "from": "gateway",
+      "to": "loja.pedidos",
+      "type": "serving",
+      "sentence": "Gateway de Pagamentos serve API de Pedidos.",
+      "derived": true,
+      "via": [
+        "Pagamento Adapter"
+      ]
+    },
+    {
+      "from": "loja.eventos",
+      "to": "loja.pedidos",
+      "type": "serving",
+      "sentence": "Barramento de Eventos serve API de Pedidos.",
+      "derived": true,
+      "via": [
+        "Publicador de Eventos"
+      ]
+    },
+    {
       "from": "loja.pedidos",
       "to": "as-checkout",
       "type": "realization",
@@ -380,56 +430,23 @@
       ]
     },
     {
-      "from": "antifraude",
+      "from": "loja.pedidos",
       "to": "as-pagamento",
-      "type": "serving",
-      "sentence": "Serviço Antifraude serve Serviço de Pagamento.",
+      "type": "realization",
+      "sentence": "API de Pedidos realiza Serviço de Pagamento.",
       "derived": true,
       "via": [
         "Pagamento Adapter"
       ]
     },
     {
-      "from": "gateway",
-      "to": "as-pagamento",
-      "type": "serving",
-      "sentence": "Gateway de Pagamentos serve Serviço de Pagamento.",
+      "from": "loja.pedidos",
+      "to": "do-pedido",
+      "type": "access",
+      "sentence": "API de Pedidos grava Registro de Pedido.",
       "derived": true,
       "via": [
-        "Pagamento Adapter"
-      ]
-    },
-    {
-      "from": "loja.cache",
-      "to": "as-checkout",
-      "type": "serving",
-      "sentence": "Cache de Carrinho serve Serviço de Checkout.",
-      "derived": true,
-      "via": [
-        "Carrinho Service",
-        "Checkout Controller"
-      ]
-    },
-    {
-      "from": "loja.db-pedidos",
-      "to": "as-checkout",
-      "type": "serving",
-      "sentence": "DB Pedidos serve Serviço de Checkout.",
-      "derived": true,
-      "via": [
-        "Pedido Repository",
-        "Checkout Controller"
-      ]
-    },
-    {
-      "from": "loja.eventos",
-      "to": "as-checkout",
-      "type": "serving",
-      "sentence": "Barramento de Eventos serve Serviço de Checkout.",
-      "derived": true,
-      "via": [
-        "Publicador de Eventos",
-        "Checkout Controller"
+        "Pedido Repository"
       ]
     }
   ],

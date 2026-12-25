@@ -1,6 +1,6 @@
 # archlens-ask — exemplos resolvidos
 
-Quatro perguntas sobre a base de exemplo `loja-online` (prefixo `archlens/`), com o caminho completo: recorte,
+Cinco perguntas sobre a base de exemplo `loja-online` (prefixo `archlens/`), com o caminho completo: recorte,
 chamadas, raciocínio e resposta. Os elementos e as relações de cada resposta são os mesmos que a `archlens-query`
 devolve para o mesmo recorte.
 
@@ -30,11 +30,10 @@ devolve para o mesmo recorte.
      (acessado por `loja.catalogo`), `ts-hosting`, `ss-mongo`, `ss-elastic`;
    - distância 4 em diante: `loja.cache`, `loja.db-pedidos` e `loja.eventos` (servem componentes de `loja.pedidos`),
      `tn-k8s`, `ts-mensageria`, `ss-postgres`, `ss-redis`, `art-pedidos`; depois `ss-kafka`.
-6. **Granularidade `container`:** os componentes `loja.pedidos.*` somem. As cadeias que passavam por eles viram
-   relações **derivadas** (`RULES.md` §4). Exemplo: `loja.cache serving loja.pedidos.carrinho`,
-   `loja.pedidos.carrinho serving loja.pedidos.checkout` e `loja.pedidos.checkout realization as-checkout` viram
-   `loja.cache serving as-checkout`, derivada via Carrinho Service e Checkout Controller (o mais fraco entre serving,
-   serving e realization é `serving`).
+6. **Granularidade `container`:** os componentes `loja.pedidos.*` somem e as relações deles sobem para `loja.pedidos`
+   (`RULES.md` §4, elevação). Exemplo: `loja.cache serving loja.pedidos.carrinho` vira `loja.cache serving loja.pedidos`,
+   derivada via Carrinho Service, e `loja.pedidos.checkout realization as-checkout` vira
+   `loja.pedidos realization as-checkout`, derivada via Checkout Controller. A relação entre os dois componentes some.
 
 São 25 elementos, acima de ~24 (`RULES.md` §10). O markdown sai completo e o diagrama mostra só negócio e
 aplicação; a tecnologia fica na tabela.
@@ -107,12 +106,14 @@ aplicação; a tecnologia fica na tabela.
 > - Elasticsearch serve API de Catálogo. (serving)
 > - pedidos-api.jar realiza API de Pedidos. (realization)
 > - pedidos-api.jar roda em Cluster Kubernetes (EKS). (assignment)
+> - Cache de Carrinho serve API de Pedidos. (serving, derivada via Carrinho Service)
+> - DB Pedidos serve API de Pedidos. (serving, derivada via Pedido Repository)
+> - Serviço Antifraude serve API de Pedidos. (serving, derivada via Pagamento Adapter)
+> - Gateway de Pagamentos serve API de Pedidos. (serving, derivada via Pagamento Adapter)
+> - Barramento de Eventos serve API de Pedidos. (serving, derivada via Publicador de Eventos)
 > - API de Pedidos realiza Serviço de Checkout. (realization, derivada via Checkout Controller)
-> - Serviço Antifraude serve Serviço de Pagamento. (serving, derivada via Pagamento Adapter)
-> - Gateway de Pagamentos serve Serviço de Pagamento. (serving, derivada via Pagamento Adapter)
-> - Cache de Carrinho serve Serviço de Checkout. (serving, derivada via Carrinho Service, Checkout Controller)
-> - DB Pedidos serve Serviço de Checkout. (serving, derivada via Pedido Repository, Checkout Controller)
-> - Barramento de Eventos serve Serviço de Checkout. (serving, derivada via Publicador de Eventos, Checkout Controller)
+> - API de Pedidos realiza Serviço de Pagamento. (realization, derivada via Pagamento Adapter)
+> - API de Pedidos grava Registro de Pedido. (access, derivada via Pedido Repository)
 >
 > O diagrama abaixo mostra negócio e aplicação (16 elementos); os 9 de tecnologia estão na tabela acima.
 
@@ -152,12 +153,14 @@ flowchart TB
   loja_catalogo -->|"access"| do_produto
   loja_db_catalogo -->|"serving"| loja_catalogo
   loja_busca -->|"serving"| loja_catalogo
+  loja_cache -.->|"serving (derivada)"| loja_pedidos
+  loja_db_pedidos -.->|"serving (derivada)"| loja_pedidos
+  antifraude -.->|"serving (derivada)"| loja_pedidos
+  gateway -.->|"serving (derivada)"| loja_pedidos
+  loja_eventos -.->|"serving (derivada)"| loja_pedidos
   loja_pedidos -.->|"realization (derivada)"| as_checkout
-  antifraude -.->|"serving (derivada)"| as_pagamento
-  gateway -.->|"serving (derivada)"| as_pagamento
-  loja_cache -.->|"serving (derivada)"| as_checkout
-  loja_db_pedidos -.->|"serving (derivada)"| as_checkout
-  loja_eventos -.->|"serving (derivada)"| as_checkout
+  loja_pedidos -.->|"realization (derivada)"| as_pagamento
+  loja_pedidos -.->|"access (derivada)"| do_pedido
   class bp_checkout anchor
 ```
 
@@ -209,7 +212,7 @@ inclui `flow` e a granularidade padrão é `container` (`RULES.md` §3–§4).
 >
 > Relações derivadas pelos componentes ocultos: Cache de Carrinho, DB Pedidos, Barramento de Eventos, Gateway de
 > Pagamentos e Serviço Antifraude **servem** a API de Pedidos (via o componente que os usa); a API de Pedidos
-> **acessa** Registro de Pedido (via Pedido Repository), **serve** o BFF (via Checkout Controller) e **realiza**
+> **grava** Registro de Pedido (via Pedido Repository), **serve** o BFF (via Carrinho Service) e **realiza**
 > Serviço de Checkout e Serviço de Pagamento.
 >
 > São 32 elementos: quer um diagrama só com o que **depende** da API (negócio e aplicação), ou só com o que ela
@@ -296,7 +299,8 @@ C4Container
 
 **Recorte:** cartão do elemento `loja.pedidos` (`RULES.md` §7).
 
-**Chamadas:** `get_page archlens/application-component/loja.pedidos` (identidade, `parent`, relações de saída);
+**Chamadas:** `get_page archlens/application-component/loja.pedidos` (identidade, `parent`, relações de saída e, em
+`compiled_truth`, a documentação do nó, depois de `<!-- archlens:end -->`);
 `get_backlinks` dela (relações de entrada e filhos, confirmados com `get_page` de cada candidata);
 `get_page archlens/changelog` (rodadas que citam o id).
 
@@ -344,3 +348,44 @@ C4Container
 > - Redis (ElastiCache) serve API de Pedidos.
 > - Hospedagem de contêineres serve API de Pedidos.
 > - Mensageria serve API de Pedidos.
+>
+> ## Documentação
+>
+> ### Responsabilidades
+>
+> A API de Pedidos é dona do carrinho e do ciclo de vida do pedido: criação, pagamento, faturamento e entrega.
+>
+> ### Pagamento
+>
+> A autorização passa pelo Pagamento Adapter, que chama o Gateway de Pagamentos.
+
+O texto da página tem `# Responsabilidades`, `# Pagamento` e `[[archlens/application-component/gateway|Gateway de
+Pagamentos]]`: no cartão, os títulos descem dois níveis e o wikilink vira nome. Sem texto depois de
+`<!-- archlens:end -->`, a seção `## Documentação` não aparece.
+
+---
+
+## Exemplo 5 — "Quais sistemas têm owner Squad Checkout?" (só markdown)
+
+**Recorte:** `{"notation":"c4","level":"landscape","where":{"owner":"Squad Checkout"}}` (`RULES.md` §6). A pergunta é
+por sistemas, então o recorte é o panorama.
+
+**Chamadas:** `list_pages` com a tag `archlens/c4/softwareSystem` e `get_page` de cada candidata, para ler `properties`
+no frontmatter.
+
+**Raciocínio:**
+- `loja` tem `owner: Squad Checkout` e entra. `erp` tem `owner: TI Corporativa` e sai, como todo sistema sem esse valor.
+- Sem herança: nada se conclui sobre os containers de `loja`. Para eles, o recorte seria `level:"container"`, e cada
+  container precisaria ter a propriedade.
+
+**Resposta:**
+
+> # System Landscape
+>
+> Recorte: `{"key":"view","notation":"c4","level":"landscape","where":{"owner":"Squad Checkout"}}`
+>
+> ## Sistemas de software
+>
+> | Nome | Tipo | Status | Tecnologia |
+> |---|---|---|---|
+> | Plataforma de E-commerce | application-component (softwareSystem) | active |  |

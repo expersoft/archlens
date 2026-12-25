@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { AskOption, ViewAnswer } from './api';
+import { CallFooter } from './CallFooter';
 import type { Turn } from './question';
 
 export interface ConversationProps {
@@ -95,7 +96,7 @@ function TurnView({ turn, onChoose, onOpen }: { turn: Turn; onChoose: Conversati
           )}
         </div>
       )}
-      {turn.ms != null && turn.status === 'done' && <p className="meta">{Math.round(turn.ms)} ms</p>}
+      {turn.call && <CallFooter call={turn.call} />}
     </li>
   );
 }
@@ -127,10 +128,8 @@ export function Conversation({ turns, enabled, model, offReason, onAsk, onChoose
           }}
         />
         {enabled
-          ? model && <span className="hint">via {model}</span>
-          : <span className="hint">{offReason
-            ? `Busca em texto desligada: ${offReason}.`
-            : 'Busca em texto desligada. Suba com archlens serve <base> --llm anthropic.'}</span>}
+          ? <span className="hint" title={model ? `via ${model}` : undefined}>Pergunte o que sustenta um produto, o que depende de um sistema ou o que mudou.</span>
+          : <span className="hint" title={offReason}>A busca por nome funciona. Para fazer perguntas em texto livre, quem administra precisa ligar um modelo de linguagem.</span>}
       </div>
     </div>
   );

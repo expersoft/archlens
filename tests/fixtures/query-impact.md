@@ -88,15 +88,15 @@ Visão: `{"key":"impacto-api-pedidos","notation":"archimate","viewpoint":"impact
 - Checkout contribui para Reduzir abandono de carrinho. (realization)
 - API de Pedidos atende a Checkout < 2s (p95). (realization)
 - Checkout < 2s (p95) influencia Reduzir abandono de carrinho. (influence)
+- API de Pedidos serve BFF. (serving)
 - Cache de Carrinho serve API de Pedidos. (serving)
+- DB Pedidos serve API de Pedidos. (serving)
 - Serviço Antifraude serve API de Pedidos. (serving)
 - Gateway de Pagamentos serve API de Pedidos. (serving)
-- DB Pedidos serve API de Pedidos. (serving)
-- API de Pedidos lê e grava Registro de Pedido. (access)
 - Barramento de Eventos serve API de Pedidos. (serving)
-- API de Pedidos serve BFF. (serving)
 - API de Pedidos realiza Serviço de Checkout. (realization)
 - API de Pedidos realiza Serviço de Pagamento. (realization)
+- API de Pedidos grava Registro de Pedido. (access)
 
 ## Matriz de dependência
 

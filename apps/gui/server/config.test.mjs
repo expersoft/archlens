@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from './config.mjs';
@@ -62,4 +62,121 @@ test('base única com llm carrega o ambiente só quando há llm', () => {
   assert.equal(c.llm.provider, 'anthropic');
   assert.equal(typeof c.env, 'object');
   assert.equal(loadConfig({ base: '/a/b' }).env, undefined);
+});
+
+const PLAN_DEFAULTS = { maxRounds: 40, timeoutMs: 600000, maxTokens: 400000, gitUser: 'x-access-token', cloneTimeoutMs: 120000, cloneMaxMb: 200, allowFileUrls: false };
+const LLM = { provider: 'anthropic' };
+
+test('config: "plan": true vira os padrões', () => {
+  const c = loadConfig({ file: write({ llm: LLM, plan: true }) });
+  assert.deepEqual(c.plan, PLAN_DEFAULTS);
+  assert.equal(c.planSource, 'file');
+  assert.equal(loadConfig({ file: write({ llm: LLM }) }).plan, undefined);
+  assert.equal(loadConfig({ file: write({ llm: LLM, plan: false }) }).plan, undefined);
+  assert.deepEqual(loadConfig({ file: write({ llm: LLM, plan: { maxRounds: 5, gitTokenEnv: 'GT', gitTokenHosts: ['github.com'] } }) }).plan, { ...PLAN_DEFAULTS, maxRounds: 5, gitTokenEnv: 'GT', gitTokenHosts: ['github.com'] });
+});
+
+test('config: plan com valores fora da faixa', () => {
+  for (const plan of [{ maxRounds: 0 }, { maxRounds: 101 }, { timeoutMs: 9999 }, { timeoutMs: 1800001 }, { gitTokenEnv: 5 }, { gitUser: '' }, 'sim']) {
+    assert.throws(() => loadConfig({ file: write({ llm: LLM, plan }) }), e => e.code === 'E_GUI_CONFIG', JSON.stringify(plan));
+  }
+});
+
+test('config: plan.gitHosts lista hosts e contém plan.gitTokenHosts', () => {
+  const plan = p => loadConfig({ file: write({ llm: LLM, plan: p }) }).plan;
+  assert.deepEqual(plan({ gitHosts: ['github.com', 'git.interno', '10.0.0.5'] }).gitHosts, ['github.com', 'git.interno', '10.0.0.5']);
+  assert.equal('gitHosts' in plan({}), false);
+  for (const gitHosts of [[], 'github.com', ['https://github.com'], ['GitHub.com'], ['a/b'], [''], [5]]) {
+    assert.throws(() => plan({ gitHosts }), e => e.code === 'E_GUI_CONFIG' && e.message.includes('gitHosts'), JSON.stringify(gitHosts));
+  }
+  assert.throws(() => plan({ gitTokenEnv: 'GT', gitTokenHosts: ['github.com'], gitHosts: ['git.interno'] }),
+    e => e.code === 'E_GUI_CONFIG' && e.message.includes('plan.gitTokenHosts deve estar contido em plan.gitHosts'));
+  assert.deepEqual(plan({ gitTokenEnv: 'GT', gitTokenHosts: ['github.com'], gitHosts: ['github.com', 'git.interno'] }).gitHosts, ['github.com', 'git.interno']);
+  // quem já usa gitTokenHosts e não define gitHosts segue como estava
+  assert.deepEqual(plan({ gitTokenEnv: 'GT', gitTokenHosts: ['github.com'] }).gitTokenHosts, ['github.com']);
+});
+
+test('config: plan.gitTokenHosts é obrigatório com plan.gitTokenEnv e lista hosts', () => {
+  assert.throws(() => loadConfig({ file: write({ llm: LLM, plan: { gitTokenEnv: 'GT' } }) }),
+    e => e.code === 'E_GUI_CONFIG' && e.message.includes('plan.gitTokenHosts é obrigatório com plan.gitTokenEnv'));
+  for (const gitTokenHosts of [[], 'github.com', ['https://github.com'], ['GitHub.com'], ['a/b'], [''], [5]]) {
+    assert.throws(() => loadConfig({ file: write({ llm: LLM, plan: { gitTokenEnv: 'GT', gitTokenHosts } }) }), e => e.code === 'E_GUI_CONFIG', JSON.stringify(gitTokenHosts));
+  }
+  assert.deepEqual(loadConfig({ file: write({ llm: LLM, plan: { gitTokenEnv: 'GT', gitTokenHosts: ['github.com', 'gitlab.empresa.com.br'] } }) }).plan.gitTokenHosts,
+    ['github.com', 'gitlab.empresa.com.br']);
+});
+
+test('config: plan.allowFileUrls é booleano, falso por padrão', () => {
+  assert.equal(loadConfig({ file: write({ llm: LLM, plan: { allowFileUrls: true } }) }).plan.allowFileUrls, true);
+  assert.throws(() => loadConfig({ file: write({ llm: LLM, plan: { allowFileUrls: 'sim' } }) }), e => e.code === 'E_GUI_CONFIG');
+});
+
+test('config: plan sem llm', () => {
+  assert.throws(() => loadConfig({ file: write({ plan: true }) }), e => e.code === 'E_GUI_CONFIG' && /plan exige llm/.test(e.message));
+  assert.throws(() => loadConfig({ base: 'x', plan: true }), e => e.code === 'E_GUI_CONFIG' && /plan exige llm/.test(e.message));
+});
+
+test('config: --plan na linha de comando', () => {
+  const c = loadConfig({ base: 'x', llm: LLM, plan: true });
+  assert.equal(c.planSource, 'cli');
+  assert.deepEqual(c.plan, PLAN_DEFAULTS);
+  assert.equal(loadConfig({ file: write({ llm: LLM }), plan: true }).planSource, 'cli');
+});
+
+test('config: --plan com arquivo usa o objeto plan do arquivo', () => {
+  const c = loadConfig({ file: write({ llm: LLM, plan: { maxRounds: 5, gitTokenEnv: 'GT', gitTokenHosts: ['github.com'] } }), plan: true });
+  assert.equal(c.planSource, 'cli');
+  assert.deepEqual(c.plan, { ...PLAN_DEFAULTS, maxRounds: 5, gitTokenEnv: 'GT', gitTokenHosts: ['github.com'] });
+  assert.deepEqual(loadConfig({ file: write({ llm: LLM, plan: false }), plan: true }).plan, PLAN_DEFAULTS);
+});
+
+const brandDir = join(dir, 'b'); mkdirSync(brandDir, { recursive: true });
+const brandFile = (cfg) => { const f = join(brandDir, 'gui.json'); writeFileSync(f, JSON.stringify({ bases: [{ id: 'a', path: 'x' }], ...cfg })); return f; };
+const badBrand = (brand, re) => assert.throws(() => loadConfig({ file: brandFile({ brand }) }), e => e.code === 'E_GUI_CONFIG' && re.test(e.message));
+
+test('brand válido devolve caminhos absolutos', () => {
+  writeFileSync(join(brandDir, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  writeFileSync(join(brandDir, 'dark.png'), 'x');
+  const c = loadConfig({ file: brandFile({ brand: { name: 'Acme', logo: 'logo.svg', logoDark: 'dark.png' } }) });
+  assert.deepEqual(c.brand, { name: 'Acme', logo: join(brandDir, 'logo.svg'), logoDark: join(brandDir, 'dark.png') });
+  assert.equal(loadConfig({ file: brandFile({}) }).brand, undefined);
+});
+
+test('brand.logo fora da pasta do arquivo é recusado', () => {
+  writeFileSync(join(dir, 'fora.svg'), '<svg/>');
+  badBrand({ logo: '../fora.svg' }, /brand\.logo precisa ficar dentro da pasta do archlens-gui\.json/);
+  badBrand({ logo: 'logo.svg', logoDark: '../fora.svg' }, /brand\.logoDark precisa ficar dentro/);
+});
+
+test('brand.logo de 5 MB é recusado', () => {
+  writeFileSync(join(brandDir, 'grande.png'), Buffer.alloc(5 * 1024 * 1024));
+  badBrand({ logo: 'grande.png' }, /brand\.logo passa de 1 MB/);
+});
+
+test('brand.logo com extensão .gif, ausente ou inexistente é recusado', () => {
+  writeFileSync(join(brandDir, 'a.gif'), 'x');
+  badBrand({ logo: 'a.gif' }, /brand\.logo: use \.svg, \.png ou \.webp/);
+  badBrand({}, /brand\.logo é obrigatório/);
+  badBrand({ logo: 'nao-existe.svg' }, /brand\.logo: arquivo não encontrado: /);
+  badBrand('x', /brand deve ser um objeto/);
+});
+
+test('brand.logo que é link simbólico para fora da pasta é recusado', () => {
+  writeFileSync(join(dir, 'segredo.svg'), '<svg/>');
+  symlinkSync(join(dir, 'segredo.svg'), join(brandDir, 'link.svg'));
+  badBrand({ logo: 'link.svg' }, /brand\.logo precisa ficar dentro da pasta do archlens-gui\.json/);
+});
+
+test('brand.logo que é link para arquivo de outra extensão é recusado (o tipo vem do arquivo real)', () => {
+  writeFileSync(join(brandDir, 'x.txt'), 'x');
+  writeFileSync(join(brandDir, 'page.html'), '<script>alert(1)</script>');
+  symlinkSync(join(brandDir, 'x.txt'), join(brandDir, 'txt-link.svg'));
+  symlinkSync(join(brandDir, 'page.html'), join(brandDir, 'html-link.svg'));
+  badBrand({ logo: 'txt-link.svg' }, /brand\.logo: use \.svg, \.png ou \.webp/);
+  badBrand({ logo: 'logo.svg', logoDark: 'html-link.svg' }, /brand\.logoDark: use \.svg, \.png ou \.webp/);
+});
+
+test('brand.logoDark vazio pede um caminho', () => {
+  writeFileSync(join(brandDir, 'logo.svg'), '<svg/>');
+  badBrand({ logo: 'logo.svg', logoDark: '' }, /brand\.logoDark, se informado, precisa ser um caminho/);
 });

@@ -1,6 +1,8 @@
 // ARCHITECTURE.md: the human-readable knowledge-base document, generated from the base folder (never read back).
 import { normalizeModel, c4KindOf, childrenOf, c4Orientation } from './model.mjs';
-import { resolveView } from './query.mjs';
+import { plainWikilinks, demoteHeadings } from './node-doc.mjs';
+import { filterByStatus, resolveView } from './query.mjs';
+import { supportReach } from './query-archimate.mjs';
 import { ELEMENT_TYPES, LAYER_ORDER, LAYER_LABELS, C4_LABELS, STORE_TAGS } from './registry.mjs';
 
 /** Hand-written notes of a knowledge base (architecture/notes/<name>.md). */
@@ -43,7 +45,26 @@ const table = (head, rows) => rows.length
   ? [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map(r => `| ${r.map(cell).join(' | ')} |`)].join('\n')
   : '_Nenhum._';
 
-export function generateDoc(raw, { notes = {}, source = 'architecture/' } = {}) {
+/**
+ * What depends on an application and what sustains it: (id) => { business, technology }, lists of names in the order of the
+ * model. The same answer as the layered view anchored on it (tests/doc-dependencies.test.mjs), without resolving one per application.
+ */
+export function appDependencies(model) {
+  const visible = filterByStatus(model);
+  const reach = supportReach(visible);
+  const order = new Map([...visible.elements.keys()].map((id, i) => [id, i]));
+  const names = (found, layers) => [...found.keys()]
+    .filter(id => { const e = visible.elements.get(id); return e.type !== 'grouping' && layers.includes(e.layer); })
+    .sort((a, b) => order.get(a) - order.get(b)).map(id => visible.elements.get(id).name);
+  return id => {
+    // an application hidden by its status is no anchor: the view says so, with its error
+    if (!visible.elements.has(id)) resolveView(model, { key: `imp-${id}`, notation: 'archimate', viewpoint: 'layered', anchor: id });
+    const { supporters, dependents } = reach(id);
+    return { business: names(dependents, ['business', 'strategy']), technology: names(supporters, ['technology', 'physical']) };
+  };
+}
+
+export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } = {}) {
   const model = normalizeModel(raw);
   const src = source.endsWith('/') ? source : `${source}/`;
   const note = name => notes[name] ?? noteDefaults(raw)[name];
@@ -150,8 +171,10 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/' } = {}) 
   // Traceability
   out.push('## Rastreabilidade', '');
   out.push('Cadeias de suporte calculadas a partir do modelo (o que sustenta cada oferta, e quem depende de cada aplicação).', '');
-  const anchors = els.filter(e => ['product', 'capability', 'value-stream'].includes(e.type));
-  const fallback = anchors.length ? anchors : els.filter(e => e.type === 'business-service');
+  // A view hides what is retired, and everything nested in it: none of it can be an anchor. "Ciclo de vida" lists the retired.
+  const live = [...filterByStatus(model).elements.values()];
+  const anchors = live.filter(e => ['product', 'capability', 'value-stream'].includes(e.type));
+  const fallback = anchors.length ? anchors : live.filter(e => e.type === 'business-service');
   const groupByLayer = view => LAYER_ORDER.map(l => [l, view.nodes.filter(n => !n.isAnchor && n.layer === l)]).filter(([, ns]) => ns.length);
   for (const a of fallback) {
     const v = resolveView(model, { key: `trace-${a.id}`, notation: 'archimate', viewpoint: 'layered', anchor: a.id, traverse: { mode: 'supporters' } });
@@ -161,13 +184,13 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/' } = {}) 
     for (const [l, ns] of groups) out.push(`- **${LAYER_LABELS[l]}:** ${ns.map(n => n.name).join(', ')}`);
     out.push('');
   }
-  const apps = els.filter(e => e.type === 'application-component' && ['softwareSystem', 'container'].includes(kind(e)) && !e.c4?.external);
+  const apps = live.filter(e => e.type === 'application-component' && ['softwareSystem', 'container'].includes(kind(e)) && !e.c4?.external);
   if (apps.length) {
+    const dependenciesOf = appDependencies(model);
     out.push('### Dependências por aplicação', '');
     out.push(table(['Aplicação', 'Negócio que depende dela', 'Tecnologia que a sustenta'], apps.map(a => {
-      const v = resolveView(model, { key: `imp-${a.id}`, notation: 'archimate', viewpoint: 'layered', anchor: a.id, traverse: { mode: 'both' } });
-      const pick = (roles, layers) => v.nodes.filter(n => roles.includes(n.role) && layers.includes(n.layer)).map(n => n.name).join(', ');
-      return [a.name, pick(['dependent', 'both'], ['business', 'strategy']), pick(['supporter', 'both'], ['technology', 'physical'])];
+      const { business, technology } = dependenciesOf(a.id);
+      return [a.name, business.join(', '), technology.join(', ')];
     })), '');
   }
 
@@ -192,6 +215,22 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/' } = {}) 
       ...inferred.map(e => [e.name, ELEMENT_TYPES[e.type].label, e.confidence, e.sources.map(s => s.excerpt).filter(Boolean).join(' · ')]),
       ...inferredRels.map(r => { const o = c4Orientation(r) ?? r; return [`${name(o.from)} → ${name(o.to)}`, uses(r) ? 'usa' : r.type, '—', '—']; }),
     ]), '');
+  }
+
+  // Properties (free-form key/value pairs of the elements)
+  const propRows = els
+    .flatMap(e => Object.entries(e.properties ?? {}).map(([k, v]) => [e.name, k, Array.isArray(v) ? v.join(', ') : v]))
+    .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
+  if (propRows.length) out.push('## Propriedades', '', table(['Elemento', 'Propriedade', 'Valor'], propRows), '');
+
+  // Documentation of the nodes (the text people write on their pages), by name; headings go under the node's own
+  const documented = els
+    .map(e => [e, (docs && Object.hasOwn(docs, e.id) ? docs[e.id] : '').trim()])
+    .filter(([, text]) => text)
+    .sort((a, b) => a[0].name.localeCompare(b[0].name) || a[0].id.localeCompare(b[0].id));
+  if (documented.length) {
+    out.push('## Documentação dos nós', '');
+    for (const [e, text] of documented) out.push(`### ${e.name} (\`${e.id}\`)`, '', demoteHeadings(plainWikilinks(text), 3), '');
   }
 
   // Sources
@@ -224,7 +263,8 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/' } = {}) 
     out.push(table(['Data', 'Fonte', 'Resumo', 'Mudanças', 'Decisões'], changelog.slice(-10).reverse().map(e => [
       e.date, e.source ? `${e.source.kind}${e.source.ref ? ` ${e.source.ref}` : ''}` : '—', e.summary,
       [`+${e.added?.length ?? 0}`, `~${e.changed?.length ?? 0}`, `−${e.removed?.length ?? 0}`,
-        Object.keys(e.status ?? {}).length ? `status ${Object.keys(e.status).length}` : ''].filter(Boolean).join(' '),
+        Object.keys(e.status ?? {}).length ? `status ${Object.keys(e.status).length}` : '',
+        e.docs?.length ? `doc ${e.docs.length}` : ''].filter(Boolean).join(' '),
       (e.decisions ?? []).join('; '),
     ])), '');
     if (changelog.length > 10) out.push(`_Mostrando as 10 rodadas mais recentes de ${changelog.length}; o histórico completo está em \`${src}changelog.json\`._`, '');

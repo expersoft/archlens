@@ -1,0 +1,228 @@
+name: CI
+
+# Roda em todo PR (qualquer branch de destino: develop-v2, main e a futura linha v1) e nos pushes das linhas.
+on:
+  pull_request:
+  push:
+    branches: [main, develop-v2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  derivados:
+    name: Lint e derivados
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/gui/package-lock.json
+      - run: npm ci
+      - run: npm --prefix apps/gui ci
+      - name: Lint
+        run: npm run lint
+      - name: Manifestos do plugin em sincronia com o package.json
+        run: npm run check-plugin
+      - name: archlens-ask em dia (REFERENCE.md e gabarito)
+        run: npm run check-ask
+      - name: Schemas em dia
+        run: npm run check-schemas
+      - name: Referência da CLI em dia (docs/cli.md)
+        run: npm run check-cli-doc
+      - name: Links e comandos da documentação
+        run: npm run check-docs
+      - name: Prompts da GUI em dia
+        run: npm --prefix apps/gui run prompt:check
+      - name: Auditoria de dependências (raiz)
+        run: npm audit --audit-level=high
+      - name: Auditoria de dependências (GUI)
+        run: npm --prefix apps/gui audit --audit-level=high
+
+  nucleo:
+    name: Núcleo e CLI (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Node 18 fica fora: o playwright-core 1.63 exige Node 20 e derruba `archlens build` (ver o spec do P01).
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/gui/package-lock.json
+      - run: npm ci
+      # Os testes de `archlens serve` (tests/cli.test.mjs) importam o servidor da GUI e suas dependências.
+      - run: npm --prefix apps/gui ci
+      # Sem navegador: os testes que precisam do Chromium se pulam aqui e rodam no job "navegador".
+      - run: npm test
+
+  gui:
+    name: GUI (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/gui/package-lock.json
+      - run: npm ci
+      - run: npm --prefix apps/gui ci
+      - name: Typecheck e build
+        run: npm --prefix apps/gui run build
+      - name: Testes do servidor e da interface
+        run: npm run gui:test
+
+  navegador:
+    name: Testes com Chromium (e2e e checagem visual)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/gui/package-lock.json
+      - run: npm ci
+      - run: npm --prefix apps/gui ci
+      - name: Cache do Chromium
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Instalar o Chromium
+        run: npx playwright-core install --with-deps chromium
+      - name: Testes da raiz que abrem navegador (com cobertura)
+        shell: bash # pipefail: o tee não pode esconder a falha dos testes
+        run: |
+          node --test --experimental-test-coverage \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination=lcov.info \
+            tests/*.test.mjs | tee test-output.txt
+      - name: Resumo da cobertura
+        if: always()
+        run: |
+          {
+            echo '## Cobertura (raiz, `node --test`)'
+            echo
+            echo 'Informativa: não há limiar bloqueante neste ciclo. O `lcov.info` completo está nos artefatos.'
+            echo
+            echo '```'
+            grep -E 'all files|^ℹ (tests|pass|fail|skipped) ' test-output.txt || echo 'relatório indisponível'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cobertura-raiz
+          path: lcov.info
+          if-no-files-found: ignore
+      - name: e2e da GUI
+        run: npm --prefix apps/gui run test:e2e
+
+  windows:
+    name: Lançadores no Windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --test tests/launcher.test.mjs
+
+  desempenho:
+    name: Regressão de desempenho (P05)
+    # Só PR para develop-v2. Mede a base e o PR com o mesmo executor (o do PR) e falha acima de 25% na mediana fria.
+    if: github.event_name == 'pull_request' && github.base_ref == 'develop-v2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      BENCH_FLAGS: >-
+        --faixa pequena --faixa media --nivel 1 --repeticoes 3 --limite 60000
+        --excluir paisagem --excluir matriz-central --excluir editar-aplicar --excluir cli-build --excluir concorrencia
+        --excluir paisagem-mapa --excluir aplicacao-mapa --excluir matriz-mapa --excluir media:cli-apply
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/gui/package-lock.json
+      # o checkout de um PR é o merge ref: o primeiro pai é o destino no momento do merge (fetch-depth 0 traz o histórico)
+      - name: Checkout da base do PR em ../base
+        run: git worktree add ../base "$(git rev-parse HEAD^1)"
+      - name: Dependências (PR)
+        run: |
+          npm ci
+          npm --prefix apps/gui ci
+      - name: Dependências (base)
+        working-directory: ../base
+        run: |
+          npm ci
+          npm --prefix apps/gui ci
+      # Fora daqui, pelo tempo que somariam: matriz-central, editar-aplicar, cli-build, concorrencia e paisagem. Esta leva 5 s aqui, mas
+      # 52 s por rodada numa base anterior ao ciclo 2 do P05: pode entrar quando o destino tiver o ciclo. Os gestos de mapa ficam fora
+      # porque, na pequena, quase só medem a espera fixa de 2 s do servidor. O cli-apply roda só na pequena: uma regressão do apply
+      # que só aparece em base maior não é pega aqui. Na média ele leva 4,5 s (json) e 9,8 s (markdown) por rodada
+      # (docs/desempenho/medicao-2.md), ou cerca de 1 min por lado com as 4 rodadas de cada conector; num destino anterior ao ciclo 2 passa de
+      # 60 s, o limite da rodada, e soma 2 min. Sem ele o job já passa de 5 min: por isso continua de fora.
+      - name: Medir a base
+        run: node bench/run.mjs $BENCH_FLAGS --raiz ../base --out base.json
+      - name: Medir o PR
+        run: node bench/run.mjs $BENCH_FLAGS --raiz . --out pr.json
+      - name: Comparar
+        id: comparacao
+        continue-on-error: true
+        run: node bench/comparar.mjs base.json pr.json
+      # Ruído de máquina compartilhada: só falha o job a regressão que se repete numa segunda medição.
+      - name: Re-medir e confirmar a regressão
+        if: steps.comparacao.outcome == 'failure'
+        run: |
+          # ordem invertida (PR antes da base) para anular o viés de ordem da primeira medição
+          node bench/run.mjs $BENCH_FLAGS --raiz . --out pr2.json
+          node bench/run.mjs $BENCH_FLAGS --raiz ../base --out base2.json
+          node bench/comparar.mjs base.json pr.json --confirmar base2.json pr2.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desempenho
+          path: |
+            base.json
+            pr.json
+            base2.json
+            pr2.json
+          if-no-files-found: ignore

@@ -5,6 +5,12 @@
 - **Status:** desenhado com o usuário em conversa (brainstorming), com esboços de tela no navegador e uma rodada de
   perguntas de um revisor (identidade no modo equipe e várias bases respondidas pelo usuário). As decisões marcadas
   *(decisão do agente)* podem ser revistas na leitura
+- **Atualização (2026-12-10):** a identidade visual e a interação do cartão, da barra e do tema mudaram no
+  [corte 1 da identidade visual](2026-12-10-identidade-visual-da-gui-corte-1-design.md); onde este documento divergir
+  na seção "Front", vale aquele.
+- **Atualização (2026-12-24):** a base abre numa página inicial, e o Explorador deu lugar às abas "Visões" e "Árvore da
+  arquitetura", conforme o [design da árvore e da página inicial](2026-12-24-arvore-e-tela-inicial-design.md); onde este
+  documento divergir, vale aquele.
 - **Depende de:** [plan, apply e query](2026-10-18-plan-apply-query-design.md) (e.3): a semântica das visões que a GUI
   reproduz; [conectores](2026-10-17-store-connectors-design.md) e [conector gbrain](2026-10-18-gbrain-connector-design.md)
   (e.2, e.4.1): de onde a base é lida; [archlens-ask](2026-10-25-archlens-ask-design.md): o conjunto de perguntas de
@@ -150,8 +156,9 @@ quando é preciso traduzir texto em spec.
   remoto (gbrain git), cuja leitura faz `git fetch`, a conferência roda numa worker thread a cada 30 s (as locais, a
   cada 5 s), e o cartão do elemento sai do snapshot em memória: entre uma conferência e outra a GUI não vai ao remoto.
 - **Endpoints** *(nomes indicativos; formato fica ao construtor)*:
-  - `GET /api/catalog`: visões salvas e sugeridas (o mesmo de `archlens views`), árvore de elementos (hierarquia por
-    `parent` e grupos) e a versão da base.
+  - `GET /api/catalog`: visões salvas e sugeridas (o mesmo de `archlens views`), os elementos (com `parent`, unidade,
+    status e se é externo), o que cada unidade usa das outras, as perguntas prontas e a versão da base.
+  - `POST /api/bases/<base>/crossing`: as visões (ArchiMate e C4) do que cruza entre duas ou mais unidades.
   - `POST /api/view`: recebe uma spec e devolve o SVG da visão, os metadados por nó e aresta que a interação usa
     (id, nome, tipo, perfil C4, tecnologia, descrição, explicação das relações) e os alertas de qualidade. O mesmo
     resolve, layout e render do `archlens deliver`, sem os screenshots.
@@ -183,16 +190,31 @@ quando é preciso traduzir texto em spec.
 
 - **Topo:** a busca, que aceita nome de elemento ou pergunta (Ctrl+K), e o seletor **ArchiMate | C4**, que troca a
   notação da visão atual.
-- **Centro:** o diagrama, com a **trilha** das visões percorridas acima dele (clicar num passo volta a ele) e a barra
-  de ferramentas da página de hoje: animar, fluxo, rótulos, legenda, matriz, ajustar, tema, exportar e apresentar.
-- **Lateral esquerda, recolhível, com duas abas alternáveis:**
+- **Centro:** a página inicial (ao abrir a base e no botão **Início**) ou o diagrama, com a **trilha** das visões
+  percorridas acima dele (clicar num passo volta a ele) e a barra de ferramentas da página de hoje: animar, fluxo,
+  rótulos, legenda, matriz, ajustar, tema, exportar e apresentar.
+- **Lateral esquerda, recolhível, com três abas alternáveis** (abre na árvore, sem preferência guardada):
   - **Conversa e histórico:** cada pergunta e cada clique viram um passo com miniatura. Clicar num passo volta a ele.
     A caixa de pergunta fica no pé da aba.
-  - **Explorador:** visões salvas e sugeridas da base, a árvore de elementos (sistemas → containers → componentes,
-    grupos) e um filtro. Clicar numa visão a abre. Clicar num elemento o seleciona e centraliza, se estiver na visão
-    atual. Se não estiver, abre o contexto dele *(decisão do agente)*.
+  - **Visões:** visões salvas e sugeridas da base. Clicar numa visão a abre.
+  - **Árvore da arquitetura:** unidades de negócio e camadas, com pastas por tipo, filtro e seletor de unidade. Um
+    clique num elemento o seleciona e mostra o cartão, sem trocar o diagrama; dois cliques ou `Enter` abrem o gráfico
+    principal.
 - **Lateral direita, recolhível:** os detalhes do nó selecionado (tipo, perfil C4, tecnologia, descrição, dependências,
   dependentes, fontes), a partir do cartão do elemento.
+- **Atualização do corte 1 (identidade visual):**
+  - O cartão do elemento **flutua** sobre o diagrama, abaixo da barra, e um alfinete o **fixa** ao lado (a lateral
+    direita fixa de antes). A escolha é lembrada. O cartão traz o tipo em português, em uma linha abaixo do nome
+    (por exemplo "Componente de aplicação, sistema de software no C4").
+  - A **barra** do diagrama é agrupada. O **controle do canto** reúne Ajustar e o tema do diagrama; o tema da
+    interface fica na barra da página.
+  - **Herança dos temas:** enquanto o diagrama não tiver tema escolhido, ele acompanha a interface; depois de
+    escolhido (botão do canto ou tecla T no diagrama), os dois são independentes.
+  - A aba **Visões** agrupa as visões por notação (C4 e ArchiMate), com níveis e camadas.
+  - Abaixo de 1100 px a lateral esquerda fecha sozinha. O cartão fixado só vira coluna se sobrarem pelo menos 760 px
+    de diagrama ao lado; senão flutua, sem mudar a escolha guardada.
+  - **Fontes:** Atkinson Hyperlegible Next e Mono, servidas pela própria GUI (pacotes `@fontsource`); a licença OFL
+    das duas vai junto no build, em `fonts/OFL.txt` (de `apps/gui/web/public/fonts/`).
 - **Recolher as laterais** como no VS Code ou no draw.io: uma ou as duas, por um clique no ícone ou por atalho. O modo
   "Apresentar" esconde as duas. O estado das laterais fica salvo no navegador *(decisão do agente)*.
 

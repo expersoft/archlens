@@ -2,31 +2,13 @@
 
 Plugin para Claude Code com três skills (`archlens-plan`, `archlens-apply`, `archlens-query`): **arquitetura como modelo, diagramas como consultas.**
 
-- Aceita **texto livre** ou uma **DSL JSON** documentada (`references/notation.md`).
-- Um metamodelo só: **ArchiMate 3.2** com **perfil C4** por cima. O mesmo container é caixa azul no
-  C4 e application component no ArchiMate.
-- Mantém a base em **`architecture/`** e gera dela o **`ARCHITECTURE.md`**, de onde se
-  extraem visões novas a qualquer momento. A base grava um **formato único (2.0)**: tipos ArchiMate, perfil C4 em
-  `c4.kind`, hierarquia por `parent`; `c4:*`, `uses` e `children` valem só na entrada. Base 1.x: `archlens migrate`.
-- **Base compartilhada no gbrain:** `archlens init` escolhe onde a base mora: `model.json`, um vault markdown (Obsidian)
-  ou um [gbrain](https://github.com/garrytan/gbrain), no **modo git** (o CLI grava um commit por apply no repositório que
-  o gbrain sincroniza) ou no **modo MCP** (o agente chama as ferramentas do gbrain; o CLI prepara os pedidos e confere os
-  recibos, com `--resume` e `--undo` para applies parciais). Times aplicam em paralelo: o plano guarda a versão de cada
-  objeto que altera ou em que se apoiou, e só o que se cruza é recusado.
-- **Base que evolui:** cada informação nova vira um delta; `archlens plan` casa entidades (id, alias, nome parecido),
-  pergunta conflitos e duplicatas, e registra proveniência, ciclo de vida (as-is/to-be) e histórico.
-- **Lê repositórios** (compose, k8s/Helm, Terraform, OpenAPI/AsyncAPI, graphify) e gera deltas com proveniência (`archlens scan`).
-- **Prévia de mudanças:** `--delta` / `--plan` desenham a base com um delta ainda não aplicado (esboço à mão no estilo do draw.io, com hachura, `+ ~ − ?`,
-  removidos riscados); o status `draft` marca o que ainda está em discussão.
-- **C4:** landscape, context, container, component, dynamic, com `focus`/`depth` e elevação de relações; um modelo
-  ArchiMate (serviços, interfaces) também gera as setas C4, derivadas e tracejadas.
-- **ArchiMate:** camadas de negócio, aplicação e tecnologia, com aninhamento visual (`"nesting": "nested"`); visões entre camadas por travessia de
-  suporte (o que sustenta uma oferta ou processo), matriz de impacto de um componente, derivação de
-  relações através do que foi ocultado, granularidade C4.
-- **Relações explicadas:** cada seta vira uma frase em português ("A serve B: B usa A; se A falhar, há impacto em B"), com cartão de hover, legenda com as setas reais e glossário das confusões comuns do ArchiMate.
-- **HTML animado** num arquivo único: prévia animada no hover, 100% da largura, modo apresentação (`P`), setas entre visões,
-  zoom e pan pelo `viewBox`, trace, story, pulso de impacto, tema claro/escuro, exportação SVG/PNG.
-- **Checagem visual** (`deliver`): screenshots em 1920×1080 e 1280×720, largura ocupada ≥ 90% e fonte ≥ 14px.
+- **Uma base de arquitetura perene** em `architecture/` (ArchiMate 3.2 com perfil C4 por cima), de onde se gera o
+  `ARCHITECTURE.md` e se extraem visões C4 e ArchiMate sob demanda, em HTML animado para apresentação.
+- **Evolui por deltas:** texto livre, DSL JSON ou leitura de repositórios viram um plano revisado item a item antes de gravar.
+- **Base local ou compartilhada:** `model.json`, vault markdown (Obsidian) ou [gbrain](https://github.com/garrytan/gbrain).
+- **GUI web** (`archlens serve`) para navegar, perguntar e planejar no navegador.
+
+A lista completa do que o archlens faz está no [guia](docs/GUIA.md#o-que-o-archlens-faz).
 
 ```bash
 npm install && npx playwright install chromium
@@ -37,12 +19,16 @@ bin/archlens build examples/loja-online/architecture
 |---|---|
 | Skills | [skills/archlens-plan](skills/archlens-plan/SKILL.md), [skills/archlens-apply](skills/archlens-apply/SKILL.md), [skills/archlens-query](skills/archlens-query/SKILL.md) |
 | Guia do usuário | [docs/GUIA.md](docs/GUIA.md) |
+| Referência da CLI | [docs/cli.md](docs/cli.md) (gerada de `archlens --help`) |
+| Configurar e operar a GUI | [docs/GUI.md](docs/GUI.md) |
 | DSL | [references/notation.md](references/notation.md) |
 | Visões | [references/views.md](references/views.md) |
 | Evolução da base (merge) | [references/merge.md](references/merge.md) |
 | Repositórios da base (gbrain) | [references/base.md](references/base.md), [references/knowledge-doc.md](references/knowledge-doc.md) |
 | Exemplos | [examples/loja-online](examples/loja-online), [examples/telemedicina](examples/telemedicina) |
-| Plano de implementação | [docs/plans/](docs/plans/) |
+| Roadmap, specs e planos | [docs/superpowers/](docs/superpowers/roadmap.md) (o plano original de setembro fica em [docs/plans/](docs/plans/), como histórico) |
+| Contribuir e publicar versões | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| Segurança | [SECURITY.md](SECURITY.md), [modelo de ameaças](docs/modelo-de-ameacas.md) |
 
 ## As três skills
 
@@ -95,165 +81,12 @@ claude plugin marketplace update archlens
 claude plugin update archlens@archlens
 ```
 
-O Claude Code guarda o plugin instalado por **versão**: só chega aos usuários o que sai numa versão nova (veja abaixo). Com o
+O Claude Code guarda o plugin instalado por **versão**: só chega aos usuários o que sai numa versão nova (veja [CONTRIBUTING.md](CONTRIBUTING.md#publicar-uma-versão)). Com o
 marketplace do GitHub, vale a branch padrão do repositório. A cópia instalada não tem `node_modules`: a checagem visual do
 `deliver`/`build` (Playwright + Chromium) é pulada com aviso, a menos que se rode `npm install` nela.
 
 Pelos links simbólicos: um `git pull` (ou trocar de branch) no repositório já atualiza as skills na próxima sessão, sem versão
 nova. É o caminho mais prático para quem desenvolve o archlens.
-
-### Publicar uma versão
-
-A versão do plugin vem do `package.json`. Nunca edite `.claude-plugin/*.json` à mão: `npm version` regrava os dois
-manifestos (o teste `tests/skills.test.mjs` recusa manifestos fora de sincronia). A versão sai por PR para `develop-v2`, e a
-tag é criada no commit do merge:
-
-```bash
-git checkout -b chore/release-<x>
-npm version minor --no-git-tag-version   # ou patch / major: package.json, package-lock.json e .claude-plugin/*.json
-# o npm reformata o package.json: mantenha só a linha da versão (git diff package.json)
-npm run ask                              # o REFERENCE.md do archlens-ask cita a versão
-# CHANGELOG.md: "[Não lançado]" vira "[<x>] — pré-release", com o link de comparação no fim
-claude plugin validate .
-npm test
-npm run test:gbrain   # opcional: integração com um gbrain real (precisa do bun e de rede; ambiente temporário, nada global)
-# PR → develop-v2; depois do merge:
-git tag -a v<x> -m "archlens <x>" <commit do merge> && git push origin v<x>
-```
-
-`npm run check-plugin` só confere a sincronia (sai com 1 se os manifestos não acompanham o `package.json`). Quem instala pelo
-marketplace do GitHub recebe a versão quando ela chega à branch padrão (`main`).
-
-## GUI
-
-Uma interface web local para **explorar** a base: o diagrama no centro, a conversa e o histórico, o Explorador (visões
-salvas e sugeridas, árvore por camada) e os Detalhes do elemento à direita.
-
-```bash
-npm run gui:build                                  # uma vez: instala e compila o front (apps/gui/dist)
-bin/archlens serve architecture --open   # [--port N] [--host H]; padrão 127.0.0.1:5180
-bin/archlens serve --config archlens-gui.json   # várias bases
-```
-
-```json
-{ "bases": [{ "id": "loja", "name": "Loja online", "path": "examples/loja-online/architecture" }] }
-```
-
-Os `path` do `archlens-gui.json` valem a partir da pasta do próprio arquivo, não de onde o comando roda; cada base
-precisa de `id` único e `path`.
-
-> **Atenção:** com `--host` diferente de `localhost`/`127.0.0.1` (por exemplo `0.0.0.0`), a API — só leitura, mas
-> **sem autenticação** — fica aberta a quem alcança a máquina pela rede. Em equipe, ponha um proxy com login na frente.
-
-O que faz:
-
-- **Navega** pelas visões: botão direito no elemento abre o menu de visões (contexto, containers, componentes,
-  suporte, impacto…), duplo clique expande, a trilha e o histórico voltam a qualquer passo. A notação alterna entre
-  ArchiMate e C4; o tema da interface (botão da barra do topo) e o do diagrama (o mesmo botão ☀/☾ na barra do diagrama, ou `T`
-  no diagrama) são escolhidos em separado; o painel esquerdo (`Ctrl+B`) e o direito (`Ctrl+Alt+B`) seguem o seu gosto.
-- **Detalhes** do elemento: "Nesta visão" (tipo C4 e ArchiMate, papel, distância, relações como frases) e "Na base"
-  (apelidos, pai, filhos, fontes e rodadas).
-- **Busca por nome** (`Ctrl+K`), seletor de base, e a troca de base reinicia o histórico.
-
-- **Agrupar e desagrupar** (visões ArchiMate com elementos aninháveis): os botões `Agrupar tudo` e `Desagrupar tudo`
-  da barra do diagrama aninham ou desaninham todos os elementos de uma vez, e o menu de contexto do elemento traz
-  `Agrupar aqui dentro` e `Desagrupar` para um elemento só. Por baixo, a view spec ganha `nesting.except`, a lista dos
-  elementos que ficam no sentido contrário ao padrão da visão.
-- **Busca em texto** (opcional, com LLM): a caixa de pergunta da conversa transforma uma pergunta em linguagem natural
-  numa visão, no cartão de um elemento ou numa pergunta de esclarecimento. Veja a seção seguinte.
-
-O que não faz: **só lê**, nunca grava a base (mudanças continuam em `archlens-plan` e `archlens-apply`). O teste ponta
-a ponta, em Chromium real, é `npm --prefix apps/gui run test:e2e`.
-
-### Busca em texto (LLM)
-
-A busca é **opt-in**: sem `llm` na configuração (nem `--llm` no `serve`), nada sai da máquina e a caixa de pergunta
-mostra como ligar.
-
-```bash
-export ANTHROPIC_API_KEY=...        # ou ponha a chave num .env (abaixo)
-bin/archlens serve architecture --llm anthropic [--model claude-haiku-5-5] [--env-file .env]
-```
-
-**A chave** vem do ambiente ou de um arquivo `.env`, nunca do `archlens-gui.json`, e nunca chega ao navegador nem
-aparece em erro, log ou telemetria. O ambiente do processo vence o `.env`. O `.env` fica, por padrão, ao lado do
-`archlens-gui.json` (ou na pasta atual em `serve <base>`); `--env-file` (ou `envFile` no JSON) aponta outro. Se o
-arquivo não estiver no `.gitignore`, o `serve` avisa, porque a chave poderia ir para o repositório.
-
-**Sem a chave:** com `--llm` na linha de comando, o `serve` não sobe e diz qual variável falta. Com o `llm` vindo do
-`archlens-gui.json` (que o time pode versionar), a GUI sobe com a busca desligada: o terminal avisa e a caixa de
-pergunta diz qual variável definir; diagramas e navegação seguem normais. Um `llm` malformado no arquivo continua
-impedindo a subida.
-
-O bloco `llm` (e `telemetry`) do `archlens-gui.json`:
-
-```json
-{
-  "bases": [{ "id": "loja", "path": "examples/loja-online/architecture" }],
-  "llm": { "provider": "anthropic", "model": "claude-haiku-5-5", "effort": "low", "maxRounds": 4, "maxHistory": 4, "timeoutMs": 45000 },
-  "telemetry": { "file": "telemetria.jsonl", "questions": false }
-}
-```
-
-| Destino | `llm` |
-|---|---|
-| Anthropic | `{ "provider": "anthropic" }` (padrão `claude-haiku-5-5`; chave em `ANTHROPIC_API_KEY`) |
-| OpenAI | `{ "provider": "openai", "model": "gpt-..." }` (chave em `OPENAI_API_KEY`) |
-| OpenRouter | `{ "provider": "openai", "endpoint": "https://openrouter.ai/api/v1", "model": "...", "apiKeyEnv": "OPENROUTER_API_KEY" }` |
-| Gateway compatível com OpenAI | `{ "provider": "openai", "endpoint": "https://gw.exemplo.com/v1", "model": "...", "apiKeyEnv": "GW_KEY" }` |
-| Gateway compatível com Anthropic | `{ "provider": "anthropic", "endpoint": "https://gw.exemplo.com", "apiKeyEnv": "GW_KEY" }` |
-| Azure OpenAI | `{ "provider": "openai", "endpoint": "https://x.openai.azure.com/openai/deployments/d", "model": "d", "auth": { "header": "api-key" }, "query": { "api-version": "2024-10-21" } }` |
-
-Exemplo pronto com OpenRouter: `examples/loja-online/archlens-gui.json`. Copie `examples/loja-online/.env.example` para
-`.env` na mesma pasta, preencha a chave e rode `bin/archlens serve --config examples/loja-online/archlens-gui.json --open`.
-
-- `endpoint` (barras finais são ignoradas): no `openai`, a URL até a base da API, **com** o `/v1` quando o gateway o exige
-  (a busca acrescenta `/chat/completions`); no `anthropic`, **sem** `/v1` (o SDK acrescenta `/v1/messages`). `auth` é
-  `"x-api-key"`, `"bearer"`, `"none"` ou `{ "header": "nome" }`; `headers` põe cabeçalhos fixos e `query` parâmetros de
-  URL.
-- Segredos em cabeçalhos extras vão em `headersEnv` (`{ "x-tenant-key": "NOME_DA_VARIAVEL" }`), lidos do ambiente ou
-  do `.env`, nunca escritos no JSON.
-- `tools: false` para gateways que não fazem chamada de ferramentas: a busca passa ao modo sem ferramentas (o catálogo
-  e as relações vão no prompt e o modelo responde um objeto JSON).
-- **Tetos:** `maxRounds` (padrão 4 rodadas de modelo) e `timeoutMs` (padrão 45 s) por pergunta; ao bater o teto, a GUI
-  mostra o melhor resultado obtido, com aviso.
-- **Histórico da conversa:** `maxHistory` (padrão 4, de 0 a 50) diz quantas perguntas anteriores da conversa vão junto
-  com a pergunta nova, para o modelo entender continuações ("e quem usa ele?"); `0` manda cada pergunta isolada.
-- **O que sai da máquina:** o catálogo da base (elementos, tipos, visões) e a pergunta, somente para o provedor
-  configurado. A telemetria (`GET /api/telemetry` e, se houver `telemetry.file`, uma linha JSON por pergunta) guarda só
-  tempos e contagens; o texto da pergunta só entra com `telemetry.questions: true`.
-- **Proteção dos POSTs:** os POSTs da API exigem `Content-Type: application/json` e recusam `Origin` de outro site.
-  Atrás de um proxy reverso, preserve o cabeçalho `Host` original.
-
-**Avaliação.** `npm --prefix apps/gui run eval -- [--provider anthropic|openai] [--model M] [--mode tools|json]
-[--config archlens-gui.json] [--repeat 3] [--only id,id] [--dry]` roda as perguntas de `portable/archlens-ask/eval/perguntas.json` contra o
-gabarito (mesma seleção de nós e arestas) e grava `apps/gui/eval/results/<data>-<modelo>-<modo>.{md,json}` com acerto,
-P50/P90 e fração em uma rodada. `--config` reusa o bloco `llm` e o `.env` da GUI (endpoint, autenticação, cabeçalhos e chave), para medir o gateway que
-será usado; sem `--config` a chave vem só do ambiente do processo, e `--provider`/`--model`/`--mode` sempre prevalecem.
-`--dry` confere o encanamento sem chave. Metas: P50 ≤ 15 s e P90 ≤ 60 s (alvo ~5 s);
-o acerto vem antes da velocidade.
-
-## Manter o ARCHITECTURE.md em dia
-
-```bash
-# .git/hooks/pre-commit
-path/to/archlens/bin/archlens check || exit 1
-```
-
-```yaml
-# CI (GitHub Actions)
-- run: path/to/archlens/bin/archlens check
-```
-
-Em times com Windows, fixe as quebras de linha em LF para o documento e a base não mudarem só por causa do checkout
-(o `check` já ignora CRLF, mas os diffs ficam limpos):
-
-```gitattributes
-# .gitattributes
-ARCHITECTURE.md text eol=lf
-architecture/** text eol=lf
-architecture/**/*.png binary
-```
 
 ## Licença
 

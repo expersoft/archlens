@@ -4,6 +4,7 @@ O archlens transforma uma descrição de arquitetura (texto livre ou JSON) em um
 conhecimento** (a pasta `architecture/` e o `ARCHITECTURE.md` gerado) e extrai dela diagramas **C4** e **ArchiMate** em HTML animado,
 feitos para apresentação em tela cheia.
 
+- [O que o archlens faz](#o-que-o-archlens-faz)
 - [Instalação](#instalação)
 - [Usando com o Claude](#usando-com-o-claude)
 - [Evoluindo a base](#evoluindo-a-base)
@@ -11,7 +12,39 @@ feitos para apresentação em tela cheia.
 - [Base compartilhada no gbrain](#base-compartilhada-no-gbrain)
 - [Apresentando](#apresentando)
 - [Os cenários, com exemplos](#os-cenários-com-exemplos)
+- [Documentação do nó](#documentação-do-nó)
+- [Manter o ARCHITECTURE.md em dia](#manter-o-architecturemd-em-dia)
 - [Problemas comuns](#problemas-comuns)
+
+Configurar e operar a GUI (servidor, LLM, Planejar): [GUI.md](GUI.md). Todos os comandos da CLI: [cli.md](cli.md).
+
+## O que o archlens faz
+
+- Aceita **texto livre** ou uma **DSL JSON** documentada (`references/notation.md`).
+- Um metamodelo só: **ArchiMate 3.2** com **perfil C4** por cima. O mesmo container é caixa azul no
+  C4 e application component no ArchiMate.
+- Mantém a base em **`architecture/`** e gera dela o **`ARCHITECTURE.md`**, de onde se
+  extraem visões novas a qualquer momento. A base grava um **formato único (2.0)**: tipos ArchiMate, perfil C4 em
+  `c4.kind`, hierarquia por `parent`; `c4:*`, `uses` e `children` valem só na entrada. Base 1.x: `archlens migrate`.
+- **Base compartilhada no gbrain:** `archlens init` escolhe onde a base mora: `model.json`, um vault markdown (Obsidian)
+  ou um [gbrain](https://github.com/garrytan/gbrain), no **modo git** (o CLI grava um commit por apply no repositório que
+  o gbrain sincroniza) ou no **modo MCP** (o agente chama as ferramentas do gbrain; o CLI prepara os pedidos e confere os
+  recibos, com `--resume` e `--undo` para applies parciais). Times aplicam em paralelo: o plano guarda a versão de cada
+  objeto que altera ou em que se apoiou, e só o que se cruza é recusado.
+- **Base que evolui:** cada informação nova vira um delta; `archlens plan` casa entidades (id, alias, nome parecido),
+  pergunta conflitos e duplicatas, e registra proveniência, ciclo de vida (as-is/to-be) e histórico.
+- **Lê repositórios** (compose, k8s/Helm, Terraform, OpenAPI/AsyncAPI, graphify) e gera deltas com proveniência (`archlens scan`).
+- **Prévia de mudanças:** `--delta` / `--plan` desenham a base com um delta ainda não aplicado (esboço à mão no estilo do draw.io, com hachura, `+ ~ − ?`,
+  removidos riscados); o status `draft` marca o que ainda está em discussão.
+- **C4:** landscape, context, container, component, dynamic, com `focus`/`depth` e elevação de relações; um modelo
+  ArchiMate (serviços, interfaces) também gera as setas C4, derivadas e tracejadas.
+- **ArchiMate:** camadas de negócio, aplicação e tecnologia, com aninhamento visual (`"nesting": "nested"`); visões entre camadas por travessia de
+  suporte (o que sustenta uma oferta ou processo), matriz de impacto de um componente, derivação de
+  relações através do que foi ocultado, granularidade C4.
+- **Relações explicadas:** cada seta vira uma frase em português ("A serve B: B usa A; se A falhar, há impacto em B"), com cartão de hover, legenda com as setas reais e glossário das confusões comuns do ArchiMate.
+- **HTML animado** num arquivo único: prévia animada no hover, 100% da largura, modo apresentação (`P`), setas entre visões,
+  zoom e pan pelo `viewBox`, trace, story, pulso de impacto, tema claro/escuro, exportação SVG/PNG.
+- **Checagem visual** (`deliver`): screenshots em 1920×1080 e 1280×720, largura ocupada ≥ 90% e fonte ≥ 14px.
 
 ## Instalação
 
@@ -155,6 +188,47 @@ impacto segue esse fluxo. Um host que ainda não está na base vira um placehold
 repositório dele substitui (remove o placeholder e leva as relações para o container real). Veja `examples/repos` (três mini-repositórios lidos na ordem do `README.md` dele) e
 `references/repo-reading.md`.
 
+### Planejar pela GUI
+
+Com a GUI ligada em modo Planejar (`archlens serve architecture --llm anthropic --plan`; veja [GUI.md](GUI.md#planejar-pela-gui)) o seletor do
+topo ganha **Navegar | Planejar**. O fluxo é o da `archlens-plan` e da `archlens-apply`, sem sair do navegador:
+
+1. **Descreva a mudança** no chat ("a API de Pedidos passa a falar com o Sistema X"; `Ctrl+Enter` ou o botão envia,
+   `Enter` quebra a linha, **Limpar** ou `/limpar` começa uma conversa nova sem perder o rascunho) ou **anexe um repositório** por URL
+   git (botão "Anexar repositório"; um por rascunho). O agente consulta a base, monta o delta e o planeja.
+   O servidor recusa clonar de endereços de rede interna; um Git interno precisa estar em `plan.gitHosts` (veja
+   [GUI.md](GUI.md#planejar-pela-gui)).
+2. **Responda as decisões por botões.** Cada pergunta aberta do plano (conflito, possível duplicata, remoção) vem com a
+   recomendação do agente e o motivo; clicar numa opção responde. Dá para responder também em texto.
+3. **Confira a prévia**: **Diagrama** (a base com o que muda desenhado por cima, ou lado a lado) e **Plano**. O painel
+   **Delta**, na lateral direita (`Ctrl+Alt+B` ou `Ctrl+Shift+B`), lista em texto o que entra, o que muda (campo por
+   campo, antes → depois), o que sai e o que falta decidir; clicar num elemento o mostra no diagrama. **ArchiMate | C4**
+   redesenha a visão do que muda na outra notação, e o botão direito e o clique duplo navegam como no Navegar, só que
+   sobre a base com o delta: dá para abrir o contexto ou as dependências de um elemento que o delta ainda vai criar.
+4. **Aplique.** O botão **Aplicar** só fica ativo com o plano final. Ele abre a confirmação (resumo `+N ~N −N` e visões
+   afetadas); o servidor refaz o plano contra a base de agora e só grava se for o plano que você confirmou, senão mostra
+   o plano novo. Depois regenera o `ARCHITECTURE.md` e os diagramas (precisa do Chromium no servidor) e o agente
+   rascunha as **notas de interpretação** da rodada, que você revisa antes de salvar.
+
+O chat só planeja mudanças desta base: não escreve código, não responde perguntas gerais e **nunca aplica por conta
+própria**; pedir "aplique" no chat só leva a uma explicação de que aplicar é o botão.
+
+**O rascunho é seu.** Fica no navegador e volta depois de recarregar. `Salvar` e `Abrir` movem o rascunho entre
+máquinas ou o guardam como registro; o servidor valida o que abre e replaneja. Nada que o rascunho traga grava sem passar pelo
+botão.
+
+**Passando para a skill.** O rascunho exportado é um JSON com o `delta` e o `plan` (com as respostas já dadas). Para
+continuar no Claude Code, extraia os dois e siga o fluxo de linha de comando:
+
+```bash
+jq .delta rascunho.json > delta.json
+jq .plan rascunho.json > plano-do-rascunho.json
+archlens plan architecture/ delta.json --answers plano-do-rascunho.json --out plano.json   # reaproveita as respostas
+archlens apply architecture/ plano.json                                                   # com o plano final
+```
+
+As regras de planejamento são as mesmas nos dois lados, porque a GUI usa o mesmo núcleo.
+
 ### Vendo antes de aplicar
 
 Peça "mostre como fica" e o Claude gera a **prévia** do delta: a base oficial desenhada normalmente e, por
@@ -187,8 +261,8 @@ archlens resolve  architecture/ --view containers --json        # IR da visão (
 | `check` | valida o modelo e confere se o `ARCHITECTURE.md` está em dia; código 1 se não (CI, pre-commit) |
 | `extract` | imprime o modelo canônico (JSON) da base |
 | `views` | lista as visões definidas e sugere outras (contexto por sistema, suporte por produto, impacto por aplicação…) |
-| `render` | HTML, sem checagem |
-| `deliver` | HTML + screenshots 1920×1080 e 1280×720 + checagem de largura (≥ 90%) e fonte (≥ 14px). `--strict` não substitui a saída se falhar |
+| `render` | HTML, sem checagem. `--full` desenha por inteiro também a visão grande demais (vale para `deliver` e `build`) |
+| `deliver` | HTML + screenshots 1920×1080 e 1280×720 + checagem de largura (≥ 90%) e fonte (≥ 14px). `--strict` não substitui a saída se alguma checagem ou visão falhar |
 | `build` | `doc` + `deliver` de todas as visões |
 | `init` | cria a base (`archlens.json`) no repositório escolhido: `--store json\|markdown\|gbrain` |
 | `remote … pull` / `remote … check` | base gbrain no modo MCP: atualiza o espelho local / confere a sessão do MCP (o Claude faz as chamadas) |
@@ -198,6 +272,28 @@ archlens resolve  architecture/ --view containers --json        # IR da visão (
 Todos aceitam a pasta, o `ARCHITECTURE.md` gerado ou nada (procura a partir do diretório atual); bases 1.x são
 recusadas (`E_STORE_FORMAT`) até o `migrate`. O `migrate` é a exceção: recebe a pasta 1.x, o `.md` antigo ou um
 `model.json`.
+
+### Visões grandes demais
+
+Em `render`, `deliver` e `build`, cada visão é desenhada por si: um problema numa não impede as outras.
+
+- **Visão grande demais** entra na página como **mapa resumido**: uma caixa por unidade (agrupamento) e o número de ligações entre elas, com um
+  aviso fixo com os números da visão completa. O comando imprime um aviso por visão resumida. Isso **não é erro**.
+- **`--full`** desenha a visão por inteiro, seja qual for o tamanho. Pode levar minutos, ou não terminar: na CLI não há limite de tempo.
+- **Visão que falha**, ou que é grande demais e não tem ao menos duas unidades para resumir, fica **fora da página**. Um aviso na própria página diz o nome e o motivo.
+
+O que é "grande demais" depende do número de caixas e de linhas: cabe a visão que deve sair em até 20 s. Os limites medidos estão em
+[calibracao-limites.md](desempenho/calibracao-limites.md).
+
+| Código de saída | Quando |
+|---|---|
+| 0 | a página saiu com todas as visões, inteiras ou como mapa |
+| 1 | a página saiu, mas alguma visão ficou de fora |
+| 2 | a página não foi gerada: modelo inválido, ou nenhuma visão saiu |
+| 3 | `deliver` e `build`: há alerta de qualidade; com `--strict`, também quando alguma visão falhou, e a página anterior fica no lugar |
+
+Na prévia (`--delta` ou `--plan`), a visão que não resolve, por exemplo porque o delta removeu o elemento dela, é só um aviso: fica fora da página, e a
+saída continua 0. Só se nenhuma visão sair a saída é 2.
 
 ## Base em markdown (Obsidian, gbrain)
 
@@ -323,7 +419,7 @@ além da matriz:
 ![Impacto](img/archimate-impacto.png)
 ![Trace e matriz](img/trace-matriz.png)
 
-A partir de texto livre (itens inferidos aparecem tracejados):
+A partir de texto livre (itens inferidos têm a marca `⚠︎`; o tracejado é do que está planejado):
 
 ![Texto livre](img/texto-livre-suporte.png)
 
@@ -340,6 +436,54 @@ Quando os sistemas formam plataformas, modele cada uma como `grouping` e preench
 exemplo, "mostre as interações entre a Plataforma de Vendas e a de Back-office": a visão `vendas-x-backoffice` do
 exemplo (`groups: { only: [...], crossOnly: true }`) mostra só os sistemas que se falam entre as plataformas, cada
 uma numa moldura. A visão `plataformas` traz o panorama C4 com as molduras.
+
+## Documentação do nó
+
+Cada nó da base (sistema, processo de negócio ou qualquer outro) carrega duas coisas: `properties`, fatos curtos para
+filtrar (squad, linguagem), e **documentação**, texto livre em markdown com o que iria numa wiki. O texto fica na página
+do elemento, depois de `<!-- archlens:end -->`, por isso exige uma base `markdown` ou `gbrain`; numa base `json`, o
+pedido recusa com `E_STORE_DOC` (`archlens store convert` troca o conector).
+
+**Para escrever:**
+
+- **Pelo plano** (Planejar na GUI ou skill `archlens-plan`): peça "documente o nó X". O texto entra em `docs` no delta e
+  é revisado antes do apply. Trocar ou limpar um texto existente abre uma pergunta, com a diferença à vista; o texto
+  antigo fica só no git da base.
+- **Direto no markdown**, em dois passos: edite só o trecho depois do bloco e rode `archlens build`. Até o build, o
+  `ARCHITECTURE.md` e os HTML salvos ficam com o texto antigo e o `archlens check` falha. Essa edição não entra no
+  histórico.
+
+**Para ler:**
+
+- cartão **Documentação** no painel do nó da GUI e aba **Documentação** no HTML gerado (ao lado de Detalhes), com o diagrama visível;
+- seção Documentação em `archlens query <base> --element <id>`; com `--doc`, só o texto, como está na página;
+- seção `Documentação dos nós` no `ARCHITECTURE.md`;
+- busca com LLM, quando o agente abre o nó.
+
+Para filtrar uma visão por valor de propriedade, use `where` (`references/views.md`): `{"notation":"c4","level":"landscape","where":{"squad":"Checkout"}}`.
+O exemplo `examples/loja-online-vault` traz nós documentados. Detalhes em `references/base.md` e `references/merge.md`.
+
+## Manter o ARCHITECTURE.md em dia
+
+```bash
+# .git/hooks/pre-commit
+path/to/archlens/bin/archlens check || exit 1
+```
+
+```yaml
+# CI (GitHub Actions)
+- run: path/to/archlens/bin/archlens check
+```
+
+Em times com Windows, fixe as quebras de linha em LF para o documento e a base não mudarem só por causa do checkout
+(o `check` já ignora CRLF, mas os diffs ficam limpos):
+
+```gitattributes
+# .gitattributes
+ARCHITECTURE.md text eol=lf
+architecture/** text eol=lf
+architecture/**/*.png binary
+```
 
 ## Problemas comuns
 
