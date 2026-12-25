@@ -31,7 +31,7 @@ const DEFAULT_DEPTH = 12;
 const DEFAULT_MODE = { impact: 'both', 'product-support': 'supporters' };
 const DEFAULT_GRANULARITY = { impact: 'container', 'product-support': 'container' };
 
-export function resolveArchimate(model, spec) {
+export function resolveArchimate(model, spec, { keep = new Set() } = {}) {
   const viewpoint = spec.viewpoint ?? 'layered';
   if (!VIEWPOINT_LAYERS[viewpoint]) throw viewError('E_VIEW_VIEWPOINT', `viewpoint desconhecido "${viewpoint}"`, `use ${Object.keys(VIEWPOINT_LAYERS).join(' | ')}`);
   const layers = spec.layers ?? VIEWPOINT_LAYERS[viewpoint];
@@ -113,7 +113,26 @@ export function resolveArchimate(model, spec) {
     }
   }
 
-  // Derived edges: walk the traversal tree through hidden elements back to a visible one.
+  // The visible element that stands for `id`: itself, or the nearest ancestor when only the granularity hides what is in between.
+  // With an anchor, what the traversal did not reach stands for nothing, so siblings do not leak in.
+  const stands = new Map();
+  const visibleFor = id => {
+    if (stands.has(id)) return stands.get(id);
+    let el = anchor && !info.has(id) ? null : model.elements.get(id);
+    while (el && !kept.has(el.id)) el = allowed(el) && tooFine(el) ? model.elements.get(el.parent) : null;
+    stands.set(id, el?.id ?? null);
+    return stands.get(id);
+  };
+  if (derive && granularity !== 'component') {
+    // In a preview, a line that is only on its way out (`keep`) does not stand in for what rises between the same two.
+    const live = new Set(edges.filter(e => !e.relIds.length || e.relIds.some(id => !keep.has(id))).flatMap(e => [pairKey(e.from, e.to), pairKey(e.to, e.from)]));
+    for (const e of liftEdges(model, kept, live, visibleFor, keep)) {
+      edges.push(e);
+      linked.add(pairKey(e.from, e.to)); linked.add(pairKey(e.to, e.from));
+    }
+  }
+
+  // Derived edges: walk the traversal tree through hidden elements back to a visible one, or to the one that stands for it.
   if (anchor && derive) {
     const seen = new Set();
     for (const id of kept) {
@@ -129,6 +148,8 @@ export function resolveArchimate(model, spec) {
         cur = i.pred;
         if (kept.has(cur)) break;
         via.push(cur);
+        const stand = granularity === 'component' ? null : visibleFor(cur);
+        if (stand && stand !== id) { cur = stand; break; }
       }
       if (via.length === 0 || !kept.has(cur)) continue;
       const type = chain.reduce((w, t) => RELATIONSHIP_TYPES[t].strength < RELATIONSHIP_TYPES[w].strength ? t : w, chain[0]);
@@ -203,6 +224,36 @@ export function resolveArchimate(model, spec) {
     ...(groups ? { groups } : {}),
     ...(whereCut ? { whereResults: nodes.filter(n => whereCut.results.has(n.id)).map(n => n.id) } : {}),
   };
+}
+
+/**
+ * Derived edges for the relationships with an end the granularity hides, moved to the element that stands for it: one per
+ * pair of elements not yet `linked`, the strongest (the first of the model when they tie), with the ids of all that rose to
+ * it in `relIds`. A relationship a preview shows only because it is leaving (`keep`) gives way to one that stays.
+ */
+function liftEdges(model, kept, linked, visibleFor, keep) {
+  const within = (id, box) => { for (let el = model.elements.get(id); el; el = model.elements.get(el.parent)) if (el.id === box) return true; return false; };
+  const best = new Map(); // pair → { rel, from, to, relIds, accessType }
+  for (const r of model.relationships) {
+    if (kept.has(r.from) && kept.has(r.to)) continue;
+    const from = visibleFor(r.from), to = visibleFor(r.to);
+    if (!from || !to || linked.has(`${from}|${to}`) || within(from, to) || within(to, from)) continue;
+    const pair = from < to ? `${from}|${to}` : `${to}|${from}`;
+    const prev = best.get(pair);
+    const relIds = [...(prev?.relIds ?? []), r.id];
+    const rank = x => (keep.has(x.id) ? 0 : 100) + RELATIONSHIP_TYPES[x.type].strength;
+    if (prev && rank(prev.rel) >= rank(r)) {
+      prev.relIds = relIds;
+      if (r.type === 'access' && rank(prev.rel) === rank(r) && prev.accessType !== r.accessType) prev.accessType = 'readwrite';
+    } else best.set(pair, { rel: r, from, to, relIds, accessType: r.accessType });
+  }
+  return [...best.values()].map(({ rel, from, to, relIds, accessType }) => {
+    const viaIds = [rel.from, rel.to].filter(id => !kept.has(id));
+    return {
+      id: `derived:${from}-${rel.type}-${to}`, from, to, type: rel.type, derived: true, ...(accessType ? { accessType } : {}),
+      label: '', technology: '', via: viaIds.map(v => model.elements.get(v).name), viaIds, chain: [rel.type], relIds,
+    };
+  });
 }
 
 /** The view's nesting ("edges" by default): { mode, depth, except? } with depth null = every level. */

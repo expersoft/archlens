@@ -154,6 +154,7 @@ function mapView(model, view, units, unitOf, full) {
       return { id: `${from}--${to}`, from, to, type: 'uses', label: counted(n, 'ligação', 'ligações'), technology: '', status: 'active', count: n, undirected: true };
     }),
     boundaries: [],
+    ...(view.pending ? { pending: view.pending } : {}),
     matrix: view.matrix ?? null,
     // a âncora não é caixa do mapa, mas a matriz a cita pelo nome
     summary: { ...full, ...(view.anchor ? { anchor: model.elements.get(view.anchor).name } : {}) },

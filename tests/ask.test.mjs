@@ -61,9 +61,9 @@ test('buildGabarito marks derived edges with the hidden elements they pass throu
   const { buildGabarito } = await import('../scripts/gen-ask.mjs');
   const spec = { notation: 'archimate', viewpoint: 'layered', anchor: 'bp-checkout', traverse: { mode: 'supporters' }, granularity: 'container' };
   const g = JSON.parse(buildGabarito([{ id: 'd', pergunta: 'x', spec }]).get('portable/archlens-ask/eval/gabarito/d.json'));
-  const derived = g.edges.find(e => e.from === 'loja.cache' && e.to === 'as-checkout');
+  const derived = g.edges.find(e => e.from === 'loja.cache' && e.to === 'loja.pedidos');
   assert.equal(derived.derived, true);
-  assert.deepEqual(derived.via, ['Carrinho Service', 'Checkout Controller']);
+  assert.deepEqual(derived.via, ['Carrinho Service']);
   assert.equal(g.edges.find(e => e.from === 'as-checkout' && e.to === 'bp-checkout').derived, false);
 });
 

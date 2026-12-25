@@ -475,11 +475,13 @@ function mergeRelationships(ctx) {
     if (k) byKey.set(k, [...(byKey.get(k) ?? []), r]);
   };
   for (const [r, id] of ids) index(r, id, relKey(ctx, r));
+  // What the delta's ops remove is never the match (as ctx.removing for elements): one relationship can give way to two.
+  const removing = new Set([...ids].filter(([, id]) => ctx.removing.has(id)).map(([r]) => r));
   (ctx.delta.model?.relationships || []).forEach((dr, i) => {
     const ends = { ...dr, from: resolveRef(ctx, dr.from), to: resolveRef(ctx, dr.to) };
     const r = canonicalRelationship(ends, ctx.typeOf) ?? ends; // an unknown type stays, so validation reports it
     const k = relKey(ctx, r);
-    const base = (r.id && byId.get(r.id)) || (k && sameRelationship(byKey.get(k) ?? [], r, fresh));
+    const base = (r.id && byId.get(r.id)) || (k && sameRelationship(byKey.get(k) ?? [], r, fresh, removing));
     if (base) {
       readRelationship(ctx, base, ids.get(base));
       mergeRelInto(ctx, base, ids.get(base), r, i);
@@ -505,10 +507,15 @@ function mergeRelationships(ctx) {
  * Which relationship of a from|type|to group the delta relationship `r` is: the one with the same description,
  * else the same technology; else the first one already in the base (a changed description is a conflict).
  * Relationships this delta added only match on description/technology, so parallels in one delta stay distinct.
+ * Those the delta removes (`removing`) never match; and when it removes one of the group, `r` may be what replaces it, so
+ * the first in the base is not a guess worth making: it would rewrite a parallel nobody mentioned.
  */
-function sameRelationship(group, r, fresh) {
+function sameRelationship(all, r, fresh, removing) {
+  const group = all.filter(g => !removing.has(g));
   const same = f => r[f] !== undefined && group.find(g => g[f] !== undefined && sameValue(f, g[f], r[f]));
-  return same('description') || same('technology') || group.find(g => !fresh.has(g)) || null;
+  const bare = x => x.description === undefined && x.technology === undefined;
+  const guess = group.length === all.length ? () => true : g => bare(g) && bare(r);
+  return same('description') || same('technology') || group.find(g => !fresh.has(g) && guess(g)) || null;
 }
 
 function mergeRelInto(ctx, base, id, r, i) {
@@ -565,12 +572,15 @@ function mergeAssumptions(ctx) {
   note(ctx, { key: 'assumptions', class: 'new', kind: 'assumption', target: `${extra.length} premissa(s)`, added: extra });
 }
 
+/** The relationship an op names, by the ids fixed when the ops started; one an earlier op removed is gone. */
 function findRelationship(ctx, id) {
-  for (const [r, rid] of relIds(ctx)) if (rid === id) return r;
+  for (const [r, rid] of ctx.relIds) if (rid === id) return ctx.raw.model.relationships.includes(r) ? r : null;
   return null;
 }
 
 function runOps(ctx) {
+  // Fixed once: the "#2", "#3"… of id-less parallels are positions, which each removal would shift under the next op.
+  ctx.relIds = relIds(ctx);
   (ctx.delta.ops || []).forEach((op, i) => {
     const key = `op:${i}`;
     const opError = (code, message, hint) => {
@@ -581,7 +591,7 @@ function runOps(ctx) {
     const el = ctx.tree.get(elId)?.el ?? null;
     const rel = el ? null : findRelationship(ctx, op.id);
     if (!el && !rel) return opError('E_UNKNOWN_REF', `"${op.id}" não existe`, 'use o id (ou alias) de um elemento, ou o id de uma relação');
-    const id = el ? elId : relIds(ctx).get(rel);
+    const id = el ? elId : ctx.relIds.get(rel);
     if (rel) readRelationship(ctx, rel, id);
     const target = el ?? rel;
     switch (op.op) {
@@ -687,7 +697,7 @@ function viewsHiding(ctx, id) {
 function removalCascade(ctx, id) {
   if (ctx.typeOf(id) === 'grouping') return groupingCascade(ctx, id);
   const gone = new Set([id, ...descendantsOf(ctx.tree, id)]);
-  const ids = relIds(ctx);
+  const ids = ctx.relIds;
   const rels = ctx.raw.model.relationships.filter(r => gone.has(r?.from) || gone.has(r?.to));
   const views = [];
   for (const v of ctx.raw.views || []) {

@@ -130,3 +130,49 @@ test('planejar ponta a ponta', async (t) => {
     assert.equal(await page.evaluate(() => localStorage.getItem('archlens-gui-draft:loja')), null);
   });
 });
+
+test('prévia: a pergunta sobre a visão aparece no diagrama e abre pelo teclado', async (t) => {
+  if (skip) return t.skip(skip);
+  const top = mkdtempSync(join(tmpdir(), 'archlens-e2e-view-'));
+  cpSync(resolve(ROOT, 'examples/loja-online/architecture'), join(top, 'architecture'), { recursive: true });
+  const other = await startServer({
+    config: { port: 0, host: '127.0.0.1', bases: [{ id: 'loja', path: join(top, 'architecture') }], llm: { provider: 'anthropic' }, plan: { maxRounds: 8, timeoutMs: 30000, maxTokens: 100000 } },
+    staticDir: DIST_DIR,
+    provider: scripted([
+      turn(['set_delta', { delta: { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'e2e' }, model: { elements: [], relationships: [] },
+        views: [{ key: 'contexto', notation: 'c4', level: 'context', scope: 'loja', title: 'Contexto da loja' }] } }]),
+      turn(['plan_draft', {}]),
+      turn(['reply', { text: 'Falta decidir o título da visão.' }]),
+    ]),
+  });
+  const tab = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  try {
+    await tab.goto(other.url);
+    await tab.getByRole('button', { name: 'Planejar' }).click();
+    const box = tab.getByRole('textbox', { name: 'Mensagem' });
+    await box.fill('mude o título da visão de contexto');
+    await box.press('Control+Enter');
+    await tab.getByText('Falta decidir o título da visão.').waitFor();
+    const views = tab.getByRole('combobox', { name: 'Visão da prévia' });
+    await views.locator('option', { hasText: 'Contexto' }).waitFor({ state: 'attached' });
+    await views.selectOption(await views.locator('option', { hasText: 'Contexto' }).getAttribute('value'));
+    const pending = tab.frameLocator('[data-testid="plan-preview"] iframe[title="Diagrama"]').locator('.view-pending');
+    await pending.getByText('1 decisão pendente nesta visão').waitFor();
+    const question = pending.locator('li');
+    await tab.mouse.move(1590, 890); // the pointer left over the label opens it
+    await question.waitFor({ state: 'hidden' });
+    await pending.locator('summary').hover();
+    await question.waitFor();
+    await tab.mouse.move(1590, 890);
+    await question.waitFor({ state: 'hidden' });
+    await pending.locator('summary').focus();
+    for (const key of ['Enter', 'Space']) {
+      const open = await question.isVisible();
+      await tab.keyboard.press(key);
+      assert.equal(await question.isVisible(), !open, key);
+    }
+  } finally {
+    await tab.close();
+    await other.close();
+  }
+});

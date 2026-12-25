@@ -156,6 +156,95 @@ test('archimate granularity "container" lifts C4 components and hides the enclos
   assert.ok(ids(full).includes('loja.api.checkout'));
 });
 
+// ---------- relationships of what the granularity hides ----------
+
+const liftBase = (extra = [], more = []) => {
+  const el = (id, type, kind, parent) => ({ id, name: id, type, ...(kind ? { c4: { kind } } : {}), ...(parent ? { parent } : {}) });
+  const app = 'application-component';
+  const rel = s => { const [from, type, to] = s.split(' '); return { from, type, to }; };
+  return normalizeModel({ archlens: '2.0', name: 'lift', views: [], model: {
+    elements: [el('sis', app, 'softwareSystem'), el('ext', app, 'softwareSystem'), el('outro', app, 'softwareSystem'),
+      el('sis.api', app, 'container', 'sis'), el('sis.fila', app, 'container', 'sis'), el('svc', 'application-service'), el('proc', 'business-process'), ...more.map(x => el(...x))],
+    relationships: ['sis.api realization svc', 'svc serving proc', 'ext serving sis.api', 'outro serving sis.fila', 'sis.api serving sis.fila', ...extra].map(rel),
+  } });
+};
+const bySystem = (spec = {}, m = liftBase()) => resolveView(m, { key: 'v', notation: 'archimate', viewpoint: 'layered', granularity: 'system', ...spec });
+const pairs = v => v.edges.map(e => `${e.from} ${e.type} ${e.to}`).sort();
+const between = (v, a, b) => v.edges.filter(e => (e.from === a && e.to === b) || (e.from === b && e.to === a));
+const PROC = { anchor: 'proc' };
+
+test('relationships of hidden containers rise to their system, with no anchor', () => {
+  const v = bySystem();
+  assert.deepEqual(pairs(v), ['ext serving sis', 'outro serving sis', 'sis realization svc', 'svc serving proc']);
+  assert.ok(v.edges.every(e => e.from !== e.to), 'no edge from the system to itself');
+  const e = edge(v, 'sis', 'svc');
+  assert.deepEqual([e.derived, e.viaIds, e.via, e.chain, e.relIds], [true, ['sis.api'], ['sis.api'], ['realization'], ['sis.api-realization-svc']]);
+  assert.ok(v.edges.filter(x => x.from === 'ext' || x.from === 'outro').every(x => x.derived));
+});
+
+test('with an anchor, what rises replaces the shortcuts and brings no sibling in', () => {
+  const v = bySystem(PROC);
+  assert.deepEqual(pairs(v), ['ext serving sis', 'sis realization svc', 'svc serving proc']);
+  assert.deepEqual(v.nodes.map(n => [n.id, n.distance, n.role]).sort(), [['ext', 3, 'supporter'], ['proc', 0, 'anchor'], ['sis', 3, 'supporter'], ['svc', 1, 'supporter']]);
+});
+
+test('derive: false turns off what rises too', () => {
+  assert.deepEqual(pairs(bySystem({ derive: false })), ['svc serving proc']);
+  assert.deepEqual(pairs(bySystem({ derive: false, ...PROC })), ['svc serving proc']);
+});
+
+test('only what the granularity hides rises: an excluded container does not', () => {
+  assert.equal(between(bySystem({ exclude: ['sis.api'] }), 'sis', 'svc').length, 0);
+});
+
+test('one line per pair: a real relationship wins, then the strongest, then the first', () => {
+  const real = between(bySystem({}, liftBase(['ext serving sis'])), 'ext', 'sis');
+  assert.deepEqual(real.map(e => e.derived), [false]);
+  const strongest = between(bySystem({}, liftBase(['sis.fila serving svc'])), 'sis', 'svc');
+  assert.deepEqual(strongest.map(e => e.type), ['realization']);
+  const first = between(bySystem({}, liftBase(['sis.fila serving ext'])), 'ext', 'sis');
+  assert.deepEqual(first.map(e => [e.from, e.to]), [['ext', 'sis']]);
+});
+
+test('a lifted access keeps its direction and access type', () => {
+  const m = liftBase([], [['dado', 'data-object']]);
+  m.relationships.push({ id: 'acc', from: 'sis.api', to: 'dado', type: 'access', accessType: 'read' });
+  const e = edge(bySystem({}, m), 'sis', 'dado');
+  assert.deepEqual([e.type, e.accessType, e.derived], ['access', 'read', true]);
+});
+
+test('one part reads and another writes the same data: the lifted access says both', () => {
+  const m = liftBase([], [['dado', 'data-object']]);
+  m.relationships.push({ id: 'r', from: 'sis.api', to: 'dado', type: 'access', accessType: 'read' }, { id: 'w', from: 'sis.fila', to: 'dado', type: 'access', accessType: 'write' });
+  assert.deepEqual(between(bySystem({}, m), 'sis', 'dado').map(e => e.accessType), ['readwrite']);
+});
+
+test('granularity "container" lifts from the component to its container', () => {
+  const m = liftBase(['sis.fila.c realization svc'], [['sis.fila.c', 'application-component', 'component', 'sis.fila']]);
+  for (const spec of [{}, PROC]) {
+    const e = edge(bySystem({ granularity: 'container', ...spec }, m), 'sis.fila', 'svc');
+    assert.deepEqual([e?.type, e?.derived, e?.viaIds], ['realization', true, ['sis.fila.c']]);
+  }
+});
+
+test('a chain through a layer-hidden element still ends at the visible system', () => {
+  // no "ext serving sis" of its own: ext reaches sis.api through a technology service the view leaves out
+  const m = liftBase(['tec serving sis.api', 'longe serving tec'], [['tec', 'technology-service'], ['longe', 'application-component', 'softwareSystem']]);
+  const e = edge(bySystem({ ...PROC, layers: ['business', 'application'] }, m), 'longe', 'sis');
+  assert.deepEqual([e?.type, e?.viaIds], ['serving', ['tec', 'sis.api']]);
+});
+
+test('nothing rises between a system and a part of it kept on the view', () => {
+  const m = liftBase(['sis.fila.b serving sis.fila.a'], [['sis.fila.a', 'application-component', 'component', 'sis.fila'], ['sis.fila.b', 'application-component', 'component', 'sis.fila']]);
+  const anchored = between(bySystem({ anchor: 'sis.fila.a' }, m), 'sis', 'sis.fila.a');
+  assert.deepEqual(anchored.map(e => e.type), ['composition']);
+  assert.deepEqual(between(bySystem({ include: ['sis.fila.a'] }, m), 'sis', 'sis.fila.a'), []);
+});
+
+test('granularity "component" lifts nothing', () => {
+  assert.ok(bySystem({ granularity: 'component' }).edges.every(e => !e.derived));
+});
+
 const findRaw = (r, id) => {
   let hit;
   const walk = list => list.forEach(e => { if (e.id === id) hit = e; walk(e.children || []); });

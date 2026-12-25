@@ -510,3 +510,15 @@ test('prévia com specs: visão cujo mapa também para por tempo ou memória vol
     assert.deepEqual(body.views.map(v => [v.key, v.error, !!v.html]), [['tempo', 'falhou: E_VIEW_TIMEOUT', false], ['memoria', 'falhou: E_VIEW_MEMORY', false], ['boa', undefined, true]]);
   }, { base: chainBase({ n: 6 }), pool });
 });
+
+const RETITLE = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'teste' }, model: { elements: [], relationships: [] },
+  views: [{ key: 'contexto', notation: 'c4', level: 'context', scope: 'loja', title: 'Contexto da loja' }] };
+
+test('prévia: a visão salva que o rascunho só muda na definição entra, com a pergunta sobre ela', () => withPlan(async url => {
+  const draft = await draftWith(url, RETITLE);
+  const { status, body } = await previewOf(url, { draft });
+  assert.equal(status, 200, JSON.stringify(body));
+  const saved = body.views.filter(v => v.kind === 'saved');
+  assert.deepEqual(saved.map(v => [v.key, v.viewData.pending.length]), [['contexto', 1]]);
+  assert.match(saved[0].html, /1 decisão pendente nesta visão/);
+}));

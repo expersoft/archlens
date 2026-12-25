@@ -61,7 +61,7 @@ Exemplo, containers com foco na API e seus vizinhos imediatos:
 | `traverse.hierarchy` | considera a hierarquia (`parent`) como composição (padrão true) |
 | `granularity` | `component` (tudo), `container` (esconde componentes C4 e o sistema-pai quando seus containers aparecem), `system`. Padrão: `container` em `product-support`/`impact`, `component` nos demais |
 | `collapse` | tipos a esconder, com derivação através deles (ex.: `["application-service"]`) |
-| `derive` | cria relações derivadas através do que ficou oculto (padrão true) |
+| `derive` | cria relações derivadas através do que ficou oculto, inclusive as que a granularidade faz subir (padrão true) |
 | `nesting` | `"edges"` (padrão: pai e filho ligados pelo losango de composição), `"nested"` (filhos dentro da caixa do pai) ou `{ "mode": "edges" \| "nested", "depth": <inteiro ≥ 1>, "except": ["id", …] }` (`depth` aninha só até esse nível; abaixo dele, o elemento fica na caixa do ancestral aninhado mais próximo, ligado pelo losango. `except` lista os elementos que **fazem o contrário** do `mode`: em `nested`, não guardam os filhos, que ficam ao lado dele, ligados pelo losango; em `edges`, são os únicos que guardam os filhos dentro. Id inexistente: `E_UNKNOWN_REF`; id fora da visão é ignorado). Valor inválido: `E_VIEW_NESTING` |
 | `output` | `["diagram","matrix"]` gera a matriz de dependência (sempre ativa em `impact`) |
 
@@ -88,12 +88,25 @@ Cada relação define quem **sustenta** quem:
 
 ### Derivação
 
-Quando um elemento some da visão (por camada, `collapse` ou `granularity`), a cadeia que passava
+**Granularidade: as relações sobem.** Com `granularity` `container` ou `system`, a relação de um componente ou container
+escondido passa para o ancestral visível mais próximo, com ou sem âncora:
+
+- só sobe o que a **granularidade** esconde; o que sai por camada, `types`, `collapse`, `exclude`, `where` ou grupos não sobe;
+- com `anchor`, só sobem relações cujas duas pontas a travessia alcançou: os irmãos não vazam para a visão;
+- a relação que sobe é **derivada** e mantém o tipo, com o elemento escondido em "via …"; entre partes do
+  mesmo ancestral, ou entre um elemento e uma parte dele, some;
+- há uma linha por par de elementos: a relação real, se existe; senão a de tipo mais forte (no empate, a primeira do modelo).
+  Leitura e escrita sobre o mesmo dado aparecem juntas ("lê e grava").
+
+Exemplo: `tele.api realization as-agenda`, em `granularity: "system"`, aparece como `tele ⇢ realization ⇢ as-agenda`.
+
+**Cadeias.** Quando um elemento some da visão (por camada, `collapse` ou `granularity`) e nada subiu entre as duas pontas, a cadeia que passava
 por ele vira uma **relação derivada** (tracejada, tooltip "via …"). O tipo é o mais fraco da cadeia
 (composition > aggregation > assignment > realization > serving > access > influence), como nas
 regras de derivação do ArchiMate. Exemplo: `k8s serving container` + `container ⊃ componente` +
 `componente realization app-service` + `app-service serving processo` ⇒ `k8s ⇢ serving ⇢ processo`.
-É uma derivação simplificada: segue o caminho mais curto até a âncora, um por elemento.
+É uma derivação simplificada: segue o caminho mais curto até a âncora, um por elemento, e para no primeiro elemento
+visível ou no ancestral visível de um que a granularidade escondeu. `derive: false` desliga as duas formas.
 
 ### Receitas
 
@@ -152,6 +165,11 @@ Camada de aplicação sem ruído de componentes:
 { "key": "aut-x-cred", "notation": "c4", "level": "landscape",
   "groups": { "only": ["plat-autorizacao", "plat-credito"], "crossOnly": false, "frames": true } }
 ```
+
+**Limite:** em ArchiMate, o recorte por agrupamento olha só as relações gravadas entre os elementos visíveis, antes de a
+granularidade fazer as outras subirem. Com `granularity: "system"` e `crossOnly`, sistemas ligados só por containers ficam
+de fora; use `granularity: "component"` ou o panorama C4 (`level: "landscape"`), que já soma as dos containers.
+
 
 - **`only`**: restringe a visão aos membros desses grupos e às relações entre eles. Compõe com notação, nível,
   viewpoint, camadas e `status`.

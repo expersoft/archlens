@@ -449,3 +449,79 @@ test('nó sem texto não ganha aba, e sem textos a página não tem o bloco da d
   const html = await withDocs({ 'loja.api': 'x' });
   assert.match(html, /const docs = pageDocs\(\), doc = docs && docs\[id\]/, 'the script builds tabs only for nodes with docs');
 });
+
+// ---------- lifecycle dashes and the "inferred" mark ----------
+
+const marksBase = () => {
+  const el = (id, name, extra = {}) => ({ id, name, type: 'application-component', c4: { kind: 'softwareSystem' }, ...extra });
+  return { archlens: '2.0', name: 'marcas', views: [], model: { relationships: [], elements: [
+    el('a', 'Confirmado'), el('b', 'Deduzido', { inferred: true }), el('c', 'Futuro', { status: 'planned' }), el('d', 'Futuro deduzido', { status: 'planned', inferred: true })] } };
+};
+const marksDelta = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'r', date: '2026-10-01' }, summary: 't',
+  model: { relationships: [], elements: [{ id: 'e', type: 'c4:softwareSystem', name: 'Novíssimo', status: 'planned', inferred: true }] } };
+/** The markup of one node of the page. */
+const nodeOf = (html, id) => html.slice(html.indexOf(`data-node="${id}"`)).split(/<g class="node |<\/svg>/)[0];
+const legendOf = html => html.match(/<div class="legend" hidden>(.*?)<\/div>/s)[1];
+
+for (const spec of [{ key: 'v', notation: 'archimate', viewpoint: 'application' }, { key: 'v', notation: 'c4', level: 'landscape' }]) {
+  test(`${spec.notation}: inferred is a mark, also with planned and in the sketch; the legend explains both`, async () => {
+    const p = previewModel(marksBase(), { delta: marksDelta });
+    const view = annotateView(resolveView(normalizeModel(p.raw), spec, { keep: p.keep }), p);
+    const html = renderHtml({ title: 't', views: [await layoutView(view)] });
+    const marked = ['a', 'b', 'c', 'd', 'e'].filter(id => nodeOf(html, id).includes('class="mark m-inferred"'));
+    assert.deepEqual(marked, ['b', 'd', 'e']);
+    assert.match(legendOf(html), /<b>planejado<\/b> — ainda não existe/);
+    assert.match(legendOf(html), /<b>inferido<\/b> — deduzido, falta confirmar/);
+    const css = html.match(/<style>(.*?)<\/style>/s)[1];
+    assert.doesNotMatch(css, /\.node\.inferred \.shape\{[^}]*dasharray/);
+    assert.match(css, /\.node\.st-planned \.shape\{stroke-dasharray:14 5/);
+    assert.match(css, /\.node\.sketchy\.st-planned \.sk-line\{[^}]*stroke-dasharray:/);
+  });
+}
+
+test('the legend leaves out planned and inferred when no node has them', async () => {
+  const base = marksBase();
+  base.model.elements.length = 1;
+  const html = renderHtml({ title: 't', views: [await layoutView(resolveView(normalizeModel(base), { key: 'v', notation: 'archimate', viewpoint: 'application' }))] });
+  assert.doesNotMatch(legendOf(html), /planejado|inferido/);
+});
+
+test('a nesting box keeps its inferred mark on the top row, before the title', async () => {
+  const base = marksBase();
+  base.model.elements.push({ id: 'b.x', name: 'Parte', type: 'application-component', parent: 'b', c4: { kind: 'container' } });
+  const view = resolveView(normalizeModel(base), { key: 'v', notation: 'archimate', viewpoint: 'application', nesting: 'nested' });
+  Object.assign(view.nodes.find(n => n.id === 'b'), { change: 'changed', pending: [{ n: 1, key: 'k', question: 'q' }] });
+  const box = nodeOf(renderHtml({ title: 't', views: [await layoutView(view)] }), 'b');
+  const marks = [...box.matchAll(/class="mark [^"]+"><circle cx="([\d.]+)" cy="([\d.]+)"/g)].map(m => [Number(m[1]), Number(m[2])]);
+  const title = Number(box.match(/class="title" x="([\d.]+)"/)[1]);
+  assert.equal(new Set(marks.map(m => m[0])).size, 3, 'three marks side by side');
+  assert.equal(new Set(marks.map(m => m[1])).size, 1, 'on the same row');
+  assert.ok(marks.every(([cx]) => cx + 11 < title), JSON.stringify({ marks, title }));
+});
+
+// ---------- questions about the view itself
+
+const pendingView = async (...questions) => Object.assign(await containerView(), questions.length ? { pending: questions.map((question, i) => ({ n: i + 1, key: `view:k:${i}`, question })) } : {});
+
+for (const embed of [false, true]) {
+  test(`the view says which questions are about it (embed: ${embed})`, async () => {
+    const page = async (...q) => renderHtml({ title: 't', views: [await pendingView(...q)], embed });
+    const body = html => html.match(/<section class="view".*?<\/section>/s)[0];
+    assert.ok((await page('Primeira?')).includes('.view-pending{position:absolute'), 'the page has the label\'s style');
+    assert.ok(!(await page()).includes('.view-pending{'));
+    const one = body(await page('Trocar "a" por <script>alert(1)</script>?'));
+    assert.match(one, /class="view-pending"/);
+    assert.match(one, /1 decisão pendente nesta visão/);
+    assert.match(one, /Trocar &quot;a&quot; por &lt;script&gt;alert\(1\)&lt;\/script&gt;\?/);
+    assert.match(one, /decisão pendente no plano/, 'the legend explains the mark');
+    const two = body(await page('Primeira?', 'Segunda?'));
+    assert.match(two, /2 decisões pendentes nesta visão/);
+    assert.ok(two.includes('Primeira?') && two.includes('Segunda?'));
+    assert.doesNotMatch(body(await page()), /view-pending|decisão pendente/);
+  });
+}
+
+test('viewData carries the questions about the view', async () => {
+  assert.deepEqual(viewData(await pendingView()).pending, []);
+  assert.deepEqual(viewData(await pendingView('Primeira?')).pending.map(q => q.question), ['Primeira?']);
+});
