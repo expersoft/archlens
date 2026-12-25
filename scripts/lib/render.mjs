@@ -298,7 +298,7 @@ function legend(v) {
     items.push('<li><svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><rect x="4" y="3" width="56" height="14" rx="3" fill="none" stroke="var(--edge)" stroke-width="2" stroke-dasharray="9 4"/></svg><span><b>planejado</b> — ainda não existe</span></li>');
   }
   if (v.nodes.some(n => n.inferred)) items.push(`<li>${markSample('m-inferred', INFERRED)}<span><b>inferido</b> — deduzido, falta confirmar</span></li>`);
-  if ([...v.nodes, ...v.edges].some(x => x.change || x.pending?.length)) {
+  if (v.pending?.length || [...v.nodes, ...v.edges].some(x => x.change || x.pending?.length)) {
     items.push('<li><b>mudanças da prévia</b></li>',
       `<li>${markSample('m-added', '+')}<span>novo neste delta (em esboço)</span></li>`,
       `<li>${markSample('m-changed', '~')}<span>alterado (contorno em esboço)</span></li>`,
@@ -326,6 +326,14 @@ function glossaryHtml(types) {
 }
 
 // ------------------------------------------------------------------ page
+
+/** The questions about the view itself (they have no box to sit on): a label in the corner that opens the list. */
+function viewPending(v) {
+  if (!v.pending?.length) return '';
+  const n = v.pending.length;
+  return `<div class="view-pending"><details><summary><i aria-hidden="true">?</i>${n === 1 ? '1 decisão pendente nesta visão' : `${n} decisões pendentes nesta visão`}</summary></details>`
+    + `<ul>${v.pending.map(q => `<li>${esc(q.question)}</li>`).join('')}</ul></div>`;
+}
 
 function viewSvg(v, idx) {
   const prefix = `v${idx}`;
@@ -374,7 +382,7 @@ export function viewData(v) {
       id: e.id, from: e.from, to: e.to, type: e.type, label: e.label ?? '', technology: e.technology ?? '', derived: !!e.derived, via: e.via ?? [], step: e.step ?? null, change: e.change ?? null, pending: e.pending ?? [],
       help: explainEdge(e, Object.fromEntries(v.nodes.map(n => [n.id, { name: n.name, type: n.type }])), v.notation),
     })),
-    matrix: v.matrix ?? null,
+    matrix: v.matrix ?? null, pending: v.pending ?? [],
     ...(v.summary ? { summary: v.summary } : {}),
   };
 }
@@ -389,7 +397,7 @@ export function renderHtml({ title, subtitle = '', views, preview, embed = false
   const pageDocs = embed ? {} : Object.fromEntries(Object.entries(docs ?? {}).filter(([id, h]) => inViews.has(id) && h));
   const json = JSON.stringify({ title, minScreenPx: MIN_SCREEN_PX, views: data, ...(embed ? { embed: true } : {}) }).replace(/</g, '\\u003c');
   const docsBlock = Object.keys(pageDocs).length ? `<script id="archlens-docs" type="application/json">${JSON.stringify(pageDocs).replace(/</g, '\\u003c')}</script>` : '';
-  const sections = views.map((v, i) => `<section class="view" data-view="${esc(v.key)}" data-index="${i}"${i ? ' hidden' : ''}>${viewSvg(v, i)}<div class="legend" hidden>${legend(v)}</div>${v.summary && !embed ? `<div class="summary-note" role="note">${esc(summaryNote(v.summary))}</div>` : ''}</section>`).join('');
+  const sections = views.map((v, i) => `<section class="view" data-view="${esc(v.key)}" data-index="${i}"${i ? ' hidden' : ''}>${viewSvg(v, i)}<div class="legend" hidden>${legend(v)}</div>${v.summary && !embed ? `<div class="summary-note" role="note">${esc(summaryNote(v.summary))}</div>` : ''}${viewPending(v)}</section>`).join('');
   const options = views.map((v, i) => `<option value="${esc(v.key)}"${i ? '' : ' selected'}>${i + 1}. ${esc(v.title)}</option>`).join('');
   // Embed: the bar is gone, so its height is zero. Keep the space in ":root {": scripts/gen-ask.mjs (themeColors)
   // reads the first ":root" followed directly by "{" in this file, which must stay the theme block of CSS.
@@ -400,7 +408,7 @@ export function renderHtml({ title, subtitle = '', views, preview, embed = false
 <meta http-equiv="Content-Security-Policy" content="${DIAGRAM_CSP}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<style>${CSS}</style>${embed ? '\n<style>:root {--bar-h:0px}</style>' : ''}${views.some(v => v.summary) ? `\n<style>${SUMMARY_CSS}</style>` : ''}${failed.length ? `\n<style>${FAILED_CSS}</style>` : ''}
+<style>${CSS}</style>${embed ? '\n<style>:root {--bar-h:0px}</style>' : ''}${views.some(v => v.summary) ? `\n<style>${SUMMARY_CSS}</style>` : ''}${views.some(v => v.pending?.length) ? `\n<style>${PENDING_CSS}</style>` : ''}${failed.length ? `\n<style>${FAILED_CSS}</style>` : ''}
 </head>
 <body${preview ? ' class="preview"' : ''}>
 ${embed ? '' : `<header class="bar">
@@ -695,6 +703,20 @@ const SUMMARY_CSS = `
 .view:has(.summary-note) svg.diagram{height:calc(100% - 64px);margin-top:64px}
 .view:has(.summary-note) .legend{top:64px;max-height:calc(100% - 76px)}
 .edge.undirected{--down:var(--c4-system)}
+`;
+
+// Só nas páginas com pergunta sobre a própria visão (depois de SUMMARY_CSS: com mapa, a etiqueta fica abaixo da nota).
+const PENDING_CSS = `
+.view-pending{position:absolute;left:12px;top:12px;max-width:min(420px,calc(100% - 24px));background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--pending);border-radius:10px;font-size:15px;z-index:6}
+.view-pending summary{display:flex;align-items:center;gap:8px;padding:7px 12px;cursor:pointer;font-weight:600;list-style:none}
+.view-pending summary::-webkit-details-marker{display:none}
+.view-pending summary i{flex:0 0 auto;width:20px;height:20px;border-radius:50%;background:var(--pending);color:#1a1a1a;font-style:normal;font-weight:700;font-size:13px;display:grid;place-items:center}
+.view-pending ul{display:none;margin:0;padding:0 14px 10px 32px}
+.view-pending details[open]+ul,.view-pending:hover ul{display:block}
+.view-pending li{margin-top:4px;overflow-wrap:anywhere}
+.view:has(.view-pending) .legend{top:60px;max-height:calc(100% - 72px)}
+.view:has(.summary-note) .view-pending{top:64px}
+.view:has(.summary-note):has(.view-pending) .legend{top:112px;max-height:calc(100% - 124px)}
 `;
 
 // Só nas páginas em que alguma visão falhou. Fica à direita, longe do aviso de legibilidade, e a lista recolhe.
@@ -1194,6 +1216,7 @@ const JS = String.raw`
   tb('#viewSelect').addEventListener('change', e => show(DATA.views.findIndex(v => v.key === e.target.value)));
   document.addEventListener('keydown', e => {
     if (e.target.matches('select, input, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === ' ' && e.target.closest('summary')) return; // the browser opens it
     switch (e.key) {
       case 'ArrowRight': case 'PageDown': show(current + 1); break;
       case 'ArrowLeft': case 'PageUp': show(current - 1); break;

@@ -67,11 +67,11 @@ function changeSpec(model, p, notation) {
 
 function specsOf(model, p, notation) {
   const ids = new Set(touchedIds(model, p));
-  const saved = p.views.filter(v => nodesOf(model, p, v).some(n => ids.has(n.id)));
+  const saved = p.views.filter(v => p.pending.has(`view:${v.key}`) || nodesOf(model, p, v).some(n => ids.has(n.id)));
   return [changeSpec(model, p, notation), ...saved];
 }
 
-/** The change view, then every saved view whose result holds an element the draft adds, changes or removes. */
+/** The change view, then every saved view whose result holds an element the draft adds, changes or removes, or that has a question of its own. */
 export function defaultPreviewSpecs(ctx, draft) {
   const { p, model } = open(ctx, draft);
   return specsOf(model, p);

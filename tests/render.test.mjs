@@ -498,3 +498,30 @@ test('a nesting box keeps its inferred mark on the top row, before the title', a
   assert.equal(new Set(marks.map(m => m[1])).size, 1, 'on the same row');
   assert.ok(marks.every(([cx]) => cx + 11 < title), JSON.stringify({ marks, title }));
 });
+
+// ---------- questions about the view itself
+
+const pendingView = async (...questions) => Object.assign(await containerView(), questions.length ? { pending: questions.map((question, i) => ({ n: i + 1, key: `view:k:${i}`, question })) } : {});
+
+for (const embed of [false, true]) {
+  test(`the view says which questions are about it (embed: ${embed})`, async () => {
+    const page = async (...q) => renderHtml({ title: 't', views: [await pendingView(...q)], embed });
+    const body = html => html.match(/<section class="view".*?<\/section>/s)[0];
+    assert.ok((await page('Primeira?')).includes('.view-pending{position:absolute'), 'the page has the label\'s style');
+    assert.ok(!(await page()).includes('.view-pending{'));
+    const one = body(await page('Trocar "a" por <script>alert(1)</script>?'));
+    assert.match(one, /class="view-pending"/);
+    assert.match(one, /1 decisão pendente nesta visão/);
+    assert.match(one, /Trocar &quot;a&quot; por &lt;script&gt;alert\(1\)&lt;\/script&gt;\?/);
+    assert.match(one, /decisão pendente no plano/, 'the legend explains the mark');
+    const two = body(await page('Primeira?', 'Segunda?'));
+    assert.match(two, /2 decisões pendentes nesta visão/);
+    assert.ok(two.includes('Primeira?') && two.includes('Segunda?'));
+    assert.doesNotMatch(body(await page()), /view-pending|decisão pendente/);
+  });
+}
+
+test('viewData carries the questions about the view', async () => {
+  assert.deepEqual(viewData(await pendingView()).pending, []);
+  assert.deepEqual(viewData(await pendingView('Primeira?')).pending.map(q => q.question), ['Primeira?']);
+});

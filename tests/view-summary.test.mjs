@@ -442,3 +442,9 @@ test('o desenho do mapa usa a tela: caixas sem sobreposição e linhas que não 
     if (n <= 6) assert.equal(laid.edgeLabels, true, `${n}: os rótulos cabem`);
   }
 });
+
+test('mapa: leva as perguntas sobre a visão', () => {
+  const model = mini(), pending = [{ n: 1, key: 'view:p', question: 'Trocar o título?' }];
+  assert.deepEqual(summarizeView(model, { ...resolveView(model, PANORAMA), pending }, PANORAMA).view.pending, pending);
+  assert.ok(!('pending' in summary(model).s.view));
+});

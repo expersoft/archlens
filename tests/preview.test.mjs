@@ -266,3 +266,11 @@ test('diffModels agrees with previewModel on a fully answered plan', () => {
   assert.deepEqual([...dm.relChanges], [...via.relChanges]);
   assert.equal(dm.pending.size, 0);
 });
+
+test('a question about a saved view sits on that view only', () => {
+  const p = previewModel(shop(), { delta: delta({}, { views: [{ key: 'ctx', notation: 'c4', level: 'context', scope: 'loja', title: 'Outro título' }] }) });
+  const m = normalizeModel(p.raw);
+  const at = key => annotateView(resolveView(m, p.views.find(v => v.key === key), { keep: p.keep }), p);
+  assert.equal(at('ctx').pending?.length, 1);
+  assert.equal(at('suporte-venda').pending, undefined);
+});

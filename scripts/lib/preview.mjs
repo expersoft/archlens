@@ -219,8 +219,10 @@ export function previewSummary(p) {
   return `${tally(p.changes)}${docs ? ` doc ${docs}` : ''}${rels}${questions ? `, ${questions} decisão(ões) pendente(s)` : ''}`;
 }
 
-/** Marks a resolved view (IR) with the preview: node.change / changeFields / pending, edge.change / pending. */
+/** Marks a resolved view (IR) with the preview: node.change / changeFields / pending, edge.change / pending, view.pending. */
 export function annotateView(view, p) {
+  const about = p.pending.get(`view:${view.key}`);
+  if (about) view.pending = about;
   for (const n of view.nodes) {
     const c = p.changes.get(n.id);
     if (c) {
