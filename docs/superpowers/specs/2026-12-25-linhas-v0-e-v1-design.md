@@ -1,6 +1,6 @@
 # P00: linhas v0 e v1
 
-**Data:** 2026-12-25 · **Brief:** [P00](../roadmap-produto/P00-linhas-v0-e-v1.md) · **Situação:** à espera de aprovação
+**Data:** 2026-12-25 · **Brief:** [P00](../roadmap-produto/P00-linhas-v0-e-v1.md) · **Situação:** aprovado pelo dono em 2026-12-25
 
 ## Por que
 
