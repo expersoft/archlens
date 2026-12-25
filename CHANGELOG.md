@@ -5,6 +5,8 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [0.7.0] — 2026-12-25
+
 ### Adicionado
 
 - **GUI: página inicial e árvore da arquitetura (P20).** A base abre numa página com quatro portas: a pergunta em texto (e até
@@ -13,6 +15,10 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   teclado; dois cliques abrem o gráfico principal do nó. O cartão do elemento ganha a seção **Gráficos**. Com duas ou mais
   unidades marcadas, **Ver o que cruza** mostra o que as liga e o que depende de duas delas, só por relações diretas. Veja o
   [guia da GUI](docs/GUI.md#entender-a-base-página-inicial-árvore-e-visões) e a [medição](docs/desempenho/medicao-3.md).
+- **GUI: identidade visual própria (P19, corte 1).** Nova paleta clara e escura, com contraste conferido, fonte Atkinson Hyperlegible
+  servida pela própria GUI, ícones e marca novos, e anel de foco visível nos controles. O cartão do elemento abre flutuando sobre o diagrama e pode ser
+  fixado; a barra do diagrama ganha o menu **Exportar**, a trilha da visão e um modo compacto para telas estreitas. O tema do diagrama
+  acompanha o da interface até você escolher outro.
 - **GUI: diagrama de uma pasta da árvore.** Dois cliques (ou `Enter`) numa categoria, como Dados ou Ofertas, abrem o diagrama de tudo o que há
   nela e do que se liga direto a isso; em Sistemas e nas camadas, dos elementos e das ligações entre eles.
 - **Mapa resumido para visões grandes (P05).** Uma visão grande demais para desenhar aparece como mapa: uma caixa por unidade e
@@ -327,7 +333,8 @@ Primeira versão: arquitetura como modelo (ArchiMate 3.2 com perfil C4), diagram
 - Relações explicadas em português, HTML animado num arquivo único, checagem visual com screenshots.
 - `\n` força quebra de linha em nomes; `expand` no schema da visão (#2). Zoom/pan na tela inteira (#3).
 
-[Não lançado]: https://github.com/expersoft/archlens/compare/v0.6.0...HEAD
+[Não lançado]: https://github.com/expersoft/archlens/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/expersoft/archlens/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/expersoft/archlens/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/expersoft/archlens/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/expersoft/archlens/compare/v0.3.0...v0.4.0
