@@ -35,15 +35,22 @@ export function previewModel(baseRaw, { delta, plan, docs } = {}) {
       { errors: merged.plan.errors, plan: merged.plan });
   }
   // merged.raw is a private clone: runMerge never shares objects with the base or the delta
-  const d = diffModels(baseRaw, merged.raw, { deltaViews: (plan ? plan.delta : delta).views });
+  const d = diffModels(baseRaw, merged.raw, { deltaViews: (plan ? plan.delta : delta).views, removedRels: removedRelIds(merged.plan) });
   return { ...d, pending: pendingByTarget(merged.plan, merged.idMap, d.relMap), plan: merged.plan };
+}
+
+/** Ids of the base relationships the plan's removals take away (an open question counts as "yes", as the preview assumes). */
+export function removedRelIds(plan) {
+  const removals = plan.items.filter(i => i.class === 'op' && i.op === 'remove' && i.resolution !== 'no');
+  return new Set(removals.flatMap(i => i.cascade?.relationships ?? []));
 }
 
 /**
  * What changed between two bases (`raw` is the result): the comparison part of previewModel, with no open questions.
  * Mutates `raw` (ghosts of what went away are put back) and returns it; `relMap` maps base relationship ids to the preview's.
+ * `removedRels`: ids of base relationships known to be removed, which never pair with one of the result.
  */
-export function diffModels(baseRaw, raw, { deltaViews = [] } = {}) {
+export function diffModels(baseRaw, raw, { deltaViews = [], removedRels = new Set() } = {}) {
   const before = baseRaw ? indexTree(baseRaw) : new Map();
   const after = indexTree(raw);
   const changes = new Map();
@@ -70,7 +77,7 @@ export function diffModels(baseRaw, raw, { deltaViews = [] } = {}) {
     }
   }
 
-  const { relChanges, relMap } = diffRelationships(baseRaw, raw);
+  const { relChanges, relMap } = diffRelationships(baseRaw, raw, removedRels);
 
   const { views, droppedViews } = previewViews(baseRaw?.views ?? [], raw.views ?? [], deltaViews ?? []);
 
@@ -113,13 +120,14 @@ function previewViews(baseViews, resultViews, deltaViews) {
  * description, then technology, then order. Also returns base id → id in the preview (to re-key open questions).
  * Removed relationships are appended to `raw` as ghosts.
  */
-function diffRelationships(baseRaw, raw) {
+function diffRelationships(baseRaw, raw, removedRels) {
   const beforeIds = baseRaw ? relationshipIds(baseRaw) : new Map();
   const beforeKeys = baseRaw ? relationshipKeys(baseRaw) : new Map();
   const afterIds = relationshipIds(raw);
   const afterKeys = relationshipKeys(raw);
   const groupOf = (keys, ids) => r => keys.get(r) ?? `id:${ids.get(r)}`;
-  const before = groupBy([...beforeIds.keys()], groupOf(beforeKeys, beforeIds));
+  const isRemoved = r => removedRels.has(beforeIds.get(r));
+  const before = groupBy([...beforeIds.keys()].filter(r => !isRemoved(r)), groupOf(beforeKeys, beforeIds));
   const after = groupBy([...afterIds.keys()], groupOf(afterKeys, afterIds));
   const pairs = []; // [base, result, flipped]
   const leftBase = [];
@@ -141,7 +149,7 @@ function diffRelationships(baseRaw, raw) {
   }
   // A relationship whose canonical key flipped (an endpoint changed type) is one relationship, not removed + added:
   // pair each unmatched base relationship with an unmatched result one with the same raw from/to/type.
-  const removed = [];
+  const removed = [...beforeIds.keys()].filter(isRemoved);
   for (const b of leftBase) {
     const cands = [...leftResult].filter(a => a.from === b.from && a.to === b.to && a.type === b.type);
     const a = cands.find(c => c.description === b.description) ?? cands[0];

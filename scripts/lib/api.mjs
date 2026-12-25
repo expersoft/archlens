@@ -5,7 +5,7 @@ import { diffRaw, contentVersion, applyOps } from './store/ops.mjs';
 import { writeSetOf, objectVersionsOf, checkExpect } from './store/versions.mjs';
 import { conflictError, short, appendedEntry } from './store/contract.mjs';
 import { storeError, docsUnsupported } from './store/errors.mjs';
-import { previewModel, diffModels } from './preview.mjs';
+import { previewModel, diffModels, removedRelIds } from './preview.mjs';
 import { validateModel } from './validate.mjs';
 import { reportData, formatReport } from './plan-report.mjs';
 import { viewAnswer, formatViewAnswer, elementCard, formatElementCard } from './query-md.mjs';
@@ -92,7 +92,7 @@ export function preview(store, { delta, plan } = {}) {
   let p;
   if (plan && isFinal(plan)) {
     const raw = applyOps(loaded, plan.ops).raw;
-    p = diffModels(loaded.raw, structuredClone(raw), { deltaViews: plan.delta?.views });
+    p = diffModels(loaded.raw, structuredClone(raw), { deltaViews: plan.delta?.views, removedRels: removedRelIds(plan) });
     p.plan = plan;
   } else p = previewModel(loaded.raw, { ...(delta ? { delta } : { plan }), docs: loaded.docs });
   return { raw: p.raw, preview: p, ...(warning ? { warning } : {}) };

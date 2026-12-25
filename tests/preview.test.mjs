@@ -6,7 +6,8 @@ import { planMerge, applyPlan, canonicalJson } from '../scripts/lib/merge.mjs';
 import { normalizeModel } from '../scripts/lib/model.mjs';
 import { resolveView } from '../scripts/lib/query.mjs';
 import { validateModel } from '../scripts/lib/validate.mjs';
-import { asBase } from './helpers.mjs';
+import { asBase, memStore } from './helpers.mjs';
+import { plan as planOf, finalize, preview as previewOf } from '../scripts/lib/api.mjs';
 
 const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));
 const SRC = { kind: 'prompt', ref: 'rodada 1', date: '2026-10-01' };
@@ -166,6 +167,22 @@ test('the question lands on each removed parallel', () => {
   const described = id => p.raw.model.relationships.find(r => r.id === id)?.description;
   const removed = [...p.relChanges].filter(([, c]) => c.kind === 'removed').map(([id]) => [described(id), p.pending.get(id)?.map(q => q.key)]);
   assert.deepEqual(removed, [['um', ['op:0']], ['dois', ['op:1']]]);
+});
+
+test('one relationship traded for two shows one removed and two added, for the delta and for the final plan', () => {
+  const base = shop();
+  base.model.relationships.push({ from: 'pagamentos', to: 'cliente', type: 'serving', description: 'usa' });
+  const d = delta({ relationships: ['lê', 'grava'].map(description => ({ from: 'pagamentos', to: 'cliente', type: 'archimate:serving', description })) },
+    { ops: [{ op: 'remove', id: 'pagamentos-serving-cliente' }] });
+  const kinds = p => Object.fromEntries([...p.relChanges].map(([id, c]) => [p.raw.model.relationships.find(r => r.id === id).description, c.kind]));
+  const expected = { usa: 'removed', lê: 'added', grava: 'added' };
+  assert.deepEqual(kinds(previewModel(base, { delta: d })), expected);
+  const store = memStore(base);
+  const { plan } = planOf(store, d, TODAY);
+  for (const it of plan.items) if ('resolution' in it) it.resolution = 'yes';
+  const { plan: final } = finalize(store, plan, TODAY);
+  assert.equal(final.state, 'final');
+  assert.deepEqual(kinds(previewOf(store, { plan: final }).preview), expected);
 });
 
 test('views: base views stay resolvable in their base form; the delta views come in; dropped or trimmed ones are listed', () => {

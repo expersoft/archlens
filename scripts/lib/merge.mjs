@@ -475,11 +475,13 @@ function mergeRelationships(ctx) {
     if (k) byKey.set(k, [...(byKey.get(k) ?? []), r]);
   };
   for (const [r, id] of ids) index(r, id, relKey(ctx, r));
+  // What the delta's ops remove is never the match (as ctx.removing for elements): one relationship can give way to two.
+  const removing = new Set([...ids].filter(([, id]) => ctx.removing.has(id)).map(([r]) => r));
   (ctx.delta.model?.relationships || []).forEach((dr, i) => {
     const ends = { ...dr, from: resolveRef(ctx, dr.from), to: resolveRef(ctx, dr.to) };
     const r = canonicalRelationship(ends, ctx.typeOf) ?? ends; // an unknown type stays, so validation reports it
     const k = relKey(ctx, r);
-    const base = (r.id && byId.get(r.id)) || (k && sameRelationship(byKey.get(k) ?? [], r, fresh));
+    const base = (r.id && byId.get(r.id)) || (k && sameRelationship((byKey.get(k) ?? []).filter(x => !removing.has(x)), r, fresh));
     if (base) {
       readRelationship(ctx, base, ids.get(base));
       mergeRelInto(ctx, base, ids.get(base), r, i);

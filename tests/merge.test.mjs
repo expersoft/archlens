@@ -461,6 +461,31 @@ test('removing a parallel that already fell with its element is an unknown refer
   assert.deepEqual(plan.errors.map(e => [e.code, e.path]), [['E_UNKNOWN_REF', 'ops[1]']]);
 });
 
+const oneRelationship = fields => {
+  const base = shop();
+  base.model.relationships.push({ from: 'pagamentos', to: 'cliente', type: 'serving', ...fields });
+  return base;
+};
+const splitInTwo = () => delta({ relationships: ['lê', 'grava'].map(description => ({ from: 'pagamentos', to: 'cliente', type: 'archimate:serving', description })) },
+  { ops: [{ op: 'remove', id: PARALLEL }] });
+
+for (const [name, fields] of [['with a description', { description: 'usa' }], ['without a description', {}]]) {
+  for (const [res, left] of [['yes', ['lê', 'grava']], ['no', [fields.description, 'lê', 'grava']]]) {
+    test(`one relationship ${name} becomes two in one delta (removal: ${res})`, () => {
+      const plan = planMerge(oneRelationship(fields), splitInTwo(), TODAY);
+      assert.deepEqual(plan.items.filter(i => 'resolution' in i).map(i => i.key), ['op:0'], 'only the removal is asked');
+      const { raw } = applyPlan(oneRelationship(fields), answer(plan, { 'op:0': res }), TODAY);
+      assert.deepEqual(parallelsOf(raw).map(r => r.description), left);
+    });
+  }
+}
+
+test('an explicit id in the delta still matches a relationship being removed', () => {
+  const base = oneRelationship({ id: 'rel-x', description: 'usa' });
+  const plan = planMerge(base, delta({ relationships: [{ id: 'rel-x', from: 'pagamentos', to: 'cliente', type: 'archimate:serving', description: 'lê' }] }, { ops: [{ op: 'remove', id: 'rel-x' }] }), TODAY);
+  assert.equal(plan.items.find(i => i.key === 'rel:0').target, 'rel-x');
+});
+
 test('removing an element lists and removes each parallel relationship once', () => {
   const plan = planMerge(parallelBase(), delta({}, { ops: [{ op: 'remove', id: 'pagamentos' }] }), TODAY);
   const rels = plan.items[0].cascade.relationships;
