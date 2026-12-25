@@ -118,7 +118,8 @@ test('GUI ponta a ponta', async (t) => {
     await page.keyboard.press('t');
     await frameIs(other(diag2));
     assert.equal(await appTheme(), app0);
-    assert.equal(await page.getByRole('button', { name: /Tema do diagrama/ }).getAttribute('aria-label'), `Tema do diagrama: ${other(diag2) === 'dark' ? 'escuro' : 'claro'}`);
+    // o diagrama muda antes de avisar a interface (postMessage): espera o rótulo novo em vez de ler na hora
+    await page.getByRole('button', { name: `Tema do diagrama: ${other(diag2) === 'dark' ? 'escuro' : 'claro'}`, exact: true }).waitFor();
   });
 
   await t.test('6. ação que falha mostra o erro e a trilha não muda', async () => {
