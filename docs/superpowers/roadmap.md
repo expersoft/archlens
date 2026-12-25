@@ -53,7 +53,7 @@ sugerida e um brief por plano. Andamento:
 | [P20](roadmap-produto/P20-arvore-da-arquitetura-e-tela-inicial.md) | Tela inicial sem o panorama e árvore da arquitetura ([medição 3](../desempenho/medicao-3.md)) | feito | [spec](specs/2026-12-24-arvore-e-tela-inicial-design.md) · [plano](plans/2026-12-24-arvore-e-tela-inicial.md) | PR #50 → `develop-v2` |
 | [P10](roadmap-produto/P10-visoes-que-faltam.md), só os defeitos | Defeitos de visão já registrados | feito | [spec](specs/2026-12-25-defeitos-de-visao-design.md) · [plano](plans/2026-12-25-defeitos-de-visao.md) | PR #52 → `develop-v2` |
 | Versão 0.7.0 | Lançamento com o que está acima, como ponto de partida da v1 | feito (2026-12-25) | — | [release](https://github.com/expersoft/archlens/releases/tag/v0.7.0) · [changelog](../../CHANGELOG.md) · PRs #53 → `develop-v2` e #54 → `main` |
-| [P00](roadmap-produto/P00-linhas-v0-e-v1.md) | Abertura da linha v1 | a seguir | — | — |
+| [P00](roadmap-produto/P00-linhas-v0-e-v1.md) | Abertura da linha v1 (`next`) | em andamento | [spec](specs/2026-12-25-linhas-v0-e-v1-design.md) · [plano](plans/2026-12-25-linhas-v0-e-v1.md) | falta criar a `next` e lançar a `1.0.0-alpha.0` |
 | P02, P03, P04, P06, P08, P09, P10 (visões novas), P11 a P13, P15 a P18, P19 (corte 2) | Linha v1 e depois | não iniciados | [ordem e dependências](roadmap-produto/README.md) | — |
 
 ## Pendências registradas

@@ -1,0 +1,14 @@
+{
+  "archlens-delta": "1.0",
+  "source": { "kind": "prompt", "ref": "compat-v1" },
+  "summary": "Base gravada pela v1",
+  "model": {
+    "elements": [
+      { "id": "pedidos", "type": "application-component", "name": "Pedidos", "description": "Recebe os pedidos.", "properties": { "dono": "Vendas" } },
+      { "id": "estoque", "type": "application-component", "name": "Estoque", "description": "Controla o estoque." }
+    ],
+    "relationships": [
+      { "from": "pedidos", "to": "estoque", "type": "flow", "name": "reserva itens" }
+    ]
+  }
+}

@@ -34,9 +34,9 @@ test('releaseNotes pega só a seção exata da versão', () => {
 });
 
 /** A folder with package.json and CHANGELOG.md, and a fake exec that records the commands and answers git and npm. */
-function sandbox({ status = '', tags = 'v0.5.0\nv0.6.0\n', log = LOG } = {}) {
+function sandbox({ status = '', tags = 'v0.5.0\nv0.6.0\n', log = LOG, version = '0.6.0' } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'archlens-release-'));
-  writeFileSync(join(root, 'package.json'), `${JSON.stringify({ name: 'archlens', version: '0.6.0' }, null, 2)}\n`);
+  writeFileSync(join(root, 'package.json'), `${JSON.stringify({ name: 'archlens', version }, null, 2)}\n`);
   writeFileSync(join(root, 'CHANGELOG.md'), log);
   const calls = [];
   const exec = (cmd, args) => {
@@ -109,4 +109,13 @@ test('prepareRelease: o npm gravando outra versão interrompe antes de fechar o 
   const exec = (cmd, args) => (cmd === 'npm' && args[0] === 'version' ? s.exec(cmd, ['version', '0.7.0-x']) : s.exec(cmd, args));
   assert.throws(() => prepareRelease({ root: s.root, type: 'minor', date: '2026-11-18', exec }), { code: 'E_RELEASE_VERSION' });
   assert.equal(s.changelog(), LOG);
+});
+
+test('prepareRelease: a segunda alpha sai quando a primeira tem tag; sem tag, a mensagem cita a next', () => {
+  const run = tags => {
+    const s = sandbox({ tags, version: '1.0.0-alpha.0' });
+    return prepareRelease({ root: s.root, type: 'prerelease', date: '2026-12-25', exec: s.exec });
+  };
+  assert.equal(run('v0.7.0\nv1.0.0-alpha.0\n').version, '1.0.0-alpha.1');
+  assert.throws(() => run('v0.7.0\n'), e => e.code === 'E_RELEASE_UNTAGGED' && /na next/.test(e.message) && !/main/.test(e.message));
 });

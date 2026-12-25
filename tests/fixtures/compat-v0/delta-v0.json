@@ -1,0 +1,11 @@
+{
+  "archlens-delta": "1.0",
+  "source": { "kind": "prompt", "ref": "compat-v0" },
+  "summary": "Mudança feita depois pela 0.x",
+  "model": {
+    "elements": [
+      { "id": "pedidos", "properties": { "criticidade": "alta" } },
+      { "id": "faturamento", "type": "application-component", "name": "Faturamento", "description": "Emite as notas." }
+    ]
+  }
+}

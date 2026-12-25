@@ -94,7 +94,10 @@ jobs:
             echo
             echo "- [ ] O CHANGELOG.md diz o que muda nesta versão."
             echo "- [ ] O CI passou neste PR (ele é disparado pelo workflow; veja a aba Checks)."
-            echo "- [ ] Depois do merge: promover para a \`main\` por PR. A tag e o release do GitHub saem sozinhos."
+            case "$VERSAO" in
+              *-*) echo "- [ ] Depois do merge na \`$BRANCH\`: a tag e o pré-lançamento do GitHub saem sozinhos. Para instalar: \`claude plugin marketplace add expersoft/archlens@next\`." ;;
+              *) echo "- [ ] Depois do merge: promover para a \`main\` por PR. A tag e o release do GitHub saem sozinhos." ;;
+            esac
             echo
             echo "archlens-ask: o REFERENCE.md foi regenerado (cita a versão)."
           } > "$RUNNER_TEMP/corpo.md"
@@ -108,6 +111,6 @@ jobs:
           VERSAO: ${{ steps.versao.outputs.versao }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh workflow run ci.yml --ref "chore/release-$VERSAO"; then
-            echo "::warning::o PR da versão $VERSAO foi aberto, mas o CI não foi disparado: rode gh workflow run ci.yml --ref chore/release-$VERSAO (ou Actions → CI → Run workflow nessa branch)"
+          if ! gh workflow run ci.yml --ref "chore/release-$VERSAO" -f destino="$BRANCH"; then
+            echo "::warning::o PR da versão $VERSAO foi aberto, mas o CI não foi disparado: rode gh workflow run ci.yml --ref chore/release-$VERSAO -f destino=$BRANCH (ou Actions → CI → Run workflow nessa branch)"
           fi

@@ -93,7 +93,8 @@ export function prepareRelease({ root, type, preid = 'alpha', date, exec }) {
   const pkgPath = join(root, 'package.json');
   const previous = JSON.parse(readFileSync(pkgPath, 'utf8')).version;
   if (!tags.has(`v${previous}`)) {
-    throw releaseError('E_RELEASE_UNTAGGED', `a versão ${previous} ainda não tem tag: promova a ${previous} para a main antes de preparar outra`);
+    const how = previous.includes('-') ? `faça o merge do PR da ${previous} na next (a tag sai sozinha)` : `promova a ${previous} para a main`;
+    throw releaseError('E_RELEASE_UNTAGGED', `a versão ${previous} ainda não tem tag: ${how} antes de preparar outra`);
   }
   const version = nextVersion(previous, type, preid);
   if (tags.has(`v${version}`)) throw releaseError('E_RELEASE_TAG_EXISTS', `a tag v${version} já existe`);

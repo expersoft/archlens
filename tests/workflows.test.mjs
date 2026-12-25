@@ -1,7 +1,10 @@
 // The release workflows only run for real after the merge: their shape is checked here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readYaml } from '../scripts/lib/scan/yaml.mjs';
 
 const load = name => readYaml(readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8'))[0].data;
@@ -37,10 +40,10 @@ test('release.yml: busca as tags, prepara, roda o CI local, abre o PR e dispara 
   assert.ok(indexOf(wf, 'gh pr create') < indexOf(wf, 'gh workflow run ci.yml'));
 });
 
-test('tag.yml: só no push para a main; cria a tag anotada e o release com as notas do changelog', () => {
+test('tag.yml: só no push para a main e a next; cria a tag anotada e o release com as notas do changelog', () => {
   const wf = load('tag.yml');
   assert.deepEqual(Object.keys(wf.on), ['push']);
-  assert.deepEqual(wf.on.push.branches, ['main']);
+  assert.deepEqual(wf.on.push.branches, ['main', 'next']);
   assert.deepEqual(wf.permissions, { contents: 'write' });
   for (const text of ['release.mjs notes', 'git tag -a', 'gh release create', '--prerelease']) assert.ok(has(wf, text), text);
   assert.ok(indexOf(wf, 'release.mjs notes') <= indexOf(wf, 'git tag -a'));
@@ -63,4 +66,83 @@ test('release.yml: falha ao disparar o CI não derruba o job depois do PR aberto
   const step = steps(load('release.yml')).find(s => (s.run ?? '').includes('gh workflow run ci.yml'));
   assert.match(step.run, /if ! gh workflow run ci\.yml/, 'o disparo do CI fica dentro de um if');
   assert.match(step.run, /::warning::[^\n]*gh workflow run ci\.yml --ref/, 'o aviso traz o comando para rodar à mão');
+});
+
+test('ci.yml: a next roda no push, tem a trava e a regressão de desempenho', () => {
+  const wf = load('ci.yml');
+  assert.deepEqual(wf.on.push.branches, ['main', 'develop-v2', 'next']);
+  const lock = wf.jobs['forward-merge'];
+  assert.equal(lock.name, 'Correções da 0.x incorporadas');
+  assert.match(lock.if, /base_ref == 'next'/);
+  assert.match(lock.if, /ref == 'refs\/heads\/next'/);
+  assert.equal(lock.steps[0].with['fetch-depth'], 0);
+  assert.ok(lock.steps.some(s => s.run?.includes('forward-merge.mjs --check')));
+  assert.match(wf.jobs.desempenho.if, /'develop-v2'.*'next'|'next'.*'develop-v2'/);
+});
+
+/** Runs the shell of the step that has `text`, with fake commands ahead in the PATH. Each fake logs its call. */
+function runStep(name, text, { env, fakes }) {
+  const dir = mkdtempSync(join(tmpdir(), 'archlens-step-'));
+  const calls = join(dir, 'calls.txt');
+  writeFileSync(calls, '');
+  for (const [cmd, body] of Object.entries(fakes)) {
+    writeFileSync(join(dir, cmd), `#!/bin/bash\necho "${cmd} $*" >> "${calls}"\n${body}\n`);
+    chmodSync(join(dir, cmd), 0o755);
+  }
+  const step = steps(load(name)).find(s => (s.run ?? '').includes(text));
+  const res = spawnSync('bash', ['-e', '-c', step.run], { cwd: dir, encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}`, RUNNER_TEMP: dir, ...env } });
+  return { ...res, dir, calls: readFileSync(calls, 'utf8') };
+}
+
+test('tag.yml: a next só publica pré-versão, e a main só versão estável', { skip: process.platform === 'win32' }, () => {
+  const run = (branch, version) => runStep('tag.yml', 'gh release create', {
+    env: { GITHUB_REF_NAME: branch, GITHUB_SHA: 'abc' },
+    fakes: { node: `[ "$1" = -p ] && echo ${version}; exit 0`, git: 'exit 0', gh: '[ "$2" = view ] && exit 1; exit 0' },
+  });
+  for (const [branch, version, pre] of [['next', '1.0.0-alpha.0', true], ['main', '1.0.0', false]]) {
+    const r = run(branch, version);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.calls, new RegExp(`git tag -a v${version}`));
+    assert.match(r.calls, new RegExp(`gh release create v${version}`));
+    assert.equal(r.calls.includes('--prerelease'), pre, `${branch} ${version}`);
+  }
+  for (const [branch, version] of [['next', '0.7.0'], ['next', '1.0.0'], ['main', '1.0.0-alpha.0']]) {
+    const r = run(branch, version);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.calls, /tag -a|git push|release create/, `${branch} ${version}`);
+    assert.equal(r.stdout.includes('::warning::'), branch === 'main', `${branch} ${version}`);
+  }
+});
+
+test('release.yml: o PR de uma pré-versão ensina a instalá-la e não manda promover para a main', { skip: process.platform === 'win32' }, () => {
+  const body = (VERSAO, BRANCH) => {
+    const r = runStep('release.yml', 'gh pr create', { env: { VERSAO, BRANCH }, fakes: { git: 'exit 0', gh: 'exit 0', cat: 'echo notas' } });
+    assert.equal(r.status, 0, r.stderr);
+    return readFileSync(join(r.dir, 'corpo.md'), 'utf8');
+  };
+  const alpha = body('1.0.0-alpha.1', 'next');
+  assert.doesNotMatch(alpha, /promover para a `main`/);
+  assert.match(alpha, /claude plugin marketplace add expersoft\/archlens@next/);
+  const stable = body('0.7.1', 'develop-v2');
+  assert.match(stable, /promover para a `main`/);
+  assert.doesNotMatch(stable, /@next/);
+});
+
+test('ci.yml: na next, a 0.x lê e preserva a base da v1', () => {
+  const wf = load('ci.yml');
+  const job = wf.jobs['compat-v0'];
+  assert.equal(job.name, 'Base compatível com a 0.x');
+  assert.equal(job.if, wf.jobs['forward-merge'].if);
+  assert.equal(job.steps[0].with['fetch-depth'], 0);
+  for (const text of ['git worktree add ../v0 origin/develop-v2', 'compat-v0.mjs --v0 ../v0']) assert.ok(job.steps.some(s => s.run?.includes(text)), text);
+});
+
+test('o PR de versão da next, com CI por workflow_dispatch, também passa pela trava e pela compatibilidade', () => {
+  const wf = load('ci.yml');
+  assert.equal(wf.on.workflow_dispatch.inputs.destino.required, false);
+  for (const job of ['forward-merge', 'compat-v0']) assert.match(wf.jobs[job].if, /inputs\.destino == 'next'/, job);
+  const step = steps(load('release.yml')).find(s => (s.run ?? '').includes('gh workflow run ci.yml'));
+  assert.equal(step.env.BRANCH ?? load('release.yml').jobs.preparar.env.BRANCH, '${{ inputs.branch }}');
+  assert.match(step.run, /if ! gh workflow run ci\.yml --ref "[^"]+" -f destino="\$BRANCH"/);
+  assert.match(step.run, /::warning::[^\n]*-f destino=\$BRANCH/);
 });

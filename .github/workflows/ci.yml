@@ -1,11 +1,16 @@
 name: CI
 
-# Roda em todo PR (qualquer branch de destino: develop-v2, main e a futura linha v1) e nos pushes das linhas.
+# Roda em todo PR (qualquer branch de destino: develop-v2, next e main) e nos pushes das linhas.
 on:
   pull_request:
   push:
-    branches: [main, develop-v2]
+    branches: [main, develop-v2, next]
   workflow_dispatch:
+    inputs:
+      destino:
+        description: Destino do PR, quando o CI é disparado para um PR de versão (release.yml)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -160,10 +165,46 @@ jobs:
       - run: npm ci
       - run: node --test tests/launcher.test.mjs
 
+  forward-merge:
+    name: Correções da 0.x incorporadas
+    # A trava da linha v1 (P00): falha enquanto faltar na next um commit da develop-v2. Quem resolve é "npm run forward-merge".
+    if: github.base_ref == 'next' || inputs.destino == 'next' || (github.event_name == 'push' && github.ref == 'refs/heads/next')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node scripts/forward-merge.mjs --check
+
+  compat-v0:
+    name: Base compatível com a 0.x
+    # Enquanto a 0.x existir, ela lê a base gravada pela v1 e não perde nada ao gravar nela (P00).
+    if: github.base_ref == 'next' || inputs.destino == 'next' || (github.event_name == 'push' && github.ref == 'refs/heads/next')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Checkout da 0.x em ../v0
+        run: |
+          git worktree add ../v0 origin/develop-v2
+          npm --prefix ../v0 ci
+      - run: node scripts/compat-v0.mjs --v0 ../v0
+
   desempenho:
     name: Regressão de desempenho (P05)
-    # Só PR para develop-v2. Mede a base e o PR com o mesmo executor (o do PR) e falha acima de 25% na mediana fria.
-    if: github.event_name == 'pull_request' && github.base_ref == 'develop-v2'
+    # Só PR para develop-v2 e next. Mede a base e o PR com o mesmo executor (o do PR) e falha acima de 25% na mediana fria.
+    if: github.event_name == 'pull_request' && (github.base_ref == 'develop-v2' || github.base_ref == 'next')
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
