@@ -20,9 +20,32 @@ Com o plugin [superpowers](https://github.com/obra/superpowers), as skills `brai
 `executing-plans` (ou `subagent-driven-development`) e `requesting-code-review` conduzem esse ciclo. Sem ele, o brief
 serve de entrada do mesmo jeito.
 
-**Branch e PR por plano.** Cada plano (ou correção) tem a sua branch, criada a partir da linha certa (`develop-v2` para a
-0.x), e entra por PR. O PR que entrega um plano atualiza o andamento em
+**Branch e PR por plano.** Cada plano (ou correção) tem a sua branch, criada a partir da linha certa
+(`develop-v2` para correção da 0.x, `next` para todo o resto), e entra por PR. O PR que entrega um plano atualiza o andamento em
 [`docs/superpowers/roadmap.md`](docs/superpowers/roadmap.md).
+
+## Levar uma correção da 0.x à v1
+
+Toda mudança que entra na `develop-v2` tem de chegar à `next`. O CI da `next` falha enquanto faltar alguma (job `Correções
+da 0.x incorporadas`). Para resolver, a partir de um checkout limpo:
+
+```bash
+npm run forward-merge
+```
+
+O comando cria a branch `chore/forward-merge-<commit>` a partir da `next`, mescla a `develop-v2`, resolve os arquivos em que
+as linhas sempre divergem (versão, manifestos do plugin, archlens-ask e changelog), instala as dependências, roda
+`npm run ci` e mostra como enviar. Abra o PR para a `next` e faça o merge com **merge commit**: com *squash* ou *rebase* a
+trava continua vermelha. Um PR da `next` que já estava aberto passa com um *re-run* do job.
+
+**Se houver conflito em código**, o comando para e lista os arquivos. É aqui que se refaz à mão uma correção num arquivo que
+a v1 partiu ou reescreveu. Resolva, marque com `git add` e conclua (ou desista com `git merge --abort`):
+
+```bash
+npm run forward-merge -- --continue
+```
+
+A entrada em `## [Não lançado]` da 0.x não vai para o changelog da `next`; ela chega no forward-merge seguinte ao release.
 
 ## Obrigações de cada PR
 
@@ -50,7 +73,7 @@ Todo PR roda `.github/workflows/ci.yml`: lint (Biome), derivados em dia (`check-
 suíte e o build da GUI em Node 20, 22 e 24, os testes com Chromium (e2e da GUI e checagem visual, com relatório de
 cobertura no resumo do job) e os lançadores no Windows.
 
-Em PR para `develop-v2`, o job `Regressão de desempenho (P05)` mede a base e o PR (faixas `pequena` e `media`, nível 1, os dois conectores,
+Em PR para `develop-v2` ou `next`, o job `Regressão de desempenho (P05)` mede a base e o PR (faixas `pequena` e `media`, nível 1, os dois conectores,
 3 repetições) com `bench/run.mjs`, compara com `bench/comparar.mjs` e falha se alguma mediana fria piorar mais de 25% (gestos
 abaixo de 50 ms nas duas medições não contam). Ficam de fora os gestos que demorariam demais no CI (`paisagem`, `matriz-central`,
 `editar-aplicar`, `cli-build` e `concorrencia`) e os de mapa (`paisagem-mapa`, `aplicacao-mapa` e `matriz-mapa`), que na
@@ -61,11 +84,15 @@ check obrigatório da proteção de branch. O bench importa módulos internos da
 `scripts/lib/model.mjs`, `scripts/lib/store/index.mjs`, `apps/gui/server/ask/scripted.mjs`, `apps/gui/server/plan/draft.mjs` e a assinatura de
 `startServer`): um PR que os renomeia ou muda deve esperar gestos ausentes no lado da base do `desempenho`.
 
+Na `next` rodam mais dois jobs: `Correções da 0.x incorporadas` (seção acima) e `Base compatível com a 0.x`, em que a CLI da
+`develop-v2` lê uma base gravada pela v1, grava nela e não pode perder nada (`scripts/compat-v0.mjs`).
+
 A integração com um gbrain real (`.github/workflows/gbrain.yml`) roda à mão e uma vez por semana; não bloqueia PR.
 
-**Proteção de branch (configurar no GitHub, em `develop-v2` e `main`):** exigir PR, exigir os checks `Lint e derivados`,
+**Proteção de branch (configurar no GitHub, em `develop-v2`, `next` e `main`):** exigir PR, exigir os checks `Lint e derivados`,
 `Núcleo e CLI (Node 20)`, `(Node 22)`, `(Node 24)`, `GUI (Node 20)`, `(Node 22)`, `(Node 24)`,
 `Testes com Chromium (e2e e checagem visual)` e `Lançadores no Windows`, e exigir a branch em dia com o destino.
+Na `next`, exija também `Correções da 0.x incorporadas` e `Base compatível com a 0.x`.
 
 ## Medir desempenho
 
@@ -133,6 +160,14 @@ a quem usa o que sai numa versão nova.
 Recusas, todas antes de mexer em qualquer arquivo: árvore suja, versão atual ainda sem tag (promova-a antes de preparar
 outra), tag da nova versão já existente e changelog vazio. Pré-versões (`premajor`, `preminor`, `prerelease`, com
 `--preid alpha`) saem só da linha v1, nunca de `develop-v2`.
+
+**Pré-versões da v1.** Rode "Preparar versão" com a branch `next` e o tipo `prerelease` (a primeira é `premajor`). No merge do PR
+na `next`, a tag e o pré-lançamento do GitHub saem sozinhos, sem passar pela `main`: quem instala pelo marketplace continua na
+0.x. Para experimentar a pré-versão:
+
+```bash
+claude plugin marketplace add expersoft/archlens@next
+```
 
 **Sem o Actions (plano B).** O mesmo trabalho roda na sua máquina, a partir de um checkout limpo:
 

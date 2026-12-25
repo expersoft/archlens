@@ -2,8 +2,8 @@
 
 ## Versões que recebem correção
 
-A linha **0.x** (branch `develop-v2`, publicada em `main`) recebe correções de segurança. A linha 1.0 herda as mesmas
-correções quando for aberta.
+A linha **0.x** (branch `develop-v2`, publicada em `main`) recebe correções de segurança. A linha 1.0
+(branch `next`, em pré-lançamento) recebe as mesmas correções, levadas da 0.x.
 
 ## Como relatar uma falha
 

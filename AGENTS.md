@@ -42,6 +42,20 @@ Detalhes: `portable/archlens-ask/README.md` e `docs/superpowers/specs/2026-10-25
    `archlens-apply` ou em `references/` (planejamento) pedem `npm --prefix apps/gui run prompt` (o `gui:test` falha com
    prompt desatualizado).
 
+## Duas linhas: 0.x e v1
+
+- **`develop-v2` (0.x):** só correção de defeito e de segurança. **`next` (v1):** todo o resto. Crie a branch a partir da
+  linha certa e abra o PR para ela.
+- **A correção nasce na 0.x.** Um defeito que existe nas duas linhas é corrigido na `develop-v2` e chega à `next` por
+  `npm run forward-merge`, nunca o contrário. Defeito que só existe na v1 se corrige na `next`.
+- **Forward-merge entra com *merge commit*,** nunca *squash* nem *rebase*: a trava `Correções da 0.x incorporadas`
+  confere o histórico, e o CI da `next` fica vermelho enquanto faltar um commit da `develop-v2`.
+- **Na `next`, enquanto a 0.x existir:** renomeie em commit separado, sem mudar o conteúdo, para o git levar as
+  correções ao arquivo novo; não reformate em massa.
+- **Formato da base:** a 0.x tem de ler e preservar o que a v1 grava. Campo novo é opcional e fica em elemento, relação
+  ou rodada do histórico, **nunca no topo do `model.json`** (a 0.x o apaga ao gravar). Acrescente-o também a
+  `tests/fixtures/compat-v0/delta-v1.json`, que o job `Base compatível com a 0.x` usa.
+
 ## CI: o que já é verificado sozinho
 
 Todo PR passa pelo workflow `.github/workflows/ci.yml`. Ele roda o lint (`npm run lint`), `check-plugin`, `check-ask`,

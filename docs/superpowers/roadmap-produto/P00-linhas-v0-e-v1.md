@@ -57,6 +57,13 @@ Qualquer mudança de código de produto. O release automatizado em si (P14).
 - O `AGENTS.md` das duas linhas diz qual linha recebe o quê.
 - Existe um teste que falha se a v1 gravar uma base que a v0 não lê.
 
+## Decisões fechadas (2026-12-25)
+
+Branch **`next`**; a `develop-v2` mantém o nome e só recebe correção; **comando e trava no CI** no lugar do PR automático;
+a 0.x termina no dia da 1.0.0, quando a `next` entra na `main`. O porquê está no
+[spec](../specs/2026-12-25-linhas-v0-e-v1-design.md), que prevalece sobre este brief; a execução, no
+[plano](../plans/2026-12-25-linhas-v0-e-v1.md).
+
 ## Decisões a fechar no brainstorm
 
 - **Nome da branch** (`develop-v1`, `next`, `v1`). Considerar renomear `develop-v2` para algo como `maint-0.x`, com o

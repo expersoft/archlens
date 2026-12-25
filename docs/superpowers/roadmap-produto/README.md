@@ -236,14 +236,14 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
 1. **Antes de criar a branch v1, entregar em `develop-v2` o que serve às duas linhas:** P01 (CI) e P07 (correção de
    segurança que protege quem já usa a 0.x). A v1 herda os dois na criação.
 2. **v0 só recebe correção e segurança.** Funcionalidade nova entra só na v1. Menos divergência, menos conflito.
-3. **Merge, não cherry-pick,** de `develop-v2` para a v1, automatizado: a cada push em `develop-v2`, um PR de
-   forward-merge é aberto; ele não pode ficar parado.
+3. **Merge, não cherry-pick,** de `develop-v2` para a v1. *Decidido (2026-12-25):* um comando (`npm run forward-merge`) e
+   uma trava no CI da `next`, em vez de um PR automático a cada push.
 4. **Renomear sem alterar.** No P02, o commit que troca `.mjs` por `.ts` não muda conteúdo, para o git reconhecer a
    renomeação e levar as correções da v0 ao arquivo novo. A reorganização de pastas fica para depois do fim da v0.
 5. **P03 por último na fundação**, e só depois de combinar com o dono o custo de portar correções à mão.
 6. **Formato 2.0 compatível** nas duas linhas enquanto a v0 existir: a v1 só acrescenta campos opcionais que a v0
    ignora. Mudança incompatível exige nova versão de formato e `migrate`.
-7. **Fim da v0 com data ou critério** (por exemplo, 90 dias depois da 1.0.0).
+7. **Fim da v0.** *Decidido (2026-12-25):* no dia da 1.0.0, porque hoje só o dono usa a 0.x.
 
 ## 4. Roadmap
 
