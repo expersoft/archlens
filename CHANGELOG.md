@@ -5,6 +5,12 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Mudado
+
+- **Abertura da linha 1.0.** A 1.0.0 passa a ser construída na branch `next`, em pré-versões; a 0.x continua na `main` e recebe só
+  correções, que também chegam aqui. Esta primeira pré-versão tem o mesmo conteúdo da 0.7.0. Para experimentar as pré-versões:
+  `claude plugin marketplace add expersoft/archlens@next`.
+
 ## [0.7.0] — 2026-12-25
 
 ### Adicionado
