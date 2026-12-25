@@ -64,3 +64,15 @@ test('release.yml: falha ao disparar o CI não derruba o job depois do PR aberto
   assert.match(step.run, /if ! gh workflow run ci\.yml/, 'o disparo do CI fica dentro de um if');
   assert.match(step.run, /::warning::[^\n]*gh workflow run ci\.yml --ref/, 'o aviso traz o comando para rodar à mão');
 });
+
+test('ci.yml: a next roda no push, tem a trava e a regressão de desempenho', () => {
+  const wf = load('ci.yml');
+  assert.deepEqual(wf.on.push.branches, ['main', 'develop-v2', 'next']);
+  const lock = wf.jobs['forward-merge'];
+  assert.equal(lock.name, 'Correções da 0.x incorporadas');
+  assert.match(lock.if, /base_ref == 'next'/);
+  assert.match(lock.if, /ref == 'refs\/heads\/next'/);
+  assert.equal(lock.steps[0].with['fetch-depth'], 0);
+  assert.ok(lock.steps.some(s => s.run?.includes('forward-merge.mjs --check')));
+  assert.match(wf.jobs.desempenho.if, /'develop-v2'.*'next'|'next'.*'develop-v2'/);
+});

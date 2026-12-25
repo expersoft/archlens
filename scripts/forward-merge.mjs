@@ -3,6 +3,7 @@
 // diverge (version, plugin manifests, archlens-ask, changelog) solved by rule. No push, no PR. See CONTRIBUTING.md.
 //   node scripts/forward-merge.mjs              starts it, on a new branch from origin/next
 //   node scripts/forward-merge.mjs --continue   finishes it after the conflicts are solved by hand
+//   node scripts/forward-merge.mjs --check      the lock in the CI of next: exit 1 while a commit of develop-v2 is missing
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -176,12 +177,28 @@ export function forwardMerge({ root, exec, resume = false }) {
   return { status: 'merged', branch };
 }
 
+/**
+ * How many commits of develop-v2 are missing. Zero when HEAD or the current origin/next has them all: the second lets a
+ * PR opened before the forward-merge pass with a re-run, which GitHub runs on the same commit as before.
+ */
+export function pendingCommits({ exec }) {
+  fetchLines(exec);
+  if (contains(exec, 'HEAD') || contains(exec, `origin/${TO}`)) return 0;
+  return Number(exec('git', ['rev-list', '--count', `HEAD..origin/${FROM}`]).trim());
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const exec = (cmd, args) => execFileSync(cmd, args, {
     cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', cmd === 'git' ? 'pipe' : 'inherit', 'inherit'],
   });
   try {
+    if (process.argv.includes('--check')) {
+      const n = pendingCommits({ exec });
+      if (n) throw forwardError('E_FORWARD_PENDING', `faltam ${n} commit(s) da ${FROM} na ${TO}: rode "npm run forward-merge"; depois do merge dele, rode este job de novo`);
+      console.log(`✓ a ${TO} tem tudo da ${FROM}`);
+      process.exit(0);
+    }
     const { status, branch } = forwardMerge({ root, exec, resume: process.argv.includes('--continue') });
     if (status === 'up-to-date') console.log(`= a ${TO} já tem tudo da ${FROM}`);
     else console.log(`✓ ${FROM} mesclada na branch ${branch}\n  próximo: git push -u origin ${branch}\n  e um PR para a ${TO}, com merge commit (nunca squash nem rebase)`);

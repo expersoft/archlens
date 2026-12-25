@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { forwardMerge, mergeChangelog, withVersion } from '../scripts/forward-merge.mjs';
+import { forwardMerge, mergeChangelog, pendingCommits, withVersion } from '../scripts/forward-merge.mjs';
 
 const sec = (v, t) => `## [${v}] — 2026-12-25\n\n- ${t}\n\n`;
 const link = v => `[${v}]: https://x/${v}\n`;
@@ -204,4 +204,27 @@ test('checagem que falha depois do commit avisa que o merge já está na branch'
   assert.equal(e.code, 'E_FORWARD_CI');
   assert.match(e.message, new RegExp(`chore/forward-merge-${s.sha}`));
   assert.equal(parents(s.git), 2);
+});
+
+test('pendingCommits trava o PR da next até o forward-merge entrar nela', () => {
+  const s = lines();
+  s.git('switch', '-q', '-c', 'feat/v1', 'origin/next');
+  s.commit('feat', { 'novo.txt': 'x' });
+  assert.equal(pendingCommits(s), 2, 'PR da next sem a correção');
+  s.git('switch', '-q', 'develop-v2');
+  forwardMerge(s);
+  assert.equal(pendingCommits(s), 0, 'o próprio PR do forward-merge');
+  s.git('push', '-q', 'origin', 'HEAD:next');
+  s.git('switch', '-q', 'feat/v1');
+  assert.equal(pendingCommits(s), 0, 'o PR parado, rodado de novo');
+});
+
+test('pendingCommits continua travando depois de um squash', () => {
+  const s = lines();
+  forwardMerge(s);
+  const tree = s.git('rev-parse', 'HEAD^{tree}').trim();
+  const squash = s.git('commit-tree', tree, '-p', 'origin/next', '-m', 'squash').trim();
+  s.git('push', '-q', 'origin', `${squash}:next`);
+  s.git('switch', '-q', '--detach', squash);
+  assert.equal(pendingCommits(s), 2);
 });
