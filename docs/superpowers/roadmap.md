@@ -32,12 +32,12 @@ Cada item tem o próprio spec e o próprio plano (`docs/superpowers/specs/`, `do
 | g.3 | Documentação do nó: texto em markdown por elemento, na base, no HTML gerado e na GUI | feito | [spec](specs/2026-11-04-documentacao-do-no-design.md) · [plano](plans/2026-11-04-documentacao-do-no.md) | PR #34 → `develop-v2` |
 | g.4 | Painel do nó e edição pela tela (propriedades e documentação), no Planejar e no Navegar; logo e avisos | feito | specs [painel](specs/2026-11-09-painel-do-no-e-edicao-no-planejar-design.md) e [navegar editável](specs/2026-11-09-navegar-editavel-logo-avisos-design.md) · planos [painel](plans/2026-11-09-painel-do-no-e-edicao-no-planejar.md) e [navegar editável](plans/2026-11-10-navegar-editavel-logo-avisos.md) | PR #36 → `develop-v2` |
 | g.5 | GUI: Agrupar na barra, notação estável, espera por visão e etapas do Aplicar | feito | [spec](specs/2026-11-10-gui-notacao-carregamento-aplicar-design.md) · [plano](plans/2026-11-10-gui-notacao-carregamento-aplicar.md) | PR #37 → `develop-v2` |
-| h | Roadmap de produto: análise de arquitetura, segurança e manutenção, e os planos P00 a P18 | em andamento | [análise e ordem](roadmap-produto/README.md) | PRs #38 e #39 → `develop-v2`; andamento na seção abaixo |
+| h | Roadmap de produto: análise de arquitetura, segurança e manutenção, e os planos P00 a P20 | em andamento | [análise e ordem](roadmap-produto/README.md) | PRs #38 e #39 → `develop-v2`; andamento na seção abaixo |
 
 Débito técnico registrado: [latência dos diagramas](specs/2026-10-28-diagram-latency-tech-debt.md) (medição de
 outubro; as propostas entram no P05).
 
-## Roadmap de produto (P00 a P18)
+## Roadmap de produto (P00 a P20)
 
 O que vem depois dos itens acima está em [`roadmap-produto/`](roadmap-produto/README.md): a análise, a ordem
 sugerida e um brief por plano. Andamento:
@@ -47,9 +47,14 @@ sugerida e um brief por plano. Andamento:
 | [P01](roadmap-produto/P01-ci-e-suite-verde.md) | CI no GitHub Actions, lint, fixtures congeladas | feito | [spec](specs/2026-11-15-ci-e-suite-vigiada-design.md) | PR #40 → `develop-v2` |
 | [P07](roadmap-produto/P07-hardening-da-gui.md) | Isolamento do diagrama, CSP, clone sem rede interna, modelo de ameaças | feito | [spec](specs/2026-11-16-hardening-da-gui-design.md) · [plano](plans/2026-11-16-hardening-da-gui.md) | commits `376be8d`…`74850f1` em `develop-v2` |
 | [P14](roadmap-produto/P14-distribuicao-release-e-docs.md) | Release automatizado, este roadmap em dia, documentação por público | feito | [spec](specs/2026-11-18-release-e-documentacao-design.md) · [plano](plans/2026-11-18-release-e-documentacao.md) | PR #41 → `develop-v2` |
-| [P05](roadmap-produto/P05-performance-e-escala.md) | Benchmarks e orçamentos de tempo (a parte de medição) | a seguir | — | — |
-| [P00](roadmap-produto/P00-linhas-v0-e-v1.md) | Abertura da linha v1 | depois da Fase 0 (P05 e P14) | — | — |
-| P02, P03, P04, P06, P08 a P13, P15 a P18 | Linha v1 e depois | não iniciados | [ordem e dependências](roadmap-produto/README.md) | — |
+| [P19](roadmap-produto/P19-identidade-visual-da-gui.md), corte 1 | Identidade visual: moldura da GUI, com mais espaço para o diagrama | feito | [spec](specs/2026-12-10-identidade-visual-da-gui-corte-1-design.md) · [plano](plans/2026-12-10-identidade-visual-da-gui-corte-1.md) | PR #45 → `develop-v2` |
+| [P05](roadmap-produto/P05-performance-e-escala.md), ciclo 1 | Base sintética, benchmarks e orçamentos de tempo ([medição 1](../desempenho/medicao-1.md)) | feito | [spec](specs/2026-12-10-medicao-de-performance-design.md) · [plano](plans/2026-12-10-medicao-de-performance.md) | PR #46 → `develop-v2` |
+| [P05](roadmap-produto/P05-performance-e-escala.md), ciclo 2 | Visões grandes: mapa resumido, layout, documento e releitura ([medição 2](../desempenho/medicao-2.md)) | feito; [itens em aberto](roadmap-produto/P05-performance-e-escala.md#andamento) | [spec](specs/2026-12-23-performance-ciclo-2-design.md) · [plano](plans/2026-12-23-performance-ciclo-2.md) | PR #48 → `develop-v2` |
+| [P20](roadmap-produto/P20-arvore-da-arquitetura-e-tela-inicial.md) | Tela inicial sem o panorama e árvore da arquitetura ([medição 3](../desempenho/medicao-3.md)) | feito | [spec](specs/2026-12-24-arvore-e-tela-inicial-design.md) · [plano](plans/2026-12-24-arvore-e-tela-inicial.md) | PR #50 → `develop-v2` |
+| [P10](roadmap-produto/P10-visoes-que-faltam.md), só os defeitos | Defeitos de visão já registrados | a seguir | — | — |
+| Versão 0.x | Lançamento com o que está acima, como ponto de partida da v1 | depois dos defeitos do P10 | — | — |
+| [P00](roadmap-produto/P00-linhas-v0-e-v1.md) | Abertura da linha v1 | depois da versão 0.x | — | — |
+| P02, P03, P04, P06, P08, P09, P10 (visões novas), P11 a P13, P15 a P18, P19 (corte 2) | Linha v1 e depois | não iniciados | [ordem e dependências](roadmap-produto/README.md) | — |
 
 ## Pendências registradas
 
