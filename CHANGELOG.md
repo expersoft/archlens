@@ -5,6 +5,8 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [0.7.0] — 2026-12-25
+
 ### Adicionado
 
 - **GUI: página inicial e árvore da arquitetura (P20).** A base abre numa página com quatro portas: a pergunta em texto (e até
@@ -331,7 +333,8 @@ Primeira versão: arquitetura como modelo (ArchiMate 3.2 com perfil C4), diagram
 - Relações explicadas em português, HTML animado num arquivo único, checagem visual com screenshots.
 - `\n` força quebra de linha em nomes; `expand` no schema da visão (#2). Zoom/pan na tela inteira (#3).
 
-[Não lançado]: https://github.com/expersoft/archlens/compare/v0.6.0...HEAD
+[Não lançado]: https://github.com/expersoft/archlens/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/expersoft/archlens/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/expersoft/archlens/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/expersoft/archlens/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/expersoft/archlens/compare/v0.3.0...v0.4.0
