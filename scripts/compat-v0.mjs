@@ -3,7 +3,7 @@
 // to that base, lose nothing. A PR of the v1 that adds a field to the format adds it to tests/fixtures/compat-v0/delta-v1.json.
 //   node scripts/compat-v0.mjs --v0 <checkout da develop-v2>
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,13 +36,20 @@ export function lostPaths(before, after, path = '') {
   return before === after ? [] : [path];
 }
 
-/** What the base holds: every .json parsed, and the frontmatter of every page. */
-function snapshot(dir) {
+/**
+ * What the base holds: every .json parsed and, of every page, the frontmatter and the body (description and free text).
+ * The generated block of the body stays out: it changes with the relations.
+ */
+export function snapshot(dir) {
   const out = {};
   for (const name of readdirSync(dir, { recursive: true }).map(String).sort()) {
     if (/(^|[\\/])\./.test(name)) continue;
     if (name.endsWith('.json')) out[name] = JSON.parse(readFileSync(join(dir, name), 'utf8'));
-    else if (name.endsWith('.md')) out[name] = readYaml(readFileSync(join(dir, name), 'utf8').split(/^---$/m)[1])[0].data;
+    else if (name.endsWith('.md')) {
+      const [, front, body] = /^---\n([^]*?)\n---\n([^]*)$/.exec(readFileSync(join(dir, name), 'utf8'));
+      const own = body.replace(/<!-- archlens:begin -->[^]*?<!-- archlens:end -->/, '').replace(/\n{2,}/g, '\n\n').trim();
+      out[name] = { ...readYaml(front)[0].data, body: own };
+    }
   }
   return out;
 }
@@ -67,6 +74,8 @@ export function checkCompat({ v1, v0, tamper = () => {} }) {
       };
       run('v1', v1, 'init', base, '--store', store, '--name', 'Compatibilidade');
       write('v1', v1, 'delta-v1.json');
+      // the free text a person writes in the page that delta-v0 makes the 0.x rewrite
+      if (store === 'markdown') appendFileSync(join(base, 'application-component/pedidos.md'), '\n## Notas\n\nTexto livre da equipe.\n');
       tamper(base, store);
       run('0.x', v0, 'validate', base);
       const before = snapshot(base);

@@ -6,6 +6,11 @@ on:
   push:
     branches: [main, develop-v2, next]
   workflow_dispatch:
+    inputs:
+      destino:
+        description: Destino do PR, quando o CI é disparado para um PR de versão (release.yml)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -163,7 +168,7 @@ jobs:
   forward-merge:
     name: Correções da 0.x incorporadas
     # A trava da linha v1 (P00): falha enquanto faltar na next um commit da develop-v2. Quem resolve é "npm run forward-merge".
-    if: github.base_ref == 'next' || (github.event_name == 'push' && github.ref == 'refs/heads/next')
+    if: github.base_ref == 'next' || inputs.destino == 'next' || (github.event_name == 'push' && github.ref == 'refs/heads/next')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -178,7 +183,7 @@ jobs:
   compat-v0:
     name: Base compatível com a 0.x
     # Enquanto a 0.x existir, ela lê a base gravada pela v1 e não perde nada ao gravar nela (P00).
-    if: github.base_ref == 'next' || (github.event_name == 'push' && github.ref == 'refs/heads/next')
+    if: github.base_ref == 'next' || inputs.destino == 'next' || (github.event_name == 'push' && github.ref == 'refs/heads/next')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

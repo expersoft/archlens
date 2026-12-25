@@ -228,3 +228,30 @@ test('pendingCommits continua travando depois de um squash', () => {
   s.git('switch', '-q', '--detach', squash);
   assert.equal(pendingCommits(s), 2);
 });
+
+test('resolver os package*.json com o lado da 0.x não leva a versão dela para a next', () => {
+  const s = lines({ v1: { 'package-lock.json': release('1.0.0-alpha.0', '9.0.0', '')['package-lock.json'] } });
+  assert.equal(stopped(s).code, 'E_FORWARD_CONFLICT');
+  s.git('checkout', '--theirs', 'package-lock.json');
+  s.write({ 'package.json': s.git('show', 'MERGE_HEAD:package.json') });
+  s.git('add', 'package.json', 'package-lock.json');
+  assert.equal(forwardMerge({ ...s, resume: true }).status, 'merged');
+  assert.equal(JSON.parse(s.read('package.json')).version, '1.0.0-alpha.0');
+  const lock = JSON.parse(s.read('package-lock.json'));
+  assert.deepEqual([lock.version, lock.packages[''].version, lock.packages['node_modules/ws'].version], ['1.0.0-alpha.0', '1.0.0-alpha.0', '8.23.2']);
+  assert.match(s.git('show', 'HEAD:.claude-plugin/plugin.json'), /1\.0\.0-alpha\.0/);
+});
+
+test('falha ao instalar ou gerar deixa o merge aberto e diz como sair', () => {
+  const s = lines();
+  let broken = true;
+  const exec = (cmd, args) => {
+    if (broken && args.join(' ') === 'run ask') throw new Error('Command failed: npm run ask');
+    return s.exec(cmd, args);
+  };
+  const e = stopped({ ...s, exec });
+  assert.equal(e.code, 'E_FORWARD_STEP');
+  assert.match(e.message, /npm run ask[^]*--continue[^]*git merge --abort/);
+  broken = false;
+  assert.equal(forwardMerge({ ...s, exec, resume: true }).status, 'merged');
+});

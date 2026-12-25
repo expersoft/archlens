@@ -1,10 +1,11 @@
 // scripts/compat-v0.mjs: the 0.x reads and keeps what the v1 writes. Here both sides are this checkout; CI uses develop-v2 as v0.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkCompat, lostPaths } from '../scripts/compat-v0.mjs';
+import { checkCompat, lostPaths, snapshot } from '../scripts/compat-v0.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const edit = (file, fn) => {
@@ -50,4 +51,22 @@ test('checkCompat: campo novo no topo do model.json é apontado', () => {
 test('checkCompat: um comando que falha derruba a checagem com a saída dele', () => {
   const tamper = (dir, store) => { if (store === 'json') writeFileSync(join(dir, 'model.json'), '{'); };
   assert.throws(() => checkCompat({ v1: ROOT, v0: ROOT, tamper }), /json.*0\.x.*validate/s);
+});
+
+test('snapshot: a perda da descrição ou do texto livre de uma página é apontada; o bloco gerado pode mudar', () => {
+  const page = (text, links, own) => {
+    const dir = mkdtempSync(join(tmpdir(), 'archlens-snapshot-'));
+    writeFileSync(join(dir, 'p.md'), `---\nid: p\n---\n# P\n\n${text}\n\n<!-- archlens:begin -->\n${links}\n<!-- archlens:end -->\n\n${own}\n`);
+    return snapshot(dir);
+  };
+  const before = page('Recebe os pedidos.', '- a', 'Nota da equipe.');
+  assert.deepEqual(lostPaths(before, page('Recebe os pedidos.', '- a\n- b', 'Nota da equipe.')), []);
+  assert.deepEqual(lostPaths(before, page('', '- a', 'Nota da equipe.')), ['p.md.body']);
+  assert.deepEqual(lostPaths(before, page('Recebe os pedidos.', '- a', '')), ['p.md.body']);
+});
+
+test('checkCompat: a página que a 0.x regrava tem descrição e texto livre', () => {
+  let seen;
+  checkCompat({ v1: ROOT, v0: ROOT, tamper: (dir, store) => { if (store === 'markdown') seen = snapshot(dir)['application-component/pedidos.md']; } });
+  assert.match(seen.body, /Recebe os pedidos\.[^]*Texto livre/);
 });

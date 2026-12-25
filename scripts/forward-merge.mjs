@@ -161,11 +161,18 @@ export function forwardMerge({ root, exec, resume = false }) {
   }
   exec('git', ['add', '-u']);
   refuseConflicts(marked(root, exec));
+  // Again, because a package file solved by hand may have come with the version of the 0.x: the checks would not notice.
+  const { version } = JSON.parse(exec('git', ['show', 'HEAD:package.json']));
+  for (const file of VERSIONED) writeFileSync(join(root, file), withVersion(readFileSync(join(root, file), 'utf8'), version));
   // node_modules is from whatever branch was checked out before: the generators need the dependencies of the merged tree.
-  exec('npm', ['ci']);
-  exec('npm', ['--prefix', 'apps/gui', 'ci']);
-  exec('node', ['scripts/sync-plugin.mjs']);
-  exec('npm', ['run', 'ask']);
+  for (const [cmd, ...args] of [['npm', 'ci'], ['npm', '--prefix', 'apps/gui', 'ci'], ['node', 'scripts/sync-plugin.mjs'], ['npm', 'run', 'ask']]) {
+    try {
+      exec(cmd, args);
+    } catch (e) {
+      throw forwardError('E_FORWARD_STEP', `"${[cmd, ...args].join(' ')}" falhou, e o merge continua aberto em ${branch}: corrija, marque com "git add" `
+        + 'e rode "npm run forward-merge -- --continue" ("git merge --abort" desiste)', { cause: e });
+    }
+  }
   exec('git', ['add', '-u']);
   exec('git', ['add', '--', ...GENERATED.filter(path => existsSync(join(root, path)))]); // new ones too; a loose file of the user stays out
   exec('git', ['commit', '-q', '-m', `chore(forward-merge): ${FROM} ${branch.slice(PREFIX.length)} na ${TO}`]);

@@ -111,6 +111,6 @@ jobs:
           VERSAO: ${{ steps.versao.outputs.versao }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh workflow run ci.yml --ref "chore/release-$VERSAO"; then
-            echo "::warning::o PR da versão $VERSAO foi aberto, mas o CI não foi disparado: rode gh workflow run ci.yml --ref chore/release-$VERSAO (ou Actions → CI → Run workflow nessa branch)"
+          if ! gh workflow run ci.yml --ref "chore/release-$VERSAO" -f destino="$BRANCH"; then
+            echo "::warning::o PR da versão $VERSAO foi aberto, mas o CI não foi disparado: rode gh workflow run ci.yml --ref chore/release-$VERSAO -f destino=$BRANCH (ou Actions → CI → Run workflow nessa branch)"
           fi

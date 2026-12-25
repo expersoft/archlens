@@ -136,3 +136,13 @@ test('ci.yml: na next, a 0.x lê e preserva a base da v1', () => {
   assert.equal(job.steps[0].with['fetch-depth'], 0);
   for (const text of ['git worktree add ../v0 origin/develop-v2', 'compat-v0.mjs --v0 ../v0']) assert.ok(job.steps.some(s => s.run?.includes(text)), text);
 });
+
+test('o PR de versão da next, com CI por workflow_dispatch, também passa pela trava e pela compatibilidade', () => {
+  const wf = load('ci.yml');
+  assert.equal(wf.on.workflow_dispatch.inputs.destino.required, false);
+  for (const job of ['forward-merge', 'compat-v0']) assert.match(wf.jobs[job].if, /inputs\.destino == 'next'/, job);
+  const step = steps(load('release.yml')).find(s => (s.run ?? '').includes('gh workflow run ci.yml'));
+  assert.equal(step.env.BRANCH ?? load('release.yml').jobs.preparar.env.BRANCH, '${{ inputs.branch }}');
+  assert.match(step.run, /if ! gh workflow run ci\.yml --ref "[^"]+" -f destino="\$BRANCH"/);
+  assert.match(step.run, /::warning::[^\n]*-f destino=\$BRANCH/);
+});
