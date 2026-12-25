@@ -290,7 +290,8 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
       [spec](../specs/2026-12-24-arvore-e-tela-inicial-design.md) e [terceiro relatório](../../desempenho/medicao-3.md).
    3. **P10, só os defeitos de visão já registrados**, para a v1 não ter de refazê-los depois de reorganizar o código.
       *Feito (2026-12-25):* [spec](../specs/2026-12-25-defeitos-de-visao-design.md).
-   4. **Lançar uma versão 0.x** (a 0.7.0, em lançamento) com isso, para dar à v1 um ponto de partida estável.
+   4. **Lançar uma versão 0.x** com isso, para dar à v1 um ponto de partida estável.
+      *Feito (2026-12-25):* [0.7.0](https://github.com/expersoft/archlens/releases/tag/v0.7.0).
 2. **Abertura da v1:** P00 (branch, forward-merge, política).
 3. **Fase 1, fundação da v1:** P02 → P04 → P03, com o corte 2 do P19 (lente no diagrama) logo depois do P03.
 4. **Fase 2, servidor central:** P06 → P17 → P08, com P09 em seguida.
