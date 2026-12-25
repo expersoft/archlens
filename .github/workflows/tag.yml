@@ -3,10 +3,11 @@ name: Tag e release
 # Quando uma versão chega à main (a promoção manual, por PR), cria a tag v<versão> e o release do GitHub com as notas
 # do CHANGELOG.md (P14). É o momento em que quem instala pelo marketplace recebe a versão. Decide pelo release, não pela
 # tag: se uma execução anterior criou a tag e falhou no release, rodar de novo completa o que faltou. Sem a seção da
-# versão no changelog, termina com um aviso no resumo do job.
+# versão no changelog, termina com um aviso no resumo do job. Na next (a linha v1) saem só as pré-versões, no merge do PR
+# da versão; na main, só as estáveis (P00).
 on:
   push:
-    branches: [main]
+    branches: [main, next]
 
 permissions:
   contents: write
@@ -32,6 +33,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           versao=$(node -p "require('./package.json').version")
+          case "$GITHUB_REF_NAME:$versao" in
+            next:*-*) ;;
+            next:*) echo "A next publica só pré-versões: nada a fazer para a $versao."; exit 0 ;;
+            *:*-*) echo "::warning::A pré-versão $versao não é publicada a partir da $GITHUB_REF_NAME: nem tag nem release foram criados."; exit 0 ;;
+          esac
           if gh release view "v$versao" > /dev/null 2>&1; then echo "O release v$versao já existe: nada a fazer."; exit 0; fi
           if ! node scripts/release.mjs notes "$versao" --out "$RUNNER_TEMP/notas.md"; then
             echo "::warning::O CHANGELOG.md não tem a seção da versão $versao: nem tag nem release foram criados."; exit 0
