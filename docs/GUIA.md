@@ -419,7 +419,7 @@ além da matriz:
 ![Impacto](img/archimate-impacto.png)
 ![Trace e matriz](img/trace-matriz.png)
 
-A partir de texto livre (itens inferidos aparecem tracejados):
+A partir de texto livre (itens inferidos têm a marca `⚠︎`; o tracejado é do que está planejado):
 
 ![Texto livre](img/texto-livre-suporte.png)
 

@@ -164,6 +164,11 @@ gravada, sem acrescentá-la de novo.
 | `docs` | documentação de nós que já existem, ou que o delta cria: `{ id, text }`, com `id` por id ou alias. Só em base `markdown` ou `gbrain`. Veja *Documentação do nó* |
 | `source` num item | texto livre: `"source": "<trecho literal>"` vira `excerpt` junto da fonte do delta |
 
+**Relações paralelas** (mesmas pontas e mesmo tipo) sem `id` são citadas por `de-tipo-para`, `…#2`, `…#3`, na ordem da base.
+Esses ids valem para a rodada inteira: remover a primeira não renumera as outras. Para trocar uma relação por duas, remova
+a antiga em `ops` e traga as duas novas em `model.relationships`, no mesmo delta: a que sai não casa com as que entram (a não
+ser que o delta cite o `id` dela). Se a pessoa recusar a remoção, a antiga fica ao lado das novas.
+
 ## Tradução na entrada
 
 O delta usa o vocabulário livre (o do prompt e do `scan`); a CLI o traduz para o formato 2.0 **antes** de casar os

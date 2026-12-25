@@ -14,10 +14,11 @@ Completar o conjunto de visões prometido no roadmap e corrigir os defeitos de v
   camadas, suporte, impacto (`scripts/lib/query-archimate.mjs`).
 - A leitura de repositórios já extrai infraestrutura (compose, Kubernetes/Helm, Terraform) e tópicos
   (AsyncAPI) em `scripts/lib/scan/`, mas não há visão que mostre onde cada container roda.
-- **Defeito:** com `granularity: "system"`, a realização de um serviço por um container não sobe para o sistema-pai
+- **Defeito (corrigido em 2026-12-25):** com `granularity: "system"`, a realização de um serviço por um container não sobe para o sistema-pai
   (`tele.api` realiza `as-agenda`, e `tele` não aparece ligado a ele). Descrito em
   `docs/superpowers/specs/2026-10-28-diagram-latency-tech-debt.md`, "Achado lateral".
-- **Pendências registradas** no fim do `roadmap.md`: `planned` e `inferred` com tracejados parecidos; `?` na relação
+- **Pendências registradas (resolvidas em 2026-12-25,
+  [spec](../specs/2026-12-25-defeitos-de-visao-design.md))** no fim do `roadmap.md`: `planned` e `inferred` com tracejados parecidos; `?` na relação
   errada quando um delta remove várias paralelas; pendências de visão sem marca visual; esboço esconde o tracejado de
   `planned`/`inferred`; consumidores de tópicos fora do impacto do produtor (`flow`); trocar uma relação por duas
   paralelas exige duas rodadas.
@@ -26,7 +27,7 @@ Completar o conjunto de visões prometido no roadmap e corrigir os defeitos de v
 
 Um ciclo por item, nesta ordem sugerida:
 
-1. **Defeitos primeiro:** a elevação por granularidade, com teste que reproduz o caso de `examples/telemedicina`, e
+1. **Defeitos primeiro (feito):** a elevação por granularidade, com teste que reproduz o caso de `examples/telemedicina`, e
    as pendências do roadmap que forem defeito de desenho.
 2. **Deployment (C4):** nós de implantação, ambientes, instâncias de container, a partir dos elementos de tecnologia
    do ArchiMate (`node`, `system-software`, `artifact`) que a base já aceita.

@@ -118,6 +118,18 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **Remover relações paralelas podia apagar a relação errada.** Com três ou mais relações iguais (mesmas pontas e mesmo tipo)
+  gravadas **sem `id`**, um delta que removia duas podia apagar uma que ninguém pediu e manter outra. Se você já removeu mais de
+  uma paralela na mesma rodada, numa base cujas relações não têm `id`, confira as que ficaram (o git mostra o antes e o
+  depois). A prévia também passa a marcar a relação certa.
+- **Trocar uma relação por duas paralelas numa rodada só.** O delta que remove a antiga e traz as duas novas não gera mais um
+  conflito falso, e a prévia mostra uma removida e duas novas.
+- **Sistemas sem ligações nas visões ArchiMate com `granularity`.** A relação de um container ou componente escondido sobe
+  para o sistema ou container visível, com ou sem âncora, como relação derivada. As setas que pulavam o sistema somem.
+- **Planejado e inferido não se confundem mais.** O inferido tem a marca `⚠︎`; o tracejado fica só para o ciclo de vida, também
+  no esboço da prévia, e a legenda explica os dois.
+- **A prévia mostra as decisões sobre a própria visão**, numa etiqueta no canto do diagrama. No Planejar da GUI, uma visão
+  salva que só muda na definição passa a entrar na prévia.
 - **Panorama e matriz de impacto em bases grandes (P05).** Numa base de 200 sistemas a GUI abria sem diagrama nenhum, e aplicar uma edição gravava a base sem
   atualizar os diagramas; com 1 000 sistemas, a matriz de impacto podia derrubar o servidor. Agora o que não cabe vira mapa resumido.
 - **gbrain (modo git) com git 2.56 ou mais novo:** o `apply` voltou a deixar intactas as branches de acompanhamento

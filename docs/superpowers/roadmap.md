@@ -51,15 +51,16 @@ sugerida e um brief por plano. Andamento:
 | [P05](roadmap-produto/P05-performance-e-escala.md), ciclo 1 | Base sintética, benchmarks e orçamentos de tempo ([medição 1](../desempenho/medicao-1.md)) | feito | [spec](specs/2026-12-10-medicao-de-performance-design.md) · [plano](plans/2026-12-10-medicao-de-performance.md) | PR #46 → `develop-v2` |
 | [P05](roadmap-produto/P05-performance-e-escala.md), ciclo 2 | Visões grandes: mapa resumido, layout, documento e releitura ([medição 2](../desempenho/medicao-2.md)) | feito; [itens em aberto](roadmap-produto/P05-performance-e-escala.md#andamento) | [spec](specs/2026-12-23-performance-ciclo-2-design.md) · [plano](plans/2026-12-23-performance-ciclo-2.md) | PR #48 → `develop-v2` |
 | [P20](roadmap-produto/P20-arvore-da-arquitetura-e-tela-inicial.md) | Tela inicial sem o panorama e árvore da arquitetura ([medição 3](../desempenho/medicao-3.md)) | feito | [spec](specs/2026-12-24-arvore-e-tela-inicial-design.md) · [plano](plans/2026-12-24-arvore-e-tela-inicial.md) | PR #50 → `develop-v2` |
-| [P10](roadmap-produto/P10-visoes-que-faltam.md), só os defeitos | Defeitos de visão já registrados | a seguir | — | — |
-| Versão 0.x | Lançamento com o que está acima, como ponto de partida da v1 | depois dos defeitos do P10 | — | — |
+| [P10](roadmap-produto/P10-visoes-que-faltam.md), só os defeitos | Defeitos de visão já registrados | feito | [spec](specs/2026-12-25-defeitos-de-visao-design.md) · [plano](plans/2026-12-25-defeitos-de-visao.md) | aguarda PR → `develop-v2` |
+| Versão 0.x | Lançamento com o que está acima, como ponto de partida da v1 | a seguir | — | — |
 | [P00](roadmap-produto/P00-linhas-v0-e-v1.md) | Abertura da linha v1 | depois da versão 0.x | — | — |
 | P02, P03, P04, P06, P08, P09, P10 (visões novas), P11 a P13, P15 a P18, P19 (corte 2) | Linha v1 e depois | não iniciados | [ordem e dependências](roadmap-produto/README.md) | — |
 
 ## Pendências registradas
 
-- `planned` e `inferred` usam tracejados parecidos e se confundem na tela.
+- `planned` e `inferred` usam tracejados parecidos e se confundem na tela. → resolvido pelos defeitos do P10: o inferido ganhou a marca `⚠︎`.
 - `build` sempre regrava o `ARCHITECTURE.md` (a data `generated:` gera ruído no git). → resolvido pelo a.3 (documento determinístico).
 - `ARCHITECTURE.md` escrito à mão (sem bloco `archlens-json`): a mensagem de erro não orienta o que fazer; resolvido pelo a.3 (`E_STORE_NOT_BASE` orienta a tratar como texto livre).
 - Base única em um arquivo: dividir por domínio quando a base crescer. → o a.3 aceita `layout.model: "model/"`.
-- Do PR #6: `?` pendente na relação errada quando um delta remove várias paralelas; pendências de visão sem marca visual; esboço esconde o tracejado de `planned`/`inferred`; botões de exportar do artefato; consumidores de tópicos fora do impacto do produtor (`flow`); trocar uma relação por duas paralelas exige duas rodadas.
+- Do PR #6: botões de exportar do artefato.
+- Do PR #6, resolvidas pelos defeitos do P10: `?` pendente na relação errada quando um delta remove várias paralelas (a remoção em si também errava); pendências de visão sem marca visual; esboço que escondia o tracejado de `planned`; trocar uma relação por duas paralelas exigia duas rodadas. Os consumidores de tópicos ligados por `flow` já aparecem em `impact`; o fluxo de eventos entre sistemas é visão nova do P10.
