@@ -127,3 +127,12 @@ test('release.yml: o PR de uma pré-versão ensina a instalá-la e não manda pr
   assert.match(stable, /promover para a `main`/);
   assert.doesNotMatch(stable, /@next/);
 });
+
+test('ci.yml: na next, a 0.x lê e preserva a base da v1', () => {
+  const wf = load('ci.yml');
+  const job = wf.jobs['compat-v0'];
+  assert.equal(job.name, 'Base compatível com a 0.x');
+  assert.equal(job.if, wf.jobs['forward-merge'].if);
+  assert.equal(job.steps[0].with['fetch-depth'], 0);
+  for (const text of ['git worktree add ../v0 origin/develop-v2', 'compat-v0.mjs --v0 ../v0']) assert.ok(job.steps.some(s => s.run?.includes(text)), text);
+});
