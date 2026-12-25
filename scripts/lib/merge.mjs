@@ -481,7 +481,7 @@ function mergeRelationships(ctx) {
     const ends = { ...dr, from: resolveRef(ctx, dr.from), to: resolveRef(ctx, dr.to) };
     const r = canonicalRelationship(ends, ctx.typeOf) ?? ends; // an unknown type stays, so validation reports it
     const k = relKey(ctx, r);
-    const base = (r.id && byId.get(r.id)) || (k && sameRelationship((byKey.get(k) ?? []).filter(x => !removing.has(x)), r, fresh));
+    const base = (r.id && byId.get(r.id)) || (k && sameRelationship(byKey.get(k) ?? [], r, fresh, removing));
     if (base) {
       readRelationship(ctx, base, ids.get(base));
       mergeRelInto(ctx, base, ids.get(base), r, i);
@@ -507,10 +507,15 @@ function mergeRelationships(ctx) {
  * Which relationship of a from|type|to group the delta relationship `r` is: the one with the same description,
  * else the same technology; else the first one already in the base (a changed description is a conflict).
  * Relationships this delta added only match on description/technology, so parallels in one delta stay distinct.
+ * Those the delta removes (`removing`) never match; and when it removes one of the group, `r` may be what replaces it, so
+ * the first in the base is not a guess worth making: it would rewrite a parallel nobody mentioned.
  */
-function sameRelationship(group, r, fresh) {
+function sameRelationship(all, r, fresh, removing) {
+  const group = all.filter(g => !removing.has(g));
   const same = f => r[f] !== undefined && group.find(g => g[f] !== undefined && sameValue(f, g[f], r[f]));
-  return same('description') || same('technology') || group.find(g => !fresh.has(g)) || null;
+  const bare = x => x.description === undefined && x.technology === undefined;
+  const guess = group.length === all.length ? () => true : g => bare(g) && bare(r);
+  return same('description') || same('technology') || group.find(g => !fresh.has(g) && guess(g)) || null;
 }
 
 function mergeRelInto(ctx, base, id, r, i) {

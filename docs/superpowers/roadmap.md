@@ -64,3 +64,4 @@ sugerida e um brief por plano. Andamento:
 - Base única em um arquivo: dividir por domínio quando a base crescer. → o a.3 aceita `layout.model: "model/"`.
 - Do PR #6: botões de exportar do artefato.
 - Do PR #6, resolvidas pelos defeitos do P10: `?` pendente na relação errada quando um delta remove várias paralelas (a remoção em si também errava); pendências de visão sem marca visual; esboço que escondia o tracejado de `planned`; trocar uma relação por duas paralelas exigia duas rodadas. Os consumidores de tópicos ligados por `flow` já aparecem em `impact`; o fluxo de eventos entre sistemas é visão nova do P10.
+- `groups.crossOnly` (e `groups.only` com `depth`) em ArchiMate com `granularity` `container` ou `system` não considera as relações que sobem dos containers escondidos: a visão pode sair vazia. Achado da revisão dos defeitos do P10; limite descrito em `references/views.md`.

@@ -123,7 +123,7 @@ quando os dois estão visíveis e não há relação entre eles.
 **granularidade** escondeu pelo ancestral visível mais próximo. O que saiu por camada, `types`, `collapse`, `exclude`,
 `where` ou grupos não sobe. Com âncora, só valem relações cujas duas pontas a travessia alcançou.
 - a relação elevada é **derivada**, mantém o tipo e o sentido, e diz "via <nomes escondidos>";
-- se as duas pontas caem no mesmo elemento, ela some;
+- se as duas pontas caem no mesmo elemento, ou uma é parte da outra, ela some;
 - uma linha por par, nos dois sentidos: se já há relação real, nenhuma elevada entra; entre várias elevadas, fica a de
   tipo mais forte (no empate, a primeira da base). `access` de leitura e de escrita juntos viram "lê e grava".
 

@@ -274,3 +274,28 @@ test('a question about a saved view sits on that view only', () => {
   assert.equal(at('ctx').pending?.length, 1);
   assert.equal(at('suporte-venda').pending, undefined);
 });
+
+// ---------- marks on the relationships the granularity lifts
+
+const lifted = (rels, model, ops) => {
+  const el = (id, kind, parent) => ({ id, name: id, type: 'application-component', c4: { kind }, ...(parent ? { parent } : {}) });
+  const base = asBase({ name: 'l', views: [], model: { elements: [el('s', 'softwareSystem'), el('x', 'softwareSystem'), el('s.k', 'container', 's'), el('s.j', 'container', 's')], relationships: rels } });
+  const p = previewModel(base, { delta: delta(model, ops ? { ops } : {}) });
+  const v = annotateView(resolveView(normalizeModel(p.raw), { key: 'v', notation: 'archimate', viewpoint: 'application', granularity: 'system' }, { keep: p.keep }), p);
+  return v.edges.map(e => [e.type, e.change, e.pending?.length ?? 0]);
+};
+const KX = { from: 's.k', to: 'x', type: 'realization' };
+const JX = { from: 's.j', to: 'x', type: 'serving' };
+
+test('a lifted relationship shows that it is removed (with its question) or added', () => {
+  assert.deepEqual(lifted([KX], {}, [{ op: 'remove', id: 's.k-realization-x' }]), [['realization', 'removed', 1]]);
+  assert.deepEqual(lifted([], { relationships: [{ ...JX, type: 'archimate:serving' }] }), [['serving', 'added', 0]]);
+  assert.deepEqual(lifted([KX], {}), [['realization', undefined, 0]]);
+});
+
+test('a relationship on its way out does not hide the one that stays or comes in', () => {
+  const swap = lifted([KX], { relationships: [{ ...JX, type: 'archimate:serving' }] }, [{ op: 'remove', id: 's.k-realization-x' }]);
+  assert.deepEqual(swap, [['serving', 'changed', 1]]);
+  const real = lifted([{ from: 's', to: 'x', type: 'realization' }, JX], {}, [{ op: 'remove', id: 's-realization-x' }]);
+  assert.deepEqual(real, [['realization', 'removed', 1], ['serving', undefined, 0]]);
+});

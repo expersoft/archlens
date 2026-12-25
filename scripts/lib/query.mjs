@@ -49,6 +49,6 @@ export function resolveView(model, spec, { keep } = {}) {
     }
   }
   if (withKey.notation === 'c4') return resolveC4(visible, withKey);
-  if (withKey.notation === 'archimate') return resolveArchimate(visible, withKey);
+  if (withKey.notation === 'archimate') return resolveArchimate(visible, withKey, { keep });
   throw viewError('E_VIEW_NOTATION', `notação "${spec.notation}" desconhecida`, 'use "c4" ou "archimate"');
 }

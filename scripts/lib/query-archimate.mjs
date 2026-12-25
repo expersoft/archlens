@@ -31,7 +31,7 @@ const DEFAULT_DEPTH = 12;
 const DEFAULT_MODE = { impact: 'both', 'product-support': 'supporters' };
 const DEFAULT_GRANULARITY = { impact: 'container', 'product-support': 'container' };
 
-export function resolveArchimate(model, spec) {
+export function resolveArchimate(model, spec, { keep = new Set() } = {}) {
   const viewpoint = spec.viewpoint ?? 'layered';
   if (!VIEWPOINT_LAYERS[viewpoint]) throw viewError('E_VIEW_VIEWPOINT', `viewpoint desconhecido "${viewpoint}"`, `use ${Object.keys(VIEWPOINT_LAYERS).join(' | ')}`);
   const layers = spec.layers ?? VIEWPOINT_LAYERS[viewpoint];
@@ -124,7 +124,9 @@ export function resolveArchimate(model, spec) {
     return stands.get(id);
   };
   if (derive && granularity !== 'component') {
-    for (const e of liftEdges(model, kept, linked, visibleFor)) {
+    // In a preview, a line that is only on its way out (`keep`) does not stand in for what rises between the same two.
+    const live = new Set(edges.filter(e => !e.relIds.length || e.relIds.some(id => !keep.has(id))).flatMap(e => [pairKey(e.from, e.to), pairKey(e.to, e.from)]));
+    for (const e of liftEdges(model, kept, live, visibleFor, keep)) {
       edges.push(e);
       linked.add(pairKey(e.from, e.to)); linked.add(pairKey(e.to, e.from));
     }
@@ -226,25 +228,32 @@ export function resolveArchimate(model, spec) {
 
 /**
  * Derived edges for the relationships with an end the granularity hides, moved to the element that stands for it: one per
- * pair of elements not yet `linked`, the strongest (the first of the model when they tie).
+ * pair of elements not yet `linked`, the strongest (the first of the model when they tie), with the ids of all that rose to
+ * it in `relIds`. A relationship a preview shows only because it is leaving (`keep`) gives way to one that stays.
  */
-function liftEdges(model, kept, linked, visibleFor) {
-  const best = new Map();
+function liftEdges(model, kept, linked, visibleFor, keep) {
+  const within = (id, box) => { for (let el = model.elements.get(id); el; el = model.elements.get(el.parent)) if (el.id === box) return true; return false; };
+  const best = new Map(); // pair → { rel, from, to, relIds, accessType }
   for (const r of model.relationships) {
     if (kept.has(r.from) && kept.has(r.to)) continue;
     const from = visibleFor(r.from), to = visibleFor(r.to);
-    if (!from || !to || from === to || linked.has(`${from}|${to}`)) continue;
+    if (!from || !to || linked.has(`${from}|${to}`) || within(from, to) || within(to, from)) continue;
     const pair = from < to ? `${from}|${to}` : `${to}|${from}`;
     const prev = best.get(pair);
-    if (prev?.type === 'access' && r.type === 'access' && prev.accessType !== r.accessType) prev.accessType = 'readwrite';
-    if (prev && RELATIONSHIP_TYPES[prev.type].strength >= RELATIONSHIP_TYPES[r.type].strength) continue;
-    const viaIds = [r.from, r.to].filter(id => !kept.has(id));
-    best.set(pair, {
-      id: `derived:${from}-${r.type}-${to}`, from, to, type: r.type, derived: true, ...(r.accessType ? { accessType: r.accessType } : {}),
-      label: '', technology: '', via: viaIds.map(v => model.elements.get(v).name), viaIds, chain: [r.type], relIds: [],
-    });
+    const relIds = [...(prev?.relIds ?? []), r.id];
+    const rank = x => (keep.has(x.id) ? 0 : 100) + RELATIONSHIP_TYPES[x.type].strength;
+    if (prev && rank(prev.rel) >= rank(r)) {
+      prev.relIds = relIds;
+      if (r.type === 'access' && rank(prev.rel) === rank(r) && prev.accessType !== r.accessType) prev.accessType = 'readwrite';
+    } else best.set(pair, { rel: r, from, to, relIds, accessType: r.accessType });
   }
-  return best.values();
+  return [...best.values()].map(({ rel, from, to, relIds, accessType }) => {
+    const viaIds = [rel.from, rel.to].filter(id => !kept.has(id));
+    return {
+      id: `derived:${from}-${rel.type}-${to}`, from, to, type: rel.type, derived: true, ...(accessType ? { accessType } : {}),
+      label: '', technology: '', via: viaIds.map(v => model.elements.get(v).name), viaIds, chain: [rel.type], relIds,
+    };
+  });
 }
 
 /** The view's nesting ("edges" by default): { mode, depth, except? } with depth null = every level. */

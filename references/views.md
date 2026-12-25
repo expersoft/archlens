@@ -93,7 +93,8 @@ escondido passa para o ancestral visível mais próximo, com ou sem âncora:
 
 - só sobe o que a **granularidade** esconde; o que sai por camada, `types`, `collapse`, `exclude`, `where` ou grupos não sobe;
 - com `anchor`, só sobem relações cujas duas pontas a travessia alcançou: os irmãos não vazam para a visão;
-- a relação que sobe é **derivada** e mantém o tipo, com o elemento escondido em "via …"; entre partes do mesmo ancestral, some;
+- a relação que sobe é **derivada** e mantém o tipo, com o elemento escondido em "via …"; entre partes do
+  mesmo ancestral, ou entre um elemento e uma parte dele, some;
 - há uma linha por par de elementos: a relação real, se existe; senão a de tipo mais forte (no empate, a primeira do modelo).
   Leitura e escrita sobre o mesmo dado aparecem juntas ("lê e grava").
 
@@ -164,6 +165,11 @@ Camada de aplicação sem ruído de componentes:
 { "key": "aut-x-cred", "notation": "c4", "level": "landscape",
   "groups": { "only": ["plat-autorizacao", "plat-credito"], "crossOnly": false, "frames": true } }
 ```
+
+**Limite:** em ArchiMate, o recorte por agrupamento olha só as relações gravadas entre os elementos visíveis, antes de a
+granularidade fazer as outras subirem. Com `granularity: "system"` e `crossOnly`, sistemas ligados só por containers ficam
+de fora; use `granularity: "component"` ou o panorama C4 (`level: "landscape"`), que já soma as dos containers.
+
 
 - **`only`**: restringe a visão aos membros desses grupos e às relações entre eles. Compõe com notação, nível,
   viewpoint, camadas e `status`.

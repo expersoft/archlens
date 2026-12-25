@@ -178,7 +178,7 @@ test('relationships of hidden containers rise to their system, with no anchor', 
   assert.deepEqual(pairs(v), ['ext serving sis', 'outro serving sis', 'sis realization svc', 'svc serving proc']);
   assert.ok(v.edges.every(e => e.from !== e.to), 'no edge from the system to itself');
   const e = edge(v, 'sis', 'svc');
-  assert.deepEqual([e.derived, e.viaIds, e.via, e.chain, e.relIds], [true, ['sis.api'], ['sis.api'], ['realization'], []]);
+  assert.deepEqual([e.derived, e.viaIds, e.via, e.chain, e.relIds], [true, ['sis.api'], ['sis.api'], ['realization'], ['sis.api-realization-svc']]);
   assert.ok(v.edges.filter(x => x.from === 'ext' || x.from === 'outro').every(x => x.derived));
 });
 
@@ -232,6 +232,13 @@ test('a chain through a layer-hidden element still ends at the visible system', 
   const m = liftBase(['tec serving sis.api', 'longe serving tec'], [['tec', 'technology-service'], ['longe', 'application-component', 'softwareSystem']]);
   const e = edge(bySystem({ ...PROC, layers: ['business', 'application'] }, m), 'longe', 'sis');
   assert.deepEqual([e?.type, e?.viaIds], ['serving', ['tec', 'sis.api']]);
+});
+
+test('nothing rises between a system and a part of it kept on the view', () => {
+  const m = liftBase(['sis.fila.b serving sis.fila.a'], [['sis.fila.a', 'application-component', 'component', 'sis.fila'], ['sis.fila.b', 'application-component', 'component', 'sis.fila']]);
+  const anchored = between(bySystem({ anchor: 'sis.fila.a' }, m), 'sis', 'sis.fila.a');
+  assert.deepEqual(anchored.map(e => e.type), ['composition']);
+  assert.deepEqual(between(bySystem({ include: ['sis.fila.a'] }, m), 'sis', 'sis.fila.a'), []);
 });
 
 test('granularity "component" lifts nothing', () => {
