@@ -430,6 +430,37 @@ test('remove on the first of two parallel relationships keeps the other one', ()
   assert.deepEqual(left.map(r => r.description), ['grava']);
 });
 
+const threeParallels = () => {
+  const base = shop();
+  for (const description of ['um', 'dois', 'três']) base.model.relationships.push({ from: 'pagamentos', to: 'cliente', type: 'serving', description });
+  return base;
+};
+const parallelsOf = raw => raw.model.relationships.filter(r => r.from === 'pagamentos' && r.to === 'cliente');
+const PARALLEL = 'pagamentos-serving-cliente';
+
+for (const [ops, left] of [
+  [['', '#2'], ['três']], [['#2', ''], ['três']], [['#2', '#3'], ['um']], [['#3', ''], ['dois']],
+]) {
+  test(`removing parallels ${ops.map(o => o || '#1').join(' and ')} keeps the one not asked for`, () => {
+    const d = delta({}, { ops: ops.map(s => ({ op: 'remove', id: `${PARALLEL}${s}` })) });
+    const plan = planMerge(threeParallels(), d, TODAY);
+    assert.equal(plan.blocked, false, JSON.stringify(plan.errors));
+    const { raw } = applyPlan(threeParallels(), answer(plan, { 'op:0': 'yes', 'op:1': 'yes' }), TODAY);
+    assert.deepEqual(parallelsOf(raw).map(r => r.description), left);
+    assert.ok(parallelsOf(raw).every(r => r.id === undefined), 'the base gains no ids');
+  });
+}
+
+test('removing the same relationship twice is an unknown reference', () => {
+  const plan = planMerge(threeParallels(), delta({}, { ops: [{ op: 'remove', id: PARALLEL }, { op: 'remove', id: PARALLEL }] }), TODAY);
+  assert.deepEqual(plan.errors.map(e => [e.code, e.path]), [['E_UNKNOWN_REF', 'ops[1]']]);
+});
+
+test('removing a parallel that already fell with its element is an unknown reference', () => {
+  const plan = planMerge(threeParallels(), delta({}, { ops: [{ op: 'remove', id: 'pagamentos' }, { op: 'remove', id: `${PARALLEL}#2` }] }), TODAY);
+  assert.deepEqual(plan.errors.map(e => [e.code, e.path]), [['E_UNKNOWN_REF', 'ops[1]']]);
+});
+
 test('removing an element lists and removes each parallel relationship once', () => {
   const plan = planMerge(parallelBase(), delta({}, { ops: [{ op: 'remove', id: 'pagamentos' }] }), TODAY);
   const rels = plan.items[0].cascade.relationships;

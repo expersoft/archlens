@@ -565,12 +565,15 @@ function mergeAssumptions(ctx) {
   note(ctx, { key: 'assumptions', class: 'new', kind: 'assumption', target: `${extra.length} premissa(s)`, added: extra });
 }
 
+/** The relationship an op names, by the ids fixed when the ops started; one an earlier op removed is gone. */
 function findRelationship(ctx, id) {
-  for (const [r, rid] of relIds(ctx)) if (rid === id) return r;
+  for (const [r, rid] of ctx.relIds) if (rid === id) return ctx.raw.model.relationships.includes(r) ? r : null;
   return null;
 }
 
 function runOps(ctx) {
+  // Fixed once: the "#2", "#3"… of id-less parallels are positions, which each removal would shift under the next op.
+  ctx.relIds = relIds(ctx);
   (ctx.delta.ops || []).forEach((op, i) => {
     const key = `op:${i}`;
     const opError = (code, message, hint) => {
@@ -581,7 +584,7 @@ function runOps(ctx) {
     const el = ctx.tree.get(elId)?.el ?? null;
     const rel = el ? null : findRelationship(ctx, op.id);
     if (!el && !rel) return opError('E_UNKNOWN_REF', `"${op.id}" não existe`, 'use o id (ou alias) de um elemento, ou o id de uma relação');
-    const id = el ? elId : relIds(ctx).get(rel);
+    const id = el ? elId : ctx.relIds.get(rel);
     if (rel) readRelationship(ctx, rel, id);
     const target = el ?? rel;
     switch (op.op) {
@@ -687,7 +690,7 @@ function viewsHiding(ctx, id) {
 function removalCascade(ctx, id) {
   if (ctx.typeOf(id) === 'grouping') return groupingCascade(ctx, id);
   const gone = new Set([id, ...descendantsOf(ctx.tree, id)]);
-  const ids = relIds(ctx);
+  const ids = ctx.relIds;
   const rels = ctx.raw.model.relationships.filter(r => gone.has(r?.from) || gone.has(r?.to));
   const views = [];
   for (const v of ctx.raw.views || []) {

@@ -159,6 +159,15 @@ test('removing one of two parallel relationships ghosts that one and leaves the 
   assert.ok(edges.length && edges.every(e => e.change === 'removed' || (e.relIds.length > 1 && e.change === 'changed')));
 });
 
+test('the question lands on each removed parallel', () => {
+  const base = shop();
+  for (const description of ['um', 'dois', 'três']) base.model.relationships.push({ from: 'pagamentos', to: 'cliente', type: 'serving', description });
+  const p = previewModel(base, { delta: delta({}, { ops: ['', '#2'].map(s => ({ op: 'remove', id: `pagamentos-serving-cliente${s}` })) }) });
+  const described = id => p.raw.model.relationships.find(r => r.id === id)?.description;
+  const removed = [...p.relChanges].filter(([, c]) => c.kind === 'removed').map(([id]) => [described(id), p.pending.get(id)?.map(q => q.key)]);
+  assert.deepEqual(removed, [['um', ['op:0']], ['dois', ['op:1']]]);
+});
+
 test('views: base views stay resolvable in their base form; the delta views come in; dropped or trimmed ones are listed', () => {
   const base = shop();
   base.views.push({ key: 'foco', notation: 'c4', level: 'container', scope: 'loja', focus: ['loja.db', 'loja.web'] });

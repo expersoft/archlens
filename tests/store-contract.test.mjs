@@ -9,6 +9,7 @@ import { readVault, vaultContents } from '../scripts/lib/store/markdown.mjs';
 import { writeFilesAtomically } from '../scripts/lib/store/atomic.mjs';
 import { diffRaw, contentVersion } from '../scripts/lib/store/ops.mjs';
 import { planMerge, applyPlan } from '../scripts/lib/merge.mjs';
+import { plan as planOf, finalize, apply } from '../scripts/lib/api.mjs';
 import { validateModel } from '../scripts/lib/validate.mjs';
 import { asBase } from './helpers.mjs';
 
@@ -48,6 +49,26 @@ for (const [kind, prepare] of KINDS) {
     const c = connectorAt(fresh(prepare));
     for (const m of CONNECTOR_METHODS) assert.equal(typeof c[m], 'function', m);
     assert.equal(c.versioning, kind === 'markdown' ? 'object' : 'base');
+  });
+
+  test(`[${kind}] removing two of three parallels leaves the third after reading back`, () => {
+    const base = sample();
+    for (const description of ['um', 'dois', 'três']) base.raw.model.relationships.push({ from: 'pagamentos', to: 'cliente', type: 'serving', description });
+    const dir = fresh(prepare);
+    create(dir, base);
+    // The generated ids a connector writes are optional: a base written by hand (or migrated) has none.
+    for (const [file, text] of snapshot(dir)) {
+      if (!/model(\.json|\/[^/]+\.json)$/.test(file)) continue;
+      const doc = JSON.parse(text);
+      for (const r of doc.relationships ?? []) delete r.id;
+      writeFileSync(file, JSON.stringify(doc));
+    }
+    const c = connectorAt(dir);
+    const { plan } = planOf(c, { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'r' }, summary: 's', model: { elements: [], relationships: [] },
+      ops: ['', '#2'].map(s => ({ op: 'remove', id: `pagamentos-serving-cliente${s}` })) }, TODAY);
+    for (const it of plan.items) if ('resolution' in it) it.resolution = 'yes';
+    apply(c, finalize(c, plan, TODAY).plan);
+    assert.deepEqual(c.read().raw.model.relationships.filter(r => r.from === 'pagamentos' && r.to === 'cliente').map(r => r.description), ['três']);
   });
 
   test(`[${kind}] read after apply returns the base, for a new base and for a merge`, () => {
