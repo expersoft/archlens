@@ -113,7 +113,24 @@ export function resolveArchimate(model, spec) {
     }
   }
 
-  // Derived edges: walk the traversal tree through hidden elements back to a visible one.
+  // The visible element that stands for `id`: itself, or the nearest ancestor when only the granularity hides what is in between.
+  // With an anchor, what the traversal did not reach stands for nothing, so siblings do not leak in.
+  const stands = new Map();
+  const visibleFor = id => {
+    if (stands.has(id)) return stands.get(id);
+    let el = anchor && !info.has(id) ? null : model.elements.get(id);
+    while (el && !kept.has(el.id)) el = allowed(el) && tooFine(el) ? model.elements.get(el.parent) : null;
+    stands.set(id, el?.id ?? null);
+    return stands.get(id);
+  };
+  if (derive && granularity !== 'component') {
+    for (const e of liftEdges(model, kept, linked, visibleFor)) {
+      edges.push(e);
+      linked.add(pairKey(e.from, e.to)); linked.add(pairKey(e.to, e.from));
+    }
+  }
+
+  // Derived edges: walk the traversal tree through hidden elements back to a visible one, or to the one that stands for it.
   if (anchor && derive) {
     const seen = new Set();
     for (const id of kept) {
@@ -129,6 +146,8 @@ export function resolveArchimate(model, spec) {
         cur = i.pred;
         if (kept.has(cur)) break;
         via.push(cur);
+        const stand = granularity === 'component' ? null : visibleFor(cur);
+        if (stand && stand !== id) { cur = stand; break; }
       }
       if (via.length === 0 || !kept.has(cur)) continue;
       const type = chain.reduce((w, t) => RELATIONSHIP_TYPES[t].strength < RELATIONSHIP_TYPES[w].strength ? t : w, chain[0]);
@@ -203,6 +222,29 @@ export function resolveArchimate(model, spec) {
     ...(groups ? { groups } : {}),
     ...(whereCut ? { whereResults: nodes.filter(n => whereCut.results.has(n.id)).map(n => n.id) } : {}),
   };
+}
+
+/**
+ * Derived edges for the relationships with an end the granularity hides, moved to the element that stands for it: one per
+ * pair of elements not yet `linked`, the strongest (the first of the model when they tie).
+ */
+function liftEdges(model, kept, linked, visibleFor) {
+  const best = new Map();
+  for (const r of model.relationships) {
+    if (kept.has(r.from) && kept.has(r.to)) continue;
+    const from = visibleFor(r.from), to = visibleFor(r.to);
+    if (!from || !to || from === to || linked.has(`${from}|${to}`)) continue;
+    const pair = from < to ? `${from}|${to}` : `${to}|${from}`;
+    const prev = best.get(pair);
+    if (prev?.type === 'access' && r.type === 'access' && prev.accessType !== r.accessType) prev.accessType = 'readwrite';
+    if (prev && RELATIONSHIP_TYPES[prev.type].strength >= RELATIONSHIP_TYPES[r.type].strength) continue;
+    const viaIds = [r.from, r.to].filter(id => !kept.has(id));
+    best.set(pair, {
+      id: `derived:${from}-${r.type}-${to}`, from, to, type: r.type, derived: true, ...(r.accessType ? { accessType: r.accessType } : {}),
+      label: '', technology: '', via: viaIds.map(v => model.elements.get(v).name), viaIds, chain: [r.type], relIds: [],
+    });
+  }
+  return best.values();
 }
 
 /** The view's nesting ("edges" by default): { mode, depth, except? } with depth null = every level. */
