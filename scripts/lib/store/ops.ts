@@ -48,7 +48,8 @@ export const manifestOf = (raw: RawModel | null | undefined): Manifest => Object
 
 const same = (a: unknown, b: unknown): boolean => canonicalJson(a) === canonicalJson(b);
 const elementsById = (raw: RawModel | null | undefined) => new Map((raw?.model?.elements ?? []).filter(e => e && typeof e.id === 'string').map(e => [e.id, e]));
-const viewsByKey = (raw: RawModel | null | undefined) => new Map((raw?.views ?? []).filter(v => v && v.key != null).map(v => [v.key, v]));
+// Also read before validation, which reports a "views" that is not a list.
+const viewsByKey = (raw: RawModel | null | undefined) => new Map((Array.isArray(raw?.views) ? raw.views : []).filter(v => v && v.key != null).map(v => [v.key, v]));
 
 /** id → relationship, generated ids filled in (as normalizeModel names them). */
 export function relationshipsById(raw: RawModel | null | undefined): Map<string, StoredRelationship> {

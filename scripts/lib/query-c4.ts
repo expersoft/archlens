@@ -137,7 +137,9 @@ export function resolveC4(model: Model, spec: ViewSpec): C4View {
   if (level === 'dynamic') {
     // The nth step over the same pair uses the nth parallel relationship (e.g. POST /balances, then /operations).
     const seenPairs = new Map<string, number>();
+    if (spec.steps && !Array.isArray(spec.steps)) throw viewError('E_VIEW_STEP', '"steps" não é uma lista', 'use uma lista de { "from", "to", "description" } ou { "rel" }');
     (spec.steps || []).forEach((s, i) => {
+      if (!s || typeof s !== 'object') throw viewError('E_VIEW_STEP', `passo ${i + 1} não é um objeto`, 'use { "from", "to", "description" } ou { "rel" }');
       let rel: ModelRelationship | null | undefined = null;
       if (s.rel) rel = model.relationships.find(r => r.id === s.rel);
       else {

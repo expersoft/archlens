@@ -17,22 +17,45 @@ export type MigrationReport = ReturnType<typeof toCanonical>['report'];
 export interface Migration { raw: RawModel | null; report: MigrationReport | null; idMap: Map<string, string>; errors: Finding[]; diffs: string[] }
 
 export function migrateRaw(raw: UncheckedModel, { today = new Date().toISOString().slice(0, 10) }: { today?: string } = {}): Migration {
+  const notLists = malformedLists(raw);
+  if (notLists.length) return { raw: null, report: null, idMap: new Map(), errors: notLists, diffs: [] };
   const legacy = normalizeLegacy(raw);
   const legacyErrors = legacy.issues.filter(i => i.level === 'error').map(({ level, ...i }) => i);
   if (legacyErrors.length) return { raw: null, report: null, idMap: new Map(), errors: legacyErrors, diffs: [] };
   const { raw: v2, report, databases } = toCanonical(raw as FreeModel); // the 1.x reading checked the model, not the changelog nor the items of "views"
   const model = normalizeModel(v2);
   const { diffs, idMap } = equivalence(legacy, model, databases);
-  for (const v of v2.views ?? []) {
-    if (Array.isArray(v.steps)) v.steps = v.steps.map(s => (s.rel && idMap.get(s.rel) && idMap.get(s.rel) !== s.rel ? { ...s, rel: idMap.get(s.rel) } : s));
+  // The 1.x reading checks the model only: a malformed "views" or "changelog" stops here, before they are read.
+  const malformed = model.issues.filter(i => i.code === 'E_SCHEMA' && i.level === 'error').map(({ level, ...i }) => i);
+  if (malformed.length) return { raw: null, report, idMap, errors: malformed, diffs };
+  for (const v of v2.views || []) {
+    if (Array.isArray(v.steps)) v.steps = v.steps.map(s => (s?.rel && idMap.get(s.rel) && idMap.get(s.rel) !== s.rel ? { ...s, rel: idMap.get(s.rel) } : s));
   }
-  const seq = (v2.changelog ?? []).filter(e => e.date === today).length + 1;
-  v2.changelog = [...(v2.changelog ?? []), {
+  const seq = (v2.changelog || []).filter(e => e.date === today).length + 1;
+  v2.changelog = [...(v2.changelog || []), {
     id: `${today}-${String(seq).padStart(2, '0')}`, date: today, summary: `migração para o formato ${FORMAT}`,
     added: [], changed: [], status: {}, removed: [], decisions: reportLines(report),
   }];
   const errors = validateModel(v2).errors;
   return { raw: errors.length || diffs.length ? null : v2, report, idMap, errors, diffs };
+}
+
+/** The lists of a 1.x model that are not lists: the frozen 1.x reader walks them without checking. */
+function malformedLists(raw: UncheckedModel): Finding[] {
+  const errors: Finding[] = [];
+  type Item = { tags?: unknown; children?: unknown } | null | undefined;
+  const listAt = (v: unknown, path: string): Item[] => {
+    if (!v || Array.isArray(v)) return (v || []) as Item[];
+    errors.push({ code: 'E_SCHEMA', message: `"${path}" não é uma lista`, path, hint: 'use uma lista' });
+    return [];
+  };
+  const walk = (list: unknown, path: string): void => listAt(list, path).forEach((e, i) => {
+    listAt(e?.tags, `${path}[${i}].tags`);
+    walk(e?.children, `${path}[${i}].children`);
+  });
+  walk(raw?.model?.elements, 'model.elements');
+  listAt(raw?.model?.relationships, 'model.relationships').forEach((r, i) => listAt(r?.tags, `model.relationships[${i}].tags`));
+  return errors;
 }
 
 export function reportLines(r: MigrationReport): string[] {

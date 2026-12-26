@@ -1,34 +1,43 @@
-// @ts-nocheck
 // What the skill shows before asking the repository's role: counts, warnings, the suggested role and why, the base
 // element that may already stand for the repository, and probable systems with their reasons. It never decides.
 import { similarity, aliasKey } from '../match.ts';
 import { c4KindOf, ancestors } from '../model.ts';
 import { norm, repoElement, ownService } from './to-delta.ts';
+import type { Model, ModelElement } from '../model.ts';
+import type { FileCounts, Inventory, Repo } from './index.ts';
 
-export function deployablesOf(inv) {
-  const names = new Map();
+/** The base element that may stand for the repository: one read from it before ('repo'), or one with a similar name. */
+export type ExistingElement = { id: string; name: string; by: 'repo'; role: unknown; score?: undefined } | { id: string; name: string; by: 'name'; score: number };
+export interface ScanSummary {
+  repo: Repo; counts: Record<string, number>; files: FileCounts; skipped: Inventory['skipped'];
+  role: { suggested: 'system' | 'service'; why: string }; existing: ExistingElement | null;
+  systems: { id: string; name: string; why: string[] }[]; communities: { name: string; size: number }[]; warnings: string[];
+}
+
+export function deployablesOf(inv: Inventory): string[] {
+  const names = new Map<string, string>();
   for (const f of inv.facts) {
     if ((f.kind === 'service' && ownService(f, inv.repo)) || f.kind === 'workload' || (f.kind === 'module' && f.executable)) if (!names.has(norm(f.name))) names.set(norm(f.name), f.name);
   }
   return [...names.values()];
 }
 
-export function summarize(inv, base) {
-  const counts = {};
+export function summarize(inv: Inventory, base?: Model | null): ScanSummary {
+  const counts: Record<string, number> = {};
   for (const f of inv.facts) counts[f.kind] = (counts[f.kind] ?? 0) + 1;
   const deps = deployablesOf(inv);
-  const role = deps.length >= 2
+  const role: ScanSummary['role'] = deps.length >= 2
     ? { suggested: 'system', why: `${deps.length} deployáveis (${deps.join(', ')}): o repositório parece ser um sistema com containers` }
     : { suggested: 'service', why: deps.length ? `1 deployável (${deps[0]}): o repositório parece ser um serviço` : 'nenhum deployável identificado' };
-  const warnings = [];
+  const warnings: string[] = [];
   if (!inv.files.graphify) warnings.push('graphify ausente: rode o graphify no repositório para enriquecer componentes, conceitos e fluxos');
   if (counts['graph-stale']) warnings.push('graphify desatualizado: o grafo foi gerado em outro commit; rode o graphify de novo');
   if (inv.repo.dirty) warnings.push('o repositório tem alterações não commitadas; a proveniência aponta para o commit atual');
   if (!inv.repo.commit) warnings.push('pasta fora de git: a proveniência fica sem commit');
   for (const f of inv.facts.filter(x => x.kind === 'warning')) warnings.push(f.message);
   if (counts.unreadable) warnings.push(`${counts.unreadable} arquivo(s) não puderam ser lidos (fatos "unreadable" no inventário)`);
-  let existing = null;
-  const systems = [];
+  let existing: ExistingElement | null = null;
+  const systems: ScanSummary['systems'] = [];
   if (base) {
     const el = repoElement(base, inv);
     if (el) {
@@ -36,9 +45,9 @@ export function summarize(inv, base) {
       if (el.properties.repoRole === 'service' && deps.length >= 2) warnings.push(`registrado como service, mas o inventário tem ${deps.length} deployáveis: confirme o papel`);
     } else {
       for (const e of base.elements.values()) {
-        if (!['softwareSystem', 'container'].includes(c4KindOf(base, e))) continue;
+        if (!['softwareSystem', 'container'].includes(c4KindOf(base, e)!)) continue;
         const score = Math.max(...[e.name, e.id, ...e.aliases].map(n => similarity(inv.repo.name, n)));
-        if (score >= 0.6 && (!existing || score > existing.score)) existing = { id: e.id, name: e.name, by: 'name', score: +score.toFixed(2) };
+        if (score >= 0.6 && (!existing || score > existing.score!)) existing = { id: e.id, name: e.name, by: 'name', score: +score.toFixed(2) };
       }
     }
     systems.push(...probableSystems(inv, base));
@@ -47,11 +56,11 @@ export function summarize(inv, base) {
   return { repo: inv.repo, counts, files: inv.files, skipped: inv.skipped ?? [], role, existing, systems, communities, warnings };
 }
 
-function probableSystems(inv, base) {
-  const why = new Map();
-  const add = (id, reason) => { if (!id) return; if (!why.has(id)) why.set(id, []); if (!why.get(id).includes(reason)) why.get(id).push(reason); };
-  const kind = e => c4KindOf(base, e);
-  const systemOf = id => [id, ...ancestors(base, id)].find(x => base.elements.get(x) && kind(base.elements.get(x)) === 'softwareSystem');
+function probableSystems(inv: Inventory, base: Model): ScanSummary['systems'] {
+  const why = new Map<string, string[]>();
+  const add = (id: string | undefined, reason: string) => { if (!id) return; if (!why.has(id)) why.set(id, []); if (!why.get(id)!.includes(reason)) why.get(id)!.push(reason); };
+  const kind = (e: ModelElement) => c4KindOf(base, e);
+  const systemOf = (id: string) => [id, ...ancestors(base, id)].find(x => base.elements.get(x) && kind(base.elements.get(x)!) === 'softwareSystem');
   const first = aliasKey(inv.repo.name).split(' ')[0];
   for (const e of base.elements.values()) {
     if (kind(e) !== 'softwareSystem') continue;
@@ -73,14 +82,14 @@ function probableSystems(inv, base) {
     if (!obj) continue;
     for (const r of base.relationships) if (r.to === obj.id || r.from === obj.id) add(systemOf(r.to === obj.id ? r.from : r.to), `conceito ${f.label} já modelado (${obj.id})`);
   }
-  return [...why].map(([id, reasons]) => ({ id, name: base.elements.get(id).name, why: reasons })).sort((a, b) => b.why.length - a.why.length);
+  return [...why].map(([id, reasons]) => ({ id, name: base.elements.get(id)!.name, why: reasons })).sort((a, b) => b.why.length - a.why.length);
 }
 
-export function formatSummary(s) {
+export function formatSummary(s: ScanSummary): string {
   const lines = [`Repositório ${s.repo.name}${s.repo.commit ? ` @ ${s.repo.commit.slice(0, 7)}` : ''}`];
   lines.push(`  arquivos: ${Object.entries(s.files).filter(([k, n]) => n && k !== 'ignored').map(([k, n]) => `${k} ${n}`).join(', ') || 'nenhum reconhecido'}`);
   if (s.skipped?.length) { // the full list is in the inventory (skipped)
-    const by = new Map();
+    const by = new Map<string, string[]>();
     for (const x of s.skipped) by.set(x.reason, [...(by.get(x.reason) ?? []), x.path]);
     lines.push(`  arquivos reconhecidos e pulados: ${s.skipped.length} (${[...by].map(([r, ps]) => `${r}: ${ps.slice(0, 5).join(', ')}${ps.length > 5 ? ` e mais ${ps.length - 5}` : ''}`).join('; ')})`);
   }

@@ -58,3 +58,31 @@ test('an invalid 1.x base is reported with its 1.x errors and nothing is convert
   assert.ok(res.errors.some(e => e.code === 'E_UNKNOWN_REF'));
   assert.equal(res.raw, null);
 });
+
+test('base 1.x com histórico ou visões malformados é recusada com E_SCHEMA e o caminho, sem erro de JavaScript', () => {
+  for (const [field, wrong, path] of [['changelog', [null], 'changelog[0]'], ['changelog', {}, 'changelog'], ['views', [null], 'views[0]'], ['views', {}, 'views']]) {
+    const res = migrateRaw({ ...shop(), [field]: wrong }, TODAY);
+    assert.equal(res.raw, null);
+    assert.ok(res.errors.some(e => e.code === 'E_SCHEMA' && e.path === path), `${path}: ${JSON.stringify(res.errors)}`);
+  }
+  const step = { key: 'd', notation: 'c4', level: 'dynamic', scope: 'loja', steps: [null] };
+  assert.doesNotThrow(() => migrateRaw({ ...shop(), views: [step] }, TODAY));
+});
+
+test('base 1.x com listas do modelo malformadas é recusada com E_SCHEMA e o caminho', () => {
+  const bad = (change, path) => {
+    const raw = shop();
+    change(raw);
+    const res = migrateRaw(raw, TODAY);
+    assert.equal(res.raw, null);
+    assert.ok(res.errors.some(e => e.code === 'E_SCHEMA' && e.path === path), `${path}: ${JSON.stringify(res.errors)}`);
+  };
+  bad(r => { r.model.elements = {}; }, 'model.elements');
+  bad(r => { r.model.relationships = {}; }, 'model.relationships');
+  bad(r => { r.model.elements[0].tags = 'x'; }, 'model.elements[0].tags');
+  bad(r => { r.model.elements[0].children = 'x'; }, 'model.elements[0].children');
+  bad(r => { r.model.relationships[0].tags = 'x'; }, 'model.relationships[0].tags');
+  const { errors, raw } = migrateRaw({ ...shop(), changelog: 0, views: '' }, TODAY);
+  assert.deepEqual(errors, []);
+  assert.equal(raw.changelog.length, 1);
+});

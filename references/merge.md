@@ -232,6 +232,7 @@ posições no delta).
 
 - `group` é um campo como os outros: preencher um vazio é `enrich`; mudar de grupo é `conflict` (`keep` | `take`).
 - `"group": null` tira o elemento do grupo (conflito quando ele tem um; o `take` apaga a chave). Sem grupo, é no-op.
+  Nos outros campos de um elemento, relação ou visão, `null` é o mesmo que não informar (em `properties`, remove a chave).
 - `{"op": "remove", "id": "<agrupamento>"}` remove só o agrupamento: os membros diretos perdem o `group` e ficam
   (os aninhados nele sobem para o topo), e as visões salvas tiram o id de `groups.only` (sem grupos restantes, a
   visão sai; `crossOnly` com menos de 2 vira `false`). O item lista isso em `cascade.members` e `cascade.views`.
@@ -281,7 +282,7 @@ documentação exige uma base `markdown` ou `gbrain`; converta com `store conver
 
 | Código | Quando | O que fazer |
 |---|---|---|
-| `E_DELTA_SCHEMA` | falta `"archlens-delta": "1.0"`, op sem `op`/`id`, ou campo no formato errado (texto ou objeto no lugar de uma lista) | corrija o delta |
+| `E_DELTA_SCHEMA` | falta `"archlens-delta": "1.0"`, op sem `op`/`id`, ou campo no formato errado (texto ou objeto no lugar de uma lista, texto no lugar de `properties`) | corrija o delta |
 | plano `blocked` | o resultado teria erros de validação (`E_UNKNOWN_REF`, `E_UNKNOWN_TYPE`…) | corrija o delta e planeje de novo |
 | `E_DELTA_DOC` | item de `docs` com `id` desconhecido, removido ou repetido, ou texto com os marcadores do archlens (plano bloqueado) | corrija o delta e planeje de novo |
 | `E_STORE_DOC` | delta ou plano com documentação do nó numa base `json` | `store convert <base> --to markdown` (ou gbrain) e planeje de novo |

@@ -613,3 +613,27 @@ test('a prévia de um delta com docs mostra a pergunta pendente sobre o texto da
   assert.deepEqual(p.pending.get('loja.api').map(q => [q.key, q.options]), [[docKey('A'), ['keep', 'take']]]);
   assert.match(p.pending.get('loja.api')[0].question, /documentação de loja\.api: o texto existente será trocado/);
 });
+
+test('plan sobre base com listas malformadas sai bloqueado com E_SCHEMA, sem erro de JavaScript', () => {
+  const d = { 'archlens-delta': '1.0', assumptions: ['y'], views: [{ key: 'v', notation: 'c4', level: 'landscape' }] };
+  for (const [field, wrongs] of Object.entries({ views: [{}, 'x', [null]], assumptions: [{}, 'x'], changelog: [{}, [null]] })) {
+    for (const wrong of wrongs) {
+      const { plan: p } = plan(memStore({ ...shop(), [field]: wrong }), d);
+      assert.equal(p.blocked, true, field);
+      assert.ok(p.errors.some(e => e.code === 'E_SCHEMA' && e.path.startsWith(field)), `${field} = ${JSON.stringify(wrong)}`);
+    }
+  }
+});
+
+test('base com lista vazia escrita como "", false ou 0 recebe o que o delta traz', () => {
+  const d = { 'archlens-delta': '1.0', assumptions: ['y'], views: [{ key: 'v', notation: 'c4', level: 'landscape' }] };
+  for (const empty of ['', false, 0, null]) {
+    const mem = memStore({ ...shop(), views: empty, assumptions: empty });
+    const { plan: p } = plan(mem, d);
+    assert.equal(p.blocked, false);
+    apply(mem, p);
+    const { raw } = mem.read();
+    assert.deepEqual(raw.assumptions, ['y'], JSON.stringify(empty));
+    assert.deepEqual(raw.views.map(v => v.key), ['v'], JSON.stringify(empty));
+  }
+});
