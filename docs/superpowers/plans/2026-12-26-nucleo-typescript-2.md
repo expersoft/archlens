@@ -187,9 +187,9 @@ Dois terços são parâmetro sem tipo (`TS7006`, 1.984 de 3.087). O P04 pode com
 
 **Files:** `scripts/cli.ts`, `tests/typescript.test.mjs`, `biome.json`, `CONTRIBUTING.md`, `AGENTS.md`, `docs/superpowers/roadmap.md`; Delete: `tests/fixtures/sem-tipos.json`
 
-- [ ] **Step 1: Tipar `cli.ts`:** `Args`, o que a leitura dos argumentos devolve (`_: string[]`, e opção `string | true | undefined`), e as três verificações.
-- [ ] **Step 2: Fechar a catraca.** O teste passa a proibir `@ts-nocheck` em todo o núcleo. Prove acrescentando um. `UNTYPED_MAX` e a lista somem.
-- [ ] **Step 3: `noExplicitAny` vira erro** em `scripts/cli.ts` e `scripts/lib/**`, por `overrides` do `biome.json`, e substitui o teste da Tarefa 3, Step 1.
-- [ ] **Step 4: Instalação de verdade,** como na Tarefa 8 do plano 1: plugin instalado numa configuração descartável, Node 22.18.0, saída idêntica.
-- [ ] **Step 5: Tempo.** `validate` e abertura de worker contra a `next`, no Node 22.18 e no 24. Expected: dentro de 25%.
-- [ ] **Step 6: Documentação, verificar,** revisão independente **e PR 10**. Depois do merge, escreva o plano 3 (servidor da GUI).
+- [x] **Step 1: Tipar `cli.ts`:** `Args`, o que a leitura dos argumentos devolve (`_: string[]`, e opção `string | true | undefined`), e as três verificações.
+- [x] **Step 2: Fechar a catraca.** O teste passa a proibir `@ts-nocheck` em todo o núcleo. Prove acrescentando um. `UNTYPED_MAX` e a lista somem.
+- [x] **Step 3: `noExplicitAny` vira erro** em `scripts/cli.ts` e `scripts/lib/**`, por `overrides` do `biome.json`, e substitui o teste da Tarefa 3, Step 1.
+- [x] **Step 4: Instalação de verdade,** como na Tarefa 8 do plano 1: plugin instalado numa configuração descartável, Node 22.18.0, saída idêntica.
+- [x] **Step 5: Tempo.** `validate` e abertura de worker contra a `next`, no Node 22.18 e no 24. Expected: dentro de 25%.
+- [x] **Step 6: Documentação, verificar,** revisão independente **e PR 10**. Depois do merge, escreva o plano 3 (servidor da GUI).
