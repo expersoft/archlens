@@ -15,7 +15,8 @@ export const manifestOf = raw => Object.fromEntries(Object.entries(raw ?? {}).fi
 
 const same = (a, b) => canonicalJson(a) === canonicalJson(b);
 const elementsById = raw => new Map((raw?.model?.elements ?? []).filter(e => e && typeof e.id === 'string').map(e => [e.id, e]));
-const viewsByKey = raw => new Map((raw?.views ?? []).filter(v => v && v.key != null).map(v => [v.key, v]));
+// Also read before validation, which reports a "views" that is not a list.
+const viewsByKey = raw => new Map((Array.isArray(raw?.views) ? raw.views : []).filter(v => v && v.key != null).map(v => [v.key, v]));
 
 /** id → relationship, generated ids filled in (as normalizeModel names them). */
 export function relationshipsById(raw) {

@@ -114,6 +114,7 @@ export function resolveC4(model, spec) {
     // The nth step over the same pair uses the nth parallel relationship (e.g. POST /balances, then /operations).
     const seenPairs = new Map();
     (spec.steps || []).forEach((s, i) => {
+      if (!s || typeof s !== 'object') throw viewError('E_VIEW_STEP', `passo ${i + 1} não é um objeto`, 'use { "from", "to", "description" } ou { "rel" }');
       let rel = null;
       if (s.rel) rel = model.relationships.find(r => r.id === s.rel);
       else {

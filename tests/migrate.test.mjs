@@ -58,3 +58,13 @@ test('an invalid 1.x base is reported with its 1.x errors and nothing is convert
   assert.ok(res.errors.some(e => e.code === 'E_UNKNOWN_REF'));
   assert.equal(res.raw, null);
 });
+
+test('base 1.x com histórico ou visões malformados é recusada com E_SCHEMA e o caminho, sem erro de JavaScript', () => {
+  for (const [field, wrong, path] of [['changelog', [null], 'changelog[0]'], ['changelog', {}, 'changelog'], ['views', [null], 'views[0]'], ['views', {}, 'views']]) {
+    const res = migrateRaw({ ...shop(), [field]: wrong }, TODAY);
+    assert.equal(res.raw, null);
+    assert.ok(res.errors.some(e => e.code === 'E_SCHEMA' && e.path === path), `${path}: ${JSON.stringify(res.errors)}`);
+  }
+  const step = { key: 'd', notation: 'c4', level: 'dynamic', scope: 'loja', steps: [null] };
+  assert.doesNotThrow(() => migrateRaw({ ...shop(), views: [step] }, TODAY));
+});

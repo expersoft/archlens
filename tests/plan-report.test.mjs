@@ -194,3 +194,13 @@ test('um plano sem documentação não ganha seção no relatório', () => {
   assert.ok(!md.includes('## Documentação'));
   assert.deepEqual(show(mem, final, { format: 'json' }).docs, []);
 });
+
+test('elemento sem nome aparece no relatório pelo id', () => {
+  const base = { archlens: '2.0', name: 'x', model: { elements: [{ id: 'a', type: 'node' }], relationships: [] } };
+  const d = { 'archlens-delta': '1.0', model: { elements: [{ id: 'b', type: 'archimate:node' }] }, ops: [{ op: 'remove', id: 'a' }] };
+  const mem = memStore(base);
+  const text = show(mem, plan(mem, d, TODAY).plan);
+  assert.doesNotMatch(text, /undefined/);
+  assert.match(text, /\| b \| b \| node \|/);
+  assert.match(text, /- \*\*a\*\* \(`a`\): node/);
+});

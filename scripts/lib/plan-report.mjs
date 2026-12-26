@@ -17,7 +17,7 @@ export function reportData(baseRaw, plan, preview, { currentVersion } = {}) {
   const kinds = k => [...preview.changes].filter(([, c]) => k.includes(c.kind));
   const describe = (id, kind) => {
     const el = (kind === 'added' ? after : before.get(id) ? before : after).get(id);
-    return { id, name: el.el.name, type: el.el.type, c4: el.el.c4?.kind ?? null, parent: el.parent ?? null };
+    return { id, name: el.el.name ?? id, type: el.el.type, c4: el.el.c4?.kind ?? null, parent: el.parent ?? null };
   };
 
   const added = kinds(['added']).map(([id]) => describe(id, 'added')).sort(byKey);
