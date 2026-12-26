@@ -1,5 +1,5 @@
 // Gerado por `npm run schemas` a partir dos JSON Schemas (scripts/gen-schemas.mjs). Não edite.
-// Os formatos como são gravados; a base lida do disco só os segue depois de validateModel.
+// Os formatos como são gravados; a base lida do disco pode ter campo ausente, nulo ou de outro tipo (unchecked.ts).
 export interface RawModel {
   archlens?: string;
   name?: string;

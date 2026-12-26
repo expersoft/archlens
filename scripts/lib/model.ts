@@ -18,17 +18,20 @@ export interface ModelElement {
   tags: string[]; properties: Properties; status: Status; aliases: string[]; sources: RawSource[];
   /** Where it is in the base file, for the messages. */
   path: string;
-  description?: string; technology?: string; owner?: string; url?: string; inferred?: boolean;
-  confidence?: RawElement['confidence']; statusReason?: string;
+  description?: string | null; technology?: string | null; owner?: string | null; url?: string | null; inferred?: boolean | null;
+  confidence?: RawElement['confidence'] | null; statusReason?: string | null;
 }
 export interface ModelRelationship {
   id: string; from: string; to: string; type: RelationshipType;
-  description?: string; technology?: string; tags: string[]; properties: Properties;
+  description?: string | null; technology?: string | null; tags: string[]; properties: Properties;
   path: string; status: Status; sources: RawSource[];
-  inferred?: boolean; accessType?: RawRelationship['accessType']; statusReason?: string;
+  inferred?: boolean | null; accessType?: RawRelationship['accessType']; statusReason?: string;
 }
 export interface ModelIssue { level: 'error' | 'warning'; code: string; message: string; path: string; hint: string }
-/** The normalized model. The values follow these types only when `issues` has no error. */
+/**
+ * The normalized model. What was checked, and is right when `issues` has no error: ids, types, layers, c4, parent, group,
+ * properties, status and the kind of each source. The other fields are copied as written in the base, and may be null.
+ */
 export interface Model {
   name: string; description: string; meta: Record<string, unknown>; assumptions: string[];
   elements: Map<string, ModelElement>; relationships: ModelRelationship[]; views: ViewSpec[]; issues: ModelIssue[];
@@ -239,11 +242,11 @@ export function normalizeModel(raw: UncheckedModel | null | undefined): Model {
     }
     const rel: Omit<ModelRelationship, 'id'> & { id?: string } = {
       from: r.from, to: r.to, type: r.type as RelationshipType,
-      description: r.description!, technology: r.technology!,
+      description: r.description, technology: r.technology,
       tags: (r.tags || []).map(String), properties: { ...(r.properties || {}) },
       path: p, status: r.status ?? 'active', sources: readSources(r),
     };
-    if (r.inferred !== undefined) rel.inferred = r.inferred!;
+    if (r.inferred !== undefined) rel.inferred = r.inferred;
     if (r.type === 'access' && r.accessType) rel.accessType = r.accessType;
     if (r.statusReason) rel.statusReason = r.statusReason;
     checkStatus(r.status, p, p);

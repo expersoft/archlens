@@ -2,7 +2,7 @@
 import type { ElementType } from './registry.ts';
 
 /** An element as the matching sees it: its names are the name, the id and the aliases. */
-export interface MatchEntry { id: string; type?: ElementType; names: string[]; parent?: string | null; technology?: string | null }
+export interface MatchEntry { id: string; type?: ElementType | null; names: string[]; parent?: string | null; technology?: string | null }
 export interface Candidate { id: string; score: number; why: string }
 
 export const FUZZY_THRESHOLD = 0.75;

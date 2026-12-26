@@ -155,7 +155,8 @@ export function forwardMerge({ root, exec, resume = false }) {
       throw forwardError('E_FORWARD_STATE', `a branch ${branch} já existe: envie-a, se o merge já está nela, ou apague-a para recomeçar`);
     }
     exec('git', ['switch', '-q', '-c', branch, '--no-track', `origin/${TO}`]);
-    says(exec, 'merge', '-q', '--no-ff', '--no-commit', `origin/${FROM}`); // exit 1 is a conflict: solved below, or listed
+    // 30%: a module of next is the .mjs of the 0.x renamed and full of types; below git's 50% the fix would stay in the .mjs
+    says(exec, 'merge', '-q', '--no-ff', '--no-commit', '-X', 'find-renames=30%', `origin/${FROM}`); // exit 1 is a conflict: solved below, or listed
     const left = solveKnown(root, exec);
     refuseConflicts([...new Set([...left, ...unmerged(exec)])]);
   }

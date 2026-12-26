@@ -25,7 +25,8 @@ são escritos ao lado do módulo que os produz. Em cada PR, um comando prova que
 - **Erro com código:** `(e as CodedError).code`, com `CodedError` de `scripts/lib/coded-error.ts`; nada de variável nova no `catch`.
 - **Um PR por tarefa a partir da 3** (a 1 e a 2 vão com a 3), cada um da `next` com o anterior mergeado e `forward-merge --check` verde.
 - **Em todo PR:** `npm run ci`, `npm run gui:test`; `npm run examples` e `npm run ask` sem alterar arquivo versionado; "archlens-ask: sem
-  impacto"; nenhum caso de teste a menos. Tire o arquivo de `sem-tipos.json` e baixe `UNTYPED_MAX`.
+  impacto"; nenhum caso de teste a menos. Meça a semelhança com a 0.x
+  (`git diff -M20% --name-status $(git merge-base origin/develop-v2 HEAD) HEAD -- scripts/lib`): abaixo de 30% o forward-merge não reconhece o arquivo. Tire o arquivo de `sem-tipos.json` e baixe `UNTYPED_MAX`.
 
 ## Review Focus
 
@@ -65,15 +66,15 @@ Dois terços são parâmetro sem tipo (`TS7006`, 1.984 de 3.087). O P04 pode com
 - Produces: `sameJs(a: string, b: string): boolean`; `npm run same-js [-- <ref>]` (padrão `origin/next`), que compara `scripts/cli.ts` e
   `scripts/lib/**/*.ts` da árvore com os da referência, lista os que diferem e sai com 1 se houver algum. Arquivo novo ou apagado é listado à parte.
 
-- [ ] **Step 1: Testes** de `sameJs`:
+- [x] **Step 1: Testes** de `sameJs`:
   - iguais: parâmetro, retorno e variável com tipo; `as`, `!`, `satisfies`, `as const`; `import type` a mais; comentário e quebra de linha.
   - diferentes: `if (a)` contra `if (a != null)`; `'a  b'` contra `'a b'`; `?.` a mais; ordem de imports trocada; texto de template mudado.
-- [ ] **Step 2:** `node --test tests/same-js.test.mjs`. Expected: FAIL, módulo inexistente.
-- [ ] **Step 3: Implementar.** `ts.transpileModule` nos dois lados (`target` e `module` `ESNext`, `removeComments`, `verbatimModuleSyntax`). Depois, compare
+- [x] **Step 2:** `node --test tests/same-js.test.mjs`. Expected: FAIL, módulo inexistente.
+- [x] **Step 3: Implementar.** `ts.transpileModule` nos dois lados (`target` e `module` `ESNext`, `removeComments`, `verbatimModuleSyntax`). Depois, compare
   as árvores de `ts.createSourceFile` em pré-ordem: espécie do nó e, nas folhas, o texto. Atravesse `ParenthesizedExpression` sem emitir nó e ignore o
   `export {}` que o compilador acrescenta. Comparar texto com espaços juntados não serve: esconde mudança dentro de string.
-- [ ] **Step 4:** mesmo comando, e `npm run same-js`. Expected: PASS; nenhum arquivo difere.
-- [ ] **Step 5: Commit** `test: same-js prova que dar tipos não muda o que roda`.
+- [x] **Step 4:** mesmo comando, e `npm run same-js`. Expected: PASS; nenhum arquivo difere.
+- [x] **Step 5: Commit** `test: same-js prova que dar tipos não muda o que roda`.
 
 ### Task 2: Tipos gerados dos schemas
 
@@ -85,12 +86,12 @@ Dois terços são parâmetro sem tipo (`TS7006`, 1.984 de 3.087). O P04 pode com
 - Produces: em `formats.ts`, só tipos: `RawModel`, `RawElement`, `RawRelationship`, `RawSource`, `RawChangelogEntry`, `ViewSpec`, `Delta`, `DeltaElement`,
   `DeltaRelationship`, `MergePlan`. Em `coded-error.ts`: `type CodedError = Error & { code?: string; hint?: string }`.
 
-- [ ] **Step 1: Teste** `formats.ts está em dia com os schemas`: `buildFormats()` de `gen-schemas.mjs` devolve o texto do arquivo versionado, e ele tem os dez nomes.
-- [ ] **Step 2:** `node --test tests/model.test.mjs`. Expected: FAIL.
-- [ ] **Step 3: Gerar** com um documento só, que junta os quatro schemas em `$defs` com os nomes acima e reescreve cada `$ref`. Um arquivo por schema repetiria
+- [x] **Step 1: Teste** `formats.ts está em dia com os schemas`: `buildFormats()` de `gen-schemas.mjs` devolve o texto do arquivo versionado, e ele tem os dez nomes.
+- [x] **Step 2:** `node --test tests/model.test.mjs`. Expected: FAIL.
+- [x] **Step 3: Gerar** com um documento só, que junta os quatro schemas em `$defs` com os nomes acima e reescreve cada `$ref`. Um arquivo por schema repetiria
   `Element` e `Source` com tipos diferentes. Cabeçalho: gerado, não editar, `npm run schemas`. `gen-schemas.mjs` importa o gerador só quando roda.
-- [ ] **Step 4: `check-schemas`** confere `schemas/` e `scripts/lib/formats.ts`. Prove: mude um enum em `gen-schemas.mjs` e rode. Expected: FAIL. Desfaça.
-- [ ] **Step 5: Commit** `build: tipos dos formatos gerados dos schemas`.
+- [x] **Step 4: `check-schemas`** confere `schemas/` e `scripts/lib/formats.ts`. Prove: mude um enum em `gen-schemas.mjs` e rode. Expected: FAIL. Desfaça.
+- [x] **Step 5: Commit** `build: tipos dos formatos gerados dos schemas`.
 
 ### Task 3: Formatos e modelo (PR 4)
 
@@ -100,16 +101,17 @@ Dois terços são parâmetro sem tipo (`TS7006`, 1.984 de 3.087). O P04 pode com
 - Consumes: `formats.ts`, `coded-error.ts`.
 - Produces:
   - `registry.ts`: `ElementType`, `RelationshipType`, `Layer`, `Aspect`, `Status`, `C4Kind`, derivados das constantes (`as const satisfies …`).
-  - `model.ts`: `ModelElement`, `ModelRelationship`, `ModelIssue` e `Model` (`elements: Map<string, ModelElement>`); `normalizeModel(raw: RawModel): Model`.
+  - `model.ts`: `ModelElement`, `ModelRelationship`, `ModelIssue` e `Model` (`elements: Map<string, ModelElement>`); `normalizeModel(raw: UncheckedModel | null | undefined): Model`,
+    com a base como alguém pode tê-la escrito (`scripts/lib/unchecked.ts`).
   - `query-where.ts`: `Where`, o filtro já conferido.
 
-- [ ] **Step 1: Teste** em `tests/typescript.test.mjs`, `any só com motivo`: arquivo fora de `sem-tipos.json` não tem `noExplicitAny` do Biome sem justificativa
+- [x] **Step 1: Teste** em `tests/typescript.test.mjs`, `any só com motivo`: arquivo fora de `sem-tipos.json` não tem `noExplicitAny` do Biome sem justificativa
   (rode o Biome com `--only=suspicious/noExplicitAny` nesses arquivos). Prove com um `any` temporário em `index.ts`.
-- [ ] **Step 2: Uma verificação só de tipos** em `registry.ts`: `ElementType` e o `type` de `RawElement` se atribuem nos dois sentidos. Divergiu, o `tsc` reprova.
-- [ ] **Step 3: Tipar,** um commit por arquivo ou dupla, na ordem: `registry`, `query-util`, `sources`, `match`, `raw-tree`, `canonical`, `canonical-legacy`, `model`,
+- [x] **Step 2: Uma verificação só de tipos** em `registry.ts`: `ElementType` e o `type` de `RawElement` se atribuem nos dois sentidos. Divergiu, o `tsc` reprova.
+- [x] **Step 3: Tipar,** um commit por arquivo ou dupla, na ordem: `registry`, `query-util`, `sources`, `match`, `raw-tree`, `canonical`, `canonical-legacy`, `model`,
   `query-where`, `validate`. Depois de cada um: `npm run typecheck`, `npm run same-js` e os testes do módulo. Expected: 0 erros, nenhuma diferença, PASS.
-- [ ] **Step 4: Exportar** os tipos pela fronteira com `export type { … }`. O teste dos nomes não muda: tipo não existe em execução.
-- [ ] **Step 5: Verificar** (Global Constraints), revisão independente **e PR 4**.
+- [x] **Step 4: Exportar** os tipos pela fronteira com `export type { … }`. O teste dos nomes não muda: tipo não existe em execução.
+- [x] **Step 5: Verificar** (Global Constraints), revisão independente **e PR 4**.
 
 ### Task 4: Consulta (PR 5)
 

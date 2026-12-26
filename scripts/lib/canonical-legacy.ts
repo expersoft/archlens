@@ -192,12 +192,12 @@ export function normalizeLegacy(raw: UncheckedModel | null | undefined): LegacyM
     }
     const rel: Omit<LegacyRelationship, 'id'> & { id?: string } = {
       from: c.from, to: c.to, type: c.type,
-      description: r.description!, technology: r.technology!,
+      description: r.description, technology: r.technology,
       tags: (r.tags || []).map(String), properties: { ...(r.properties || {}) },
       c4: resolveRelType(r.type ?? 'uses').type === 'uses' ? { from: r.from, to: r.to } : null, path: p,
       status: r.status ?? 'active', sources: readSources(r),
     };
-    if (r.inferred !== undefined) rel.inferred = r.inferred!;
+    if (r.inferred !== undefined) rel.inferred = r.inferred;
     if (c.accessType) rel.accessType = c.accessType;
     if (r.statusReason) rel.statusReason = r.statusReason;
     checkStatus(r.status, p, p);

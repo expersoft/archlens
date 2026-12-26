@@ -47,10 +47,11 @@ npm run forward-merge -- --continue
 
 A entrada em `## [Não lançado]` da 0.x não vai para o changelog da `next`; ela chega no forward-merge seguinte ao release.
 
-**O núcleo da `next` é TypeScript; o da 0.x, `.mjs`.** O git leva a correção de `scripts/lib/x.mjs` para `scripts/lib/x.ts` sozinho. Três
-casos pedem a mão:
+**O núcleo da `next` é TypeScript; o da 0.x, `.mjs`.** O git leva a correção de `scripts/lib/x.mjs` para `scripts/lib/x.ts` sozinho. Use
+o comando, não `git merge`: ele aceita arquivos menos parecidos, porque os tipos mudaram muitas linhas. Quatro casos pedem a mão:
 
-- **Correção na primeira linha de um módulo:** conflita com o `// @ts-nocheck` da `next`. Mantenha os dois, com o comentário primeiro.
+- **Correção numa linha que ganhou tipo:** conflita. Fique com a correção e reponha o tipo.
+- **Correção na primeira linha de um módulo ainda sem tipos:** conflita com o `// @ts-nocheck` da `next`. Mantenha os dois, com o comentário primeiro.
 - **Conflito em `scripts/archlens.mjs`:** na `next` ele é só a entrada; a CLI está em `scripts/cli.ts`. Mantenha a entrada da `next`
   e leve a correção para `scripts/cli.ts`.
 - **Arquivo novo em `scripts/lib/`:** chega como `.mjs`, e a suíte falha com o comando `git mv` a rodar. Renomeie e troque os imports.
@@ -66,7 +67,8 @@ apenas a sintaxe que se apaga (nada de `enum`, `namespace` ou propriedade no con
 - **Worker que carrega o núcleo:** crie-o com `execArgv: CORE_WORKER_ARGV`, para ligar os mesmos caches.
 - **Tipos aos poucos:** os arquivos de `tests/fixtures/sem-tipos.json` começam com `// @ts-nocheck` e ainda não são verificados. Deu tipos a um?
   Apague o comentário, tire-o da lista e baixe o teto em `tests/typescript.test.mjs`.
-  `npm run same-js` prova que o arquivo continua rodando o mesmo JavaScript da `next`.
+  `npm run same-js` prova que o arquivo continua rodando o mesmo JavaScript da `next`. `any`, só com o motivo escrito (`biome-ignore`).
+- **Tipos dos formatos:** `scripts/lib/formats.ts` é gerado, junto com `schemas/`, por `npm run schemas`. Não o edite.
 
 ## Obrigações de cada PR
 

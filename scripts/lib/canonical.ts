@@ -167,7 +167,7 @@ export function toCanonical(raw: FreeModel | null | undefined): { raw: RawModel;
   for (const [k, v] of Object.entries(raw ?? {})) if (k !== 'archlens') out[k] = v;
   out.model = { ...raw?.model, elements: sortParentsFirst(els.elements), relationships };
   return {
-    raw: out as unknown as RawModel, // but for the types in `issues`
+    raw: out as unknown as RawModel, // an unknown type stays as written: validateModel reports it
     report, issues: els.issues, databases: els.databases,
   };
 }

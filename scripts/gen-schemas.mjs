@@ -189,7 +189,7 @@ export async function buildFormats() {
   const text = await compile({ $defs, type: 'object', additionalProperties: false }, 'Formats', { bannerComment: '', unreachableDefinitions: true });
   // the document that joins them is not a format, and the note the tool leaves on each type only says where it came from
   const types = text.replace(/^export interface Formats \{[^}]*\}\n/m, '').replace(/^\/\*\*\n \* This interface was referenced by [^\n]*\n \* via [^\n]*\n \*\/\n/gm, '');
-  return `// Gerado por \`npm run schemas\` a partir dos JSON Schemas (scripts/gen-schemas.mjs). Não edite.\n// Os formatos como são gravados; a base lida do disco só os segue depois de validateModel.\n${types.trimStart()}`;
+  return `// Gerado por \`npm run schemas\` a partir dos JSON Schemas (scripts/gen-schemas.mjs). Não edite.\n// Os formatos como são gravados; a base lida do disco pode ter campo ausente, nulo ou de outro tipo (unchecked.ts).\n${types.trimStart()}`;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
