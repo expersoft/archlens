@@ -15,6 +15,8 @@ import type { NamedNodes } from './explain.ts';
 import type { SpecInput } from './view-ir.ts';
 
 export interface AnswerRow { id: string; name: string; type: ElementType; kind: C4Kind | null; status: Status; technology: string | null; frame?: true }
+/** A row taken from the raw base: the name is missing when the base has none. */
+export type AroundRow = Omit<AnswerRow, 'name'> & { name?: string };
 export interface ViewAnswer {
   title: string; spec: SpecInput; sections: { label: string; rows: AnswerRow[] }[];
   edges: { from: string; to: string; type: string; sentence: string }[]; matrix?: MatrixRow[]; notes: string[];
@@ -26,14 +28,14 @@ export interface Round { id: string; date: string | null; summary: string; how: 
 export interface ElementCard {
   element: { id: string; name: string; type: ElementType; kind: C4Kind | null; status: Status; technology: string | null; description: string | null; aliases: string[] };
   parent: Peer | null; children: Peer[]; outgoing: RelatedPeers; incoming: RelatedPeers;
-  properties: Properties; sources: RawSource[]; rounds: Round[]; around: (AnswerRow & { distance: number })[];
+  properties: Properties; sources: RawSource[]; rounds: Round[]; around: (AroundRow & { distance: number })[];
 }
 
 const C4_SECTIONS: [C4Kind, string][] = [['person', 'Pessoas'], ['softwareSystem', 'Sistemas de software'], ['container', 'Contêineres'], ['component', 'Componentes']];
 const MAX_NODES = 40;
 const ROLES: Partial<Record<MatrixRow['role'], string>> = { dependent: 'depende', supporter: 'sustenta', both: 'ambos' };
 
-const rowOf = (n: { id: string; name?: string; type: ElementType; c4Kind?: C4Kind | null; status?: Status; technology?: string | null }): AnswerRow => ({ id: n.id, name: n.name!, type: n.type, kind: n.c4Kind ?? null, status: n.status ?? 'active', technology: n.technology ?? null });
+const rowOf = <T extends { name?: string }>(n: T & { id: string; type: ElementType; c4Kind?: C4Kind | null; status?: Status; technology?: string | null }): Omit<AnswerRow, 'name'> & { name: T['name'] } => ({ id: n.id, name: n.name, type: n.type, kind: n.c4Kind ?? null, status: n.status ?? 'active', technology: n.technology ?? null });
 
 /** Groups the IR nodes: by layer for ArchiMate, by C4 level (person, system, container, component) for C4. */
 function sectionsOf(view: View): ViewAnswer['sections'] {
@@ -128,6 +130,7 @@ export function elementCard(subRaw: { raw?: RawModel | null }, id: string, { his
   const byId = Object.fromEntries(els.map(e => [e.id, { name: e.name ?? e.id, type: e.type }]));
   const group = (side: 'from' | 'to', other: 'from' | 'to') => {
     const out: RelatedPeers = {};
+    // `type!`: a base whose relationship has no type does not pass validation, and this does not validate.
     for (const r of rels.filter(x => x[side] === id).sort((a, b) => a.type!.localeCompare(b.type!) || a[other].localeCompare(b[other]))) {
       (out[r.type!] ??= []).push({ ...peerOf(byId, r[other]), type: r.type!, label: r.description ?? null, technology: r.technology ?? null,
         sentence: explainEdge({ from: r.from, to: r.to, type: r.type!, label: r.description, technology: r.technology }, byId, 'archimate').sentence });

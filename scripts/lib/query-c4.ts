@@ -155,7 +155,7 @@ export function resolveC4(model: Model, spec: ViewSpec): C4View {
       if (s.technology) e.technologies = [s.technology];
     });
   } else {
-    const owners = spec.derive === false ? new Map() : intermediaryOwners(model);
+    const owners = spec.derive === false ? new Map<string, string[]>() : intermediaryOwners(model);
     const ends = (id: string) => (INTERMEDIARY.has(model.elements.get(id)?.type) ? owners.get(id) ?? [] : [id]);
     for (const r of model.relationships) {
       const o = c4Orientation(r);

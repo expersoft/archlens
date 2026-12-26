@@ -21,6 +21,7 @@ export interface BuiltView {
   nodes: string[]; layoutStyle: string | null; ms: { resolve?: number; layout: number; render: number }; summary?: DrawnSummary;
 }
 type Drawable = View | MapView;
+// `laid` is `any` until layout.ts has types.
 type Drawn = Awaited<ReturnType<typeof draw>>;
 
 const since = (t0: number) => Math.round(performance.now() - t0);
@@ -48,7 +49,7 @@ export function viewAlerts(view: Pick<Drawable, 'key'> & { nodes: unknown[] }, l
 export function resolveFilled(model: Model, spec: SpecInput): View {
   const view = resolveView(model, spec);
   if (!view.nodes.length) {
-    throw Object.assign(new Error(emptyViewMessage(model, spec, view)), { code: 'E_VIEW_EMPTY' });
+    throw Object.assign(new Error(emptyViewMessage(model, spec as SpecInput & { key: string }, view)), { code: 'E_VIEW_EMPTY' });
   }
   return view;
 }

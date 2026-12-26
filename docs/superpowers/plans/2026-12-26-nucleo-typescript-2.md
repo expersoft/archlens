@@ -121,7 +121,7 @@ Dois terços são parâmetro sem tipo (`TS7006`, 1.984 de 3.087). O P04 pode com
 - Produces também `view-ir.ts`, só de tipos: o que as duas notações, o mapa resumido e a prévia têm em comum.
 - Consumes: `Model`, `ModelElement`, `ViewSpec`, `Where`.
 - Produces: em `query.ts`, `type View = C4View | ArchimateView`, unidos por `notation`; em `query-c4.ts` e `query-archimate.ts`, o tipo da visão e os do nó e da aresta de cada
-  uma; `resolveView(model: Model, spec: ViewSpec, opts?): View`. Em `view-build.ts`, `BuiltView` e `ViewAlert`. Em `view-summary.ts`, `ViewSummary`, unido por `kind`
+  uma; `resolveView(model: Model, spec: SpecInput, opts?): View`. Em `view-build.ts`, `BuiltView` e `ViewAlert`. Em `view-summary.ts`, `ViewSummary`, unido por `kind`
   (`'map' | 'list'`).
 
 - [x] **Step 1: Tipar** na ordem `query-groups`, `query-c4`, `query-archimate`, `query`, `explain`, `suggest`, `view-size`, `view-summary`, `query-md`, `view-build`, com as três

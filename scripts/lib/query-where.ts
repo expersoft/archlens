@@ -53,7 +53,7 @@ export function whereEmptyNote(model: Model, spec: SpecInput): string {
 }
 
 /** What to say about a resolved view with no nodes. */
-export const emptyViewMessage = (model: Model, spec: SpecInput, view: { whereResults?: string[] | null }): string => (view.whereResults?.length === 0
+export const emptyViewMessage = (model: Model, spec: SpecInput & { key: string }, view: { whereResults?: string[] | null }): string => (view.whereResults?.length === 0
   ? `visão "${spec.key}": ${whereEmptyNote(model, spec)}`
   : `visão "${spec.key}" ficou vazia — revise scope/anchor/filtros`);
 
