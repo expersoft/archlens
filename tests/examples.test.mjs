@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolveBase, openStore } from '../scripts/lib/store/index.mjs';
-import { generateDoc } from '../scripts/lib/doc.mjs';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { resolveView } from '../scripts/lib/query.mjs';
-import { validateModel } from '../scripts/lib/validate.mjs';
+import { resolveBase, openStore } from '../scripts/lib/store/index.ts';
+import { generateDoc } from '../scripts/lib/doc.ts';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { resolveView } from '../scripts/lib/query.ts';
+import { validateModel } from '../scripts/lib/validate.ts';
 
 for (const ex of ['loja-online', 'telemedicina', 'repos', 'loja-online-vault']) {
   test(`example ${ex}: the folder is valid, every view resolves and ARCHITECTURE.md is current`, () => {

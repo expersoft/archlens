@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { resolveView } from '../scripts/lib/query.mjs';
-import { viewAnswer, formatViewAnswer } from '../scripts/lib/query-md.mjs';
-import { buildView } from '../scripts/lib/view-build.mjs';
-import { renderViews } from '../scripts/lib/build.mjs';
-import { whereSpec, matchesWhere, cutByWhere, whereEmptyNote } from '../scripts/lib/query-where.mjs';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { resolveView } from '../scripts/lib/query.ts';
+import { viewAnswer, formatViewAnswer } from '../scripts/lib/query-md.ts';
+import { buildView } from '../scripts/lib/view-build.ts';
+import { renderViews } from '../scripts/lib/build.ts';
+import { whereSpec, matchesWhere, cutByWhere, whereEmptyNote } from '../scripts/lib/query-where.ts';
 import { asBase } from './helpers.mjs';
 
 const PROPERTIES = {

@@ -3,7 +3,7 @@
 // resolved. Posts { version, raw } (raw only when the version is not
 // `known`), { text } (the documentation of the node `doc`, when given) or { error }.
 import { parentPort, workerData } from 'node:worker_threads';
-import { openStore, contentVersion } from '../../../scripts/lib/index.mjs';
+import { openStore, contentVersion } from '../../../scripts/lib/index.ts';
 
 try {
   const store = openStore(workerData.locator);

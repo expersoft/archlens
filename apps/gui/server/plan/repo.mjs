@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync, rmSync, realpathSync, statSync, readFileSyn
 import { readdir, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, sep, isAbsolute } from 'node:path';
-import { normalizeRepoUrl } from '../../../../scripts/lib/index.mjs';
+import { normalizeRepoUrl, CORE_WORKER_ARGV } from '../../../../scripts/lib/index.ts';
 import { cleanRepoUrl } from './draft.mjs';
 import { assertCloneHost, httpsProxied } from './netguard.mjs';
 
@@ -100,7 +100,8 @@ const KEEP = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'TMPDIR', 'TEMP', 'TMP'
   'ComSpec', 'PATHEXT', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'ProgramData', 'XDG_CONFIG_HOME',
   'SSH_AUTH_SOCK', 'SSH_AGENT_PID', 'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_SSH_VARIANT', 'GIT_SSL_CAINFO', 'GIT_SSL_CAPATH',
   'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_EXEC_PATH', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE',
-  'http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'no_proxy', 'NO_PROXY', 'all_proxy', 'ALL_PROXY']);
+  'http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'no_proxy', 'NO_PROXY', 'all_proxy', 'ALL_PROXY',
+  'NODE_COMPILE_CACHE', 'NODE_DISABLE_COMPILE_CACHE']); // the last two: the caches of the core, in its worker
 const machineEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => KEEP.has(k) || k.startsWith('LC_')));
 
 // Answers only prompts for the token's host, from the child's environment: the token is never written to disk.
@@ -189,7 +190,7 @@ const lastLine = s => s.trim().split('\n').at(-1) ?? '';
 /** One job of repo-worker.mjs; past `ms` the worker is stopped and `late` is the error. */
 function inWorker(data, ms, late) {
   return new Promise((done, fail) => {
-    const w = new Worker(new URL('./repo-worker.mjs', import.meta.url), { workerData: data, env: machineEnv() });
+    const w = new Worker(new URL('./repo-worker.mjs', import.meta.url), { workerData: data, env: machineEnv(), execArgv: CORE_WORKER_ARGV });
     let settled = false;
     const end = (fn, v) => { if (!settled) { settled = true; clearTimeout(timer); fn(v); } };
     const timer = setTimeout(() => { end(fail, repoError(late)); void w.terminate(); }, ms);

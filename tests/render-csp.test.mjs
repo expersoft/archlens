@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { resolveView } from '../scripts/lib/query.mjs';
-import { layoutView } from '../scripts/lib/layout.mjs';
-import { renderHtml, CLIENT_SCRIPT_HASH, DIAGRAM_CSP } from '../scripts/lib/render.mjs';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { resolveView } from '../scripts/lib/query.ts';
+import { layoutView } from '../scripts/lib/layout.ts';
+import { renderHtml, CLIENT_SCRIPT_HASH, DIAGRAM_CSP } from '../scripts/lib/render.ts';
 import { asBase } from './helpers.mjs';
 
 const view = async () => layoutView(resolveView(normalizeModel(asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))))), { key: 'k', notation: 'c4', level: 'container', scope: 'loja' }));

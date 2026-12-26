@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { resolveView } from '../scripts/lib/query.mjs';
-import { layoutView, legibility } from '../scripts/lib/layout.mjs';
-import { buildView, viewAlerts, viewAlertInfo } from '../scripts/lib/view-build.mjs';
-import { renderViews } from '../scripts/lib/build.mjs';
-import { LIMITS } from '../scripts/lib/view-size.mjs';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { resolveView } from '../scripts/lib/query.ts';
+import { layoutView, legibility } from '../scripts/lib/layout.ts';
+import { buildView, viewAlerts, viewAlertInfo } from '../scripts/lib/view-build.ts';
+import { renderViews } from '../scripts/lib/build.ts';
+import { LIMITS } from '../scripts/lib/view-size.ts';
 import { asBase } from './helpers.mjs';
 
 const model = () => normalizeModel(asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url)))));

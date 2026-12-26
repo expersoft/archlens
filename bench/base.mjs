@@ -2,7 +2,8 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { importarNucleo } from './modulo.mjs';
 
 const RAIZ_PADRAO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -18,7 +19,7 @@ export async function gravarBase(dir, modelo, { conector, raiz = RAIZ_PADRAO, no
   const base = join(projeto, 'architecture');
   mkdirSync(projeto, { recursive: true });
   execFileSync(process.execPath, [join(raiz, 'scripts/archlens.mjs'), 'init', base, '--store', conector, '--name', `Bench ${nome}`], { encoding: 'utf8' });
-  const { openStore, resolveBase } = await import(pathToFileURL(join(raiz, 'scripts/lib/store/index.mjs')).href);
+  const { openStore, resolveBase } = await importarNucleo(raiz, 'store/index');
   const store = openStore(resolveBase(base));
   store.apply([
     ...modelo.elementos.map((element) => ({ op: 'upsertElement', element })),

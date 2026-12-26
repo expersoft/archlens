@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// docs/cli.md, the CLI reference, generated from the help text of scripts/archlens.mjs so it never drifts from it.
+// docs/cli.md, the CLI reference, generated from the help text of scripts/cli.ts so it never drifts from it.
 // npm run cli-doc rewrites it; --check only reports (exit 1), as check-ask does. The CLI runs its main() when
 // imported, so the help comes from running it, not from importing HELP.
 import { execFileSync } from 'node:child_process';
@@ -29,7 +29,7 @@ export function cliDoc(help) {
   return [
     '# Referência da CLI',
     '',
-    '<!-- Gerado por `npm run cli-doc` a partir de `archlens --help`. Não edite: mude o texto de ajuda em scripts/archlens.mjs. -->',
+    '<!-- Gerado por `npm run cli-doc` a partir de `archlens --help`. Não edite: mude o texto de ajuda em scripts/cli.ts. -->',
     '',
     'O texto abaixo é o que `archlens --help` imprime. Guia de uso: [GUIA.md](GUIA.md).',
     '',

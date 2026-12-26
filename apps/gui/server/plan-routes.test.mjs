@@ -10,7 +10,7 @@ import { scripted } from './ask/scripted.mjs';
 import { newDraft } from './plan/draft.mjs';
 import { chainBase, PERTO, poolWith, viewError } from './test-bases.mjs';
 import { defaultPreviewSpecs } from './plan/preview.mjs';
-import { resolveView } from '../../../scripts/lib/query.mjs';
+import { resolveView } from '../../../scripts/lib/query.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const USAGE = { input: 1, output: 1, cacheRead: 0 };

@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error o pacote não traz @types/node
 import { readFileSync } from 'node:fs';
 
 const dir = (import.meta as unknown as { dirname: string }).dirname;
-const render = readFileSync(`${dir}/../../../../scripts/lib/render.mjs`, 'utf8');
+const render = readFileSync(`${dir}/../../../../scripts/lib/render.ts`, 'utf8');
 const css = readFileSync(`${dir}/styles.css`, 'utf8');
 
 const NAMES = ['biz', 'app', 'tech', 'mot', 'str', 'impl', 'oth'].flatMap((n) => [n, `${n}-s`]);
@@ -17,12 +16,12 @@ function layerVars(source: string, start: string, from = 0) {
 }
 
 describe('cores de camada da GUI', () => {
-  it('tema claro: iguais às do render.mjs', () => {
+  it('tema claro: iguais às do render.ts', () => {
     const want = layerVars(render, ':root{');
     expect(Object.values(want).every(Boolean)).toBe(true);
     expect(layerVars(css, ':root{--biz')).toEqual(want);
   });
-  it('tema escuro: iguais às do render.mjs', () => {
+  it('tema escuro: iguais às do render.ts', () => {
     const want = layerVars(render, ':root[data-theme="dark"]{');
     expect(Object.values(want).every(Boolean)).toBe(true);
     expect(layerVars(css, ':root[data-theme="dark"]{--biz')).toEqual(want);

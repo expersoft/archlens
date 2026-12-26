@@ -1,5 +1,5 @@
 // Scores an AskResult against the archlens-ask answer key (portable/archlens-ask/eval).
-import { resolveView } from '../../../scripts/lib/query.mjs';
+import { resolveView } from '../../../scripts/lib/query.ts';
 
 const LARGE_MAX = 40;
 const list = ids => ids.slice(0, 5).join(', ') + (ids.length > 5 ? ', …' : '');

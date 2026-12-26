@@ -1,5 +1,5 @@
 // Security headers of every response of the GUI server.
-import { CLIENT_SCRIPT_HASH } from '../../../scripts/lib/index.mjs';
+import { CLIENT_SCRIPT_HASH } from '../../../scripts/lib/index.ts';
 
 /**
  * The host page's policy. The diagram arrives as an iframe srcdoc, which inherits this policy: its client script is

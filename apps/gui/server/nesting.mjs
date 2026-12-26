@@ -1,5 +1,5 @@
 // Estado do aninhamento de uma visão: quem pode guardar filhos (holders) e quem guarda de fato (open).
-import { resolveView, nestingSpec, visualParents } from '../../../scripts/lib/index.mjs';
+import { resolveView, nestingSpec, visualParents } from '../../../scripts/lib/index.ts';
 
 /** @returns {{ mode: 'edges'|'nested', except: string[], holders: string[], open: string[] } | null} */
 export function nestState(ctx, spec) {

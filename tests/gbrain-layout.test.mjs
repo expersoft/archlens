@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { loadFolder } from '../scripts/lib/store/folder.mjs';
-import { vaultFiles, readVaultFiles } from '../scripts/lib/store/markdown.mjs';
-import { toGbrainFiles, fromGbrainFiles, assertGbrainIds, gbrainSlug } from '../scripts/lib/store/gbrain-layout.mjs';
-import { canonicalJson } from '../scripts/lib/merge.mjs';
+import { loadFolder } from '../scripts/lib/store/folder.ts';
+import { vaultFiles, readVaultFiles } from '../scripts/lib/store/markdown.ts';
+import { toGbrainFiles, fromGbrainFiles, assertGbrainIds, gbrainSlug } from '../scripts/lib/store/gbrain-layout.ts';
+import { canonicalJson } from '../scripts/lib/merge.ts';
 import { parse as parseYaml } from '../scripts/vendor/yaml/index.js';
 
 const EXAMPLES = ['loja-online', 'telemedicina', 'repos'];

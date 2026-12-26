@@ -8,9 +8,9 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createBaseRegistry } from './bases.mjs';
 import { loadConfig } from './config.mjs';
-import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
-import { initBase } from '../../../scripts/lib/store/config.mjs';
-import { diffRaw } from '../../../scripts/lib/store/ops.mjs';
+import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
+import { initBase } from '../../../scripts/lib/store/config.ts';
+import { diffRaw } from '../../../scripts/lib/store/ops.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const ex = n => join(root, 'examples', n, 'architecture');

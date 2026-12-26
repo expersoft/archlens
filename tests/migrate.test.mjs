@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { migrateRaw } from '../scripts/lib/migrate.mjs';
-import { validateModel } from '../scripts/lib/validate.mjs';
+import { migrateRaw } from '../scripts/lib/migrate.ts';
+import { validateModel } from '../scripts/lib/validate.ts';
 import { asBase } from './helpers.mjs';
 
 const shop = () => JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url)));

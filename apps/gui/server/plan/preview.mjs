@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import {
   relationshipIds, preview as previewOf, show, query, previewSummary, annotateView, normalizeModel, resolveView,
   emptyViewMessage, lineDiff, ELEMENT_TYPES, subgraphOf,
-} from '../../../../scripts/lib/index.mjs';
+} from '../../../../scripts/lib/index.ts';
 import { navHelpers } from '../bases.mjs';
 import { labelsOf } from '../catalog.mjs';
 import { hideMachinePaths } from '../redact.mjs';

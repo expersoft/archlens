@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { planMerge, applyPlan, previewMerge, relationshipIds, canonicalJson, validResolution, openQuestions } from '../scripts/lib/merge.mjs';
-import { docHash } from '../scripts/lib/node-doc.mjs';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { validateModel } from '../scripts/lib/validate.mjs';
-import { formatPlanReport } from '../scripts/lib/merge-report.mjs';
+import { planMerge, applyPlan, previewMerge, relationshipIds, canonicalJson, validResolution, openQuestions } from '../scripts/lib/merge.ts';
+import { docHash } from '../scripts/lib/node-doc.ts';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { validateModel } from '../scripts/lib/validate.ts';
+import { formatPlanReport } from '../scripts/lib/merge-report.ts';
 import { asBase } from './helpers.mjs';
 
 const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));

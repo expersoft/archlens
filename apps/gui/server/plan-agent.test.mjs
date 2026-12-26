@@ -9,8 +9,8 @@ import { newDraft } from './plan/draft.mjs';
 import { runPlan } from './plan/agent.mjs';
 import { scripted } from './ask/scripted.mjs';
 import { drawHere } from './ask/tools.mjs';
-import { openQuestions } from '../../../scripts/lib/merge.mjs';
-import { plan as planDelta } from '../../../scripts/lib/api.mjs';
+import { openQuestions } from '../../../scripts/lib/merge.ts';
+import { plan as planDelta } from '../../../scripts/lib/api.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const DUP = {

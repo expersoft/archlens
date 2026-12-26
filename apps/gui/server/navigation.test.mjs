@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createBaseRegistry, navHelpers } from './bases.mjs';
-import { normalizeModel } from '../../../scripts/lib/model.mjs';
-import { resolveView } from '../../../scripts/lib/query.mjs';
+import { normalizeModel } from '../../../scripts/lib/model.ts';
+import { resolveView } from '../../../scripts/lib/query.ts';
 import { renderSpec, createViewCache } from './views.mjs';
 import { actionsFor, flipSpec, folderView, titleFor } from './navigation.mjs';
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sketchShape, hachureGapFor } from '../scripts/lib/sketch.mjs';
+import { sketchShape, hachureGapFor } from '../scripts/lib/sketch.ts';
 
 const lines = svg => (svg.match(/<path class="sk-fill" d="([^"]*)"/)?.[1].match(/M/g) || []).length;
 

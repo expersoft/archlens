@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   canonicalType, canonicalElements, canonicalRelationship, sortParentsFirst, toCanonical, FORMAT, isCanonicalFormat,
-} from '../scripts/lib/canonical.mjs';
-import { normalizeLegacy, legacyKindOf } from '../scripts/lib/canonical-legacy.mjs';
+} from '../scripts/lib/canonical.ts';
+import { normalizeLegacy, legacyKindOf } from '../scripts/lib/canonical-legacy.ts';
 import { asBase } from './helpers.mjs';
 
 const shop = () => JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url)));

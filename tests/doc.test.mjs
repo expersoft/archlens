@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { generateDoc, extractModel } from '../scripts/lib/doc.mjs';
+import { generateDoc, extractModel } from '../scripts/lib/doc.ts';
 import { asBase } from './helpers.mjs';
 
 const raw = () => JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url)));

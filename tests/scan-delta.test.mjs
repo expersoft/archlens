@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { summarize, deployablesOf, formatSummary } from '../scripts/lib/scan/summary.mjs';
-import { norm, repoKey, toDelta, repoElement } from '../scripts/lib/scan/to-delta.mjs';
-import { validateModel } from '../scripts/lib/validate.mjs';
-import { planMerge, applyPlan } from '../scripts/lib/merge.mjs';
-import { resolveView } from '../scripts/lib/query.mjs';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { summarize, deployablesOf, formatSummary } from '../scripts/lib/scan/summary.ts';
+import { norm, repoKey, toDelta, repoElement } from '../scripts/lib/scan/to-delta.ts';
+import { validateModel } from '../scripts/lib/validate.ts';
+import { planMerge, applyPlan } from '../scripts/lib/merge.ts';
+import { resolveView } from '../scripts/lib/query.ts';
 import { asBase } from './helpers.mjs';
 
 const inv = (facts, repo = {}) => ({ 'archlens-inventory': '1.0', repo: { path: '/r/terminus-assignment-api', name: 'terminus-assignment-api', commit: 'abcdef1234', dirty: false, scannedAt: '2026-10-03', ...repo },

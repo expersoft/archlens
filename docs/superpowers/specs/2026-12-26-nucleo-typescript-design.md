@@ -103,6 +103,10 @@ documentação. Nada de `export *`: acrescentar um nome é uma decisão visível
 - **O dono ajusta a regra da `next` antes do merge desse PR:** troca os dois checks `(Node 20)` por `(Node 26)`. Sem isso,
   todo PR da `next` espera para sempre por um check que não existe. As regras de `main` e `develop-v2` ficam como estão até a 1.0.0.
 
+- **Cache próprio nas linhas 22 e 23** (acrescentado na execução, em 2026-12-26): elas não guardam o código sem tipos, e a CLI
+  ficaria duas a três vezes mais lenta. `scripts/ts-cache.mjs` cobre a falta; é débito registrado, a pagar com a
+  [migração para o Node 24](2026-12-26-node-24-tech-debt.md).
+
 ### 5. Convivência com a 0.x
 
 - Antes do PR da renomeação, a `next` recebe o forward-merge do que estiver pendente.

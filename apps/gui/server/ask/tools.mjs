@@ -2,7 +2,7 @@
 import {
   resolveView, whereEmptyNote, layoutView, sizeAlerts, viewAlertInfo, fitsView, tooLargeNote, query, explainEdge,
   suggestViews, LAYER_LABELS,
-} from '../../../../scripts/lib/index.mjs';
+} from '../../../../scripts/lib/index.ts';
 import { findElements, labelsOf } from '../catalog.mjs';
 import { logCause, stopReason } from '../views.mjs';
 import { combine, raceAbort } from './abort.mjs';

@@ -10,8 +10,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startServer, DIST_DIR } from '../server/index.mjs';
 import { abrirPanorama } from './panorama.mjs';
-import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
-import { renderViews } from '../../../scripts/lib/build.mjs';
+import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
+import { renderViews } from '../../../scripts/lib/build.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI = join(ROOT, 'scripts/archlens.mjs');

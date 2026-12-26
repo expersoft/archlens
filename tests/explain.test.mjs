@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { explainEdge, GLOSSARY } from '../scripts/lib/explain.mjs';
-import { RELATIONSHIP_TYPES } from '../scripts/lib/registry.mjs';
+import { explainEdge, GLOSSARY } from '../scripts/lib/explain.ts';
+import { RELATIONSHIP_TYPES } from '../scripts/lib/registry.ts';
 
 const nodes = {
   k8s: { name: 'Hospedagem', type: 'technology-service' },

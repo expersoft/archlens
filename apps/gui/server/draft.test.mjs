@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createBaseRegistry } from './bases.mjs';
 import { newDraft, checkDraft, replanDraft, draftOpsHash, cleanRepoUrl, DRAFT_VERSION, DRAFT_MAX_BYTES } from './plan/draft.mjs';
 import { applyEdit } from './plan/edits.mjs';
-import { openQuestions } from '../../../scripts/lib/merge.mjs';
+import { openQuestions } from '../../../scripts/lib/merge.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 

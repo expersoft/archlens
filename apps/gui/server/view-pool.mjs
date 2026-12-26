@@ -1,6 +1,7 @@
 // Calculates views in worker threads: the layout engine is synchronous and may take minutes, or never end. It cannot be
 // interrupted, so a time limit or a cancellation ends the worker, and the next job that needs one creates another.
 import { Worker } from 'node:worker_threads';
+import { CORE_WORKER_ARGV } from '../../../scripts/lib/index.ts';
 import { canonical } from './views.mjs';
 
 // The sentences the user reads. The original error, which may name paths of this machine, goes in `cause`, for the log.
@@ -93,7 +94,7 @@ export function createViewPool({
   }
 
   function spawn(into) {
-    const worker = new Worker(workerUrl, { resourceLimits: { maxOldGenerationSizeMb: memoryMb } });
+    const worker = new Worker(workerUrl, { execArgv: CORE_WORKER_ARGV, resourceLimits: { maxOldGenerationSizeMb: memoryMb } });
     const slot = { worker, job: null, versions: new Map() }; // versions: baseId → the one this worker has
     workers.add(worker);
     into.slots.add(slot);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, statSync, existsSync, readdirSync } from 'node:fs';
+import { rmSync, mkdtempSync, cpSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, statSync, existsSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -345,4 +345,18 @@ test('plan.gitHosts: só os hosts listados são clonados', async () => {
   const lookup = async () => [{ address: '140.82.112.3', family: 4 }];
   await assert.rejects(openRepo({ url: 'https://github.com/a/b.git' }, { env: {}, plan: { gitHosts: ['git.interno'] }, lookup }),
     { code: 'E_GUI_REPO', message: 'host não está em plan.gitHosts: github.com' });
+});
+
+test('o worker que lê o repositório respeita as variáveis de cache do Node', () => {
+  const names = ['NODE_COMPILE_CACHE', 'NODE_DISABLE_COMPILE_CACHE'];
+  const saved = names.map(n => process.env[n]);
+  const tmp = mkdtempSync(join(tmpdir(), 'archlens-env-'));
+  try {
+    for (const n of names) process.env[n] = '1';
+    const env = gitEnv('https://github.com/a/b.git', { env: {}, plan: {} }, tmp); // the same machineEnv() the worker gets
+    assert.deepEqual(names.map(n => env[n]), ['1', '1']);
+  } finally {
+    names.forEach((n, i) => { if (saved[i] === undefined) delete process.env[n]; else process.env[n] = saved[i]; });
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

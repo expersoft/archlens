@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { diffRaw, applyOps, contentVersion, manifestOf, OPS } from '../scripts/lib/store/ops.mjs';
-import { planMerge, applyPlan } from '../scripts/lib/merge.mjs';
+import { diffRaw, applyOps, contentVersion, manifestOf, OPS } from '../scripts/lib/store/ops.ts';
+import { planMerge, applyPlan } from '../scripts/lib/merge.ts';
 import { asBase } from './helpers.mjs';
 
 const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));

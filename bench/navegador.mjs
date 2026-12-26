@@ -2,9 +2,9 @@
 // `buscar` e `editar-aplicar` ficam só no nível 1 (só servidor). O frio é um servidor e uma página novos por repetição.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { orcamentoDe, picoMemoriaMb, resumir } from './medir.mjs';
 import { conheceMode, iniciarServidor, SEM_MODE } from './servidor.mjs';
+import { importarNucleo } from './modulo.mjs';
 
 /**
  * Os gestos do nível 2, na ordem em que são medidos. `abrir` vai até a página inicial utilizável; `panorama` vai do clique
@@ -24,7 +24,6 @@ export const SEM_ARVORE = 'esta raiz não tem a árvore da arquitetura';
 // a primeira tela, o que prepara o gesto, e o gesto medido.
 const LIMITE_MS = 300000;
 const IFRAME = 'iframe[title="Diagrama"]';
-const importar = (raiz, caminho) => import(pathToFileURL(join(raiz, caminho)).href);
 const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /** Espera `condicao()` ser verdadeira, sondando a cada 5 ms, até `limiteMs`. */
@@ -96,9 +95,9 @@ const esperarNo = (pagina, id, titulo, gesto, limiteMs) => esperarVisao(pagina, 
 async function noDaVisao(gesto, spec, alvos, caminhoBase, raiz) {
   if (gesto === 'visao-comum' || gesto === 'unidade') return alvos.sistemaComum;
   if (gesto === 'visao-central') return alvos.sistemaCentral;
-  const { openStore, resolveBase } = await importar(raiz, 'scripts/lib/store/index.mjs');
-  const { normalizeModel } = await importar(raiz, 'scripts/lib/model.mjs');
-  const { resolveView } = await importar(raiz, 'scripts/lib/query.mjs');
+  const { openStore, resolveBase } = await importarNucleo(raiz, 'store/index');
+  const { normalizeModel } = await importarNucleo(raiz, 'model');
+  const { resolveView } = await importarNucleo(raiz, 'query');
   const model = normalizeModel(openStore(resolveBase(caminhoBase)).read().raw);
   const [primeiro] = resolveView(model, spec).nodes;
   if (!primeiro) throw new Error(`${gesto}: a visão não tem nós`);
@@ -254,7 +253,7 @@ export async function gestosNavegador({ caminhoBase, raiz, faixa, alvos, repetic
 
   try {
     if (!gestos.length) return [];
-    const { openStore, resolveBase } = await importar(raiz, 'scripts/lib/store/index.mjs');
+    const { openStore, resolveBase } = await importarNucleo(raiz, 'store/index');
     const salvas = new Map(openStore(resolveBase(caminhoBase)).read().raw.views.map((v) => [v.key, v]));
     const [unidade] = alvos.unidades;
     const chaveDe = { 'visao-comum': 'contexto-comum', 'visao-central': 'contexto-central', unidade: `unidade-${unidade}`, interseccao: 'interseccao' };

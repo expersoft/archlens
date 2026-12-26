@@ -47,6 +47,26 @@ npm run forward-merge -- --continue
 
 A entrada em `## [Não lançado]` da 0.x não vai para o changelog da `next`; ela chega no forward-merge seguinte ao release.
 
+**O núcleo da `next` é TypeScript; o da 0.x, `.mjs`.** O git leva a correção de `scripts/lib/x.mjs` para `scripts/lib/x.ts` sozinho. Três
+casos pedem a mão:
+
+- **Correção na primeira linha de um módulo:** conflita com o `// @ts-nocheck` da `next`. Mantenha os dois, com o comentário primeiro.
+- **Conflito em `scripts/archlens.mjs`:** na `next` ele é só a entrada; a CLI está em `scripts/cli.ts`. Mantenha a entrada da `next`
+  e leve a correção para `scripts/cli.ts`.
+- **Arquivo novo em `scripts/lib/`:** chega como `.mjs`, e a suíte falha com o comando `git mv` a rodar. Renomeie e troque os imports.
+
+## Como o núcleo roda
+
+`scripts/cli.ts` e `scripts/lib/` são TypeScript que o Node roda direto, sem etapa de compilação: ele só apaga os tipos. Por isso vale
+apenas a sintaxe que se apaga (nada de `enum`, `namespace` ou propriedade no construtor; o `tsc` recusa), e o import leva a extensão
+`.ts`. O núcleo não tem dependência de execução além do `playwright-core`, opcional.
+
+- **Entrada:** `scripts/archlens.mjs` confere a versão do Node, liga os caches (`scripts/ts-cache.mjs`) e carrega a CLI. No Node 22 e 23
+  o cache dos arquivos sem tipos é nosso: é um [débito registrado](docs/superpowers/specs/2026-12-26-node-24-tech-debt.md), que sai com o Node 24.
+- **Worker que carrega o núcleo:** crie-o com `execArgv: CORE_WORKER_ARGV`, para ligar os mesmos caches.
+- **Tipos aos poucos:** os arquivos de `tests/fixtures/sem-tipos.json` começam com `// @ts-nocheck` e ainda não são verificados. Deu tipos a um?
+  Apague o comentário, tire-o da lista e baixe o teto em `tests/typescript.test.mjs`.
+
 ## Obrigações de cada PR
 
 As regras completas estão no [`AGENTS.md`](AGENTS.md). Em resumo:
@@ -54,22 +74,23 @@ As regras completas estão no [`AGENTS.md`](AGENTS.md). Em resumo:
 - **archlens-ask:** avaliar se a mudança toca o que ele copia. Se tocar, `npm run ask` e atualizar à mão
   `INSTRUCTIONS.md`, `RULES.md`, `EXAMPLES.md` e, se for o caso, `eval/perguntas.json`. Se não tocar, escrever
   "archlens-ask: sem impacto" na descrição do PR.
-- **GUI:** em mudanças de `render.mjs`, `query*.mjs`, `view-build.mjs` ou `store/`, avaliar o impacto e rodar
+- **GUI:** em mudanças de `render.ts`, `query*.ts`, `view-build.ts` ou `store/`, avaliar o impacto e rodar
   `npm run gui:test`; mudou o cliente do diagrama ou o servidor, rodar também `npm --prefix apps/gui run test:e2e`.
   Prompts da GUI desatualizados: `npm --prefix apps/gui run prompt`.
-  O código da GUI importa do núcleo só `scripts/lib/index.mjs`; o lint recusa os outros módulos.
+  O código da GUI importa do núcleo só `scripts/lib/index.ts`; o lint recusa os outros módulos.
 - **Exemplos são documentação viva:** testes de snapshot leem `tests/fixtures/`, nunca `examples/`. Quem edita um
   exemplo roda `npm run ask`.
-- **Referência da CLI:** mudou o texto de ajuda em `scripts/archlens.mjs`? `npm run cli-doc` regenera `docs/cli.md`.
+- **Referência da CLI:** mudou o texto de ajuda em `scripts/cli.ts`? `npm run cli-doc` regenera `docs/cli.md`.
+- **Tipos do núcleo:** `npm run typecheck`. Arquivo novo nasce com tipos; a lista dos que ainda não têm só diminui (seção acima).
 - **Lint como catraca:** não rebaixe regra nova a aviso para um PR passar.
 - **Changelog:** o que muda para quem usa entra em `## [Não lançado]` no [`CHANGELOG.md`](CHANGELOG.md), escrito à mão.
 
-Antes de abrir o PR: `npm run ci` (lint, derivados, links e comandos da documentação e a suíte da raiz) e, se a mudança
+Antes de abrir o PR: `npm run ci` (lint, tipos, derivados, links e comandos da documentação e a suíte da raiz) e, se a mudança
 toca a GUI, `npm run gui:test`.
 
 ## Verificação automática (CI)
 
-Todo PR roda `.github/workflows/ci.yml`: lint (Biome), derivados em dia (`check-plugin`, `check-ask`, `check-schemas`,
+Todo PR roda `.github/workflows/ci.yml`: lint (Biome), tipos do núcleo (`typecheck`), derivados em dia (`check-plugin`, `check-ask`, `check-schemas`,
 `check-cli-doc`, `prompt:check`), links e comandos da documentação (`check-docs`), `npm audit`, a suíte da raiz e a
 suíte e o build da GUI em Node 22.18, 24 e 26, os testes com Chromium (e2e da GUI e checagem visual, com relatório de
 cobertura no resumo do job) e os lançadores no Windows.
@@ -81,8 +102,8 @@ abaixo de 50 ms nas duas medições não contam). Ficam de fora os gestos que de
 `pequena` quase só medem a espera fixa do servidor. O `cli-apply` roda só na `pequena`: uma regressão do
 `apply` que só aparece em base maior não é pega pelo CI. Os JSON sobem como artefato. Como a medição no runner compartilhado tem ruído, uma regressão
 na primeira comparação só falha o job se uma segunda medição (base e PR de novo, `--confirmar`) a confirmar. O job não é
-check obrigatório da proteção de branch. O bench importa módulos internos da árvore medida (`scripts/lib/query.mjs`,
-`scripts/lib/model.mjs`, `scripts/lib/store/index.mjs`, `apps/gui/server/ask/scripted.mjs`, `apps/gui/server/plan/draft.mjs` e a assinatura de
+check obrigatório da proteção de branch. O bench importa módulos internos da árvore medida (`scripts/lib/query.ts`,
+`scripts/lib/model.ts`, `scripts/lib/store/index.ts`, `apps/gui/server/ask/scripted.mjs`, `apps/gui/server/plan/draft.mjs` e a assinatura de
 `startServer`): um PR que os renomeia ou muda deve esperar gestos ausentes no lado da base do `desempenho`.
 
 Na `next` rodam mais dois jobs: `Correções da 0.x incorporadas` (seção acima) e `Base compatível com a 0.x`, em que a CLI da

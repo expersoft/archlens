@@ -7,7 +7,7 @@ import { parentPort } from 'node:worker_threads';
 import {
   normalizeModel, layoutView, renderHtml, viewData, drawSummary, drawWhole, resolveFilled, viewAlertInfo, fitsView,
   isHeavy, tooLargeNote,
-} from '../../../scripts/lib/index.mjs';
+} from '../../../scripts/lib/index.ts';
 import { ranOut } from './view-pool.mjs';
 
 const bases = new Map(); // baseId → { raw } until the first use, then { model }: only the last version received

@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { planMerge, applyPlan, canonicalJson } from '../scripts/lib/merge.mjs';
-import { plan, finalize } from '../scripts/lib/api.mjs';
-import { refOf, writeSetOf, objectVersionsOf } from '../scripts/lib/store/versions.mjs';
+import { planMerge, applyPlan, canonicalJson } from '../scripts/lib/merge.ts';
+import { plan, finalize } from '../scripts/lib/api.ts';
+import { refOf, writeSetOf, objectVersionsOf } from '../scripts/lib/store/versions.ts';
 import { asBase, memStore } from './helpers.mjs';
 
 const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));

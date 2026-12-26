@@ -2,9 +2,9 @@
 // resolver uma visão por aplicação. Aqui ela é conferida contra a visão, aplicação por aplicação: a regra é uma só.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appDependencies } from '../scripts/lib/doc.mjs';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { resolveView } from '../scripts/lib/query.mjs';
+import { appDependencies } from '../scripts/lib/doc.ts';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { resolveView } from '../scripts/lib/query.ts';
 import { asBase } from './helpers.mjs';
 
 /** O que a visão em camadas diz da aplicação, como a tabela mostra. */

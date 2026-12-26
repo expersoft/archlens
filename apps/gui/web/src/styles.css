@@ -1,7 +1,7 @@
 :root{--bg:#F3F4F2;--panel:#FFFFFF;--line:#DDE0E3;--muted:#5F6670;--ink:#22262B;--sel:#E8A33D;--sel-soft:#FBF1DF;--sel-ink:#5C3D06;--seg:#E9EBEC;--line-strong:#80878F;--sel-line:#B26F00;--accent:var(--sel);--warn-bg:var(--sel-soft);--warn:var(--sel-ink);color-scheme:light}
 :root[data-theme="dark"]{--bg:#16191D;--panel:#1E2227;--line:#353B42;--muted:#9AA1AB;--ink:#E8EAED;--sel:#E8A33D;--sel-soft:#33270F;--sel-ink:#F2D49A;--seg:#2A2F35;--line-strong:#737A83;--sel-line:#E8A33D;--accent:var(--sel);--warn-bg:var(--sel-soft);--warn:var(--sel-ink);color-scheme:dark}
 :root{--bar-h:48px}
-/* cores de camada: iguais às de scripts/lib/render.mjs (layer-colors.test.ts confere) */
+/* cores de camada: iguais às de scripts/lib/render.ts (layer-colors.test.ts confere) */
 :root{--biz:#fff5a8;--biz-s:#a89a2c;--app:#b6eef6;--app-s:#338fa0;--tech:#cbe8b9;--tech-s:#558f42;--mot:#dcd6ff;--mot-s:#6f62c9;--str:#f6dcaa;--str-s:#ae8330;--impl:#ffdfe3;--impl-s:#b85f6c;--oth:#ffffff;--oth-s:#8f8f8f}
 :root[data-theme="dark"]{--biz:#5a5220;--biz-s:#d7c44e;--app:#17454e;--app-s:#56c3d6;--tech:#28481f;--tech-s:#86c96c;--mot:#353061;--mot-s:#a79cf0;--str:#5a4520;--str-s:#e0b25a;--impl:#5a2a31;--impl-s:#ee97a3;--oth:#232b36;--oth-s:#8f98a6}
 *{box-sizing:border-box}

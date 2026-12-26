@@ -12,13 +12,13 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { parse as parseYaml } from '../scripts/vendor/yaml/index.js';
 import { gbrainEnv, findBun } from '../scripts/test-env/gbrain-env.mjs';
-import { openStore, resolveBase } from '../scripts/lib/store/index.mjs';
-import { initBase } from '../scripts/lib/store/config.mjs';
-import { diffRaw, contentVersion, applyOps } from '../scripts/lib/store/ops.mjs';
-import { plan, apply } from '../scripts/lib/api.mjs';
-import { convertToGbrain, convertFromGbrain, finishConvertToMcp } from '../scripts/lib/store/convert.mjs';
-import { gbrainMcpConnector } from '../scripts/lib/store/gbrain-mcp.mjs';
-import { canonicalJson } from '../scripts/lib/merge.mjs';
+import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
+import { initBase } from '../scripts/lib/store/config.ts';
+import { diffRaw, contentVersion, applyOps } from '../scripts/lib/store/ops.ts';
+import { plan, apply } from '../scripts/lib/api.ts';
+import { convertToGbrain, convertFromGbrain, finishConvertToMcp } from '../scripts/lib/store/convert.ts';
+import { gbrainMcpConnector } from '../scripts/lib/store/gbrain-mcp.ts';
+import { canonicalJson } from '../scripts/lib/merge.ts';
 
 // Hermetic git: no global or system config (identity, signing, hooks), messages in English.
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C', LANG: 'C' });
