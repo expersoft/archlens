@@ -56,7 +56,9 @@ sugerida e um brief por plano. Andamento:
 | [P10](roadmap-produto/P10-visoes-que-faltam.md), só os defeitos | Defeitos de visão já registrados | feito | [spec](specs/2026-12-25-defeitos-de-visao-design.md) · [plano](plans/2026-12-25-defeitos-de-visao.md) | PR #52 → `develop-v2` |
 | Versão 0.7.0 | Lançamento com o que está acima, como ponto de partida da v1 | feito (2026-12-25) | — | [release](https://github.com/expersoft/archlens/releases/tag/v0.7.0) · [changelog](../../CHANGELOG.md) · PRs #53 → `develop-v2` e #54 → `main` |
 | [P00](roadmap-produto/P00-linhas-v0-e-v1.md) | Abertura da linha v1 (`next`) | feito | [spec](specs/2026-12-25-linhas-v0-e-v1-design.md) · [plano](plans/2026-12-25-linhas-v0-e-v1.md) | PR #56 → `develop-v2`; `next` criada em 2026-12-25 |
-| P02, P03, P04, P06, P08, P09, P10 (visões novas), P11 a P13, P15 a P18, P19 (corte 2) | Linha v1 e depois | não iniciados | [ordem e dependências](roadmap-produto/README.md) | — |
+| [P02](roadmap-produto/P02-nucleo-typescript-e-fronteira.md), plano 1 | Node 22.18, fronteira pública do núcleo e renomeação para TypeScript | feito | [spec](specs/2026-12-26-nucleo-typescript-design.md) · [plano 1](plans/2026-12-26-nucleo-typescript-1.md) | PRs #62, #63 e #64 → `next` |
+| [P02](roadmap-produto/P02-nucleo-typescript-e-fronteira.md), planos 2 e 3 | Tipos no núcleo e na CLI (7 PRs); depois, o servidor da GUI | plano 2 escrito, a aprovar | [plano 2](plans/2026-12-26-nucleo-typescript-2.md) | — |
+| P03, P04, P06, P08, P09, P10 (visões novas), P11 a P13, P15 a P18, P19 (corte 2) | Linha v1 e depois | não iniciados | [ordem e dependências](roadmap-produto/README.md) | — |
 
 ## Pendências registradas
 
