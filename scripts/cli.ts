@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-nocheck
 // archlens CLI — model → knowledge base (ARCHITECTURE.md) → C4 / ArchiMate views → animated HTML.
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync, rmSync, readdirSync, cpSync } from 'node:fs';
 import { dirname, basename, extname, join, resolve, relative } from 'node:path';
@@ -26,6 +25,50 @@ import { convertFolder, convertToGbrain, pendingConvertToMcp, finishConvertToMcp
 import { scanSource } from './lib/scan/index.ts';
 import { summarize, formatSummary } from './lib/scan/summary.ts';
 import { toDelta } from './lib/scan/to-delta.ts';
+import type { FinalPlan } from './lib/api.ts';
+import type { ApplyStep } from './lib/apply-flow.ts';
+import type { BuildError, Delivery, DeliverOptions, RenderedViews, RenderOptions } from './lib/build.ts';
+import type { CodedError } from './lib/coded-error.ts';
+import type { CheckProgress } from './lib/deliver.ts';
+import type { Notes } from './lib/doc.ts';
+import type { Delta, RawChangelogEntry, RawModel, RawRelationship, ViewSpec } from './lib/formats.ts';
+import type { Answers, Plan } from './lib/merge.ts';
+import type { Model } from './lib/model.ts';
+import type { Docs } from './lib/node-doc.ts';
+import type { PlanPreview } from './lib/preview.ts';
+import type { Inventory } from './lib/scan/index.ts';
+import type { McpStore } from './lib/store/config.ts';
+import type { Connector, Locator, ReadOptions } from './lib/store/contract.ts';
+import type { Converted, ConvertRequested } from './lib/store/convert.ts';
+import type { JsonBase } from './lib/store/folder.ts';
+import type { ApplyProgress, Pulled, RemoteRequest, RemoteResponse, Session } from './lib/store/gbrain-mcp.ts';
+import type { OpenedStore } from './lib/store/index.ts';
+import type { MaybeEmpty, Snapshot } from './lib/store/ops.ts';
+import type { Finding } from './lib/validate.ts';
+import type { SpecInput } from './lib/view-ir.ts';
+
+/** The options some command reads. parseArgs keeps the others too, and nothing looks at them. */
+type Option = 'answers' | 'apply' | 'as' | 'base' | 'branch' | 'config' | 'delta' | 'depth' | 'doc' | 'element' | 'endpoint' | 'env-file' | 'force'
+  | 'format' | 'from' | 'full' | 'helm-render' | 'help' | 'host' | 'id' | 'ingest' | 'json' | 'llm' | 'mode' | 'model' | 'name' | 'open' | 'out'
+  | 'out-dir' | 'plan' | 'port' | 'prefix' | 'read-check' | 'receipts' | 'ref' | 'remote' | 'repo' | 'resume' | 'server' | 'shots' | 'source-id'
+  | 'spec' | 'store' | 'strict' | 'suggested' | 'system' | 'title' | 'to' | 'undo' | 'via' | 'view';
+/** The command line: `_` has the command and its arguments; an option without a value is true. */
+type Args = { _: string[] } & { [K in Option]?: string | true };
+/** How the messages name the base and the plan of the command line. */
+interface Names { base: string; plan: string }
+type BuildPreview = PlanPreview & { label: string; name: string };
+/** What "serve" uses of the server of the GUI (apps/gui/server/index.mjs and bases.mjs), which has no types yet. */
+interface GuiConfig {
+  bases: unknown[]; host?: string; plan?: unknown; envFile?: string | null; llm?: { provider: string; apiKeyEnv?: string; auth?: string | { header: string } };
+}
+interface GuiRegistry { list(): { ok: boolean; error?: string }[]; close(): void }
+interface GuiServer { url: string; askOff?: string | null; planOff?: string | null; provider?: { name: string; model: string } | null; close(): Promise<void> }
+interface Gui {
+  DIST_DIR: string; envFileWarning(path: string): string | null | undefined;
+  loadConfig(options: { file?: string; base?: string; port?: number; host?: string; llm?: LlmArgs; envFile?: string; plan?: boolean }): GuiConfig;
+  startServer(options: { config: GuiConfig; staticDir: string; registry: GuiRegistry }): Promise<GuiServer>;
+}
+interface LlmArgs { provider?: string; model?: string; endpoint?: string }
 
 const HELP = `archlens — arquitetura como modelo, diagramas como consultas
 
@@ -100,79 +143,80 @@ Opções
   --open              abre o HTML no navegador ao final
 `;
 
-function parseArgs(argv) {
-  const args = { _: [] };
+function parseArgs(argv: string[]): Args {
+  const args: Args = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
       const k = a.slice(2);
       const next = argv[i + 1];
-      if (next === undefined || next.startsWith('--')) args[k] = true; else { args[k] = next; i++; }
+      if (next === undefined || next.startsWith('--')) args[k as Option] = true; else { args[k as Option] = next; i++; }
     } else args._.push(a);
   }
   return args;
 }
 
-const relPath = p => relative(process.cwd(), p) || '.';
+const relPath = (p: string) => relative(process.cwd(), p) || '.';
 
 /** The knowledge base named by `arg` (or found from the cwd); exits with the store's message on errors. */
-function openBase(arg, { create = false } = {}) {
-  try { return openStore(resolveBase(arg, { create })); } catch (e) { fail(e.message); }
+function openBase(arg: string | undefined, { create = false }: { create?: boolean } = {}): OpenedStore {
+  try { return openStore(resolveBase(arg, { create })); } catch (e) { fail((e as Error).message); }
 }
 
-function loadBase(store, opts) {
-  try { return store.read(opts) ?? { raw: null, notes: {} }; } catch (e) { fail(e.message); }
+function loadBase(store: Pick<Connector, 'read'>, opts?: ReadOptions): MaybeEmpty {
+  try { return store.read(opts) ?? { raw: null, notes: {} }; } catch (e) { fail((e as Error).message); }
 }
 
-function requireRaw(store) {
+function requireRaw(store: OpenedStore): Snapshot {
   const res = loadBase(store);
   if (!res.raw) fail(`base não encontrada: ${store.describe()} (crie-a com "archlens plan <base> delta.json --out plano.json" e "archlens apply")`);
-  return res;
+  return res as Snapshot;
 }
 
-function assertWritable(store) {
-  try { storeWritable(store); } catch (e) { fail(e.message); }
+function assertWritable(store: Connector): void {
+  try { storeWritable(store); } catch (e) { fail((e as Error).message); }
 }
 
 /** Exits with E_STORE_DOC_FOREIGN when `out` is a document this base does not own (see apply-flow). */
-function assertDocOwned(store, out, opts) {
-  try { docOwned(store, out, opts); } catch (e) { fail(e.message); }
+function assertDocOwned(store: Connector, out?: string, opts?: { replacing?: string }): void {
+  try { docOwned(store, out, opts); } catch (e) { fail((e as Error).message); }
 }
 
 /** Regenerates ARCHITECTURE.md (or `out`) from a folder base; exits when the document is not this base's. */
-function writeDoc(store, { raw, notes, docs }, out, { replacing } = {}) {
-  try { return writeDocument(store, raw, notes, { docs, out, replacing }); } catch (e) { fail(e.message); }
+function writeDoc(store: Connector, { raw, notes, docs }: MaybeEmpty, out?: string, { replacing }: { replacing?: string } = {}): string {
+  try { return writeDocument(store, raw!, notes, { docs, out, replacing }); } catch (e) { fail((e as Error).message); }
 }
 
-function fail(msg, code = 1) { console.error(`archlens: ${msg}`); process.exit(code); }
+function fail(msg: string, code = 1): never { console.error(`archlens: ${msg}`); process.exit(code); }
 
-function readJson(path) {
+/** The JSON of a file, as someone wrote it. The casts give the shape it should have: the api checks plans, deltas and receipts, except some with no object at the top (null, a text). */
+function readJson(path: string): unknown {
   if (!existsSync(path)) fail(`arquivo não encontrado: ${path}`);
-  try { return JSON.parse(readFileSync(path, 'utf8')); } catch (e) { fail(`${path}: JSON inválido: ${e.message}`); }
+  try { return JSON.parse(readFileSync(path, 'utf8')); } catch (e) { fail(`${path}: JSON inválido: ${(e as Error).message}`); }
 }
 
-function atomicWrite(path, content) {
+function atomicWrite(path: string, content: string): void {
   mkdirSync(dirname(resolve(path)), { recursive: true });
   const tmp = `${path}.tmp-${process.pid}`;
   writeFileSync(tmp, content);
   renameSync(tmp, path);
 }
 
-function printIssues(list, label) {
+function printIssues(list: Finding[], label: string): void {
   for (const i of list) console.log(`  ${label} ${i.code}  ${i.message}\n      em ${i.path} — ${i.hint}`);
 }
 
-function loadSpecs(arg) {
+function loadSpecs(arg: string | true | undefined): SpecInput[] {
   if (!arg || arg === true) return [];
   const text = existsSync(arg) ? readFileSync(arg, 'utf8') : arg;
-  let v: any;
-  try { v = JSON.parse(text); } catch (e) { fail(`--spec inválido: ${e.message}`); }
+  let v: SpecInput | SpecInput[]; // resolveView checks what it uses
+  try { v = JSON.parse(text); } catch (e) { fail(`--spec inválido: ${(e as Error).message}`); }
   return Array.isArray(v) ? v : [v];
 }
 
 /** In a preview, `defined` is the preview's view list (base views stay selectable even if the delta drops them). */
-function selectSpecs(model, args, defined = model.views) {
-  let specs = [];
+function selectSpecs(model: Model, args: Args, defined: ViewSpec[] = model.views): SpecInput[] {
+  let specs: SpecInput[] = [];
   if (args.view && args.view !== true) {
     for (const k of String(args.view).split(',')) {
       const v = defined.find(x => x.key === k) ?? suggestViews(model).find(x => x.key === k);
@@ -188,38 +232,38 @@ function selectSpecs(model, args, defined = model.views) {
 }
 
 /** The rendering lines: the layout of each view on stdout, the warnings on stderr. */
-function printWarnings(lines) {
+function printWarnings(lines: string[]): void {
   for (const l of lines) (l.startsWith('  aviso:') ? console.warn : console.log)(l);
 }
 
 /** Awaits a rendering of build.ts; on its refusals, prints what came before and exits with code 2. */
-async function rendered(promise) {
+async function rendered<T>(promise: Promise<T>): Promise<T> {
   try { return await promise; } catch (e) {
-    if (!e.code?.startsWith('E_BUILD_')) throw e;
-    printWarnings(e.warnings ?? []);
-    if (e.errors) printIssues(e.errors, 'ERRO');
-    fail(e.message, 2);
+    if (!(e as CodedError).code?.startsWith('E_BUILD_')) throw e;
+    printWarnings((e as BuildError).warnings ?? []);
+    if ((e as BuildError).errors) printIssues((e as BuildError).errors!, 'ERRO');
+    fail((e as Error).message, 2);
   }
 }
 
-async function buildHtml(raw, specs, opts) {
+async function buildHtml(raw: RawModel, specs: SpecInput[], opts: RenderOptions): Promise<RenderedViews> {
   const res = await rendered(renderViews(raw, specs, opts));
   printWarnings(res.warnings);
   return res;
 }
 
-function openFile(path) {
+function openFile(path: string): void {
   const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : (existsSync('/proc/sys/fs/binfmt_misc/WSLInterop') ? 'wslview' : 'xdg-open');
   const a = process.platform === 'win32' ? ['/c', 'start', '', path] : [path];
   try { spawn(cmd, a, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch { /* ignore */ }
 }
 
-/** The options of deliverHtml / buildDiagrams from the command line (--title, --shots, --strict, --full). */
-const deliverOpts = (args, preview, docs) => ({ title: args.title, preview, docs: preview ? undefined : docs, shots: args.shots && args.shots !== true ? args.shots : true, strict: !!args.strict, full: !!args.full });
+/** The options of deliverHtml / buildDiagrams from the command line (--title, --shots, --strict, --full). A --title without a value goes through as true, here and in "render". */
+const deliverOpts = (args: Args, preview: BuildPreview | null, docs?: Docs) => ({ title: args.title as string | undefined, preview, docs: preview ? undefined : docs, shots: args.shots && args.shots !== true ? args.shots : true, strict: !!args.strict, full: !!args.full });
 
 /** Prints a delivery (rendering lines, quality table, result) and returns the exit code: 1 when a view was left out, 3 with quality
  *  problems; exits 3 when --strict refused it. */
-async function deliver(delivery, args) {
+async function deliver(delivery: Promise<Delivery>, args: Args): Promise<number> {
   const res = await rendered(delivery);
   printWarnings(res.warnings);
   if (!res.available) {
@@ -243,20 +287,20 @@ async function deliver(delivery, args) {
 }
 
 /** Preview mode (--delta / --plan): the model with the delta applied, never written; exits on bad input. */
-function loadPreview(store, args) {
+function loadPreview(store: OpenedStore, args: Args): BuildPreview {
   if (args.delta && args.plan) fail('use --delta ou --plan, não os dois');
-  const input = args.delta ?? args.plan;
+  const input = (args.delta ?? args.plan)!; // main only gets here with one of the two
   if (input === true) fail('informe o arquivo: --delta <delta.json> ou --plan <plano.json>');
   loadBase(store);
   const doc = readJson(input);
-  let p: any;
+  let p: BuildPreview;
   try {
-    const res = previewOf(store, args.delta ? { delta: doc } : { plan: doc });
+    const res = previewOf(store, args.delta ? { delta: doc as Delta } : { plan: doc as Plan });
     if (res.warning) console.warn(`  aviso: ${res.warning}`);
-    p = res.preview;
+    p = res.preview as BuildPreview; // label and name come below
   } catch (e) {
-    if (e.errors) printIssues(e.errors.map(x => ({ path: '$', hint: '', ...x })), 'ERRO');
-    fail(e.message, 2);
+    if ((e as Refusal).errors) printIssues((e as Refusal).errors!.map(x => ({ path: '$', hint: '', ...x })), 'ERRO');
+    fail((e as Error).message, 2);
   }
   p.label = `${basename(input)} · ${previewSummary(p)}`;
   p.name = `${basename(input).replace(/\.json$/i, '')}-preview`;
@@ -264,10 +308,10 @@ function loadPreview(store, args) {
 }
 
 /** key → resolution of the answered items of an earlier plan (for plan --answers). */
-function answersFrom(old, delta) {
-  let res: any;
+function answersFrom(old: Plan, delta?: Delta): { answers: Answers; delta: Delta; otherDelta: boolean } {
+  let res: ReturnType<typeof answersOf>;
   try { res = answersOf(old, delta); } catch (e) {
-    if (e.code !== 'E_PLAN_SCHEMA') throw e;
+    if ((e as CodedError).code !== 'E_PLAN_SCHEMA') throw e;
     throw mergeError('E_PLAN_SCHEMA', '--answers precisa de um plano do archlens (gerado por "archlens plan")');
   }
   if (res.otherDelta) console.warn('  aviso: o plano de --answers foi gerado com outro delta; confira as respostas pré-preenchidas');
@@ -275,31 +319,33 @@ function answersFrom(old, delta) {
 }
 
 /** The api's messages name their arguments as <base>, <plano> and <novo>; say the real ones. */
-function withArgs(msg, { base, plan }) {
+function withArgs(msg: string, { base, plan }: Names): string {
   const novo = plan.replace(/\.json$/i, '') + '-2.json';
   return msg.replaceAll('<base>', base).replaceAll('<plano>', plan).replaceAll('<novo>', novo);
 }
 
+/** A refusal that lists errors: of the model or of the delta. */
+type Refusal = CodedError & { errors?: (Pick<Finding, 'code' | 'message'> & Partial<Finding>)[] };
 /** Exits with the api's refusal (code 2), its model errors listed first. */
-function failApi(e, names) {
-  if (e.errors) printIssues(e.errors.map(x => ({ path: '$', hint: '', ...x })), 'ERRO');
-  fail(withArgs(e.message, names), 2);
+function failApi(e: unknown, names: Names): never {
+  if ((e as Refusal).errors) printIssues((e as Refusal).errors!.map(x => ({ path: '$', hint: '', ...x })), 'ERRO');
+  fail(withArgs((e as Error).message, names), 2);
 }
 
 /**
  * plan / merge --plan: the plan of a delta (or, with --answers and no delta, of the delta of the earlier plan) against the
  * base, written to `out`. Returns the plan; exits 2 when it is blocked.
  */
-function planCommand(store, deltaPath, args, out, names) {
+function planCommand(store: OpenedStore, deltaPath: string | undefined, args: Args, out: string, names?: Names): Plan | null {
   loadBase(store); // a base that cannot be read is reported before the arguments
-  let planned: any;
+  let planned: Plan;
   try {
-    const old = args.answers && args.answers !== true ? readJson(args.answers) : null;
-    const delta = deltaPath ? readJson(deltaPath) : undefined;
+    const old = args.answers && args.answers !== true ? readJson(args.answers) as Plan : null;
+    const delta = deltaPath ? readJson(deltaPath) as Delta : undefined;
     const given = old ? answersFrom(old, delta) : null;
     if (!given && !delta) return null;
-    planned = planOf(store, given?.delta ?? delta, { answers: given?.answers }).plan;
-  } catch (e) { fail(e.message, 2); }
+    planned = planOf(store, given?.delta ?? delta!, { answers: given?.answers }).plan;
+  } catch (e) { fail((e as Error).message, 2); }
   atomicWrite(out, JSON.stringify(planned, null, 2) + '\n');
   if (args.json) console.log(JSON.stringify(planned, null, 2));
   else console.log(`${formatPlanReport(planned)}\n\n✓ plano em ${out}`);
@@ -308,62 +354,64 @@ function planCommand(store, deltaPath, args, out, names) {
 }
 
 /** Revision, preserved texts, regenerated document and suggested commit after a write by apply / merge --apply. */
-function afterApply(store, res) {
+function afterApply(store: OpenedStore, res: { entry: RawChangelogEntry; preserved: string[]; doc?: string | null }): void {
   const saved = loadBase(store); // the document follows what is on disk (a split model regroups items by file)
   const doc = res.doc ?? writeDoc(store, saved);
   const e = res.entry;
-  const st = Object.keys(e.status).length;
-  console.log(`✓ ${store.describe()} e ${relPath(doc)} (revisão ${saved.raw.changelog.length}, rodada ${e.id}): +${e.added.length} ~${e.changed.length} −${e.removed.length}${e.docs?.length ? ` doc ${e.docs.length}` : ''}${st ? `, ${st} mudança(s) de status` : ''}`);
+  const st = Object.keys(e.status!).length;
+  console.log(`✓ ${store.describe()} e ${relPath(doc)} (revisão ${saved.raw!.changelog!.length}, rodada ${e.id}): +${e.added!.length} ~${e.changed!.length} −${e.removed!.length}${e.docs?.length ? ` doc ${e.docs.length}` : ''}${st ? `, ${st} mudança(s) de status` : ''}`);
   for (const rel of res.preserved) console.log(`  texto da página removida guardado em ${relPath(join(store.locator.path, rel))}`);
   console.log(`  commit sugerido: git add ${relPath(store.locator.path)} ${relPath(doc)} && git commit -m ${JSON.stringify(`docs(arquitetura): ${e.summary}`)}`);
 }
 
 /** Writes a final plan through the connector and reports it; the document is only touched when something changed. */
-function applyCommand(store, plan, names) {
+function applyCommand(store: OpenedStore, plan: Plan, names: Names): void {
   if (store.remote) fail(`E_STORE_UNSUPPORTED: ${store.describe()} é uma base gbrain no modo mcp; grave com "archlens apply ${names.base} ${names.plan}"`, 2); // the writes go by requests
   loadBase(store);
   assertWritable(store);
   if (isFinal(plan) && plan.ops?.length) assertDocOwned(store); // before anything is written
-  let res: any;
+  let res: ReturnType<typeof applyAndDocument>;
   // the lines come out when a step finishes; the core's check against the base runs inside applyPlan, before the write
-  const onStep = ({ step, state, detail }) => {
+  const onStep = ({ step, state, detail }: ApplyStep) => {
     if (state !== 'done') return;
     if (step === 'write') {
       console.log('✓ Conferindo o plano com a base atual');
       console.log(`✓ Gravando a base${detail ? ` (${detail})` : ''}`);
     } else if (step === 'doc') console.log('✓ Gerando o ARCHITECTURE.md');
   };
-  try { res = applyAndDocument(store, plan, { onStep }); if (res.docError) throw res.docError; } catch (e) { if (e.code === 'E_STORE_DOC_FOREIGN') fail(e.message); failApi(e, names); }
+  try { res = applyAndDocument(store, plan, { onStep }); if (res.docError) throw res.docError; } catch (e) { if ((e as CodedError).code === 'E_STORE_DOC_FOREIGN') fail((e as Error).message); failApi(e, names); }
   if (!res.entry) { console.log('= nada mudou; a base não foi regravada'); return; }
   afterApply(store, res);
 }
 
 /** Writes a request for the agent (to --out, or under .archlens/remote/) and says what to do with its response. */
-function handOver(store, request, args, next) {
-  const out = typeof args.out === 'string' ? args.out : store.remote.requestPath(request);
+function handOver(store: OpenedStore, request: RemoteRequest, args: Args, next: string): void {
+  const out = typeof args.out === 'string' ? args.out : store.remote!.requestPath(request);
   atomicWrite(out, JSON.stringify(request, null, 2) + '\n');
   console.log(`✓ pedido "${request.step}" em ${relPath(out)}: ${request.calls.length} chamada(s) ao MCP do gbrain`);
   console.log(`  próximo: faça as chamadas na ordem e grave o resultado bruto de cada uma em { "archlens-remote": "1.0", "request": "${request.id}", "results": [...] }; `
     + `depois rode "${next}"`);
 }
 
+type RemoteFlow = 'receipts' | 'resume' | 'undo';
 /** apply --receipts | --resume | --undo on a gbrain MCP base: the receipts into the mirror, or the next request. */
-function remoteApply(store, flow, args, names, { committed, convert } = {}) {
+function remoteApply(store: OpenedStore, flow: RemoteFlow, args: Args, names: Names, { committed, convert }: { committed?: (res: ApplyProgress) => void; convert?: boolean } = {}): void {
   const receiptsNext = `archlens apply ${names.base} --receipts <resposta.json>`;
   const id = typeof args[flow] === 'string' && flow !== 'receipts' ? args[flow] : undefined;
-  let res: any;
+  let res: ApplyProgress; // of resume and undo, only the request
   try {
-    if (flow === 'resume') res = store.remote.resume(id);
-    else if (flow === 'undo') res = store.remote.undo(id);
-    else res = store.remote.receipts([args.receipts, ...args._.slice(2)].map(readJson));
-  } catch (e) { fail(e.message, 2); }
+    if (flow === 'resume') res = store.remote!.resume(id) as ApplyProgress;
+    else if (flow === 'undo') res = store.remote!.undo(id) as ApplyProgress;
+    // --receipts without a value was refused by the caller
+    else res = store.remote!.receipts([args.receipts as string, ...args._.slice(2)].map(readJson) as RemoteResponse[]);
+  } catch (e) { fail((e as Error).message, 2); }
   if (flow !== 'receipts') {
-    handOver(store, res.request, args, receiptsNext);
+    handOver(store, res.request!, args, receiptsNext);
     return;
   }
-  const list = slugs => slugs.join(', ');
+  const list = (slugs: string[]) => slugs.join(', ');
   if (res.state === 'committed') {
-    if (committed) committed(res); else afterApply(store, { entry: res.entry, preserved: [] });
+    if (committed) committed(res); else afterApply(store, { entry: res.entry!, preserved: [] });
     return;
   }
   if (res.state === 'undone') {
@@ -394,7 +442,7 @@ function remoteApply(store, flow, args, names, { committed, convert } = {}) {
 }
 
 /** After a convert changed the folder's connector: the document is rewritten (a vault's element order differs from model.json) and the result said. */
-function afterConvert(loc, res) {
+function afterConvert(loc: Locator, res: Converted): void {
   const converted = openStore(resolveBase(loc.path));
   const back = loadBase(converted);
   const doc = writeDoc(converted, back, loc.docPath);
@@ -413,46 +461,49 @@ async function main() {
   const [cmd, file] = args._;
   if (!cmd || args.help || cmd === 'help') { console.log(HELP); return; }
   const previewing = ['render', 'deliver', 'build', 'resolve', 'views'].includes(cmd) && (args.delta || args.plan);
-  const create = ['merge', 'plan', 'apply', 'show'].includes(cmd) || (previewing && file != null);
+  // "" (an empty --plan) counts as false
+  const create = (['merge', 'plan', 'apply', 'show'].includes(cmd) || (previewing && file != null)) as boolean | undefined;
   const BASE_CMDS = ['validate', 'doc', 'extract', 'views', 'resolve', 'query', 'render', 'deliver', 'build', 'merge', 'plan', 'apply', 'show', 'check'];
   const store = BASE_CMDS.includes(cmd) ? openBase(file, { create }) : null; // migrate opens its own; unknown → default
-  const preview = previewing ? loadPreview(store, args) : null;
+  const preview = previewing ? loadPreview(store!, args) : null;
   if (preview && cmd !== 'resolve' && !args.json) console.log(`prévia de ${preview.label}`);
   if (preview?.droppedViews.length) {
     const say = cmd === 'resolve' || args.json ? console.warn : console.log;
     say(`  visões afetadas pelo delta (somem ou mudam no apply): ${preview.droppedViews.join(', ')}`);
   }
-  const specsOf = model => selectSpecs(model, args, preview ? preview.views : model.views);
+  const specsOf = (model: Model) => selectSpecs(model, args, preview ? preview.views : model.views);
   const base = store && !preview && !['merge', 'plan', 'apply', 'show'].includes(cmd) ? requireRaw(store) : null;
-  const load = () => (preview ? preview.raw : base.raw);
+  // store and base are null only for the commands that open their own, or do not read the base here
+  const load = () => (preview ? preview.raw : base!.raw);
 
   switch (cmd) {
     case 'serve': {
-      const gui = await import(new URL('../apps/gui/server/index.mjs', import.meta.url));
-      const { createBaseRegistry } = await import(new URL('../apps/gui/server/bases.mjs', import.meta.url));
+      // import() takes a URL; its type only takes a string
+      const gui = await import(new URL('../apps/gui/server/index.mjs', import.meta.url) as unknown as string) as Gui;
+      const { createBaseRegistry } = await import(new URL('../apps/gui/server/bases.mjs', import.meta.url) as unknown as string) as { createBaseRegistry(config: GuiConfig): GuiRegistry };
       const dist = process.env.ARCHLENS_GUI_DIST ?? gui.DIST_DIR;
       if (!existsSync(join(dist, 'index.html'))) fail('a GUI não está construída; rode "npm run gui:build" na raiz do archlens');
-      const str = v => (v && v !== true ? v : undefined);
+      const str = (v: string | true | undefined) => (v && v !== true ? v : undefined);
       let port: number | undefined;
       if (args.port !== undefined) {
         port = Number(args.port);
         if (!Number.isInteger(port) || port < 0 || port > 65535) fail('--port aceita um número de 0 a 65535');
       }
-      let llm: { provider: string } | undefined;
+      let llm: LlmArgs | undefined;
       if (args.llm !== undefined) {
         llm = { provider: str(args.llm) };
-        if (str(args.model)) llm.model = args.model;
-        if (str(args.endpoint)) llm.endpoint = args.endpoint;
+        if (str(args.model)) llm.model = args.model as string;
+        if (str(args.endpoint)) llm.endpoint = args.endpoint as string;
       }
-      let config: any;
-      try { config = gui.loadConfig({ file: str(args.config), base: str(file), port, host: str(args.host), llm, envFile: str(args['env-file']), plan: args.plan === true || args.plan === 'true' }); } catch (e) { fail(e.message); }
+      let config: GuiConfig;
+      try { config = gui.loadConfig({ file: str(args.config), base: str(file), port, host: str(args.host), llm, envFile: str(args['env-file']), plan: args.plan === true || args.plan === 'true' }); } catch (e) { fail((e as Error).message); }
       if (!config.bases.length) fail('uso: archlens serve <base> [--port N] [--host H] [--open] [--llm anthropic|openai [--model M] [--endpoint URL] [--env-file PATH] [--plan]]\n      archlens serve --config archlens-gui.json [--port N]');
       const registry = createBaseRegistry(config);
       const bases = registry.list();
       const bad = args.config ? (bases.some(b => b.ok) ? null : bases[0]) : bases.find(b => !b.ok);
       if (bad || !bases.length) { registry.close(); fail(bad?.error ?? 'nenhuma base válida'); }
-      let srv: any;
-      try { srv = await gui.startServer({ config, staticDir: dist, registry }); } catch (e) { registry.close(); fail(e.message); }
+      let srv: GuiServer;
+      try { srv = await gui.startServer({ config, staticDir: dist, registry }); } catch (e) { registry.close(); fail((e as Error).message); }
       console.log(`archlens GUI: ${srv.url}`);
       if (srv.askOff) console.warn(`aviso: busca em texto desligada: ${srv.askOff}`);
       if (srv.provider && config.llm) {
@@ -473,7 +524,7 @@ async function main() {
       break;
     }
     case 'validate': {
-      const { errors, warnings } = validateModel(base.raw);
+      const { errors, warnings } = validateModel(base!.raw);
       if (args.json) { console.log(JSON.stringify({ ok: !errors.length, errors, warnings }, null, 2)); }
       else {
         printIssues(errors, 'ERRO');
@@ -484,15 +535,15 @@ async function main() {
       break;
     }
     case 'doc': {
-      assertWritable(store);
-      const { errors } = validateModel(base.raw);
+      assertWritable(store!);
+      const { errors } = validateModel(base!.raw);
       if (errors.length) { printIssues(errors, 'ERRO'); fail('corrija os erros antes de gerar o documento', 2); }
-      const out = writeDoc(store, base, args.out && args.out !== true ? args.out : undefined);
+      const out = writeDoc(store!, base!, args.out && args.out !== true ? args.out : undefined);
       console.log(`✓ ${relPath(out)}`);
       break;
     }
     case 'extract': {
-      const text = JSON.stringify(base.raw, null, 2) + '\n';
+      const text = JSON.stringify(base!.raw, null, 2) + '\n';
       if (args.out && args.out !== true) { atomicWrite(args.out, text); console.log(`✓ ${args.out}`); } else process.stdout.write(text);
       break;
     }
@@ -524,11 +575,11 @@ async function main() {
         const spec = loadSpecs(args.spec);
         const depth = args.depth === undefined ? 1 : Number(args.depth);
         if (!Number.isInteger(depth) || depth < 1) fail('--depth aceita um número inteiro (1 ou mais)');
-        const via = typeof args.via === 'string' ? args.via.split(',').map(t => t.trim()).filter(Boolean) : undefined;
-        const res = queryBase(store, { view: args.view === true ? undefined : args.view, spec: spec.length ? spec : undefined,
+        const via = typeof args.via === 'string' ? args.via.split(',').map(t => t.trim()).filter(Boolean) as RawRelationship['type'][] : undefined; // not checked: an unknown type matches no relationship
+        const res = queryBase(store!, { view: args.view === true ? undefined : args.view, spec: spec.length ? spec : undefined,
           element: typeof args.element === 'string' ? args.element : undefined, depth, via, format, doc: !!args.doc });
-        text = format === 'json' ? JSON.stringify(res, null, 2) + '\n' : args.doc && res ? `${res}\n` : res;
-      } catch (e) { fail(e.message, 1); }
+        text = format === 'json' ? JSON.stringify(res, null, 2) + '\n' : args.doc && res ? `${res}\n` : res as string;
+      } catch (e) { fail((e as Error).message, 1); }
       if (args.doc && !text) { console.warn(`  "${args.element}" não tem documentação`); break; }
       if (args.out && args.out !== true) { atomicWrite(args.out, text); console.log(`✓ ${args.out}`); } else process.stdout.write(text);
       break;
@@ -537,7 +588,7 @@ async function main() {
       const raw = load();
       const model = normalizeModel(raw);
       if (!args.out || args.out === true) fail('informe --out arquivo.html');
-      const { html, failed } = await buildHtml(raw, specsOf(model), { title: args.title, preview, docs: preview ? undefined : base.docs, full: !!args.full });
+      const { html, failed } = await buildHtml(raw, specsOf(model), { title: args.title as string | undefined, preview, docs: preview ? undefined : base!.docs, full: !!args.full });
       atomicWrite(args.out, html);
       console.log(`✓ ${args.out}`);
       if (args.open) openFile(args.out);
@@ -555,43 +606,43 @@ async function main() {
       const raw = load();
       const model = normalizeModel(raw);
       if (!preview) {
-        assertWritable(store);
+        assertWritable(store!);
         const { errors } = validateModel(raw);
         if (errors.length) { printIssues(errors, 'ERRO'); fail('corrija os erros do modelo', 2); }
-        console.log(`✓ ${relPath(writeDoc(store, { ...base, raw }))}`);
+        console.log(`✓ ${relPath(writeDoc(store!, { ...base, raw }))}`);
       }
       if (!preview) console.log('… Regerando as visões salvas');
-      const onCheck = ({ done, total, key, viewport }) => console.log(`  visão ${done} de ${total}: ${key} ${viewport}`);
-      process.exitCode = await deliver(buildDiagrams(store, raw, { onCheck, dir: args['out-dir'] && args['out-dir'] !== true ? args['out-dir'] : undefined,
+      const onCheck = ({ done, total, key, viewport }: CheckProgress) => console.log(`  visão ${done} de ${total}: ${key} ${viewport}`);
+      process.exitCode = await deliver(buildDiagrams(store!, raw, { onCheck, dir: args['out-dir'] && args['out-dir'] !== true ? args['out-dir'] : undefined,
         name: args.name && args.name !== true ? args.name : undefined, specs: specsOf(model), ...deliverOpts(args, preview) }), args);
       break;
     }
     case 'migrate': {
       if (!file) fail('uso: archlens migrate <architecture/ | ARCHITECTURE.md | modelo.json> [--to <pasta>]');
-      let loc: any;
-      try { loc = resolveBase(file); } catch (e) { fail(e.message); }
+      let loc: ReturnType<typeof resolveBase>;
+      try { loc = resolveBase(file); } catch (e) { fail((e as Error).message); }
       if (loc.kind === 'folder' && !loc.exists) fail(`base não encontrada: ${file}`);
-      let loaded: any, kind: string;
+      let loaded: MaybeEmpty & Partial<JsonBase>, kind: string | null;
       try {
         // In place a json folder is converted below the contract (origins and layout travel to the copy); a vault is
         // read by its connector, only to say it needs no migration.
-        kind = loc.kind === 'folder' ? storeKind(readJson(join(loc.path, MANIFEST)), join(loc.path, MANIFEST)) : null;
-        loaded = kind === 'json' ? loadFolder(loc.path, { anyFormat: true }) : openStore(loc).read({ anyFormat: true });
-      } catch (e) { fail(e.message); }
+        kind = loc.kind === 'folder' ? storeKind(readJson(join(loc.path, MANIFEST)) as { store?: unknown }, join(loc.path, MANIFEST)) : null;
+        loaded = kind === 'json' ? loadFolder(loc.path, { anyFormat: true }) : openStore(loc).read({ anyFormat: true })!;
+      } catch (e) { fail((e as Error).message); }
       const { raw, notes } = loaded;
       // A 2.0 base still in the old single-file container only changes container.
       const already = isCanonicalFormat(raw?.archlens);
       if (already && loc.kind === 'folder') fail(`${file} já está no formato ${FORMAT}`);
       if (kind === 'markdown') fail(`${file}: "archlens migrate" converte só bases json; esta base usa o conector markdown`);
-      const res = already ? { raw, report: null, errors: validateModel(raw).errors, diffs: [] } : migrateRaw(raw);
+      const res = already ? { raw, report: null, errors: validateModel(raw).errors, diffs: [] } : migrateRaw(raw!);
       if (res.errors.length) { printIssues(res.errors, 'ERRO'); fail('corrija os erros do modelo antes de migrar; nada foi gravado', 2); }
       if (res.diffs.length) {
         for (const d of res.diffs) console.log(`  diferença: ${d}`);
         fail(`E_MIGRATE_EQUIV: a tradução para ${FORMAT} não reproduz o modelo (${res.diffs.length} diferença(s)); nada foi gravado`, 2);
       }
-      let dest: any, docPath: string, replacing: string | undefined;
+      let dest: OpenedStore, docPath: string, replacing: string | undefined;
       if (loc.kind === 'folder') {
-        try { dest = openStore({ ...loc, exists: true }); } catch (e) { fail(e.message); }
+        try { dest = openStore({ ...loc, exists: true }); } catch (e) { fail((e as Error).message); }
         docPath = loc.docPath;
         assertDocOwned(dest, docPath); // before anything is written: a foreign document would stop us after the swap
         // In place: copy the folder, save the 2.0 base over the copy (files of the user and split files that end up
@@ -600,15 +651,15 @@ async function main() {
         const old = `${loc.path}.old-${process.pid}`;
         // Relationship ids change (uses → serving); toCanonical keeps order and count, so origins follow the index.
         const oldIds = relationshipIds(raw), newIds = relationshipIds(res.raw);
-        const relOrigins = new Map();
-        (raw.model?.relationships ?? []).forEach((r, i) => {
-          const from = loaded.origins?.relationships.get(oldIds.get(r));
-          if (from) relOrigins.set(newIds.get(res.raw.model.relationships[i]), from);
+        const relOrigins = new Map<string, string>();
+        (raw!.model?.relationships ?? []).forEach((r, i) => {
+          const from = loaded.origins?.relationships.get(oldIds.get(r)!);
+          if (from) relOrigins.set(newIds.get(res.raw!.model.relationships![i])!, from);
         });
-        const origins = { elements: loaded.origins?.elements ?? new Map(), relationships: relOrigins };
+        const origins = { elements: loaded.origins?.elements ?? new Map<string, string>(), relationships: relOrigins };
         try {
           cpSync(loc.path, tmp, { recursive: true });
-          saveFolder(tmp, res.raw, { notes, origins, layout: loaded.layout });
+          saveFolder(tmp, res.raw!, { notes, origins, layout: loaded.layout });
           const back = loadFolder(tmp);
           if (canonicalJson(back.raw) !== canonicalJson(res.raw)) throw new Error('E_STORE_MIGRATE: a pasta gravada não reproduz o modelo convertido; nada foi trocado');
           renameSync(loc.path, old);
@@ -616,7 +667,7 @@ async function main() {
         } catch (e) {
           rmSync(tmp, { recursive: true, force: true });
           if (existsSync(old) && !existsSync(loc.path)) renameSync(old, loc.path);
-          fail(e.message);
+          fail((e as Error).message);
         }
         // Past the swap the base is migrated: a leftover old folder (EBUSY/EPERM on Windows) is only a warning.
         try { rmSync(old, { recursive: true, force: true }); } catch {
@@ -624,28 +675,28 @@ async function main() {
         }
       } else {
         const to = resolve(args.to && args.to !== true ? args.to : join(dirname(loc.path), 'architecture'));
-        let target: any;
+        let target: ReturnType<typeof resolveBase>;
         try { target = resolveBase(to, { create: true }); } catch (e) {
-          fail(e.code === 'E_STORE_NOT_BASE' && !(args.to && args.to !== true) ? `${e.message}; use --to <pasta> para escolher outro destino` : e.message);
+          fail((e as CodedError).code === 'E_STORE_NOT_BASE' && !(args.to && args.to !== true) ? `${(e as Error).message}; use --to <pasta> para escolher outro destino` : (e as Error).message);
         }
         if (target.exists) fail(`E_STORE_EXISTS: ${relPath(to)} já tem uma base (${MANIFEST}); escolha outra pasta com --to`);
         docPath = extname(loc.path).toLowerCase() === '.md' ? loc.path : join(dirname(loc.path), 'ARCHITECTURE.md');
-        try { dest = openStore({ ...target, docPath }); } catch (e) { fail(e.message); }
+        try { dest = openStore({ ...target, docPath }); } catch (e) { fail((e as Error).message); }
         replacing = docPath === loc.path ? loc.path : undefined; // the old .md is replaced by the generated one
         assertDocOwned(dest, docPath, { replacing });
         const existed = existsSync(to); // resolveBase only lets an empty folder through, so everything inside is ours
         try {
           // Not writeBase: a refusal must still reach the cleanup below.
-          dest.apply(diffRaw(null, { raw: res.raw, notes }), { baseVersion: null });
-          if (contentVersion(dest.read()) !== contentVersion({ raw: res.raw, notes })) throw new Error('E_STORE_MIGRATE: a pasta gravada não reproduz o modelo convertido; nada foi trocado');
+          dest.apply(diffRaw(null, { raw: res.raw!, notes }), { baseVersion: null });
+          if (contentVersion(dest.read()) !== contentVersion({ raw: res.raw!, notes })) throw new Error('E_STORE_MIGRATE: a pasta gravada não reproduz o modelo convertido; nada foi trocado');
         } catch (e) {
           if (existed) for (const n of readdirSync(to)) rmSync(join(to, n), { recursive: true, force: true });
           else rmSync(to, { recursive: true, force: true });
-          fail(e.message);
+          fail((e as Error).message);
         }
       }
       const back = loadBase(dest);
-      if (back.notes.assumptions != null && res.raw.assumptions?.length) {
+      if (back.notes!.assumptions != null && res.raw!.assumptions?.length) {
         console.warn(`  aviso: notes/assumptions.md substitui a lista de premissas do manifesto no documento`);
       }
       const doc = writeDoc(dest, back, docPath, { replacing });
@@ -660,10 +711,10 @@ async function main() {
     case 'scan': {
       const usage = 'uso: archlens scan <pasta|url-git> [--ref r] [--base b] [--out inventario.json] [--json] [--helm-render]\n'
         + '      archlens scan <pasta|url-git> --as system|service [--system <id>] [--id <id>] --delta d.json [--from inventario.json]';
-      const val = k => (args[k] && args[k] !== true ? args[k] : undefined);
+      const val = (k: Option) => (args[k] && args[k] !== true ? args[k] : undefined);
       if (!file && !val('from')) fail(usage);
-      let base = null;
-      const newBase = at => console.warn(at
+      let base: Model | null = null;
+      const newBase = (at?: string | null) => console.warn(at
         ? `  aviso: nenhuma base encontrada; o delta será para uma base nova: a base será criada em ${relPath(at)} pelo primeiro "apply".`
         : '  aviso: nenhuma base encontrada; o delta será para uma base nova. Use --base para apontar a base existente.');
       try {
@@ -673,48 +724,48 @@ async function main() {
         base = loaded.raw ? normalizeModel(loaded.raw) : null;
         if (!base) newBase(val('base') ? st.locator.path : null);
       } catch (e) {
-        if (val('base') || e.code === 'E_STORE_FORMAT') fail(e.message);
+        if (val('base') || (e as CodedError).code === 'E_STORE_FORMAT') fail((e as Error).message);
         newBase();
       }
       if (args.delta) {
         const role = val('as');
-        if (!['system', 'service'].includes(role)) fail('E_SCAN_ROLE: informe o papel do repositório com --as system|service (rode sem --delta para ver a sugestão)');
+        if (!['system', 'service'].includes(role!)) fail('E_SCAN_ROLE: informe o papel do repositório com --as system|service (rode sem --delta para ver a sugestão)');
         if (role === 'service' && !val('system')) fail('E_SCAN_ROLE: com --as service, informe o sistema com --system <id>');
-        const kindOf = x => (base?.elements.get(x) ? c4KindOf(base, base.elements.get(x)) : null);
-        if (base && role === 'service' && !base.elements.has(val('system'))) console.warn(`  nota: o sistema ${val('system')} não existe na base e será criado pelo delta`);
-        if (base && val('system') && base.elements.has(val('system')) && kindOf(val('system')) !== 'softwareSystem') fail(`E_SCAN_TARGET: "${val('system')}" não é um software system`);
-        if (base && val('id') && base.elements.has(val('id')) && kindOf(val('id')) !== (role === 'system' ? 'softwareSystem' : 'container')) {
+        const kindOf = (x: string) => (base?.elements.get(x) ? c4KindOf(base, base.elements.get(x)!) : null);
+        if (base && role === 'service' && !base.elements.has(val('system')!)) console.warn(`  nota: o sistema ${val('system')} não existe na base e será criado pelo delta`);
+        if (base && val('system') && base.elements.has(val('system')!) && kindOf(val('system')!) !== 'softwareSystem') fail(`E_SCAN_TARGET: "${val('system')}" não é um software system`);
+        if (base && val('id') && base.elements.has(val('id')!) && kindOf(val('id')!) !== (role === 'system' ? 'softwareSystem' : 'container')) {
           fail(`E_SCAN_TARGET: "${val('id')}" na base não é um ${role === 'system' ? 'software system' : 'container'}`);
         }
       }
-      let inv: any;
-      try { inv = val('from') ? readJson(val('from')) : scanSource(file, { ref: val('ref'), helmRender: !!args['helm-render'] }); } catch (e) { fail(e.message); }
-      if (val('out')) atomicWrite(val('out'), JSON.stringify(inv, null, 2) + '\n');
+      let inv: Inventory; // --from: what an earlier scan wrote with --out; nobody checks it
+      try { inv = val('from') ? readJson(val('from')!) as Inventory : scanSource(file!, { ref: val('ref'), helmRender: !!args['helm-render'] }); } catch (e) { fail((e as Error).message); }
+      if (val('out')) atomicWrite(val('out')!, JSON.stringify(inv, null, 2) + '\n');
       if (!args.delta) {
         const s = summarize(inv, base);
         console.log(args.json ? JSON.stringify(s, null, 2) : formatSummary(s));
         break;
       }
       if (args.delta === true) fail(usage);
-      const delta = toDelta(inv, { role: val('as'), system: val('system'), id: val('id'), base });
+      const delta = toDelta(inv, { role: val('as') as 'system' | 'service', system: val('system'), id: val('id'), base });
       atomicWrite(args.delta, JSON.stringify(delta, null, 2) + '\n');
-      console.log(`✓ delta em ${args.delta}: ${delta.model.elements.length} elemento(s), ${delta.model.relationships.length} relação(ões)${delta.ops ? `, ${delta.ops.length} sugestão(ões) de retired para confirmar` : ''}`);
+      console.log(`✓ delta em ${args.delta}: ${delta.model!.elements!.length} elemento(s), ${delta.model!.relationships!.length} relação(ões)${delta.ops ? `, ${delta.ops.length} sugestão(ões) de retired para confirmar` : ''}`);
       console.log(`  próximo passo: archlens plan <base> ${args.delta} --out plano.json`);
       break;
     }
     case 'check': {
-      assertWritable(store);
-      const { raw, notes, docs } = base;
+      assertWritable(store!);
+      const { raw, notes, docs } = base!;
       const { errors } = validateModel(raw);
-      const docPath = store.locator.docPath;
-      const lf = t => t.replace(/\r\n/g, '\n');
+      const docPath = store!.locator.docPath!;
+      const lf = (t: string) => t.replace(/\r\n/g, '\n');
       const stale = !errors.length && (!existsSync(docPath)
-        || lf(readFileSync(docPath, 'utf8')) !== lf(generateDoc(raw, { notes, docs, source: docSource(store) })));
+        || lf(readFileSync(docPath, 'utf8')) !== lf(generateDoc(raw, { notes, docs, source: docSource(store!) })));
       if (args.json) console.log(JSON.stringify({ ok: !errors.length && !stale, errors, stale }, null, 2));
       else {
         printIssues(errors, 'ERRO');
         if (stale) console.log(`✗ ${relPath(docPath)} desatualizado: rode "archlens build" (a base, a documentação de um nó ou as notas mudaram, ou o arquivo foi editado à mão).`);
-        else if (!errors.length) console.log(`✓ ${relPath(docPath)} em dia com ${store.describe()}`);
+        else if (!errors.length) console.log(`✓ ${relPath(docPath)} em dia com ${store!.describe()}`);
       }
       process.exitCode = errors.length || stale ? 1 : 0;
       break;
@@ -723,8 +774,8 @@ async function main() {
       const usage = 'uso: archlens plan <base> <delta.json> --out <plano.json> [--answers <plano-anterior.json>] [--json]\n'
         + '  sem <delta.json>, --answers reaproveita o delta do plano anterior';
       if (!args.out || args.out === true) fail(usage);
-      const names = { base: file ?? relPath(store.locator.path), plan: args.out };
-      const planned = planCommand(store, args._[2], args, args.out, names);
+      const names = { base: file ?? relPath(store!.locator.path), plan: args.out };
+      const planned = planCommand(store!, args._[2], args, args.out, names);
       if (!planned) fail(usage);
       if (args.json || planned.blocked) break;
       const next = planned.state === 'final'
@@ -736,49 +787,51 @@ async function main() {
     case 'apply': {
       const usage = 'uso: archlens apply <base> <plano.json> [--read-check resposta.json…]   (o plano precisa estar final: archlens plan)\n'
         + '  base gbrain no modo mcp: archlens apply <base> --receipts resposta.json… | --resume [id] | --undo [id]';
-      const names = { base: file ?? relPath(store.locator.path), plan: args._[2] ?? '<plano>' };
-      const flow = ['receipts', 'resume', 'undo'].find(k => args[k] !== undefined);
+      const names = { base: file ?? relPath(store!.locator.path), plan: args._[2] ?? '<plano>' };
+      const flow = (['receipts', 'resume', 'undo'] as const).find(k => args[k] !== undefined);
       // A convert to the MCP gbrain in flight: its receipts, resume and undo run on the connector it asked for.
-      const pend = flow && !store.remote ? pendingConvertToMcp(store.locator) : null;
+      const pend = flow && !store!.remote ? pendingConvertToMcp(store!.locator) : null;
       if (flow || args['read-check'] !== undefined) {
-        if (!store.remote && !pend) fail(`E_STORE_UNSUPPORTED: ${store.describe()} não é uma base gbrain no modo mcp; --read-check, --receipts, --resume e --undo só valem para ela`);
+        if (!store!.remote && !pend) fail(`E_STORE_UNSUPPORTED: ${store!.describe()} não é uma base gbrain no modo mcp; --read-check, --receipts, --resume e --undo só valem para ela`);
         if (args.out === true || ((flow === 'receipts' || !flow) && args[flow ?? 'read-check'] === true)) fail(usage);
       }
-      loadBase(store);
+      loadBase(store!);
       if (pend) {
-        remoteApply({ remote: pend.connector.remote, describe: pend.connector.describe, locator: store.locator }, flow, args, names, {
+        // Not a whole store, only what the requests use. Undone, remoteApply also reads the base, and fails: a known defect.
+        remoteApply({ remote: pend.connector.remote, describe: pend.connector.describe, locator: store!.locator } as OpenedStore, flow!, args, names, {
           convert: true,
           committed: () => {
-            let done: any;
-            try { done = finishConvertToMcp(store.locator); } catch (e) { fail(e.message, 2); }
-            afterConvert(store.locator, done);
+            let done: Converted;
+            try { done = finishConvertToMcp(store!.locator); } catch (e) { fail((e as Error).message, 2); }
+            afterConvert(store!.locator, done);
           },
         });
         break;
       }
-      if (flow) { remoteApply(store, flow, args, names); break; }
+      if (flow) { remoteApply(store!, flow, args, names); break; }
       if (!args._[2]) fail(usage);
-      const plan = readJson(args._[2]);
-      if (!store.remote) { applyCommand(store, plan, names); break; }
-      assertWritable(store);
-      if (isFinal(plan) && plan.ops?.length) assertDocOwned(store);
-      const readCheck = args['read-check'] ? [args['read-check'], ...args._.slice(3)].map(readJson) : undefined;
-      let res: any;
-      try { res = applyPlanTo(store, plan, { readCheck }); } catch (e) { failApi(e, names); }
-      if (!res.request) { if (!res.entry) console.log('= nada mudou; a base não foi regravada'); else afterApply(store, res); break; }
-      handOver(store, res.request, args, res.request.step === 'read-check'
+      const plan = readJson(args._[2]) as Plan;
+      if (!store!.remote) { applyCommand(store!, plan, names); break; }
+      assertWritable(store!);
+      if (isFinal(plan) && plan.ops?.length) assertDocOwned(store!);
+      // an option without a value was refused above
+      const readCheck = args['read-check'] ? [args['read-check'] as string, ...args._.slice(3)].map(readJson) as RemoteResponse[] : undefined;
+      let res: ReturnType<typeof applyPlanTo>;
+      try { res = applyPlanTo(store!, plan, { readCheck }); } catch (e) { failApi(e, names); }
+      if (!res.request) { if (!res.entry) console.log('= nada mudou; a base não foi regravada'); else afterApply(store!, res as typeof res & { entry: RawChangelogEntry }); break; }
+      handOver(store!, res.request, args, res.request.step === 'read-check'
         ? `archlens apply ${names.base} ${names.plan} --read-check <resposta.json>` : `archlens apply ${names.base} --receipts <resposta.json>`);
-      if (res.apply) console.log(`  registro do apply: ${relPath(join(store.locator.path, '.archlens', 'applies', `${res.apply}.json`))} (rodada ${res.entry?.id ?? '-'})`);
+      if (res.apply) console.log(`  registro do apply: ${relPath(join(store!.locator.path, '.archlens', 'applies', `${res.apply}.json`))} (rodada ${res.entry?.id ?? '-'})`);
       break;
     }
     case 'show': {
       if (!args._[2]) fail('uso: archlens show <base> <plano.json> [--out f.md] [--json]');
-      loadBase(store);
+      loadBase(store!);
       let text: string;
       try {
-        const data = showPlan(store, readJson(args._[2]), { format: args.json ? 'json' : 'md' });
-        text = args.json ? JSON.stringify(data, null, 2) + '\n' : data;
-      } catch (e) { fail(e.message, 2); }
+        const data = showPlan(store!, readJson(args._[2]) as Plan, { format: args.json ? 'json' : 'md' });
+        text = args.json ? JSON.stringify(data, null, 2) + '\n' : data as string;
+      } catch (e) { fail((e as Error).message, 2); }
       if (args.out && args.out !== true) { atomicWrite(args.out, text); console.log(`✓ ${args.out}`); } else process.stdout.write(text);
       break;
     }
@@ -786,25 +839,25 @@ async function main() {
       const usage = 'uso: archlens merge <base> <delta.json> --plan <plano.json> [--answers <plano-anterior.json>]  |  archlens merge <base> --apply <plano.json>\n'
         + '  <base>: a pasta architecture/ ou o ARCHITECTURE.md (se não existir, a base é criada em architecture/)';
       if (args.plan && args.plan !== true) {
-        if (!args._[2] || !planCommand(store, args._[2], args, args.plan)) fail(usage);
+        if (!args._[2] || !planCommand(store!, args._[2], args, args.plan)) fail(usage);
       } else if (args.apply && args.apply !== true) {
-        const names = { base: file ?? relPath(store.locator.path), plan: args.apply };
+        const names = { base: file ?? relPath(store!.locator.path), plan: args.apply };
         // On the MCP gbrain the agent makes the writes, request by request: only "archlens apply" carries them.
-        if (store.remote) {
-          fail(`E_STORE_UNSUPPORTED: ${store.describe()} é uma base gbrain no modo mcp: "merge --apply" não grava por pedidos ao agente; nada foi gravado. `
+        if (store!.remote) {
+          fail(`E_STORE_UNSUPPORTED: ${store!.describe()} é uma base gbrain no modo mcp: "merge --apply" não grava por pedidos ao agente; nada foi gravado. `
             + `Rode "archlens remote ${names.base} pull", feche o plano com "archlens plan ${names.base} --answers ${names.plan} --out ${withArgs('<novo>', names)}" se ele estiver aberto, `
             + `e grave com "archlens apply ${names.base} ${names.plan}" (ou o plano novo)`, 2);
         }
-        loadBase(store);
-        assertWritable(store);
-        const plan = readJson(args.apply);
-        let final: any;
+        loadBase(store!);
+        assertWritable(store!);
+        const plan = readJson(args.apply) as Plan;
+        let final: FinalPlan;
         try {
-          const before = store.version(); // a plan without storeVersion is pinned to the version it was closed against
-          ({ plan: final } = finalize(store, plan));
+          const before = store!.version(); // a plan without storeVersion is pinned to the version it was closed against
+          ({ plan: final } = finalize(store!, plan));
           if (!('storeVersion' in final)) final = { ...final, storeVersion: before };
         } catch (e) { failApi(e, names); }
-        applyCommand(store, final, names);
+        applyCommand(store!, final, names);
       } else fail(usage);
       break;
     }
@@ -812,14 +865,14 @@ async function main() {
       const usage = 'uso: archlens init <pasta> --store json|markdown|gbrain [--name N] [--mode git|mcp] [--repo R] [--remote origin] [--branch main] [--server S] [--source-id ID] [--prefix archlens]';
       if (!file || !args.store || args.store === true) fail(usage);
       const dir = resolve(file);
-      const opt = k => (typeof args[k] === 'string' ? args[k] : undefined);
+      const opt = (k: Option) => (typeof args[k] === 'string' ? args[k] : undefined);
       const fields = { mode: opt('mode'), remote: opt('remote'), branch: opt('branch'), server: opt('server'), sourceId: opt('source-id'), prefix: opt('prefix') };
       // The manifest keeps `repo` relative to the base folder, so the base and the clone move together.
-      const repo = opt('repo') && relative(dir, resolve(opt('repo')));
+      const repo = opt('repo') && relative(dir, resolve(opt('repo')!));
       const store = Object.fromEntries(Object.entries({ kind: args.store, ...fields, repo }).filter(([, v]) => v !== undefined));
       const name = opt('name') ?? (basename(dirname(dir)) || 'Arquitetura');
       let path: string;
-      try { path = initBase(dir, { name, store, warn: w => console.warn(`  aviso: ${w}`) }); } catch (e) { fail(e.message); }
+      try { path = initBase(dir, { name, store, warn: w => console.warn(`  aviso: ${w}`) }); } catch (e) { fail((e as Error).message); }
       console.log(`✓ ${relPath(path)} criado (conector ${args.store}${store.mode ? `, modo ${store.mode}` : ''})`);
       console.log(`  próximo: planeje o conteúdo com a skill archlens-plan e grave com archlens-apply`);
       break;
@@ -832,15 +885,15 @@ async function main() {
       let store = openBase(file);
       // The session check also works on a local base about to be converted: --server names the MCP server.
       if (!store.remote && action === 'check' && typeof args.server === 'string' && store.kind !== 'gbrain') {
-        store = gbrainMcpConnector(store.locator, validateStore({ kind: 'gbrain', mode: 'mcp', server: args.server, ...(typeof args.prefix === 'string' ? { prefix: args.prefix } : {}) }));
+        store = gbrainMcpConnector(store.locator, validateStore({ kind: 'gbrain', mode: 'mcp', server: args.server, ...(typeof args.prefix === 'string' ? { prefix: args.prefix } : {}) }) as McpStore);
       }
       if (!store.remote) fail(`E_STORE_UNSUPPORTED: ${store.describe()} não é uma base gbrain no modo mcp; "archlens remote" só vale para ela`);
-      const responses = args.ingest ? [args.ingest, ...args._.slice(3)].map(readJson) : null;
-      let res: any;
+      const responses = args.ingest ? [args.ingest, ...args._.slice(3)].map(readJson) as RemoteResponse[] : null;
+      let res: { request?: RemoteRequest; done?: Pulled; session?: Session };
       try {
         if (action === 'pull') res = responses ? store.remote.pullIngest(responses) : { request: store.remote.pull() };
         else res = responses ? { session: store.remote.checkIngest(responses) } : { request: store.remote.check() };
-      } catch (e) { fail(e.message); }
+      } catch (e) { fail((e as Error).message); }
       if (res.request) {
         const out = typeof args.out === 'string' ? args.out : store.remote.requestPath(res.request);
         atomicWrite(out, JSON.stringify(res.request, null, 2) + '\n');
@@ -850,7 +903,7 @@ async function main() {
       } else if (res.done) {
         console.log(`✓ espelho de ${store.describe()} em dia: ${res.done.fetched.length} página(s) lidas, ${res.done.removed.length} removida(s)`);
       } else {
-        const s = res.session;
+        const s = res.session!;
         console.log(`✓ sessão do MCP conferida (${s.identity.transport}); gravar pelo MCP ${s.write ? 'liberado (conjunto completo de ferramentas)'
           : `não liberado (${s.reason}): pull, plan, show e query funcionam; para gravar, o servidor precisa permitir o conjunto completo, ou use o modo git`}`);
       }
@@ -861,21 +914,21 @@ async function main() {
         + '  | --to gbrain --mode mcp --server S [--source-id ID] [--prefix archlens]   (o agente faz as gravações; veja "archlens remote <base> check --server S")';
       if (file !== 'convert' || !args.to || args.to === true) fail(usage);
       const target = args._[2];
-      let loc: any;
-      try { loc = resolveBase(target); } catch (e) { fail(e.message); }
+      let loc: ReturnType<typeof resolveBase>;
+      try { loc = resolveBase(target); } catch (e) { fail((e as Error).message); }
       if (loc.kind !== 'folder' || !loc.exists) fail(`E_STORE_CONVERT: ${target ?? '.'} não é uma pasta de base (migre bases antigas com "archlens migrate")`);
       assertDocOwned(openStore(loc)); // before anything is written
-      let res: any;
+      let res: Converted & Partial<Pick<ConvertRequested, 'request' | 'apply' | 'connector'>>;
       try {
         if (args.to === 'gbrain') {
-          const opt = k => (typeof args[k] === 'string' ? args[k] : undefined);
+          const opt = (k: Option) => (typeof args[k] === 'string' ? args[k] : undefined);
           // The manifest keeps `repo` relative to the base folder, so the base and the clone move together.
-          const repo = opt('repo') && relative(loc.path, resolve(opt('repo')));
+          const repo = opt('repo') && relative(loc.path, resolve(opt('repo')!));
           const store = Object.fromEntries(Object.entries({ kind: 'gbrain', mode: opt('mode'), remote: opt('remote'), branch: opt('branch'), prefix: opt('prefix'), repo, server: opt('server'), sourceId: opt('source-id') }).filter(([, v]) => v !== undefined));
-          res = convertToGbrain(loc, store);
+          res = convertToGbrain(loc, store) as typeof res; // with `request` there is nothing of Converted beyond the pages
           if (res.request) {
             // MCP mode: the agent makes the writes; the folder changes with the last receipt.
-            const out = typeof args.out === 'string' ? args.out : res.connector.remote.requestPath(res.request);
+            const out = typeof args.out === 'string' ? args.out : res.connector!.remote.requestPath(res.request);
             atomicWrite(out, JSON.stringify(res.request, null, 2) + '\n');
             console.log(`✓ pedido "apply" em ${relPath(out)}: ${res.request.calls.length} chamada(s) ao MCP do gbrain, ${res.pages} página(s) (só criação; o prefixo precisa estar vazio)`);
             console.log(`  próximo: faça as chamadas na ordem e grave o resultado bruto de cada uma em { "archlens-remote": "1.0", "request": "${res.request.id}", "results": [...] }; `
@@ -883,9 +936,9 @@ async function main() {
             console.log(`  registro: ${relPath(join(loc.path, '.archlens', 'applies', `${res.apply}.json`))}`);
             break;
           }
-          for (const w of res.warnings) console.warn(`  aviso: ${w}`);
+          for (const w of res.warnings!) console.warn(`  aviso: ${w}`);
         } else res = convertFolder(loc, String(args.to), { force: args.force === true });
-      } catch (e) { fail(e.message); }
+      } catch (e) { fail((e as Error).message); }
       afterConvert(loc, res);
       break;
     }
@@ -894,4 +947,4 @@ async function main() {
   }
 }
 
-main().catch(e => fail(e.stack || e.message));
+main().catch((e: Error) => fail(e.stack || e.message));

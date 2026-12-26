@@ -41,6 +41,10 @@
   },
   "overrides": [
     {
+      "includes": ["scripts/cli.ts", "scripts/lib/**"],
+      "linter": { "rules": { "suspicious": { "noExplicitAny": "error" } } }
+    },
+    {
       "includes": ["apps/gui/**", "!apps/gui/**/*.test.*", "!apps/gui/e2e/**", "!apps/gui/eval/**", "!apps/gui/server/test-bases.mjs"],
       "linter": {
         "rules": {
