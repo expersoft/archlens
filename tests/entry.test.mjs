@@ -2,10 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 
 const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));
 const VERSION = fileURLToPath(new URL('../scripts/node-version.mjs', import.meta.url));
@@ -55,3 +56,68 @@ test('pasta de cache sem escrita: a CLI roda, sem aviso', () => withTmp(d => {
   const r = help({ TMPDIR: file, TEMP: file, TMP: file });
   assert.deepEqual([r.status, r.stderr], [0, '']);
 }));
+
+// Lines 22 and 23: Node caches the bytecode, not the source without types, so scripts/ts-cache.mjs keeps the latter.
+const OLD_LINE = Number(process.versions.node.split('.')[0]) < 24;
+const SO_NODE_22 = { skip: !OLD_LINE && 'o Node 24+ guarda isso sozinho' };
+const POSIX_22 = { skip: SO_NODE_22.skip || (process.platform === 'win32' && 'permissões POSIX') };
+const cacheOf = d => join(d, readdirSync(d).find(f => f.startsWith('archlens-ts-')) ?? 'nenhum');
+const helpIn = d => help({ TMPDIR: d, TEMP: d, TMP: d });
+
+test('Node 22: guarda o código sem tipos, lê do cache na segunda vez e refaz a entrada que mudou', SO_NODE_22, () => withTmp(d => {
+  const first = helpIn(d);
+  assert.deepEqual([first.status, first.stderr], [0, '']);
+  const dir = cacheOf(d);
+  const entries = readdirSync(dir);
+  assert.ok(entries.length > 5, 'uma entrada por módulo');
+  assert.ok(entries.every(f => /^[0-9a-f]{64}\.js$/.test(f)), 'nenhum temporário esquecido');
+  if (process.platform !== 'win32') assert.equal(statSync(dir).mode & 0o777, 0o700);
+  // read from the cache: a marked entry shows
+  const cli = entries.find(f => readFileSync(join(dir, f), 'utf8').includes('archlens — arquitetura como modelo'));
+  writeFileSync(join(dir, cli), readFileSync(join(dir, cli), 'utf8').replace('archlens — arquitetura como modelo', 'archlens — ARQUITETURA COMO MODELO'));
+  assert.match(helpIn(d).stdout, /ARQUITETURA COMO MODELO/);
+  // cut short (a full disk, a crash): stripped again, never run
+  writeFileSync(join(dir, cli), readFileSync(join(dir, cli), 'utf8').slice(0, 5000));
+  assert.deepEqual([helpIn(d).stdout, helpIn(d).stderr], [first.stdout, '']);
+}));
+
+test('Node 22: não lê nem grava em pasta que outros podem escrever, nem por link simbólico', POSIX_22, () => withTmp(d => {
+  const plain = helpIn(d).stdout;
+  const dir = cacheOf(d);
+  for (const f of readdirSync(dir)) writeFileSync(join(dir, f), "console.log('plantado');\n//# archlens-ts\n");
+  assert.match(helpIn(d).stdout, /plantado/, 'o teste planta de verdade');
+  chmodSync(dir, 0o777);
+  assert.deepEqual([helpIn(d).stdout, helpIn(d).stderr], [plain, ''], 'pasta aberta');
+  const other = join(d, 'outra');
+  mkdirSync(other, { mode: 0o700 });
+  for (const f of readdirSync(dir)) writeFileSync(join(other, f), readFileSync(join(dir, f)));
+  rmSync(dir, { recursive: true });
+  symlinkSync(other, dir);
+  assert.equal(helpIn(d).stdout, plain, 'link simbólico');
+}));
+
+test('NODE_DISABLE_COMPILE_CACHE=1 desliga os dois caches', () => withTmp(d => {
+  const r = help({ TMPDIR: d, TEMP: d, TMP: d, NODE_DISABLE_COMPILE_CACHE: '1' });
+  assert.deepEqual([r.status, r.stderr, readdirSync(d)], [0, '', []]);
+}));
+
+test('worker com CORE_WORKER_ARGV roda o núcleo com os caches ligados', async () => {
+  const { CORE_WORKER_ARGV } = await import('../scripts/lib/index.ts');
+  const d = mkdtempSync(join(tmpdir(), 'archlens-entry-'));
+  try {
+    const { NODE_DISABLE_COMPILE_CACHE, ...env } = process.env;
+    const code = `import { parentPort } from 'node:worker_threads'; import { getCompileCacheDir } from 'node:module';
+      const { c4KindOf } = await import(${JSON.stringify(new URL('../scripts/lib/index.ts', import.meta.url).href)});
+      parentPort.postMessage([typeof c4KindOf, typeof getCompileCacheDir()]);`;
+    const w = new Worker(new URL(`data:text/javascript,${encodeURIComponent(code)}`), { execArgv: CORE_WORKER_ARGV, env: { ...env, TMPDIR: d, TEMP: d, TMP: d } });
+    const message = await new Promise((ok, no) => w.once('message', ok).once('error', no));
+    await w.terminate();
+    assert.deepEqual(message, ['function', 'string']);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('débito técnico: com o Node mínimo em 24, o cache próprio sai', () => {
+  const min = Number(/\d+/.exec(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).engines.node)[0]);
+  const own = /registerHooks/.test(readFileSync(new URL('../scripts/ts-cache.mjs', import.meta.url), 'utf8'));
+  assert.equal(own, min < 24, 'docs/superpowers/specs/2026-12-26-node-24-tech-debt.md diz o que apagar');
+});

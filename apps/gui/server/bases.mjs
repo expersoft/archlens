@@ -6,6 +6,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import {
   openStore, resolveBase, MANIFEST, readJson, contentVersion, subgraphOf, normalizeModel, c4KindOf,
+  CORE_WORKER_ARGV,
 } from '../../../scripts/lib/index.ts';
 import { hideMachinePaths } from './redact.mjs';
 
@@ -107,7 +108,7 @@ function connectorOf(locator) {
 /** A read in a worker thread (see bases-worker.mjs): `data` is { locator, known } or { locator, doc }. */
 function readOffThread(data, workers) {
   return new Promise((done, fail) => {
-    const w = new Worker(new URL('./bases-worker.mjs', import.meta.url), { workerData: data });
+    const w = new Worker(new URL('./bases-worker.mjs', import.meta.url), { workerData: data, execArgv: CORE_WORKER_ARGV });
     workers.add(w);
     w.once('message', m => (m.error ? fail(Object.assign(new Error(m.error.message), { code: m.error.code })) : done(m)));
     w.once('error', fail);

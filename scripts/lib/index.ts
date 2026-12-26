@@ -45,3 +45,6 @@ export { toDelta } from './scan/to-delta.ts';
 
 // documentation
 export { checkDocText, lineDiff, plainWikilinks } from './node-doc.ts';
+
+// worker threads
+export { CORE_WORKER_ARGV } from './worker-argv.ts';

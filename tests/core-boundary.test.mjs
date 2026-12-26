@@ -21,6 +21,7 @@ const NAMES = `
   validResolution describeItem annotateView previewSummary
   scanDir normalizeRepoUrl summarize formatSummary toDelta
   checkDocText lineDiff plainWikilinks
+  CORE_WORKER_ARGV
 `.trim().split(/\s+/).sort();
 
 test('a fronteira exporta exatamente o que a GUI usa', async () => {

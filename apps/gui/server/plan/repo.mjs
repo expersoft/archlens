@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync, rmSync, realpathSync, statSync, readFileSyn
 import { readdir, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, sep, isAbsolute } from 'node:path';
-import { normalizeRepoUrl } from '../../../../scripts/lib/index.ts';
+import { normalizeRepoUrl, CORE_WORKER_ARGV } from '../../../../scripts/lib/index.ts';
 import { cleanRepoUrl } from './draft.mjs';
 import { assertCloneHost, httpsProxied } from './netguard.mjs';
 
@@ -189,7 +189,7 @@ const lastLine = s => s.trim().split('\n').at(-1) ?? '';
 /** One job of repo-worker.mjs; past `ms` the worker is stopped and `late` is the error. */
 function inWorker(data, ms, late) {
   return new Promise((done, fail) => {
-    const w = new Worker(new URL('./repo-worker.mjs', import.meta.url), { workerData: data, env: machineEnv() });
+    const w = new Worker(new URL('./repo-worker.mjs', import.meta.url), { workerData: data, env: machineEnv(), execArgv: CORE_WORKER_ARGV });
     let settled = false;
     const end = (fn, v) => { if (!settled) { settled = true; clearTimeout(timer); fn(v); } };
     const timer = setTimeout(() => { end(fail, repoError(late)); void w.terminate(); }, ms);
