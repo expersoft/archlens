@@ -62,7 +62,7 @@ apenas a sintaxe que se apaga (nada de `enum`, `namespace` ou propriedade no con
 `.ts`. O núcleo não tem dependência de execução além do `playwright-core`, opcional.
 
 - **Entrada:** `scripts/archlens.mjs` confere a versão do Node, liga os caches (`scripts/ts-cache.mjs`) e carrega a CLI. No Node 22 e 23
-  o cache dos arquivos sem tipos é nosso: é um [débito registrado](docs/superpowers/specs/2026-12-26-node-24-tech-debt.md), que sai com o Node 24.
+  o cache do código com os tipos já apagados é nosso: é um [débito registrado](docs/superpowers/specs/2026-12-26-node-24-tech-debt.md), que sai com o Node 24.
 - **Worker que carrega o núcleo:** crie-o com `execArgv: CORE_WORKER_ARGV`, para ligar os mesmos caches.
 - **Tipos em tudo:** `@ts-nocheck`, `@ts-ignore` e `@ts-expect-error` são proibidos no núcleo, e o lint recusa `any` sem o motivo escrito
   (`// biome-ignore lint/suspicious/noExplicitAny: <motivo>`). Mudou só tipos? `npm run same-js` prova que o JavaScript continua o da `next`.

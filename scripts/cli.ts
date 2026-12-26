@@ -59,7 +59,7 @@ interface Names { base: string; plan: string }
 type BuildPreview = PlanPreview & { label: string; name: string };
 /** What "serve" uses of the server of the GUI (apps/gui/server/index.mjs and bases.mjs), which has no types yet. */
 interface GuiConfig {
-  bases: unknown[]; host?: string; plan?: unknown; envFile?: string; llm?: { provider: string; apiKeyEnv?: string; auth?: string };
+  bases: unknown[]; host?: string; plan?: unknown; envFile?: string | null; llm?: { provider: string; apiKeyEnv?: string; auth?: string | { header: string } };
 }
 interface GuiRegistry { list(): { ok: boolean; error?: string }[]; close(): void }
 interface GuiServer { url: string; askOff?: string | null; planOff?: string | null; provider?: { name: string; model: string } | null; close(): Promise<void> }
@@ -189,7 +189,7 @@ function writeDoc(store: Connector, { raw, notes, docs }: MaybeEmpty, out?: stri
 
 function fail(msg: string, code = 1): never { console.error(`archlens: ${msg}`); process.exit(code); }
 
-/** The JSON of a file, as someone wrote it: who receives it checks the shape. */
+/** The JSON of a file, as someone wrote it. The casts give the shape it should have: the api checks plans, deltas and receipts, except some with no object at the top (null, a text). */
 function readJson(path: string): unknown {
   if (!existsSync(path)) fail(`arquivo não encontrado: ${path}`);
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch (e) { fail(`${path}: JSON inválido: ${(e as Error).message}`); }
@@ -258,7 +258,7 @@ function openFile(path: string): void {
   try { spawn(cmd, a, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch { /* ignore */ }
 }
 
-/** The options of deliverHtml / buildDiagrams from the command line (--title, --shots, --strict, --full). */
+/** The options of deliverHtml / buildDiagrams from the command line (--title, --shots, --strict, --full). A --title without a value goes through as true, here and in "render". */
 const deliverOpts = (args: Args, preview: BuildPreview | null, docs?: Docs) => ({ title: args.title as string | undefined, preview, docs: preview ? undefined : docs, shots: args.shots && args.shots !== true ? args.shots : true, strict: !!args.strict, full: !!args.full });
 
 /** Prints a delivery (rendering lines, quality table, result) and returns the exit code: 1 when a view was left out, 3 with quality
@@ -402,6 +402,7 @@ function remoteApply(store: OpenedStore, flow: RemoteFlow, args: Args, names: Na
   try {
     if (flow === 'resume') res = store.remote!.resume(id) as ApplyProgress;
     else if (flow === 'undo') res = store.remote!.undo(id) as ApplyProgress;
+    // --receipts without a value was refused by the caller
     else res = store.remote!.receipts([args.receipts as string, ...args._.slice(2)].map(readJson) as RemoteResponse[]);
   } catch (e) { fail((e as Error).message, 2); }
   if (flow !== 'receipts') {
@@ -460,6 +461,7 @@ async function main() {
   const [cmd, file] = args._;
   if (!cmd || args.help || cmd === 'help') { console.log(HELP); return; }
   const previewing = ['render', 'deliver', 'build', 'resolve', 'views'].includes(cmd) && (args.delta || args.plan);
+  // "" (an empty --plan) counts as false
   const create = (['merge', 'plan', 'apply', 'show'].includes(cmd) || (previewing && file != null)) as boolean | undefined;
   const BASE_CMDS = ['validate', 'doc', 'extract', 'views', 'resolve', 'query', 'render', 'deliver', 'build', 'merge', 'plan', 'apply', 'show', 'check'];
   const store = BASE_CMDS.includes(cmd) ? openBase(file, { create }) : null; // migrate opens its own; unknown → default
@@ -476,6 +478,7 @@ async function main() {
 
   switch (cmd) {
     case 'serve': {
+      // import() takes a URL; its type only takes a string
       const gui = await import(new URL('../apps/gui/server/index.mjs', import.meta.url) as unknown as string) as Gui;
       const { createBaseRegistry } = await import(new URL('../apps/gui/server/bases.mjs', import.meta.url) as unknown as string) as { createBaseRegistry(config: GuiConfig): GuiRegistry };
       const dist = process.env.ARCHLENS_GUI_DIST ?? gui.DIST_DIR;
@@ -572,7 +575,7 @@ async function main() {
         const spec = loadSpecs(args.spec);
         const depth = args.depth === undefined ? 1 : Number(args.depth);
         if (!Number.isInteger(depth) || depth < 1) fail('--depth aceita um número inteiro (1 ou mais)');
-        const via = typeof args.via === 'string' ? args.via.split(',').map(t => t.trim()).filter(Boolean) as RawRelationship['type'][] : undefined; // the query refuses the ones that do not exist
+        const via = typeof args.via === 'string' ? args.via.split(',').map(t => t.trim()).filter(Boolean) as RawRelationship['type'][] : undefined; // not checked: an unknown type matches no relationship
         const res = queryBase(store!, { view: args.view === true ? undefined : args.view, spec: spec.length ? spec : undefined,
           element: typeof args.element === 'string' ? args.element : undefined, depth, via, format, doc: !!args.doc });
         text = format === 'json' ? JSON.stringify(res, null, 2) + '\n' : args.doc && res ? `${res}\n` : res as string;
@@ -735,7 +738,7 @@ async function main() {
           fail(`E_SCAN_TARGET: "${val('id')}" na base não é um ${role === 'system' ? 'software system' : 'container'}`);
         }
       }
-      let inv: Inventory;
+      let inv: Inventory; // --from: what an earlier scan wrote with --out; nobody checks it
       try { inv = val('from') ? readJson(val('from')!) as Inventory : scanSource(file!, { ref: val('ref'), helmRender: !!args['helm-render'] }); } catch (e) { fail((e as Error).message); }
       if (val('out')) atomicWrite(val('out')!, JSON.stringify(inv, null, 2) + '\n');
       if (!args.delta) {
@@ -794,6 +797,7 @@ async function main() {
       }
       loadBase(store!);
       if (pend) {
+        // Not a whole store, only what the requests use. Undone, remoteApply also reads the base, and fails: a known defect.
         remoteApply({ remote: pend.connector.remote, describe: pend.connector.describe, locator: store!.locator } as OpenedStore, flow!, args, names, {
           convert: true,
           committed: () => {
@@ -810,6 +814,7 @@ async function main() {
       if (!store!.remote) { applyCommand(store!, plan, names); break; }
       assertWritable(store!);
       if (isFinal(plan) && plan.ops?.length) assertDocOwned(store!);
+      // an option without a value was refused above
       const readCheck = args['read-check'] ? [args['read-check'] as string, ...args._.slice(3)].map(readJson) as RemoteResponse[] : undefined;
       let res: ReturnType<typeof applyPlanTo>;
       try { res = applyPlanTo(store!, plan, { readCheck }); } catch (e) { failApi(e, names); }

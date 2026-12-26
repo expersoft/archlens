@@ -17,8 +17,11 @@ test('não há .mjs em scripts/lib', () => {
 
 test('em scripts/lib só há .ts, e nenhum erro de tipo é calado, na linha nem no arquivo', () => {
   const files = readdirSync(join(ROOT, 'scripts/lib'), { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => e.name);
-  assert.deepEqual(files.filter(f => !/\.ts$/.test(f)), [], 'o tsc não verifica outra extensão');
-  assert.deepEqual(CORE.filter(f => /@ts-(ignore|expect-error|nocheck)/.test(text(f))), [], 'corrija o tipo: o núcleo é todo verificado');
+  assert.deepEqual(files.filter(f => !/(?<!\.d)\.ts$/.test(f)), [], 'o tsc não verifica outra extensão, nem .d.ts (skipLibCheck)');
+  const beside = readdirSync(join(ROOT, 'scripts')).filter(f => f.endsWith('.ts'));
+  assert.deepEqual(beside, ['cli.ts'], 'módulo novo do núcleo vai em scripts/lib, onde o lint e estes testes o veem');
+  assert.deepEqual(CORE.filter(f => /biome-ignore-all/.test(text(f))), [], 'cada exceção do lint leva o seu motivo, na sua linha');
+  assert.deepEqual(CORE.filter(f => /@ts-(ignore|expect-error|nocheck)/i.test(text(f))), [], 'corrija o tipo: o núcleo é todo verificado');
 });
 
 test('o núcleo só importa node:, caminhos relativos e playwright-core (e, só como tipo, elkjs)', () => {
