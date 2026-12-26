@@ -38,5 +38,27 @@
         "useIterableCallbackReturn": "off"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["apps/gui/**", "!apps/gui/**/*.test.*", "!apps/gui/e2e/**", "!apps/gui/eval/**", "!apps/gui/server/test-bases.mjs"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/scripts/**", "!**/scripts/lib/index.mjs"],
+                    "message": "A GUI importa do núcleo só scripts/lib/index.mjs. Falta um nome? Exporte-o lá."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

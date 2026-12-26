@@ -38,7 +38,10 @@ Detalhes: `portable/archlens-ask/README.md` e `docs/superpowers/specs/2026-10-25
    hash na CSP do documento e na do servidor: nada de manipulador em atributo (`on*=`) nem de recurso externo no HTML
    gerado. Mudou o cliente do diagrama ou o servidor? Rode também `npm --prefix apps/gui run test:e2e`. O porquê está
    em `docs/modelo-de-ameacas.md`.
-4. **Prompts da GUI:** mudanças em `references/views.md` ou na skill `archlens-query` (busca em texto) e na `archlens-plan`, na
+4. **Fronteira do núcleo:** o código de `apps/gui` importa de `scripts/` só a entrada pública, `scripts/lib/index.mjs`; o lint
+   recusa o resto (testes e `eval/` ficam de fora). Falta um nome? Exporte-o lá, por nome, e acrescente-o à lista de
+   `tests/core-boundary.test.mjs`, que também recusa nome que a GUI deixou de usar.
+5. **Prompts da GUI:** mudanças em `references/views.md` ou na skill `archlens-query` (busca em texto) e na `archlens-plan`, na
    `archlens-apply` ou em `references/` (planejamento) pedem `npm --prefix apps/gui run prompt` (o `gui:test` falha com
    prompt desatualizado).
 
