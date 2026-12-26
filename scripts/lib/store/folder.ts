@@ -154,7 +154,7 @@ export function loadFolder(dir: string, { anyFormat = false }: ReadOptions = {})
   if (existsSync(join(dir, 'views.json'))) raw.views = readJson(join(dir, 'views.json')) as RawModel['views'];
   if (existsSync(join(dir, 'changelog.json'))) raw.changelog = readJson(join(dir, 'changelog.json')) as RawModel['changelog'];
   const ids = relationshipIds(raw);
-  relationships.forEach((r, i) => origins.relationships.set(ids.get(r), relFiles[i]));
+  relationships.forEach((r, i) => origins.relationships.set(ids.get(r)!, relFiles[i]));
   const notes = readNotes(dir);
   return { raw, notes, origins, layout, store };
 }
@@ -217,7 +217,7 @@ export function folderContents(dir: string, raw: RawModel, { notes = {}, origins
 
   const ids = relationshipIds(raw);
   for (const r of model?.relationships ?? []) {
-    let rel = L.split ? origins?.relationships.get(ids.get(r)) : L.model;
+    let rel = L.split ? origins?.relationships.get(ids.get(r)!) : L.model;
     // A new relationship goes with the side that depends on it (the consumer of a serving), like a C4 "uses".
     const owner = r && typeof r === 'object' ? (c4Orientation(r as ModelRelationship)?.from ?? r.from) : undefined;
     if (!rel) rel = rootOf.has(owner!) ? fileFor(rootOf.get(owner!)!) : L.defaultFile;

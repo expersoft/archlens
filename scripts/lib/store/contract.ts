@@ -8,11 +8,11 @@ import { storeError, docsUnsupported } from './errors.ts';
 import { docOf } from '../node-doc.ts';
 import { objectVersionsOf, checkExpect } from './versions.ts';
 import type { RawChangelogEntry, RawModel, RawRelationship } from '../formats.ts';
-import type { AppliedOps, Snapshot, StoreOp } from './ops.ts';
+import type { AppliedOps, MaybeEmpty, Snapshot, StoreOp } from './ops.ts';
 import type { FileChanges } from './atomic.ts';
 import type { ApplyJournal, Issued, RemoteResponse } from './gbrain-mcp.ts';
-import type { ExpectedVersions, ObjectConflict } from './versions.ts';
-export type { ExpectedVersions, ObjectConflict };
+import type { DuplicateConflict, ExpectedVersions, ObjectConflict } from './versions.ts';
+export type { DuplicateConflict, ExpectedVersions, ObjectConflict };
 
 export type ConnectorKind = 'json' | 'markdown' | 'gbrain' | 'legacy';
 export type Versioning = 'object' | 'base';
@@ -24,12 +24,12 @@ export interface SubgraphQuery { seeds?: string[]; depth?: number; via?: RawRela
 export interface ApplyOptions {
   /** What the plan read: the versions of its objects, or else (`expect` missing) the version of the whole base. */
   expect?: ExpectedVersions; baseVersion?: string | null;
-  recheck?: (base: Snapshot | null) => ObjectConflict[];
+  recheck?: (base: Snapshot | null) => (ObjectConflict | DuplicateConflict)[];
   /** Only a gbrain in MCP mode reads these: the plan its journal keeps, and the response to its read-check. */
   plan?: ApplyJournal['plan']; readCheck?: RemoteResponse[];
 }
 /** `preserved`: files written to keep text people wrote in what was removed; `entry`: the round as written. */
-export interface ApplyResult { version: string | null; preserved: string[]; entry: RawChangelogEntry | null; commit?: string }
+export interface ApplyResult { version: string | null; preserved: string[]; entry: RawChangelogEntry | null; commit?: string; request?: undefined }
 /** What every store adapter offers. Only a gbrain in MCP mode answers apply with a request for the agent instead of a result. */
 export interface Connector<Applied = ApplyResult | Issued> {
   kind: ConnectorKind; writable: boolean; locator: Locator; versioning: Versioning; supportsDocs: boolean;
@@ -38,7 +38,7 @@ export interface Connector<Applied = ApplyResult | Issued> {
   readDoc(id: string): string | null;
   readSubgraph(query?: SubgraphQuery): { raw: RawModel };
   version(): string | null;
-  objectVersions(refs: Iterable<string>, snapshot?: Snapshot | null): Map<string, string | null>;
+  objectVersions(refs: Iterable<string>, snapshot?: MaybeEmpty | null): Map<string, string | null>;
   apply(ops: StoreOp[], opts?: ApplyOptions): Applied;
   history(): RawChangelogEntry[];
 }
@@ -70,14 +70,14 @@ export function checkConnector<C extends Partial<Connector>>(c: C): C {
 }
 
 /** objectVersions for a "base" connector: the version of the whole base for every ref. */
-export const baseVersions = (refs: Iterable<string>, snapshot: Snapshot | null): Map<string, string | null> => new Map([...refs].map((ref): [string, string | null] => [ref, contentVersion(snapshot)]));
+export const baseVersions = (refs: Iterable<string>, snapshot: MaybeEmpty | null): Map<string, string | null> => new Map([...refs].map((ref): [string, string | null] => [ref, contentVersion(snapshot)]));
 
 export const short = (v: string | null | undefined): string => (v ? String(v).replace(/^sha256:/, '').slice(0, 12) : 'base inexistente');
 export const conflictError = (baseVersion: string | null, now: string | null) => storeError('E_STORE_CONFLICT',
   `a base mudou depois que as mudanças foram calculadas (${short(baseVersion)} → ${short(now)}); nada foi gravado. `
   + 'Gere o plano de novo com "archlens merge --plan"');
 /** Objects of the plan (`conflicts`: [{ ref, planned, current }]) that changed since it was made. */
-export const objectConflictError = (conflicts: ObjectConflict[]) => storeError('E_STORE_CONFLICT',
+export const objectConflictError = (conflicts: (ObjectConflict | DuplicateConflict)[]) => storeError('E_STORE_CONFLICT',
   `${conflicts.length} objeto(s) do plano mudaram depois que as mudanças foram calculadas (${conflicts.map(c => c.ref).join(', ')}); nada foi gravado. `
   + 'Gere o plano de novo com "archlens plan --answers"', { conflicts });
 

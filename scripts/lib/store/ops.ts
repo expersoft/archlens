@@ -27,6 +27,8 @@ export type StoreOp =
   | { op: 'appendHistory'; entry: RawChangelogEntry };
 /** What is read from a base, and written to it, at once. Without `docs`, it says nothing about the documentation. */
 export interface Snapshot { raw: RawModel; notes?: Notes; docs?: Docs }
+/** What there is of a base before the first write, when `raw` is null, or a base read. */
+export type MaybeEmpty = Snapshot | { raw: null; notes?: Notes; docs?: Docs };
 /** The base after the ops; `docChanges` is what they wrote. */
 export interface AppliedOps extends Snapshot { notes: Notes; docs: Docs; docChanges: Docs }
 
@@ -54,7 +56,7 @@ export function relationshipsById(raw: RawModel | null | undefined): Map<string,
   const out = new Map<string, StoredRelationship>();
   for (const r of raw?.model?.relationships ?? []) {
     if (!r || typeof r !== 'object') continue;
-    const id = r.id ?? ids.get(r);
+    const id = r.id ?? ids.get(r)!;
     out.set(id, { ...r, id });
   }
   return out;
@@ -116,7 +118,7 @@ function numbered(entry: RawChangelogEntry, history: RawChangelogEntry[]): RawCh
  * Reference implementation: `base` ({ raw, notes, docs? } or null) with `ops` applied, in order. E_STORE_OP on a bad op.
  * `docs` is the documentation in the end (id → text, without empty texts), `docChanges` what these ops wrote ('' clears).
  */
-export function applyOps(base: Snapshot | null | undefined, ops: StoreOp[]): AppliedOps {
+export function applyOps(base: MaybeEmpty | null | undefined, ops: StoreOp[]): AppliedOps {
   if (!Array.isArray(ops)) throw storeError('E_STORE_OP', 'as operações precisam ser uma lista');
   const src: RawModel = base?.raw ? structuredClone(base.raw) : { model: { elements: [], relationships: [] } };
   let manifest = manifestOf(src);
@@ -201,7 +203,7 @@ const meaningful = (obj: object): Record<string, unknown> => Object.fromEntries(
 const byKey = (key: string) => (p: { [k: string]: unknown }, q: { [k: string]: unknown }) => (String(p[key]) < String(q[key]) ? -1 : String(p[key]) > String(q[key]) ? 1 : 0);
 
 /** Version of a base ({ raw, notes }): a hash of its content that ignores order, layout and generated ids. */
-export function contentVersion(base: Snapshot | null | undefined): string | null {
+export function contentVersion(base: MaybeEmpty | null | undefined): string | null {
   if (!base?.raw) return null;
   const { raw } = base;
   const content = {

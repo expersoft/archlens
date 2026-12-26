@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The operations behind the plan/apply/show/query commands, over a store connector. Pure apart from reading the store.
 import { basename } from 'node:path';
 import { planMerge, applyPlan, hashRaw, openQuestions, canonicalJson, mergeError, describe, PLAN_VERSION } from './merge.ts';
@@ -14,15 +13,42 @@ import { findCandidates } from './match.ts';
 import { normalizeModel } from './model.ts';
 import { suggestViews } from './suggest.ts';
 import { indexTree } from './raw-tree.ts';
+import type { Delta, RawChangelogEntry, RawElement, RawModel, RawRelationship, ViewSpec } from './formats.ts';
+import type { CodedError } from './coded-error.ts';
+import type { Candidate } from './match.ts';
+import type { ElementType } from './registry.ts';
+import type { SpecInput } from './view-ir.ts';
+import type { ElementCard, ViewAnswer } from './query-md.ts';
+import type { Answers, Plan } from './merge.ts';
+import type { PlanPreview } from './preview.ts';
+import type { PlanReport } from './plan-report.ts';
+import type { ApplyResult, DuplicateConflict, ObjectConflict } from './store/contract.ts';
+import type { Issued, RemoteRequest, RemoteResponse } from './store/gbrain-mcp.ts';
+import type { ExpectedVersions } from './store/versions.ts';
+import type { OpenedStore } from './store/index.ts';
+import type { MaybeEmpty, Snapshot, StoreOp } from './store/ops.ts';
 
-const EMPTY = { raw: null, notes: {} };
+/** A plan with nothing left to answer and the ops that write it. A plan without `objects` or `knownCandidates` was made by an older version. */
+export interface FinalPlan extends Plan { state: 'final'; ops: StoreOp[]; objects?: ExpectedVersions; knownCandidates?: Record<string, string[]> }
+/** What a connector throws when the base changed; `conflicts` only when it checked object by object. */
+type Conflict = CodedError & { conflicts?: PlanConflict[] };
+type PlanConflict = ObjectConflict | DuplicateConflict;
+/** The round written, or (`request`) what the agent has to send for a gbrain in MCP mode. */
+export type Applied = { version: string | null; entry: RawChangelogEntry | null; preserved: string[]; commit?: string; request?: undefined; apply?: undefined }
+  | { request: RemoteRequest; apply: string | null; entry: RawChangelogEntry | null; version: null; preserved: string[]; commit?: undefined };
+export interface QueryOptions {
+  view?: string | null; spec?: SpecInput | SpecInput[] | null; element?: string | null; depth?: number; via?: RawRelationship['type'][] | null;
+  format?: string; doc?: boolean; docMax?: number;
+}
+
+const EMPTY: MaybeEmpty = { raw: null, notes: {} };
 
 /** A plan of the current format that was already finalized. */
-export const isFinal = doc => doc?.['archlens-plan'] === PLAN_VERSION && doc.state === 'final' && Array.isArray(doc.ops);
+export const isFinal = (doc: Partial<Plan> | null | undefined): doc is FinalPlan => doc?.['archlens-plan'] === PLAN_VERSION && doc.state === 'final' && Array.isArray(doc.ops);
 
 /** Refuses a delta or plan that writes node documentation on a connector that has nowhere to keep it. */
-function assertDocs(store, doc) {
-  const writes = (doc.docs ?? doc.delta?.docs)?.length || (Array.isArray(doc.ops) && doc.ops.some(o => o?.op === 'putDoc'));
+function assertDocs(store: OpenedStore, doc: Partial<Delta> | Partial<Plan>): void {
+  const writes = ((doc as Partial<Delta>).docs ?? (doc as Partial<Plan>).delta?.docs)?.length || (Array.isArray(doc.ops) && doc.ops.some(o => o?.op === 'putDoc'));
   if (writes && !store.supportsDocs) throw docsUnsupported();
 }
 
@@ -32,12 +58,12 @@ function assertDocs(store, doc) {
  * Also `objects`, the version in `loaded` of each object the merge read or the ops write (what apply checks), and
  * `knownCandidates`, the possible duplicates each new element already had.
  */
-function finish(store, loaded, plan, today) {
+function finish(store: OpenedStore, loaded: MaybeEmpty, plan: Plan, today?: string): FinalPlan {
   const res = applyPlan(loaded.raw, plan, { today, docs: loaded.docs });
   const ops = res.entry ? diffRaw(loaded.raw ? loaded : null, { raw: res.raw, notes: loaded.notes, docs: res.docs }) : [];
   const refs = [...new Set([...res.read, ...writeSetOf(ops, loaded)])].sort();
   const versions = store.objectVersions?.(refs, loaded) ?? objectVersionsOf(loaded, refs);
-  const sorted = obj => Object.fromEntries(Object.entries(obj).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  const sorted = <T>(obj: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(obj).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   return { ...plan, state: 'final', entry: res.entry, ops, objects: sorted(Object.fromEntries(versions)), knownCandidates: sorted(res.candidates) };
 }
 
@@ -45,7 +71,7 @@ function finish(store, loaded, plan, today) {
  * The plan of `delta` against the store: open while it is blocked or has questions without a valid answer
  * (`answers`: key → resolution, from answersOf), final (with the ops that write it) otherwise.
  */
-export function plan(store, delta, { answers, today } = {}) {
+export function plan(store: OpenedStore, delta: Delta, { answers, today }: { answers?: Answers | Record<string, unknown> | null; today?: string } = {}): { plan: Plan } {
   assertDocs(store, delta ?? {});
   const loaded = store.read() ?? EMPTY;
   const storeVersion = contentVersion(loaded); // same read as the content, so the plan's version matches it
@@ -58,21 +84,21 @@ export function plan(store, delta, { answers, today } = {}) {
  * Turns a plan whose questions are all answered into a final one. Refuses a plan made against another store
  * version (E_STORE_CONFLICT); without a version, applyPlan checks the base hash.
  */
-export function finalize(store, plan, { today } = {}) {
+export function finalize(store: OpenedStore, plan: Plan, { today }: { today?: string } = {}): { plan: FinalPlan } {
   assertDocs(store, plan);
   const loaded = store.read() ?? EMPTY;
   const version = contentVersion(loaded);
-  if ('storeVersion' in plan && plan.storeVersion !== version) throw conflictError(plan.storeVersion, version);
+  if ('storeVersion' in plan && plan.storeVersion !== version) throw conflictError(plan.storeVersion!, version);
   return { plan: finish(store, loaded, plan, today) };
 }
 
 /** key → resolution of the answered items of a plan (open or final) and the delta they were given for. */
-export function answersOf(doc, delta) {
+export function answersOf(doc: Plan, delta?: Delta): { answers: Answers; delta: Delta; otherDelta: boolean } {
   if (doc?.['archlens-plan'] !== PLAN_VERSION || !Array.isArray(doc.items)) {
     throw mergeError('E_PLAN_SCHEMA', 'o arquivo não é um plano do archlens (gere com "archlens merge --plan")');
   }
   return {
-    answers: new Map(doc.items.filter(i => i.resolution != null).map(i => [i.key, i.resolution])),
+    answers: new Map(doc.items.filter(i => i.resolution != null).map((i): [string, unknown] => [i.key, i.resolution])),
     delta: delta ?? doc.delta,
     otherDelta: delta !== undefined && canonicalJson(doc.delta) !== canonicalJson(delta),
   };
@@ -83,17 +109,17 @@ export function answersOf(doc, delta) {
  * warning? }`. A final plan is shown through its ops (what apply would write), an open one with its questions pending.
  * `warning` is set when the base changed after the plan.
  */
-export function preview(store, { delta, plan } = {}) {
+export function preview(store: OpenedStore, { delta, plan }: { delta?: Delta; plan?: Plan } = {}): { raw: RawModel; preview: PlanPreview; warning?: string } {
   if (!delta === !plan) throw mergeError('E_PREVIEW_INPUT', 'informe um delta ou um plano (e não os dois)');
-  const doc = delta ?? plan;
+  const doc = (delta ?? plan)!;
   assertDocs(store, doc);
   const loaded = store.read() ?? EMPTY;
   const stale = 'storeVersion' in doc ? doc.storeVersion !== contentVersion(loaded) : doc.baseHash && doc.baseHash !== hashRaw(loaded.raw);
   const warning = plan && stale ? 'a base mudou depois deste plano; a prévia usa a base atual' : undefined;
-  let p: any;
+  let p: PlanPreview;
   if (plan && isFinal(plan)) {
     const raw = applyOps(loaded, plan.ops).raw;
-    p = diffModels(loaded.raw, structuredClone(raw), { deltaViews: plan.delta?.views, removedRels: removedRelIds(plan) });
+    p = diffModels(loaded.raw, structuredClone(raw), { deltaViews: plan.delta?.views, removedRels: removedRelIds(plan) }) as PlanPreview; // with the plan, on the next line
     p.plan = plan;
   } else p = previewModel(loaded.raw, { ...(delta ? { delta } : { plan }), docs: loaded.docs });
   return { raw: p.raw, preview: p, ...(warning ? { warning } : {}) };
@@ -103,14 +129,14 @@ export function preview(store, { delta, plan } = {}) {
  * Possible duplicates of the elements `plan` creates that it did not know (an element created, or renamed, in parallel):
  * findCandidates, as the plan ran it, against `loaded`, leaving out the candidates the plan already had.
  */
-function parallelDuplicates(loaded, plan) {
+function parallelDuplicates(loaded: Snapshot | null, plan: FinalPlan): DuplicateConflict[] {
   const added = plan.entry?.added ?? [];
   if (!plan.knownCandidates || !added.length || !loaded?.raw) return [];
-  const created = new Map(plan.ops.filter(o => o.op === 'upsertElement' && added.includes(o.element.id)).map(o => [o.element.id, o.element]));
+  const created = new Map(plan.ops.filter((o): o is Extract<StoreOp, { op: 'upsertElement' }> => o.op === 'upsertElement' && added.includes(o.element.id)).map((o): [string, RawElement] => [o.element.id, o.element]));
   const removed = new Set(plan.ops.filter(o => o.op === 'removeElement').map(o => o.id));
   // An id the plan creates that exists now is already a conflict of its own (its version was null).
   const pool = [...indexTree(loaded.raw)].filter(([id]) => !removed.has(id) && !created.has(id)).map(([, { el, parent }]) => describe(el, parent));
-  const out = [];
+  const out: DuplicateConflict[] = [];
   for (const [id, el] of created) {
     const known = new Set(plan.knownCandidates[id] ?? []);
     for (const c of findCandidates(describe(el, el.parent ?? null), pool)) {
@@ -121,17 +147,17 @@ function parallelDuplicates(loaded, plan) {
 }
 
 /** The conflicts for people: each object with its name (from `raw`, else from the plan's ops) and what happened to it. */
-function conflictLabels(conflicts, raw, plan) {
+function conflictLabels(conflicts: PlanConflict[], raw: RawModel | null | undefined, plan: FinalPlan): string {
   const names = new Map((raw?.model?.elements ?? []).filter(e => e && typeof e.id === 'string').map(e => [e.id, e.name ?? e.id]));
   for (const o of plan.ops) if (o.op === 'upsertElement' && !names.has(o.element.id)) names.set(o.element.id, o.element.name ?? o.element.id);
-  const element = id => (names.has(id) ? `"${names.get(id)}" (${id})` : id);
+  const element = (id: string) => (names.has(id) ? `"${names.get(id)}" (${id})` : id);
   return conflicts.map(c => conflictLabel(c, element)).join('; ');
 }
 
-function conflictLabel(c, element) {
+function conflictLabel(c: PlanConflict, element: (id: string) => string): string {
   const at = c.ref.indexOf(':');
   const [kind, id] = at < 0 ? [c.ref, null] : [c.ref.slice(0, at), c.ref.slice(at + 1)];
-  const what = { element: () => element(id), relationship: () => `relação ${id}`, view: () => `visão ${id}`, note: () => `nota ${id}`, doc: () => `documentação de ${element(id)}`, manifest: () => 'manifesto da base', page: () => `página ${id}` }[kind]?.() ?? c.ref;
+  const what = ({ element: () => element(id!), relationship: () => `relação ${id}`, view: () => `visão ${id}`, note: () => `nota ${id}`, doc: () => `documentação de ${element(id!)}`, manifest: () => 'manifesto da base', page: () => `página ${id}` } as Record<string, (() => string) | undefined>)[kind]?.() ?? c.ref;
   if (c.reason === 'possible-duplicate') return `${what}: possível duplicata de ${element(c.candidate)}, que não estava na base do plano`;
   return `${what}: ${c.planned == null ? 'criado' : c.current == null ? 'removido' : 'alterado'} depois do plano`;
 }
@@ -145,7 +171,7 @@ function conflictLabel(c, element) {
  * request to hand to the agent instead (`{ request, apply }`): first the read-check, then, given its response
  * (`readCheck`), the writes; the receipts go to the connector (archlens apply <base> --receipts).
  */
-export function apply(store, plan, { readCheck } = {}) {
+export function apply(store: OpenedStore, plan: Plan, { readCheck }: { readCheck?: RemoteResponse[] } = {}): Applied {
   if (plan?.['archlens-plan'] !== PLAN_VERSION) {
     throw mergeError('E_PLAN_SCHEMA', 'o arquivo não é um plano do archlens (gere com "archlens plan")');
   }
@@ -160,9 +186,9 @@ export function apply(store, plan, { readCheck } = {}) {
   }
   if (!plan.ops.length) return { version: null, entry: null, preserved: [] };
   store.assertWrite?.(); // before anything else: a refused plan should not send people to replan for nothing
-  const stale = now => storeError('E_STORE_CONFLICT', `a base mudou depois do plano (${short(plan.storeVersion)} → ${short(now)}); `
+  const stale = (now: string | null) => storeError('E_STORE_CONFLICT', `a base mudou depois do plano (${short(plan.storeVersion)} → ${short(now)}); `
     + `nada foi gravado. Refaça o plano reaproveitando as respostas: ${redo}`);
-  const changed = (conflicts, raw) => storeError('E_STORE_CONFLICT', `a base mudou depois do plano em ${conflicts.length} objeto(s) `
+  const changed = (conflicts: PlanConflict[], raw: RawModel | null | undefined) => storeError('E_STORE_CONFLICT', `a base mudou depois do plano em ${conflicts.length} objeto(s) `
     + `que ele lê ou grava: ${conflictLabels(conflicts, raw, plan)}; nada foi gravado. `
     + `Refaça o plano reaproveitando as respostas: ${redo}`, { conflicts });
   const loaded = store.read();
@@ -189,15 +215,15 @@ export function apply(store, plan, { readCheck } = {}) {
     const res = store.apply(plan.ops, { ...(expect ? { expect, recheck: base => parallelDuplicates(base, plan) } : { baseVersion: plan.storeVersion ?? null }),
       plan, ...(readCheck ? { readCheck } : {}) });
     if (res.request) return { request: res.request, apply: res.apply ?? null, entry: res.entry ?? null, version: null, preserved: [] };
-    return { version: res.version, entry: res.entry ?? appendedEntry(next, plan.ops) ?? plan.entry, preserved: res.preserved, ...(res.commit ? { commit: res.commit } : {}) };
+    return { version: res.version, entry: res.entry ?? appendedEntry(next, plan.ops) ?? plan.entry!, preserved: res.preserved, ...(res.commit ? { commit: res.commit } : {}) };
   } catch (e) {
-    if (e.code !== 'E_STORE_CONFLICT') throw e;
-    throw e.conflicts ? changed(e.conflicts, store.read()?.raw) : stale(store.version()); // changed between the read and the write
+    if ((e as Conflict).code !== 'E_STORE_CONFLICT') throw e;
+    throw (e as Conflict).conflicts ? changed((e as Conflict).conflicts!, store.read()?.raw) : stale(store.version()); // changed between the read and the write
   }
 }
 
 /** The report of a plan (open or final) against the store's current base: markdown, or the structured data for `json`. Never writes. */
-export function show(store, plan, { format = 'md' } = {}) {
+export function show(store: OpenedStore, plan: Plan, { format = 'md' }: { format?: string } = {}): string | PlanReport {
   if (plan?.['archlens-plan'] !== PLAN_VERSION) {
     throw mergeError('E_PLAN_SCHEMA', 'o arquivo não é um plano do archlens (gere com "archlens plan")');
   }
@@ -212,7 +238,7 @@ export function show(store, plan, { format = 'md' } = {}) {
  * read with `readSubgraph` (`depth` hops, over the relationship types in `via`); the whole base is read only to suggest names.
  * In markdown the card also brings the node's documentation, cut at `docMax` characters when given.
  */
-export function query(store, { view, spec, element, depth = 1, via, format = 'md', doc, docMax } = {}) {
+export function query(store: OpenedStore, { view, spec, element, depth = 1, via, format = 'md', doc, docMax }: QueryOptions = {}): string | ViewAnswer | ViewAnswer[] | ElementCard {
   if (element) return elementAnswer(store, { element, depth, via, format, doc, docMax });
   const keys = view ? String(view).split(',') : [];
   const specs = spec == null ? [] : Array.isArray(spec) ? spec : [spec];
@@ -233,27 +259,27 @@ export function query(store, { view, spec, element, depth = 1, via, format = 'md
 }
 
 /** Ids and names in the base that look like the unknown `id`, best first. */
-function similarTo(raw, id) {
+function similarTo(raw: RawModel | null | undefined, id: string): (Candidate & { name: string })[] {
   const els = (raw?.model?.elements ?? []).filter(e => e && typeof e.id === 'string');
   const pool = els.map(e => ({ id: e.id, names: [e.id, e.name ?? e.id, ...(Array.isArray(e.aliases) ? e.aliases : [])], parent: e.parent ?? null, technology: e.technology, type: e.type ?? null }));
-  const found = new Map();
+  const found = new Map<string, Candidate>();
   for (const type of new Set(pool.map(p => p.type))) {
     for (const c of findCandidates({ id, names: [id], parent: null, type }, pool)) found.set(c.id, c);
   }
   const name = new Map(els.map(e => [e.id, e.name ?? e.id]));
-  return [...found.values()].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, 5).map(c => ({ ...c, name: name.get(c.id) }));
+  return [...found.values()].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, 5).map(c => ({ ...c, name: name.get(c.id)! }));
 }
 
-function elementAnswer(store, { element, depth, via, format, doc, docMax }) {
+function elementAnswer(store: OpenedStore, { element, depth, via, format, doc, docMax }: QueryOptions & { element: string }): string | ElementCard {
   if (doc && !store.supportsDocs) throw docsUnsupported();
-  let sub: any;
+  let sub: { raw: RawModel };
   try {
     sub = store.readSubgraph({ seeds: [element], depth, ...(via?.length ? { via } : {}) });
   } catch (e) {
-    if (e.code !== 'E_UNKNOWN_REF') throw e;
+    if ((e as CodedError).code !== 'E_UNKNOWN_REF') throw e;
     const suggestions = similarTo(store.read()?.raw, element);
     const hint = suggestions.length ? `; quis dizer: ${suggestions.map(s => `${s.id} (${s.name})`).join(', ')}?` : '';
-    throw Object.assign(new Error(`${e.message}${hint}`), { code: 'E_UNKNOWN_REF', suggestions });
+    throw Object.assign(new Error(`${(e as Error).message}${hint}`), { code: 'E_UNKNOWN_REF', suggestions });
   }
   if (doc) return store.readDoc(element) ?? '';
   const card = elementCard(sub, element, { history: store.history(), depth });

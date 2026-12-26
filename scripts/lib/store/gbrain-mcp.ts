@@ -22,7 +22,7 @@ import { prefixOf } from './gbrain-git.ts';
 import type { ElementType } from '../registry.ts';
 import type { NoteName } from '../doc.ts';
 import type { RawChangelogEntry } from '../formats.ts';
-import type { Snapshot, StoreOp } from './ops.ts';
+import type { MaybeEmpty, Snapshot, StoreOp } from './ops.ts';
 import type { ApplyOptions, ApplyResult, Connector, Locator, ObjectConflict } from './contract.ts';
 import type { FileChanges } from './atomic.ts';
 import type { McpStore } from './config.ts';
@@ -205,7 +205,7 @@ function unwrap(result: ToolEnvelope | null | undefined, where: string): ToolRes
 }
 
 /** `<prefix>/...` page slug of an object of `snapshot`, or null when the object is not there. */
-export function pageOf(ref: string, snapshot: Snapshot | null | undefined, prefix: string): string | null {
+export function pageOf(ref: string, snapshot: MaybeEmpty | null | undefined, prefix: string): string | null {
   const raw = snapshot?.raw;
   if (!raw) return null;
   const at = ref.indexOf(':');
