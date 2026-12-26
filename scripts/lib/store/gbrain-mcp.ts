@@ -48,7 +48,7 @@ const responseError = why => storeError('E_REMOTE_RESPONSE', `${why}; nada foi g
 export function archlensPage(content) {
   const m = FRONTMATTER.exec(content);
   if (!m) return content;
-  let fm;
+  let fm: any;
   try { fm = parseYaml(m[1] ?? ''); } catch { return content; } // the layout reports the page
   if (!fm || typeof fm !== 'object' || Array.isArray(fm)) return content;
   for (const k of GBRAIN_FRONTMATTER_KEYS) delete fm[k];
@@ -790,7 +790,7 @@ export function gbrainMcpConnector(locator, store, { describe = `${rel(locator.p
       throw storeError('E_STORE_APPLY', `o apply ${j.id} ainda espera os recibos do pedido em aberto; rode "archlens apply ${rel(dir)} --receipts <resposta.json>" antes`);
     }
     if (j.state === 'undone') throw storeError('E_STORE_APPLY', `o apply ${j.id} já foi desfeito`);
-    let calls;
+    let calls: any[];
     if (j.state === 'undo-partial') calls = retryCalls(j, j.undo.pages, j.undo.tagOps ??= {});
     else {
       // A call without a final receipt may have written its page: the undo would leave it out. Its receipt first.

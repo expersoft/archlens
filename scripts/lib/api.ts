@@ -89,7 +89,7 @@ export function preview(store, { delta, plan } = {}) {
   const loaded = store.read() ?? EMPTY;
   const stale = 'storeVersion' in doc ? doc.storeVersion !== contentVersion(loaded) : doc.baseHash && doc.baseHash !== hashRaw(loaded.raw);
   const warning = plan && stale ? 'a base mudou depois deste plano; a prévia usa a base atual' : undefined;
-  let p;
+  let p: any;
   if (plan && isFinal(plan)) {
     const raw = applyOps(loaded, plan.ops).raw;
     p = diffModels(loaded.raw, structuredClone(raw), { deltaViews: plan.delta?.views, removedRels: removedRelIds(plan) });
@@ -245,7 +245,7 @@ function similarTo(raw, id) {
 
 function elementAnswer(store, { element, depth, via, format, doc, docMax }) {
   if (doc && !store.supportsDocs) throw docsUnsupported();
-  let sub;
+  let sub: any;
   try {
     sub = store.readSubgraph({ seeds: [element], depth, ...(via?.length ? { via } : {}) });
   } catch (e) {

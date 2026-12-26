@@ -150,7 +150,7 @@ export function resolveC4(model, spec) {
   let edges = [...edgeMap.values()];
 
   // Decide which nodes to show.
-  let nodes;
+  let nodes: Set<string>;
   if (level === 'landscape') {
     nodes = new Set(visible);
   } else if (level === 'context') {

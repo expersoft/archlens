@@ -82,7 +82,7 @@ export function gbrainGitConnector(locator, store, { describe = `${relative(proc
   const tip = join(locator.path, TIP);
   const hasTip = () => existsSync(join(tip, '.git'));
   const where = `${remote}/${branch}`;
-  let env;
+  let env: any;
   const run = (cwd, args, opts) => spawnGit(cwd, args, { env: (env ??= gitEnvFor(repo)), ...opts });
   const git = (cwd, args, what, opts) => gitOut(cwd, args, what, { env: (env ??= gitEnvFor(repo)), ...opts });
 
@@ -261,7 +261,7 @@ export function gbrainGitConnector(locator, store, { describe = `${relative(proc
         const now = contentVersion(base);
         if (now !== baseVersion) throw conflictError(baseVersion, now);
       };
-      let rejected;
+      let rejected: string | undefined;
       for (let attempt = 0; attempt <= RETRIES; attempt++) {
         const cur = load({ forWrite: true });
         try {

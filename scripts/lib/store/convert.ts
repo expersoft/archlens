@@ -232,7 +232,7 @@ function dropRegistration(repo, path) {
   const admin = join(resolve(repo, common.stdout.trim()), 'worktrees');
   if (!existsSync(admin)) return;
   for (const name of readdirSync(admin)) {
-    let gitdir;
+    let gitdir: string;
     try { gitdir = readFileSync(join(admin, name, 'gitdir'), 'utf8').trim(); } catch { continue; }
     if (resolve(dirname(gitdir)) === resolve(path)) rmSync(join(admin, name), { recursive: true, force: true });
   }
@@ -282,7 +282,7 @@ export function convertFromGbrain(locator, to, { force = false } = {}) {
   try {
     mkdirSync(tmp, { recursive: true });
     writeFileSync(join(tmp, MANIFEST), JSON.stringify({ archlens: cur.raw.archlens ?? FORMAT, name: cur.raw.name, ...(to === 'markdown' ? { store: { kind: 'markdown' } } : {}) }, null, 2) + '\n');
-    let target;
+    let target: any;
     if (to === 'markdown') {
       // The vault's pages are rendered over the gbrain's, so what people wrote in them comes along.
       target = markdownConnector({ ...locator, path: tmp }, tmp);

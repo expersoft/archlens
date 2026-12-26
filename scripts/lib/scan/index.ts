@@ -35,7 +35,7 @@ function extract(type, path, text, ctx) {
   if (type === 'build') return { kind: 'build', facts: buildFacts(path, text, ctx) };
   if (type === 'terraform') return { kind: 'terraform', facts: terraformFacts(path, text) };
   if (type === 'yaml' || type === 'json') {
-    let docs;
+    let docs: any[];
     if (type === 'json') {
       try {
         docs = [{ data: JSON.parse(text), lineOf: () => 1 }];

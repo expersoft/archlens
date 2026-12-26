@@ -85,7 +85,7 @@ export function toDelta(inv, { role, system, id, base = null } = {}) {
   }
 
   // the repository: a system (role system) or one container of a system (role service)
-  let sysId, ownId = null;
+  let sysId: string, ownId = null;
   if (role === 'system') {
     sysId = id ?? existing?.id ?? norm(inv.repo.name);
     put({ id: sysId, type: 'c4:softwareSystem', name: inv.repo.name, properties: { repo: key, repoRole: 'system' } }, DEFAULT_ROOT_AT);

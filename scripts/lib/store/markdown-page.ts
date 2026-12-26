@@ -75,7 +75,7 @@ export function parsePage(text, rel) {
   // The closing fence counts only at the start of a line, so a value holding "---" stays in the frontmatter.
   const m = /^---\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(text);
   if (!m) throw storeError('E_STORE_MD', `${rel}: falta o frontmatter (--- … ---) no início do arquivo`, { file: rel });
-  let fm;
+  let fm: any;
   try { fm = parseYaml(m[1] ?? ''); } catch (e) {
     throw storeError('E_STORE_MD', `${rel}: YAML inválido no frontmatter: ${e.message}`, { file: rel });
   }
@@ -86,7 +86,7 @@ export function parsePage(text, rel) {
   const head = /^# .*\r?\n/.exec(body);
   const start = head ? head[0].length : 0;
   const b = body.indexOf(BEGIN), e = body.indexOf(END);
-  let description, userText;
+  let description: string | undefined, userText: string;
   if (b >= 0 && e > b) {
     const between = body.slice(start, b);
     description = between === '\n' ? undefined : (/^\n([\s\S]*)\n\n$/.exec(between)?.[1] ?? (between.trim() || undefined));

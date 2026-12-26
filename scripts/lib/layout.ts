@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { ELEMENT_TYPES, LAYER_LABELS } from './registry.ts';
 
 const require = createRequire(import.meta.url);
-let elk; // loaded at the first layout: most of what imports this module never draws
+let elk: any; // loaded at the first layout: most of what imports this module never draws
 const elkEngine = () => (elk ??= new (require('../vendor/elk.bundled.js'))());
 
 export const FONT = { title: 20, meta: 15, desc: 15, edge: 15, band: 16, amName: 17 };
@@ -179,7 +179,7 @@ async function layoutC4(view) {
   const explicit = view.layout?.direction;
   const direction = explicit ?? view.direction ?? 'RIGHT';
   const score = r => Math.abs(Math.log((r.res.width / r.res.height) / ratio));
-  let best;
+  let best: any;
   for (const dir of direction === 'auto' ? ['RIGHT', 'DOWN'] : [direction]) {
     const r = { ...(await runElk(view, dir, ratio)), dir };
     if (!best || score(r) < score(best) - 0.15) best = r;
@@ -360,7 +360,7 @@ async function layoutArchimateElk(view) {
   const want = view.layout?.direction;
   const dirs = want === 'DOWN' || want === 'RIGHT' ? [want] : ['DOWN', 'RIGHT'];
   const scale = l => Math.min(ratio / l.width, 1 / l.height);
-  let best;
+  let best: any;
   for (const d of dirs) { const l = await runAmElk(view, d); if (!best || scale(l) > scale(best)) best = l; }
   return best;
 }
@@ -655,7 +655,7 @@ function layoutArchimateRouted(view) {
 
     const edges = plan.map(p => {
       const e = p.e, a = node(e.from), b = node(e.to), id = e.id;
-      let pts;
+      let pts: { x: number; y: number }[];
       if (p.kind === 'side') {
         const y0 = a.y + a.h * portT.get(id + ':from'), y1 = b.y + b.h * portT.get(id + ':to');
         const x0 = p.sa === 'right' ? a.x + a.w : a.x, x1 = p.sb === 'right' ? b.x + b.w : b.x, mx = (x0 + x1) / 2;
@@ -667,7 +667,7 @@ function layoutArchimateRouted(view) {
         const fx = portX.get(id + ':from'), tx = portX.get(id + ':to');
         const down = p.sa === 'bottom';
         const [u, l, ux, lx] = down ? [a, b, fx, tx] : [b, a, tx, fx];
-        let path;
+        let path: { x: number; y: number }[];
         if (p.lane === undefined) {
           const ty = trackY(p.ru + 1, id);
           path = [{ x: ux, y: u.y + u.h }, { x: ux, y: ty }, { x: lx, y: ty }, { x: lx, y: l.y }];

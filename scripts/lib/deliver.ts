@@ -8,11 +8,11 @@ export const MIN_FILL = 0.9;
 
 /** Returns { available, results: [{ key, viewport, fill, minFontPx, shot, issues[] }] }. */
 export async function inspectHtml(htmlPath, { shotsDir, viewports = VIEWPORTS, minFill = MIN_FILL, onCheck } = {}) {
-  let chromium;
+  let chromium: any;
   try { ({ chromium } = await import('playwright-core')); } catch {
     return { available: false, reason: 'playwright-core não instalado (rode "npm install" na pasta da skill)', results: [] };
   }
-  let browser;
+  let browser: any;
   try { browser = await chromium.launch(); } catch (e) {
     return { available: false, reason: `Chromium indisponível (${e.message.split('\n')[0]}); rode "npx playwright install chromium"`, results: [] };
   }

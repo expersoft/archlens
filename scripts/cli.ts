@@ -164,7 +164,7 @@ function printIssues(list, label) {
 function loadSpecs(arg) {
   if (!arg || arg === true) return [];
   const text = existsSync(arg) ? readFileSync(arg, 'utf8') : arg;
-  let v;
+  let v: any;
   try { v = JSON.parse(text); } catch (e) { fail(`--spec inválido: ${e.message}`); }
   return Array.isArray(v) ? v : [v];
 }
@@ -248,7 +248,7 @@ function loadPreview(store, args) {
   if (input === true) fail('informe o arquivo: --delta <delta.json> ou --plan <plano.json>');
   loadBase(store);
   const doc = readJson(input);
-  let p;
+  let p: any;
   try {
     const res = previewOf(store, args.delta ? { delta: doc } : { plan: doc });
     if (res.warning) console.warn(`  aviso: ${res.warning}`);
@@ -264,7 +264,7 @@ function loadPreview(store, args) {
 
 /** key → resolution of the answered items of an earlier plan (for plan --answers). */
 function answersFrom(old, delta) {
-  let res;
+  let res: any;
   try { res = answersOf(old, delta); } catch (e) {
     if (e.code !== 'E_PLAN_SCHEMA') throw e;
     throw mergeError('E_PLAN_SCHEMA', '--answers precisa de um plano do archlens (gerado por "archlens plan")');
@@ -291,7 +291,7 @@ function failApi(e, names) {
  */
 function planCommand(store, deltaPath, args, out, names) {
   loadBase(store); // a base that cannot be read is reported before the arguments
-  let planned;
+  let planned: any;
   try {
     const old = args.answers && args.answers !== true ? readJson(args.answers) : null;
     const delta = deltaPath ? readJson(deltaPath) : undefined;
@@ -323,7 +323,7 @@ function applyCommand(store, plan, names) {
   loadBase(store);
   assertWritable(store);
   if (isFinal(plan) && plan.ops?.length) assertDocOwned(store); // before anything is written
-  let res;
+  let res: any;
   // the lines come out when a step finishes; the core's check against the base runs inside applyPlan, before the write
   const onStep = ({ step, state, detail }) => {
     if (state !== 'done') return;
@@ -350,7 +350,7 @@ function handOver(store, request, args, next) {
 function remoteApply(store, flow, args, names, { committed, convert } = {}) {
   const receiptsNext = `archlens apply ${names.base} --receipts <resposta.json>`;
   const id = typeof args[flow] === 'string' && flow !== 'receipts' ? args[flow] : undefined;
-  let res;
+  let res: any;
   try {
     if (flow === 'resume') res = store.remote.resume(id);
     else if (flow === 'undo') res = store.remote.undo(id);
@@ -432,25 +432,25 @@ async function main() {
       const dist = process.env.ARCHLENS_GUI_DIST ?? gui.DIST_DIR;
       if (!existsSync(join(dist, 'index.html'))) fail('a GUI não está construída; rode "npm run gui:build" na raiz do archlens');
       const str = v => (v && v !== true ? v : undefined);
-      let port;
+      let port: number | undefined;
       if (args.port !== undefined) {
         port = Number(args.port);
         if (!Number.isInteger(port) || port < 0 || port > 65535) fail('--port aceita um número de 0 a 65535');
       }
-      let llm;
+      let llm: { provider: string } | undefined;
       if (args.llm !== undefined) {
         llm = { provider: str(args.llm) };
         if (str(args.model)) llm.model = args.model;
         if (str(args.endpoint)) llm.endpoint = args.endpoint;
       }
-      let config;
+      let config: any;
       try { config = gui.loadConfig({ file: str(args.config), base: str(file), port, host: str(args.host), llm, envFile: str(args['env-file']), plan: args.plan === true || args.plan === 'true' }); } catch (e) { fail(e.message); }
       if (!config.bases.length) fail('uso: archlens serve <base> [--port N] [--host H] [--open] [--llm anthropic|openai [--model M] [--endpoint URL] [--env-file PATH] [--plan]]\n      archlens serve --config archlens-gui.json [--port N]');
       const registry = createBaseRegistry(config);
       const bases = registry.list();
       const bad = args.config ? (bases.some(b => b.ok) ? null : bases[0]) : bases.find(b => !b.ok);
       if (bad || !bases.length) { registry.close(); fail(bad?.error ?? 'nenhuma base válida'); }
-      let srv;
+      let srv: any;
       try { srv = await gui.startServer({ config, staticDir: dist, registry }); } catch (e) { registry.close(); fail(e.message); }
       console.log(`archlens GUI: ${srv.url}`);
       if (srv.askOff) console.warn(`aviso: busca em texto desligada: ${srv.askOff}`);
@@ -518,7 +518,7 @@ async function main() {
       const format = args.format === 'json' ? 'json' : args.format && args.format !== 'md' ? fail('--format aceita md ou json') : 'md';
       if (args.doc && typeof args.element !== 'string') fail('--doc lê a documentação de um nó: use com --element <id>');
       if (args.doc && args.format) fail('--doc imprime o texto como está na página: não use com --format');
-      let text;
+      let text: string;
       try {
         const spec = loadSpecs(args.spec);
         const depth = args.depth === undefined ? 1 : Number(args.depth);
@@ -567,10 +567,10 @@ async function main() {
     }
     case 'migrate': {
       if (!file) fail('uso: archlens migrate <architecture/ | ARCHITECTURE.md | modelo.json> [--to <pasta>]');
-      let loc;
+      let loc: any;
       try { loc = resolveBase(file); } catch (e) { fail(e.message); }
       if (loc.kind === 'folder' && !loc.exists) fail(`base não encontrada: ${file}`);
-      let loaded, kind;
+      let loaded: any, kind: string;
       try {
         // In place a json folder is converted below the contract (origins and layout travel to the copy); a vault is
         // read by its connector, only to say it needs no migration.
@@ -588,7 +588,7 @@ async function main() {
         for (const d of res.diffs) console.log(`  diferença: ${d}`);
         fail(`E_MIGRATE_EQUIV: a tradução para ${FORMAT} não reproduz o modelo (${res.diffs.length} diferença(s)); nada foi gravado`, 2);
       }
-      let dest, docPath, replacing;
+      let dest: any, docPath: string, replacing: string | undefined;
       if (loc.kind === 'folder') {
         try { dest = openStore({ ...loc, exists: true }); } catch (e) { fail(e.message); }
         docPath = loc.docPath;
@@ -623,7 +623,7 @@ async function main() {
         }
       } else {
         const to = resolve(args.to && args.to !== true ? args.to : join(dirname(loc.path), 'architecture'));
-        let target;
+        let target: any;
         try { target = resolveBase(to, { create: true }); } catch (e) {
           fail(e.code === 'E_STORE_NOT_BASE' && !(args.to && args.to !== true) ? `${e.message}; use --to <pasta> para escolher outro destino` : e.message);
         }
@@ -686,7 +686,7 @@ async function main() {
           fail(`E_SCAN_TARGET: "${val('id')}" na base não é um ${role === 'system' ? 'software system' : 'container'}`);
         }
       }
-      let inv;
+      let inv: any;
       try { inv = val('from') ? readJson(val('from')) : scanSource(file, { ref: val('ref'), helmRender: !!args['helm-render'] }); } catch (e) { fail(e.message); }
       if (val('out')) atomicWrite(val('out'), JSON.stringify(inv, null, 2) + '\n');
       if (!args.delta) {
@@ -748,7 +748,7 @@ async function main() {
         remoteApply({ remote: pend.connector.remote, describe: pend.connector.describe, locator: store.locator }, flow, args, names, {
           convert: true,
           committed: () => {
-            let done;
+            let done: any;
             try { done = finishConvertToMcp(store.locator); } catch (e) { fail(e.message, 2); }
             afterConvert(store.locator, done);
           },
@@ -762,7 +762,7 @@ async function main() {
       assertWritable(store);
       if (isFinal(plan) && plan.ops?.length) assertDocOwned(store);
       const readCheck = args['read-check'] ? [args['read-check'], ...args._.slice(3)].map(readJson) : undefined;
-      let res;
+      let res: any;
       try { res = applyPlanTo(store, plan, { readCheck }); } catch (e) { failApi(e, names); }
       if (!res.request) { if (!res.entry) console.log('= nada mudou; a base não foi regravada'); else afterApply(store, res); break; }
       handOver(store, res.request, args, res.request.step === 'read-check'
@@ -773,7 +773,7 @@ async function main() {
     case 'show': {
       if (!args._[2]) fail('uso: archlens show <base> <plano.json> [--out f.md] [--json]');
       loadBase(store);
-      let text;
+      let text: string;
       try {
         const data = showPlan(store, readJson(args._[2]), { format: args.json ? 'json' : 'md' });
         text = args.json ? JSON.stringify(data, null, 2) + '\n' : data;
@@ -797,7 +797,7 @@ async function main() {
         loadBase(store);
         assertWritable(store);
         const plan = readJson(args.apply);
-        let final;
+        let final: any;
         try {
           const before = store.version(); // a plan without storeVersion is pinned to the version it was closed against
           ({ plan: final } = finalize(store, plan));
@@ -817,7 +817,7 @@ async function main() {
       const repo = opt('repo') && relative(dir, resolve(opt('repo')));
       const store = Object.fromEntries(Object.entries({ kind: args.store, ...fields, repo }).filter(([, v]) => v !== undefined));
       const name = opt('name') ?? (basename(dirname(dir)) || 'Arquitetura');
-      let path;
+      let path: string;
       try { path = initBase(dir, { name, store, warn: w => console.warn(`  aviso: ${w}`) }); } catch (e) { fail(e.message); }
       console.log(`✓ ${relPath(path)} criado (conector ${args.store}${store.mode ? `, modo ${store.mode}` : ''})`);
       console.log(`  próximo: planeje o conteúdo com a skill archlens-plan e grave com archlens-apply`);
@@ -835,7 +835,7 @@ async function main() {
       }
       if (!store.remote) fail(`E_STORE_UNSUPPORTED: ${store.describe()} não é uma base gbrain no modo mcp; "archlens remote" só vale para ela`);
       const responses = args.ingest ? [args.ingest, ...args._.slice(3)].map(readJson) : null;
-      let res;
+      let res: any;
       try {
         if (action === 'pull') res = responses ? store.remote.pullIngest(responses) : { request: store.remote.pull() };
         else res = responses ? { session: store.remote.checkIngest(responses) } : { request: store.remote.check() };
@@ -860,11 +860,11 @@ async function main() {
         + '  | --to gbrain --mode mcp --server S [--source-id ID] [--prefix archlens]   (o agente faz as gravações; veja "archlens remote <base> check --server S")';
       if (file !== 'convert' || !args.to || args.to === true) fail(usage);
       const target = args._[2];
-      let loc;
+      let loc: any;
       try { loc = resolveBase(target); } catch (e) { fail(e.message); }
       if (loc.kind !== 'folder' || !loc.exists) fail(`E_STORE_CONVERT: ${target ?? '.'} não é uma pasta de base (migre bases antigas com "archlens migrate")`);
       assertDocOwned(openStore(loc)); // before anything is written
-      let res;
+      let res: any;
       try {
         if (args.to === 'gbrain') {
           const opt = k => (typeof args[k] === 'string' ? args[k] : undefined);

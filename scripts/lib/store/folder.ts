@@ -20,7 +20,7 @@ export function parseJson(text, path) {
 }
 
 export function readJson(path) {
-  let text;
+  let text: string;
   try { text = readFileSync(path, 'utf8'); } catch (e) {
     throw storeError('E_STORE_JSON', `${path}: JSON inválido: ${e.message}`, { file: path });
   }

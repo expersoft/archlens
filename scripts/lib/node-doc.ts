@@ -73,7 +73,7 @@ export const demoteHeadings = (text, by) => mapOutsideFences(text, line => {
   return h ? `${h[1]}${'#'.repeat(Math.min(6, h[2].length + by))}${line.slice(h[0].length)}` : line;
 });
 
-let md;
+let md: any;
 const renderer = () => {
   if (md) return md;
   // vendored as .cjs: the package is "type": "module"

@@ -52,7 +52,7 @@ const reasonOf = e => tooMuch(e) ?? (SPEC_ERRORS.has(e?.code) ? e.message.replac
 async function layOut(model, view, spec, { full, draw, limits, onStop }) {
   const { key, title } = view;
   const lines = [];
-  let laid = null, stopped = null, summary;
+  let laid = null, stopped = null, summary: any;
   if (full || fitsView(view, limits)) {
     try { laid = await draw(view); } catch (e) {
       stopped = tooMuch(e);
@@ -102,7 +102,7 @@ export async function renderViews(raw, specs, { title, preview, docs, full = fal
     fail(key, viewTitle, reason, SPEC_ERRORS.has(e?.code) ? original : `${reason} (${original})`);
   };
   for (const spec of specs) {
-    let view;
+    let view: any;
     try { view = resolveView(model, spec, preview ? { keep: preview.keep } : {}); } catch (e) {
       if (preview) warnings.push(`  aviso: visão "${spec.key}" não abre na prévia: ${e.message}`);
       else failWith(spec.key, spec.title ?? spec.key, e);

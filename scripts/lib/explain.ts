@@ -20,7 +20,7 @@ export function explainEdge(edge, nodes, notation) {
   }
   const ta = nodes[edge.from]?.type, tb = nodes[edge.to]?.type;
   const g = GLOSSARY.types[edge.type] ?? GLOSSARY.types.association;
-  let sentence, meaning = g.meaning, reading = g.reading, c4 = '';
+  let sentence: string, meaning = g.meaning, reading = g.reading, c4 = '';
 
   switch (edge.type) {
     case 'uses': {

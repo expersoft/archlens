@@ -19,7 +19,7 @@ const parseRef = ref => {
  */
 export function writeSetOf(ops, snapshot) {
   const out = new Set();
-  let origins;
+  let origins: Map<string, any>;
   const originOf = id => {
     origins ??= relationshipsById(snapshot?.raw);
     return origins.get(id)?.from;
