@@ -178,10 +178,10 @@ Dois terços são parâmetro sem tipo (`TS7006`, 1.984 de 3.087). O P04 pode com
 - Consumes: `View`, `BuiltView`, `Preview`.
 - Produces: em `layout.ts`, `LaidView` (nós com caixa, arestas com pontos, quadros) e `layoutView(view: View): Promise<LaidView>`; em `render.ts`, `ViewData`, a forma que a GUI recebe.
 
-- [ ] **Step 1: ELK.** O pacote `elkjs`, já dependência de desenvolvimento, traz os tipos: use-os com `import type`, e o arquivo de `vendor/` continua sendo o que roda.
-- [ ] **Step 2: Tipar** na ordem `icons`, `sketch`, `layout`, `render`, `deliver`, `build`, com as mesmas três verificações. O script do cliente dentro de `render.ts` é
+- [x] **Step 1: ELK.** O pacote `elkjs`, já dependência de desenvolvimento, traz os tipos: use-os com `import type`, e o arquivo de `vendor/` continua sendo o que roda.
+- [x] **Step 2: Tipar** na ordem `icons`, `sketch`, `layout`, `render`, `deliver`, `build`, com as mesmas três verificações. O script do cliente dentro de `render.ts` é
   texto: não muda, e `CLIENT_SCRIPT_HASH` tem de ficar igual.
-- [ ] **Step 3: Verificar,** com `npm --prefix apps/gui run test:e2e`, revisão independente **e PR 9**.
+- [x] **Step 3: Verificar,** com `npm --prefix apps/gui run test:e2e`, revisão independente **e PR 9**.
 
 ### Task 9: CLI e fechamento (PR 10)
 

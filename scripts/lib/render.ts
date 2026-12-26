@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Renderer: laid-out views → one self-contained, animated HTML page (inline SVG + CSS + JS, no network).
 import { createHash } from 'node:crypto';
 import { ELEMENT_TYPES, LAYER_LABELS, RELATIONSHIP_TYPES } from './registry.ts';
@@ -7,13 +6,48 @@ import { ICONS } from './icons.ts';
 import { explainEdge, GLOSSARY } from './explain.ts';
 import { summaryNote } from './view-summary.ts';
 import { sketchShape as handDrawn, sketchOutline, seedOf, sketchStrike, sketchEdge } from './sketch.ts';
+import type { ElementType, Layer, Status } from './registry.ts';
+import type { Explanation } from './explain.ts';
+import type { Band, LaidBoundary, LaidEdge, LaidFrame, LaidNode, LaidView, Point } from './layout.ts';
+import type { Properties } from './model.ts';
+import type { ChangeKind, FieldChange, PendingQuestion } from './preview.ts';
+import type { MatrixRow } from './query-archimate.ts';
+import type { MapView } from './view-summary.ts';
 
-const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const f = n => Math.round(n * 10) / 10;
-const LAYER_VAR = { business: 'biz', application: 'app', technology: 'tech', physical: 'tech', motivation: 'mot', strategy: 'str', implementation: 'impl', other: 'oth' };
+type EdgeType = LaidEdge['type'];
+type C4Shape = LaidNode & { lines: Required<LaidNode['lines']>; headH: number; topH: number };
+type AmShape = LaidNode & { type: ElementType; layer: Layer };
+
+export interface ViewDataNode {
+  name: string; typeLabel?: string; c4Label: string | null; layer?: Layer; technology: string; description: string; tags: string[]; properties: Properties;
+  distance: number | null; role: string | null; isAnchor: boolean; inferred: boolean; status: Status; statusReason: string;
+  change: ChangeKind | null; changeFields: FieldChange[]; pending: PendingQuestion[];
+  /** The box it is drawn in, and the band of the outermost one. */
+  nestedIn: string | null; band?: Layer; whereFrame?: true;
+  x: number; y: number; w: number; h: number;
+}
+export interface ViewDataEdge {
+  id: string; from: string; to: string; type: EdgeType; label: string; technology: string; derived: boolean; via: string[];
+  step: number | null; change: ChangeKind | null; pending: PendingQuestion[]; help: Explanation;
+}
+/** What the script of the page and the GUI know of a view, as plain data. */
+export interface ViewData {
+  key: string; title: string; description: string; notation: LaidView['notation']; animation: LaidView['animation'];
+  level: string | null; viewpoint: string | null; anchor: string | null; scope: string | null; mode: string | null;
+  width: number; height: number; minFont: number;
+  frames: Record<string, { name: string; description: string; status: Status; change: ChangeKind | null; members: string[] }>;
+  nodes: Record<string, ViewDataNode>; edges: ViewDataEdge[];
+  matrix: MatrixRow[] | null; pending: PendingQuestion[];
+  /** Only in the summary map. */
+  summary?: MapView['summary'];
+}
+
+const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const f = (n: number) => Math.round(n * 10) / 10;
+const LAYER_VAR: Record<Layer, string> = { business: 'biz', application: 'app', technology: 'tech', physical: 'tech', motivation: 'mot', strategy: 'str', implementation: 'impl', other: 'oth' };
 
 // Edge styles per relationship type: dash pattern + markers (start/end).
-const EDGE_STYLE = {
+const EDGE_STYLE: Record<EdgeType, { dash?: string; start?: string; end?: string }> = {
   uses: { dash: '10 6', end: 'arrow' },
   composition: { start: 'diamond' },
   aggregation: { start: 'diamond-o' },
@@ -27,7 +61,7 @@ const EDGE_STYLE = {
   specialization: { end: 'tri-o' },
   association: {},
 };
-const MARKERS = {
+const MARKERS: Record<string, { w: number; ref: number; d: string; fill: boolean | 'bg'; h?: number }> = {
   arrow: { w: 14, ref: 13, d: 'M0,1 L14,7 L0,13 z', fill: true },
   open: { w: 14, ref: 13, d: 'M1,1 L13,7 L1,13', fill: false },
   'open-s': { w: 11, ref: 10, d: 'M1,1.5 L10,5.5 L1,9.5', fill: false, h: 11 },
@@ -38,7 +72,7 @@ const MARKERS = {
 };
 const TONES = { base: 'var(--edge)', up: 'var(--up)', down: 'var(--down)' };
 
-function markerDefs(prefix) {
+function markerDefs(prefix: string): string {
   let out = '';
   for (const [tone, color] of Object.entries(TONES)) {
     for (const [name, m] of Object.entries(MARKERS)) {
@@ -50,7 +84,7 @@ function markerDefs(prefix) {
   return `<defs>${out}</defs>`;
 }
 
-function roundedPolyline(pts, r = 12) {
+function roundedPolyline(pts: Point[], r = 12): string {
   if (pts.length < 2) return '';
   let d = `M${f(pts[0].x)},${f(pts[0].y)}`;
   for (let i = 1; i < pts.length - 1; i++) {
@@ -65,10 +99,10 @@ function roundedPolyline(pts, r = 12) {
   return d + ` L${f(last.x)},${f(last.y)}`;
 }
 /** The point half-way along an edge (by length for polylines, t=.5 for curves). */
-function pathMiddle(e) {
+function pathMiddle(e: LaidEdge): Point {
   const p = e.points;
   if (e.curve) {
-    const b = (a, c1, c2, z) => (a + 3 * c1 + 3 * c2 + z) / 8;
+    const b = (a: number, c1: number, c2: number, z: number) => (a + 3 * c1 + 3 * c2 + z) / 8;
     return { x: b(p[0].x, p[1].x, p[2].x, p[3].x), y: b(p[0].y, p[1].y, p[2].y, p[3].y) };
   }
   const seg = p.slice(1).map((q, i) => Math.hypot(q.x - p[i].x, q.y - p[i].y));
@@ -82,27 +116,27 @@ function pathMiddle(e) {
   }
   return p[0];
 }
-const edgePath = e => e.curve
+const edgePath = (e: LaidEdge) => e.curve
   ? `M${f(e.points[0].x)},${f(e.points[0].y)} C${f(e.points[1].x)},${f(e.points[1].y)} ${f(e.points[2].x)},${f(e.points[2].y)} ${f(e.points[3].x)},${f(e.points[3].y)}`
   : roundedPolyline(e.points);
 
-function textLines(lines, cx, y, size, lh, cls, weight) {
+function textLines(lines: string[], cx: number, y: number, size: number, lh: number, cls: string, weight?: number): string {
   return lines.map((l, i) => `<text class="${cls}" x="${f(cx)}" y="${f(y + i * lh)}" font-size="${size}"${weight ? ` font-weight="${weight}"` : ''} text-anchor="middle" dominant-baseline="hanging">${esc(l)}</text>`).join('');
 }
 
 // ------------------------------------------------------------------ C4 shapes
 
-const statusClass = n => (n.status && n.status !== 'active' ? ` st-${n.status}` : '');
-const sketchy = n => n.status === 'draft' || n.change === 'added';
+const statusClass = (n: LaidNode) => (n.status && n.status !== 'active' ? ` st-${n.status}` : '');
+const sketchy = (n: LaidNode) => n.status === 'draft' || n.change === 'added';
 const INFERRED = '⚠︎';
-const MARK = { added: '+', changed: '~', removed: '−', retired: '−' };
-const changeClass = n => `${n.change ? ` ch-${n.change}` : ''}${n.pending?.length ? ' pending' : ''}`;
+const MARK: Record<ChangeKind, string> = { added: '+', changed: '~', removed: '−', retired: '−' };
+const changeClass = (n: LaidNode) => `${n.change ? ` ch-${n.change}` : ''}${n.pending?.length ? ' pending' : ''}`;
 
 /** Marks a nesting box shows in a row before its title (26px each; `amNodeBox` in layout.ts makes the same room). */
-const rowMarks = n => (n.change ? 1 : 0) + (n.pending?.length ? 1 : 0) + (n.inferred ? 1 : 0);
+const rowMarks = (n: LaidNode) => (n.change ? 1 : 0) + (n.pending?.length ? 1 : 0) + (n.inferred ? 1 : 0);
 
 /** Decorations over a node: sketch outline (changed), sketch strike (removed/retired), corner markers. */
-function decorations(n, prefix, side = 'right') {
+function decorations(n: LaidNode, prefix: string, side = 'right'): string {
   const { x, y, w, h } = n;
   let out = '';
   if (n.change === 'changed') {
@@ -111,9 +145,9 @@ function decorations(n, prefix, side = 'right') {
   if (n.change === 'removed' || n.change === 'retired') {
     out += `<g class="strike">${sketchStrike(x, y, w, h, n.id)}</g>`;
   }
-  const mark = (cls, cx, glyph, cy = y + 15) => `<g class="mark ${cls}"><circle cx="${f(cx)}" cy="${f(cy)}" r="11"/>`
+  const mark = (cls: string, cx: number, glyph: string, cy = y + 15) => `<g class="mark ${cls}"><circle cx="${f(cx)}" cy="${f(cy)}" r="11"/>`
     + `<text x="${f(cx)}" y="${f(cy + 1)}" font-size="${glyph === '?' ? 15 : glyph === INFERRED ? 14 : 16}" font-weight="700" text-anchor="middle" dominant-baseline="middle">${glyph}</text></g>`;
-  const at = k => (side === 'left' ? x + 15 + 26 * k : x + w - 15 - 26 * k);
+  const at = (k: number) => (side === 'left' ? x + 15 + 26 * k : x + w - 15 - 26 * k);
   if (n.change) out += mark(`m-${n.change}`, at(0), MARK[n.change]);
   if (n.pending?.length) out += mark('m-pending', at(n.change ? 1 : 0), '?');
   // The bottom right corner is free on every shape; a nesting box has children there, so its mark joins the row.
@@ -121,7 +155,7 @@ function decorations(n, prefix, side = 'right') {
   return out;
 }
 
-function c4Node(n, i, prefix) {
+function c4Node(n: C4Shape, i: number, prefix: string): string {
   const { x, y, w, h } = n;
   const kind = n.external ? 'external' : n.c4Kind === 'softwareSystem' ? 'system' : n.c4Kind;
   const cls = `node c4 k-${kind}${n.isFocus ? ' focus' : ''}${n.isScope ? ' scope' : ''}${n.inferred ? ' inferred' : ''}${statusClass(n)}${sketchy(n) ? ' sketchy' : ''}${changeClass(n)}`;
@@ -152,7 +186,7 @@ function c4Node(n, i, prefix) {
   return `<g class="${cls}" data-node="${esc(n.id)}" style="--i:${i}" tabindex="0" role="button" aria-label="${esc(tip)}">${shape}${t}${decorations(n, prefix)}</g>`;
 }
 
-function c4Boundary(b) {
+function c4Boundary(b: LaidBoundary): string {
   return `<g class="boundary" data-boundary="${esc(b.id)}"><rect x="${f(b.x)}" y="${f(b.y)}" width="${f(b.w)}" height="${f(b.h)}" rx="16"/>`
     + `<text class="b-title" x="${f(b.x + 22)}" y="${f(b.y + 16)}" font-size="20" font-weight="700" dominant-baseline="hanging">${esc(b.name)}</text>`
     + `<text class="b-meta" x="${f(b.x + 22)}" y="${f(b.y + 40)}" font-size="15" dominant-baseline="hanging">[${esc(b.c4Label)}]</text></g>`;
@@ -161,7 +195,7 @@ function c4Boundary(b) {
 const GROUP_COLORS = 8;
 
 /** A grouping frame: tinted box, chip with the name (C4 also says "AGRUPAMENTO"), preview mark on the chip. */
-function groupFrame(fr, compact) {
+function groupFrame(fr: LaidFrame, compact: boolean): string {
   const c = seedOf(fr.id) % GROUP_COLORS;
   const sketchy = fr.status === 'draft' || fr.change === 'added';
   const cls = `gframe gc-${c}${sketchy ? ' sketchy' : ''}${fr.change ? ` ch-${fr.change}` : ''}`;
@@ -184,7 +218,7 @@ function groupFrame(fr, compact) {
 
 // ------------------------------------------------------------------ ArchiMate shapes
 
-function amNode(n, i, prefix) {
+function amNode(n: AmShape, i: number, prefix: string): string {
   const { x, y, w, h } = n;
   const spec = ELEMENT_TYPES[n.type];
   const lv = LAYER_VAR[n.layer];
@@ -212,7 +246,7 @@ function amNode(n, i, prefix) {
     + decorations(n, prefix, 'left') + '</g>';
 }
 
-function band(b, layers) {
+function band(b: Band, layers: Layer[]): string {
   const lv = LAYER_VAR[b.layer];
   const cy = b.y + b.height / 2;
   return `<g class="band b-${lv}" data-layer="${b.layer}" style="--b:${layers.indexOf(b.layer)}"><rect x="${f(b.x)}" y="${f(b.y)}" width="${f(b.width)}" height="${f(b.height)}"/>`
@@ -221,7 +255,7 @@ function band(b, layers) {
 
 // ------------------------------------------------------------------ edges
 
-function edge(e, prefix, showLabel) {
+function edge(e: LaidEdge, prefix: string, showLabel: boolean): string {
   const st = e.undirected ? { dash: EDGE_STYLE[e.type]?.dash } : EDGE_STYLE[e.type] ?? {};
   let start = st.start, end = st.end;
   if (e.type === 'access') {
@@ -232,7 +266,7 @@ function edge(e, prefix, showLabel) {
   const d = edgePath(e);
   if (!d) return '';
   const dash = e.derived ? '12 7' : st.dash;
-  const m = (which, name) => name ? ` marker-${which}="url(#${prefix}-${name}-base)" data-m${which[0]}="${name}"` : '';
+  const m = (which: string, name: string | undefined) => name ? ` marker-${which}="url(#${prefix}-${name}-base)" data-m${which[0]}="${name}"` : '';
   const title = e.undirected ? e.label : `${e.derived ? 'derivado: ' : ''}${e.type}${e.label ? ` — ${e.label}` : ''}${e.technology ? ` [${e.technology}]` : ''}${e.via?.length ? `\nvia ${e.via.join(' → ')}` : ''}`;
   let label = '';
   let badgeAt = null;
@@ -262,7 +296,7 @@ function edge(e, prefix, showLabel) {
 // ------------------------------------------------------------------ legend
 
 // A tiny inline SVG line drawn with the same markers/dashes as the diagram (markers from the global "lg" defs).
-function relSample(type, { derived = false, accessType } = {}) {
+function relSample(type: EdgeType, { derived = false, accessType }: { derived?: boolean; accessType?: string } = {}): string {
   const st = EDGE_STYLE[type] ?? {};
   let start = st.start, end = st.end;
   if (type === 'access' && accessType === 'readwrite') start = 'open-s';
@@ -270,10 +304,10 @@ function relSample(type, { derived = false, accessType } = {}) {
   return `<svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><line x1="${start ? 20 : 4}" y1="10" x2="${end ? 44 : 60}" y2="10" stroke="var(--edge)" stroke-width="2.4"${dash ? ` stroke-dasharray="${dash}"` : ''}${derived ? ' opacity=".75"' : ''}${start ? ` marker-start="url(#lg-${start}-base)"` : ''}${end ? ` marker-end="url(#lg-${end}-base)"` : ''}/></svg>`;
 }
 
-function legend(v) {
-  const items = [];
+function legend(v: LaidView): string {
+  const items: string[] = [];
   if (v.notation === 'c4') {
-    const kinds = new Map();
+    const kinds = new Map<string | null | undefined, string | null | undefined>();
     for (const n of v.nodes) if (n.c4Label !== '') kinds.set(n.external ? 'external' : n.c4Kind, n.external ? 'Externo' : n.c4Label);
     for (const [k, l] of kinds) items.push(`<li><i class="sw c4-${k === 'softwareSystem' ? 'system' : k}"></i>${esc(l)}</li>`);
     if (v.nodes.some(n => n.queue)) items.push(`<li><svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><path d="M8,2 h48 a6,8 0 0,1 0,16 h-48 a6,8 0 0,1 0,-16 z M56,2 a6,8 0 0,0 0,16" fill="var(--c4-container)" stroke="var(--edge)" stroke-width="1.4"/></svg><span><b>fila / tópico</b> — mensageria (publica → tópico ← consome)</span></li>`);
@@ -281,7 +315,7 @@ function legend(v) {
       ? '<li><i class="ln dash"></i><span><b>ligações</b> — entre as duas unidades, somados os dois sentidos</span></li>'
       : `<li>${relSample('uses')}<span><b>usa</b> — consumidor → provedor</span></li>`);
   } else {
-    for (const l of v.layers) items.push(`<li><i class="sw am-${LAYER_VAR[l]}"></i>${esc(LAYER_LABELS[l])}</li>`);
+    for (const l of v.layers!) items.push(`<li><i class="sw am-${LAYER_VAR[l]}"></i>${esc(LAYER_LABELS[l])}</li>`);
     for (const t of [...new Set(v.edges.map(e => e.type))]) {
       const g = GLOSSARY.types[t];
       items.push(`<li>${relSample(t)}<span><b>${esc(g?.label ?? t)}</b> — ${esc(g?.reading.split(':')[1]?.split('.')[0]?.trim() ?? '')}</span></li>`);
@@ -294,7 +328,7 @@ function legend(v) {
   if (v.nodes.some(n => n.status === 'draft') || v.edges.some(e => e.status === 'draft')) {
     items.push(`<li><svg class="sample sketch-sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true">${handDrawn('<rect class="shape" x="4" y="3" width="56" height="14" rx="3"/>', 'legend', { w: 56, h: 14 })}</svg><span><b>rascunho</b> — em discussão (draft)</span></li>`);
   }
-  const markSample = (cls, glyph) => `<svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><g class="mark ${cls}"><circle cx="32" cy="10" r="9"/><text x="32" y="11" font-size="13" font-weight="700" text-anchor="middle" dominant-baseline="middle">${glyph}</text></g></svg>`;
+  const markSample = (cls: string, glyph: string) => `<svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><g class="mark ${cls}"><circle cx="32" cy="10" r="9"/><text x="32" y="11" font-size="13" font-weight="700" text-anchor="middle" dominant-baseline="middle">${glyph}</text></g></svg>`;
   if (v.nodes.some(n => n.status === 'planned')) {
     items.push('<li><svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><rect x="4" y="3" width="56" height="14" rx="3" fill="none" stroke="var(--edge)" stroke-width="2" stroke-dasharray="9 4"/></svg><span><b>planejado</b> — ainda não existe</span></li>');
   }
@@ -310,11 +344,11 @@ function legend(v) {
   return `<ul>${items.join('')}</ul><button class="linkish" data-act="glossary">Como ler as relações?</button>`;
 }
 
-function glossaryHtml(types) {
-  const order = ['uses', 'serving', 'realization', 'assignment', 'access', 'composition', 'aggregation', 'triggering', 'flow', 'influence', 'specialization', 'association'];
+function glossaryHtml(types: Set<EdgeType>): string {
+  const order: EdgeType[] = ['uses', 'serving', 'realization', 'assignment', 'access', 'composition', 'aggregation', 'triggering', 'flow', 'influence', 'specialization', 'association'];
   const shown = order.filter(t => types.has(t));
   const rest = order.filter(t => !types.has(t));
-  const entry = t => {
+  const entry = (t: EdgeType) => {
     const g = GLOSSARY.types[t];
     return `<article id="gl-${t}" class="gl-entry"><header>${relSample(t, { accessType: t === 'access' ? 'readwrite' : undefined })}<h4>${esc(g.label)}</h4></header>`
       + `<p>${esc(g.meaning)}</p><p class="gl-read">${esc(g.reading)}</p><p class="gl-ex">Ex.: ${esc(g.example)}</p><p class="gl-not">${esc(g.notation)}</p></article>`;
@@ -329,29 +363,30 @@ function glossaryHtml(types) {
 // ------------------------------------------------------------------ page
 
 /** The questions about the view itself (they have no box to sit on): a label in the corner that opens the list. */
-function viewPending(v) {
+function viewPending(v: LaidView): string {
   if (!v.pending?.length) return '';
   const n = v.pending.length;
   return `<div class="view-pending"><details><summary><i aria-hidden="true">?</i>${n === 1 ? '1 decisão pendente nesta visão' : `${n} decisões pendentes nesta visão`}</summary></details>`
     + `<ul>${v.pending.map(q => `<li>${esc(q.question)}</li>`).join('')}</ul></div>`;
 }
 
-function viewSvg(v, idx) {
+function viewSvg(v: LaidView, idx: number): string {
   const prefix = `v${idx}`;
   const W = Math.ceil(v.width), H = Math.ceil(v.height);
   const showLabels = v.edgeLabels ?? v.notation === 'c4';
-  const parts = [];
+  const parts: string[] = [];
   const frames = (v.frames ?? []).map(fr => groupFrame(fr, v.notation === 'archimate'));
   if (v.notation === 'c4') parts.push(...frames, ...v.boundaries.map(c4Boundary));
-  else parts.push(...v.bands.map(b => band(b, v.layers)), ...frames);
+  else parts.push(...v.bands.map(b => band(b, v.layers!)), ...frames);
   const edges = v.edges.map(e => edge(e, prefix, showLabels)).join('');
   // nesting boxes before their descendants, so children are drawn on top
-  const depthOf = new Map();
+  const depthOf = new Map<string, number>();
   const byId = new Map(v.nodes.map(n => [n.id, n]));
-  const depth = n => (depthOf.has(n.id) ? depthOf.get(n.id) : (depthOf.set(n.id, n.nestedIn && byId.has(n.nestedIn) ? depth(byId.get(n.nestedIn)) + 1 : 0), depthOf.get(n.id)));
+  const depth = (n: LaidNode): number => (depthOf.has(n.id) ? depthOf.get(n.id)! : (depthOf.set(n.id, n.nestedIn && byId.has(n.nestedIn) ? depth(byId.get(n.nestedIn)!) + 1 : 0), depthOf.get(n.id)!));
   const ordered = [...v.nodes].sort((a, b) => depth(a) - depth(b));
   // nesting boxes go under the edges (an edge inside a box is not covered by its fill); one --i sequence for both groups
-  const draw = (n, i) => v.notation === 'c4' ? c4Node(n, i, prefix) : amNode(n, i, prefix);
+  // the layout of each notation fills in what its shapes read
+  const draw = (n: LaidNode, i: number) => v.notation === 'c4' ? c4Node(n as C4Shape, i, prefix) : amNode(n as AmShape, i, prefix);
   const parents = ordered.map((n, i) => n.isParent ? draw(n, i) : '').join('');
   const nodes = ordered.map((n, i) => n.isParent ? '' : draw(n, i)).join('');
   return `<svg class="diagram n-${v.notation}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" data-w="${W}" data-h="${H}" role="img" aria-label="${esc(v.title)}" xmlns="http://www.w3.org/2000/svg">`
@@ -360,10 +395,10 @@ function viewSvg(v, idx) {
     + `<g class="content">${parts.join('')}${parents ? `<g class="nodes parents">${parents}</g>` : ''}<g class="edges">${edges}</g><g class="nodes">${nodes}</g></g></svg>`;
 }
 
-export function viewData(v) {
+export function viewData(v: LaidView): ViewData {
   // layer of the outermost nesting box: a nested child is shown with that box's band
   const byId = new Map(v.nodes.map(n => [n.id, n]));
-  const band = n => (n.nestedIn && byId.has(n.nestedIn) ? band(byId.get(n.nestedIn)) : n.layer);
+  const band = (n: LaidNode): Layer | undefined => (n.nestedIn && byId.has(n.nestedIn) ? band(byId.get(n.nestedIn)!) : n.layer);
   return {
     key: v.key, title: v.title, description: v.description, notation: v.notation, animation: v.animation,
     level: v.level ?? null, viewpoint: v.viewpoint ?? null, anchor: v.anchor ?? null, scope: v.scope ?? null, mode: v.mode ?? null,
@@ -373,7 +408,7 @@ export function viewData(v) {
       members: v.nodes.filter(n => n.group === fr.id).map(n => n.id),
     }])),
     nodes: Object.fromEntries(v.nodes.map(n => [n.id, {
-      name: n.name, typeLabel: ELEMENT_TYPES[n.type]?.label, c4Label: n.c4Label ?? null, layer: n.layer,
+      name: n.name, typeLabel: ELEMENT_TYPES[n.type as ElementType]?.label, c4Label: n.c4Label ?? null, layer: n.layer,
       technology: n.technology ?? '', description: n.description ?? '', tags: n.tags ?? [], properties: n.properties ?? {},
       distance: n.distance ?? null, role: n.role ?? null, isAnchor: !!n.isAnchor, inferred: !!n.inferred, status: n.status ?? 'active', statusReason: n.statusReason ?? '', change: n.change ?? null, changeFields: n.changeFields ?? [], pending: n.pending ?? [],
       nestedIn: n.nestedIn ?? null, band: band(n), ...(n.whereFrame ? { whereFrame: true } : {}),
@@ -393,7 +428,7 @@ export function viewData(v) {
 // embed has no drawer, so it never carries them.
 // `failed` ({ title, reason }): the views left out of the page, listed in a fixed notice.
 export function renderHtml({ title, subtitle = '', views, preview, embed = false, docs, failed = [] }: {
-  title: string; subtitle?: string; views: unknown[]; preview?: unknown; embed?: boolean; docs?: Record<string, string>; failed?: { title: string; reason: string }[];
+  title: string; subtitle?: string; views: LaidView[]; preview?: { label: string }; embed?: boolean; docs?: Record<string, string>; failed?: { title: string; reason: string }[];
 }): string {
   const data = views.map(viewData);
   const inViews = new Set(views.flatMap(v => v.nodes.map(n => n.id)));
@@ -731,7 +766,7 @@ body.presenting .failed-views{display:none}
 .failed-views li{overflow-wrap:anywhere}
 `;
 
-const failedNotice = failed => `<details class="failed-views" open><summary>${failed.length === 1 ? '1 visão ficou' : `${failed.length} visões ficaram`} fora desta página</summary>`
+const failedNotice = (failed: { title: string; reason: string }[]) => `<details class="failed-views" open><summary>${failed.length === 1 ? '1 visão ficou' : `${failed.length} visões ficaram`} fora desta página</summary>`
   + `<ul>${failed.map(f => `<li><b>${esc(f.title)}</b>: ${esc(f.reason)}</li>`).join('')}</ul></details>\n`;
 
 const JS = String.raw`
