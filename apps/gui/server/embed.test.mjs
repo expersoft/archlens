@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
-import { normalizeModel } from '../../../scripts/lib/model.mjs';
-import { resolveView } from '../../../scripts/lib/query.mjs';
-import { layoutView } from '../../../scripts/lib/layout.mjs';
-import { renderHtml } from '../../../scripts/lib/render.mjs';
+import { normalizeModel } from '../../../scripts/lib/model.ts';
+import { resolveView } from '../../../scripts/lib/query.ts';
+import { layoutView } from '../../../scripts/lib/layout.ts';
+import { renderHtml } from '../../../scripts/lib/render.ts';
 import { asBase } from '../../../tests/helpers.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');

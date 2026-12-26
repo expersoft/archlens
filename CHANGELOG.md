@@ -11,6 +11,8 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   instale a versão LTS de <https://nodejs.org> ou aponte `ARCHLENS_NODE` para um executável mais novo. A 0.x continua aceitando o Node 18.
 - **Comandos que não desenham ficam mais rápidos.** O motor de layout só é carregado na hora de desenhar: `validate`, por exemplo, cai
   de cerca de 200 para 90 ms num exemplo pequeno.
+- **O núcleo e a CLI passaram a TypeScript, rodado direto pelo Node.** Nada muda no uso nem na instalação: `archlens` e
+  `scripts/archlens.mjs` seguem iguais. A primeira execução grava um cache na pasta temporária; `NODE_DISABLE_COMPILE_CACHE=1` o desliga.
 
 ## [1.0.0-alpha.0] — 2026-12-25
 

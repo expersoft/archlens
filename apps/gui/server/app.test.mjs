@@ -8,12 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { request } from 'node:http';
 import { startServer } from './app.mjs';
 import { HOST_CSP } from './headers.mjs';
-import { CLIENT_SCRIPT_HASH } from '../../../scripts/lib/render.mjs';
+import { CLIENT_SCRIPT_HASH } from '../../../scripts/lib/render.ts';
 import { createBaseRegistry } from './bases.mjs';
 import { runTool } from './ask/tools.mjs';
-import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
-import { initBase } from '../../../scripts/lib/store/config.mjs';
-import { diffRaw } from '../../../scripts/lib/store/ops.mjs';
+import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
+import { initBase } from '../../../scripts/lib/store/config.ts';
+import { diffRaw } from '../../../scripts/lib/store/ops.ts';
 import { createViewPool } from './view-pool.mjs';
 import { chainBase, PANORAMA, poolWith, viewError } from './test-bases.mjs';
 

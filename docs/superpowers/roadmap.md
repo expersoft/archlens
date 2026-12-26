@@ -34,8 +34,10 @@ Cada item tem o próprio spec e o próprio plano (`docs/superpowers/specs/`, `do
 | g.5 | GUI: Agrupar na barra, notação estável, espera por visão e etapas do Aplicar | feito | [spec](specs/2026-11-10-gui-notacao-carregamento-aplicar-design.md) · [plano](plans/2026-11-10-gui-notacao-carregamento-aplicar.md) | PR #37 → `develop-v2` |
 | h | Roadmap de produto: análise de arquitetura, segurança e manutenção, e os planos P00 a P20 | em andamento | [análise e ordem](roadmap-produto/README.md) | PRs #38 e #39 → `develop-v2`; andamento na seção abaixo |
 
-Débito técnico registrado: [latência dos diagramas](specs/2026-10-28-diagram-latency-tech-debt.md) (medição de
-outubro; as propostas entram no P05).
+Débitos técnicos registrados:
+
+- [Latência dos diagramas](specs/2026-10-28-diagram-latency-tech-debt.md) (medição de outubro; as propostas entram no P05).
+- [Exigir o Node 24 na v1](specs/2026-12-26-node-24-tech-debt.md) e apagar o cache próprio que mantém o Node 22 rápido (até abril de 2027).
 
 ## Roadmap de produto (P00 a P20)
 

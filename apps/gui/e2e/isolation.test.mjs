@@ -1,5 +1,5 @@
 // P07: o documento do diagrama não pode alcançar o host. Um script que rode dentro do iframe (uma falha de escape
-// em render.mjs bastaria) não deve ler a página da GUI, o armazenamento dela nem chamar a API do servidor.
+// em render.ts bastaria) não deve ler a página da GUI, o armazenamento dela nem chamar a API do servidor.
 // `frame.evaluate` faz o papel do script injetado: roda no contexto do documento do diagrama.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { startServer, DIST_DIR } from '../server/index.mjs';
 import { abrirPanorama } from './panorama.mjs';
 import { scripted } from '../server/ask/scripted.mjs';
-import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
+import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 let srv, browser, page, skip;

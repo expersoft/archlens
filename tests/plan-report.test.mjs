@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { plan, answersOf, show } from '../scripts/lib/api.mjs';
-import { resolveBase, openStore } from '../scripts/lib/store/index.mjs';
-import { saveFolder } from '../scripts/lib/store/folder.mjs';
-import { hashRaw } from '../scripts/lib/merge.mjs';
-import { diffRaw } from '../scripts/lib/store/ops.mjs';
+import { plan, answersOf, show } from '../scripts/lib/api.ts';
+import { resolveBase, openStore } from '../scripts/lib/store/index.ts';
+import { saveFolder } from '../scripts/lib/store/folder.ts';
+import { hashRaw } from '../scripts/lib/merge.ts';
+import { diffRaw } from '../scripts/lib/store/ops.ts';
 import { asBase, memStore, matchSnapshot } from './helpers.mjs';
 
 const TODAY = { today: '2026-10-01' };

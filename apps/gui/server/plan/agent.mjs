@@ -1,5 +1,5 @@
 // The planning agent: drives a provider through the planning tools until a final reply, within round/token/time ceilings.
-import { openQuestions } from '../../../../scripts/lib/index.mjs';
+import { openQuestions } from '../../../../scripts/lib/index.ts';
 import { compactCatalog } from '../ask/context.mjs';
 import { combine, raceAbort } from '../ask/abort.mjs';
 import { loadPlanPrompt } from './prompt.mjs';

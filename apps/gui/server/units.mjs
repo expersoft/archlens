@@ -1,5 +1,5 @@
 // Unidades de negócio (os "grouping" da base): o que cada uma usa das outras e o que as visões mostram dela. Não importa navigation.mjs, que importa este.
-import { filterByStatus, supportDirection, groupOf } from '../../../scripts/lib/index.mjs';
+import { filterByStatus, supportDirection, groupOf } from '../../../scripts/lib/index.ts';
 
 const byModel = new WeakMap();
 

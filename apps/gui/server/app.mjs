@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve, sep, extname } from 'node:path';
-import { query, resolveFilled, viewAnswer, formatViewAnswer, plainWikilinks } from '../../../scripts/lib/index.mjs';
+import { query, resolveFilled, viewAnswer, formatViewAnswer, plainWikilinks } from '../../../scripts/lib/index.ts';
 import { createBaseRegistry } from './bases.mjs';
 import { catalog, findElements, labelsOf } from './catalog.mjs';
 import { createViews, MODES } from './views.mjs';

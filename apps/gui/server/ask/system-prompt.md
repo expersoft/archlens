@@ -308,7 +308,7 @@ vizinhos a N saltos numa seção "Em volta", e `--via` limita a travessia a esse
 
 ## Ajuda sobre relações
 
-Cada aresta do view IR renderizado ganha `help` (`scripts/lib/explain.mjs`), com os campos sentence, meaning, reading, impact, c4 e derived.
+Cada aresta do view IR renderizado ganha `help` (`scripts/lib/explain.ts`), com os campos sentence, meaning, reading, impact, c4 e derived.
 O texto é gerado a partir dos tipos das pontas (atribuição ator→papel vira "desempenha o papel", nó→artefato vira "roda em", realização de requisito vira "atende a"…). O glossário da página vem de `GLOSSARY`, no mesmo arquivo.
 
 ## Tamanho e legibilidade

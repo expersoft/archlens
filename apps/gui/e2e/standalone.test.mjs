@@ -115,7 +115,7 @@ test('mapa resumido: clicar numa caixa destaca só as ligações diretas, e a ma
   if (skip) return t.skip(skip);
   const lib = (f) => import(pathToFileURL(resolve(ROOT, 'scripts/lib', f)).href);
   const [{ normalizeModel }, { resolveView }, { layoutView }, { renderHtml }, { summarizeView }] =
-    await Promise.all(['model.mjs', 'query.mjs', 'layout.mjs', 'render.mjs', 'view-summary.mjs'].map(lib));
+    await Promise.all(['model.ts', 'query.ts', 'layout.ts', 'render.ts', 'view-summary.ts'].map(lib));
   // quatro unidades em cadeia: a — b — c — d
   const ids = ['a', 'b', 'c', 'd'];
   const model = normalizeModel({
@@ -159,7 +159,7 @@ test('mapa resumido: clicar numa caixa destaca só as ligações diretas, e a ma
 
 test('página com visão que falhou: o aviso fixo lista nome e motivo, e as outras visões abrem', async (t) => {
   if (skip) return t.skip(skip);
-  const { renderViews } = await import(pathToFileURL(resolve(ROOT, 'scripts/lib/build.mjs')).href);
+  const { renderViews } = await import(pathToFileURL(resolve(ROOT, 'scripts/lib/build.ts')).href);
   const raw = { archlens: '2.0', name: 'Falha', model: {
     elements: ['a', 'b'].map((id) => ({ id, type: 'application-component', name: `Sistema ${id}`, c4: { kind: 'softwareSystem' } })),
     relationships: [{ id: 'r', from: 'b', to: 'a', type: 'serving' }],

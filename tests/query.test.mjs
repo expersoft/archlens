@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { resolveView } from '../scripts/lib/query.mjs';
-import { nestingSpec, visualParents } from '../scripts/lib/query-archimate.mjs';
-import { validateModel } from '../scripts/lib/validate.mjs';
-import { suggestViews } from '../scripts/lib/suggest.mjs';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { resolveView } from '../scripts/lib/query.ts';
+import { nestingSpec, visualParents } from '../scripts/lib/query-archimate.ts';
+import { validateModel } from '../scripts/lib/validate.ts';
+import { suggestViews } from '../scripts/lib/suggest.ts';
 import { asBase } from './helpers.mjs';
 
 const model = () => normalizeModel(asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url)))));

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadFolder, saveFolder } from '../scripts/lib/store/folder.mjs';
-import { resolveBase, openStore, assertWritable } from '../scripts/lib/store/index.mjs';
-import { diffRaw } from '../scripts/lib/store/ops.mjs';
+import { loadFolder, saveFolder } from '../scripts/lib/store/folder.ts';
+import { resolveBase, openStore, assertWritable } from '../scripts/lib/store/index.ts';
+import { diffRaw } from '../scripts/lib/store/ops.ts';
 import { asBase } from './helpers.mjs';
 
 const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));

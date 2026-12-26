@@ -11,8 +11,8 @@ import { checkRepo, scrubCredentials } from './repo.mjs';
 import { ONE_REPO } from './tools.mjs';
 import {
   normalizeRepoUrl, applyAndDocument, writeNotes, buildDiagrams, openQuestions, describeItem, checkDocText,
-  plainWikilinks, docsUnsupported,
-} from '../../../../scripts/lib/index.mjs';
+  plainWikilinks, docsUnsupported, CORE_WORKER_ARGV,
+} from '../../../../scripts/lib/index.ts';
 import { buildPreview, previewActions, previewFlip, previewElement } from './preview.mjs';
 
 const MESSAGE_MAX = 20000;
@@ -56,7 +56,7 @@ const NO_VISUAL_CHECK = 'checagem visual indisponível';
  */
 function applyOffThread(url, data, onStep) {
   return new Promise((done, fail) => {
-    const w = new Worker(url, { workerData: data });
+    const w = new Worker(url, { workerData: data, execArgv: CORE_WORKER_ARGV });
     let settled = false;
     w.on('message', m => {
       if (m.step) return void onStep(m.step);

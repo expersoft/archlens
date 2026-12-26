@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Regenerates schemas/*.schema.json from the registry so enums never drift from the code.
 import { writeFileSync } from 'node:fs';
-import { ELEMENT_TYPES, RELATIONSHIP_TYPES, C4_KINDS, C4_KIND_TYPES, LAYER_ORDER, STATUSES } from './lib/registry.mjs';
-import { ARCHIMATE_VIEWPOINTS } from './lib/query-archimate.mjs';
-import { OPS } from './lib/store/ops.mjs';
-import { SOURCE_KINDS } from './lib/sources.mjs';
+import { ELEMENT_TYPES, RELATIONSHIP_TYPES, C4_KINDS, C4_KIND_TYPES, LAYER_ORDER, STATUSES } from './lib/registry.ts';
+import { ARCHIMATE_VIEWPOINTS } from './lib/query-archimate.ts';
+import { OPS } from './lib/store/ops.ts';
+import { SOURCE_KINDS } from './lib/sources.ts';
 
 export function buildSchemas() {
   // Free vocabulary: only accepted at the entrance (deltas, prompts, scan); the stored model is strict 2.0.

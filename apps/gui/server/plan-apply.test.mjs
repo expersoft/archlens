@@ -11,9 +11,9 @@ import { rebuild } from './plan/routes.mjs';
 import { scripted } from './ask/scripted.mjs';
 import { newDraft, hashOps } from './plan/draft.mjs';
 import { poolWith } from './test-bases.mjs';
-import { openStore, resolveBase, storeError } from '../../../scripts/lib/store/index.mjs';
-import { plan as planDelta } from '../../../scripts/lib/api.mjs';
-import { applyAndDocument } from '../../../scripts/lib/apply-flow.mjs';
+import { openStore, resolveBase, storeError } from '../../../scripts/lib/store/index.ts';
+import { plan as planDelta } from '../../../scripts/lib/api.ts';
+import { applyAndDocument } from '../../../scripts/lib/apply-flow.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const USAGE = { input: 1, output: 1, cacheRead: 0 };
@@ -192,9 +192,9 @@ test('stream: conflito no worker vira evento error com written false e code E_ST
   assert.equal(elementOf(dir, 'sistema-outro').name, 'Gravado no meio');
 }, { applyWorker: wrapWorker(`
 // another write lands between the check (main thread) and this write
-import { openStore, resolveBase } from ${JSON.stringify(`${LIB}store/index.mjs`)};
-import { plan } from ${JSON.stringify(`${LIB}api.mjs`)};
-import { applyAndDocument } from ${JSON.stringify(`${LIB}apply-flow.mjs`)};
+import { openStore, resolveBase } from ${JSON.stringify(`${LIB}store/index.ts`)};
+import { plan } from ${JSON.stringify(`${LIB}api.ts`)};
+import { applyAndDocument } from ${JSON.stringify(`${LIB}apply-flow.ts`)};
 const store = openStore(resolveBase(workerData.path));
 const d = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'teste' }, model: { elements: [{ id: 'sistema-outro', name: 'Gravado no meio', type: 'application-component' }], relationships: [] } };
 applyAndDocument(store, plan(store, d).plan);`) }));
@@ -323,7 +323,7 @@ test('rebuild: devolve summarized e failed sem caminho da máquina, e registra o
   const views = store.read().raw.views;
   const [first, second] = views;
   const drawn = [];
-  const { layoutView } = await import('../../../scripts/lib/layout.mjs');
+  const { layoutView } = await import('../../../scripts/lib/layout.ts');
   const draw = async view => {
     drawn.push(view.key);
     if (view.key === first.key) throw error;

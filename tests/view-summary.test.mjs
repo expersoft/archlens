@@ -1,12 +1,12 @@
 // Estimador de tamanho e mapa resumido por unidade de negócio.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { resolveView } from '../scripts/lib/query.mjs';
-import { layoutView } from '../scripts/lib/layout.mjs';
-import { renderHtml, viewData } from '../scripts/lib/render.mjs';
-import { LIMITS, fitsView, isHeavy } from '../scripts/lib/view-size.mjs';
-import { NO_UNIT, summarizeView, cutSpec } from '../scripts/lib/view-summary.mjs';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { resolveView } from '../scripts/lib/query.ts';
+import { layoutView } from '../scripts/lib/layout.ts';
+import { renderHtml, viewData } from '../scripts/lib/render.ts';
+import { LIMITS, fitsView, isHeavy } from '../scripts/lib/view-size.ts';
+import { NO_UNIT, summarizeView, cutSpec } from '../scripts/lib/view-summary.ts';
 import { asBase } from './helpers.mjs';
 
 const unit = (id, name) => ({ id, type: 'grouping', name });

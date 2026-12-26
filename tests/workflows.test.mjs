@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readYaml } from '../scripts/lib/scan/yaml.mjs';
+import { readYaml } from '../scripts/lib/scan/yaml.ts';
 
 const load = name => readYaml(readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8'))[0].data;
 const steps = wf => Object.values(wf.jobs).flatMap(j => j.steps);
@@ -66,6 +66,11 @@ test('release.yml: falha ao disparar o CI não derruba o job depois do PR aberto
   const step = steps(load('release.yml')).find(s => (s.run ?? '').includes('gh workflow run ci.yml'));
   assert.match(step.run, /if ! gh workflow run ci\.yml/, 'o disparo do CI fica dentro de um if');
   assert.match(step.run, /::warning::[^\n]*gh workflow run ci\.yml --ref/, 'o aviso traz o comando para rodar à mão');
+});
+
+test('ci.yml: os tipos do núcleo são verificados no job obrigatório de lint', () => {
+  const job = Object.values(load('ci.yml').jobs).find(j => j.name === 'Lint e derivados');
+  assert.ok(job.steps.some(s => s.run === 'npm run typecheck'));
 });
 
 test('ci.yml: a next roda no push, tem a trava e a regressão de desempenho', () => {

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openStore, resolveBase } from '../scripts/lib/store/index.mjs';
-import { diffRaw, contentVersion } from '../scripts/lib/store/ops.mjs';
+import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
+import { diffRaw, contentVersion } from '../scripts/lib/store/ops.ts';
 import { parse as parseYaml } from '../scripts/vendor/yaml/index.js';
 import { asBase } from './helpers.mjs';
 

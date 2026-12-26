@@ -12,13 +12,13 @@ export const layerLabel = (layer: string) => LAYER_LABEL[layer] ?? layer;
 export const typeHint = (e: { c4Label?: string | null; typeLabel?: string; type?: string }) =>
   e.c4Label ?? e.typeLabel ?? e.type ?? '';
 
-/** Variável de cor do diagrama para cada camada (as mesmas do render.mjs). */
+/** Variável de cor do diagrama para cada camada (as mesmas do render.ts). */
 export const LAYER_VAR: Record<string, string> = {
   business: 'biz', application: 'app', technology: 'tech', physical: 'tech', motivation: 'mot',
   strategy: 'str', implementation: 'impl', other: 'oth',
 };
 
-/** Tipos ArchiMate em pt-BR, pelo rótulo em inglês que a base manda (o `label` de ELEMENT_TYPES em registry.mjs). */
+/** Tipos ArchiMate em pt-BR, pelo rótulo em inglês que a base manda (o `label` de ELEMENT_TYPES em registry.ts). */
 export const ARCHIMATE_PT: Record<string, string> = {
   'Resource': 'Recurso', 'Capability': 'Capacidade', 'Value Stream': 'Fluxo de valor', 'Course of Action': 'Curso de ação',
   'Business Actor': 'Ator de negócio', 'Business Role': 'Papel de negócio', 'Business Collaboration': 'Colaboração de negócio',
@@ -41,7 +41,7 @@ export const ARCHIMATE_PT: Record<string, string> = {
   'Plateau': 'Platô', 'Gap': 'Lacuna', 'Grouping': 'Agrupamento', 'Location': 'Localização',
 };
 
-/** Tipos C4 em pt-BR (minúsculos: vêm depois do tipo ArchiMate), pelo rótulo de C4_LABELS em registry.mjs. */
+/** Tipos C4 em pt-BR (minúsculos: vêm depois do tipo ArchiMate), pelo rótulo de C4_LABELS em registry.ts. */
 export const C4_PT: Record<string, string> = {
   'Person': 'pessoa', 'Software System': 'sistema de software', 'Container': 'contêiner', 'Component': 'componente',
   'Deployment Node': 'nó de implantação', 'Infrastructure Node': 'nó de infraestrutura',

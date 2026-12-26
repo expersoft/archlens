@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { previewModel, diffModels, previewSummary, annotateView } from '../scripts/lib/preview.mjs';
-import { planMerge, applyPlan, canonicalJson } from '../scripts/lib/merge.mjs';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { resolveView } from '../scripts/lib/query.mjs';
-import { validateModel } from '../scripts/lib/validate.mjs';
+import { previewModel, diffModels, previewSummary, annotateView } from '../scripts/lib/preview.ts';
+import { planMerge, applyPlan, canonicalJson } from '../scripts/lib/merge.ts';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { resolveView } from '../scripts/lib/query.ts';
+import { validateModel } from '../scripts/lib/validate.ts';
 import { asBase, memStore } from './helpers.mjs';
-import { plan as planOf, finalize, preview as previewOf } from '../scripts/lib/api.mjs';
+import { plan as planOf, finalize, preview as previewOf } from '../scripts/lib/api.ts';
 
 const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));
 const SRC = { kind: 'prompt', ref: 'rodada 1', date: '2026-10-01' };
