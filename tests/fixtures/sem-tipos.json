@@ -1,9 +1,3 @@
 [
-  "scripts/cli.ts",
-  "scripts/lib/build.ts",
-  "scripts/lib/deliver.ts",
-  "scripts/lib/icons.ts",
-  "scripts/lib/layout.ts",
-  "scripts/lib/render.ts",
-  "scripts/lib/sketch.ts"
+  "scripts/cli.ts"
 ]

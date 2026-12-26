@@ -3,12 +3,13 @@
 import type { C4Kind, ElementType, Layer, RelationshipType, Status } from './registry.ts';
 import type { Properties } from './model.ts';
 import type { ViewSpec } from './formats.ts';
+import type { ChangeKind, FieldChange, PendingQuestion } from './preview.ts';
 
 /** A view spec as someone asks for it: resolveView gives it a key, and checks what it uses. */
 export type SpecInput = Partial<ViewSpec>;
 
 /** What a preview adds to a node, an edge or a frame (annotateView). */
-export interface PreviewMarks { change?: string; pending?: { key: string; [k: string]: unknown }[] }
+export interface PreviewMarks { change?: ChangeKind; pending?: PendingQuestion[] }
 
 export interface ViewNodeBase extends PreviewMarks {
   id: string; name: string; type: ElementType; layer: Layer; c4Kind: C4Kind | null;
@@ -16,7 +17,7 @@ export interface ViewNodeBase extends PreviewMarks {
   inferred: boolean; status: Status; statusReason?: string | null;
   /** The visible grouping it belongs to. */
   group?: string;
-  changeFields?: unknown;
+  changeFields?: FieldChange[];
 }
 export interface ViewEdgeBase extends PreviewMarks {
   id: string; from: string; to: string; type: RelationshipType | 'uses'; label: string; technology: string; status?: Status;

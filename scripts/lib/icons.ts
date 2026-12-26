@@ -1,8 +1,7 @@
-// @ts-nocheck
 // ArchiMate element icons (top-right corner notation), drawn in a 28×20 box with currentColor.
-const s = inner => `<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">${inner}</g>`;
+const s = (inner: string) => `<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">${inner}</g>`;
 
-export const ICONS = {
+export const ICONS: Record<string, string> = {
   actor: s('<circle cx="14" cy="4" r="3"/><path d="M14 7v7M8 10h12M14 14l-5 5M14 14l5 5"/>'),
   role: s('<path d="M8 4h13a4 6 0 0 1 0 12H8"/><ellipse cx="8" cy="10" rx="4" ry="6"/>'),
   collaboration: s('<circle cx="10" cy="10" r="6"/><circle cx="18" cy="10" r="6"/>'),

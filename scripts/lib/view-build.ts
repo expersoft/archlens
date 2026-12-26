@@ -4,11 +4,13 @@ import { layoutView, legibility } from './layout.ts';
 import { renderHtml, viewData } from './render.ts';
 import { fitsView } from './view-size.ts';
 import { summarizeView } from './view-summary.ts';
+import type { Drawable, LaidView } from './layout.ts';
 import type { Model } from './model.ts';
 import type { View } from './query.ts';
 import type { SpecInput } from './view-ir.ts';
+import type { ViewData } from './render.ts';
 import type { Limits } from './view-size.ts';
-import type { MapView, ViewSummary } from './view-summary.ts';
+import type { ViewSummary } from './view-summary.ts';
 
 /** A warning about a view; `text` is what the CLI prints. */
 export interface ViewAlert { kind: 'size' | 'layout' | 'legibility'; text: string; nodes?: number; minFontPx?: number }
@@ -17,11 +19,9 @@ export interface DrawOptions { embed?: boolean; title?: string; subtitle?: strin
 export type DrawnSummary = Omit<ViewSummary, 'view'>;
 export interface BuiltView {
   /** null only when `summary.kind` is 'list': there is nothing to draw. */
-  html: string | null; data: unknown; alerts: string[]; alertInfo: ViewAlert[];
+  html: string | null; data: ViewData | null; alerts: string[]; alertInfo: ViewAlert[];
   nodes: string[]; layoutStyle: string | null; ms: { resolve?: number; layout: number; render: number }; summary?: DrawnSummary;
 }
-type Drawable = View | MapView;
-// `laid` is `any` until layout.ts has types.
 type Drawn = Awaited<ReturnType<typeof draw>>;
 
 const since = (t0: number) => Math.round(performance.now() - t0);
@@ -30,7 +30,7 @@ const since = (t0: number) => Math.round(performance.now() - t0);
 export const sizeAlerts = (key: string, nodes: number): ViewAlert[] => (nodes > 40 ? [{ kind: 'size', text: `visão "${key}" tem ${nodes} nós; considere focus/depth, collapse ou layers`, nodes }] : []);
 
 /** Structured warnings for a laid-out view; `text` is what the CLI prints. */
-export function viewAlertInfo(view: Pick<Drawable, 'key'> & { nodes: unknown[] }, laid: Drawn['laid']): ViewAlert[] {
+export function viewAlertInfo(view: Pick<Drawable, 'key'> & { nodes: unknown[] }, laid: LaidView): ViewAlert[] {
   const key = view.key ?? laid.key;
   const nodes = view.nodes.length;
   const out = sizeAlerts(key, nodes);
@@ -41,7 +41,7 @@ export function viewAlertInfo(view: Pick<Drawable, 'key'> & { nodes: unknown[] }
 }
 
 /** Warnings for a laid-out view; the same text the CLI prints. */
-export function viewAlerts(view: Pick<Drawable, 'key'> & { nodes: unknown[] }, laid: Drawn['laid']): string[] {
+export function viewAlerts(view: Pick<Drawable, 'key'> & { nodes: unknown[] }, laid: LaidView): string[] {
   return viewAlertInfo(view, laid).map(a => a.text);
 }
 
