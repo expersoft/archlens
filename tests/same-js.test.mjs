@@ -6,6 +6,7 @@ import { sameJs } from '../scripts/same-js.mjs';
 const SAME = {
   'parâmetro, retorno e variável com tipo': ['export const f = (a, b) => a; let x;', 'export const f = (a: string, b?: number): string => a; let x: any;'],
   'as, ! e parênteses que só o tipo pedia': ['export const c = b.c;', 'export const c = (b as { c: number }).c!;'],
+  'parêntese do parâmetro único de uma seta': ['const f = x => x.a;', 'const f = (x: { a: number }) => x.a;'],
   'as const e satisfies': ['export const o = { x: 1 };', 'export const o = { x: 1 } as const satisfies Record<string, number>;'],
   'import type e export type a mais': ['const a = 1;', "import type { T } from './t.ts';\nexport type U = T;\nconst a = 1;"],
   'comentário e quebra de linha': ['export function f({ a, b }) { return a; }', '// novo\nexport function f(\n  { a, b }: P, // dois\n) {\n  return a;\n}'],

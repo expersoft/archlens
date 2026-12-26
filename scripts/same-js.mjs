@@ -18,7 +18,9 @@ function shape(source) {
     // the tree keeps the grouping, so the parentheses add nothing; `export {}` is what is left of a type-only import
     if (ts.isParenthesizedExpression(node)) return visit(node.expression);
     if (emptyExport(node)) return undefined;
-    const children = node.getChildren(file).filter(c => c.kind !== ts.SyntaxKind.JSDoc);
+    // a type on the single parameter of an arrow asks for the parentheses in `(x) =>`
+    const parens = ts.isArrowFunction(node) ? [ts.SyntaxKind.OpenParenToken, ts.SyntaxKind.CloseParenToken] : [];
+    const children = node.getChildren(file).filter(c => c.kind !== ts.SyntaxKind.JSDoc && !parens.includes(c.kind));
     out.push(node.kind);
     if (children.length) { children.forEach(visit); out.push('/'); } else out.push(node.getText(file));
     return undefined;
