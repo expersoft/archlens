@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error o pacote não traz @types/node
 import { readFileSync } from 'node:fs';
 import type { Catalog, ElementEntry } from './api';
 import { buildTree, folderContents, doors, filterElements, INITIAL_OPEN, openTo, visibleRows, type TreeNode } from './tree';

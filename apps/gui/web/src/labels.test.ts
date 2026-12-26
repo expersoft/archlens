@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error o pacote não traz @types/node
 import { readFileSync } from 'node:fs';
 import { ARCHIMATE_PT, C4_PT, typeLine } from './labels';
 
