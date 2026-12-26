@@ -36,7 +36,7 @@ export interface SummarizedView extends FullSize { key: string; title: string; r
 /** What E_BUILD_INVALID, E_BUILD_VIEW and E_BUILD_EMPTY carry. */
 export type BuildError = CodedError & { warnings: string[]; errors?: Finding[]; failed?: FailedView[] };
 export interface RenderOptions {
-  title?: string; preview?: Preview & { label: string; name?: string }; docs?: Docs; full?: boolean;
+  title?: string; preview?: (Preview & { label: string; name?: string }) | null; docs?: Docs; full?: boolean;
   draw?: (view: View) => LaidView | Promise<LaidView>; onError?: (failure: { key: string; error: unknown }) => void; limits?: Limits;
 }
 export interface RenderedViews { html: string; laid: LaidView[]; warnings: string[]; summarized: SummarizedView[]; failed: FailedView[] }

@@ -48,13 +48,12 @@ npm run forward-merge -- --continue
 A entrada em `## [Não lançado]` da 0.x não vai para o changelog da `next`; ela chega no forward-merge seguinte ao release.
 
 **O núcleo da `next` é TypeScript; o da 0.x, `.mjs`.** O git leva a correção de `scripts/lib/x.mjs` para `scripts/lib/x.ts` sozinho. Use
-o comando, não `git merge`: ele aceita arquivos menos parecidos, porque os tipos mudaram muitas linhas. Quatro casos pedem a mão:
+o comando, não `git merge`: ele aceita arquivos menos parecidos, porque os tipos mudaram muitas linhas. Três casos pedem a mão:
 
 - **Correção numa linha que ganhou tipo:** conflita. Fique com a correção e reponha o tipo.
-- **Correção na primeira linha de um módulo ainda sem tipos:** conflita com o `// @ts-nocheck` da `next`. Mantenha os dois, com o comentário primeiro.
 - **Conflito em `scripts/archlens.mjs`:** na `next` ele é só a entrada; a CLI está em `scripts/cli.ts`. Mantenha a entrada da `next`
   e leve a correção para `scripts/cli.ts`.
-- **Arquivo novo em `scripts/lib/`:** chega como `.mjs`, e a suíte falha com o comando `git mv` a rodar. Renomeie e troque os imports.
+- **Arquivo novo em `scripts/lib/`:** chega como `.mjs`, e a suíte falha com o comando `git mv` a rodar. Renomeie, troque os imports e dê tipos a ele.
 
 ## Como o núcleo roda
 
@@ -65,9 +64,8 @@ apenas a sintaxe que se apaga (nada de `enum`, `namespace` ou propriedade no con
 - **Entrada:** `scripts/archlens.mjs` confere a versão do Node, liga os caches (`scripts/ts-cache.mjs`) e carrega a CLI. No Node 22 e 23
   o cache dos arquivos sem tipos é nosso: é um [débito registrado](docs/superpowers/specs/2026-12-26-node-24-tech-debt.md), que sai com o Node 24.
 - **Worker que carrega o núcleo:** crie-o com `execArgv: CORE_WORKER_ARGV`, para ligar os mesmos caches.
-- **Tipos aos poucos:** os arquivos de `tests/fixtures/sem-tipos.json` começam com `// @ts-nocheck` e ainda não são verificados. Deu tipos a um?
-  Apague o comentário, tire-o da lista e baixe o teto em `tests/typescript.test.mjs`.
-  `npm run same-js` prova que o arquivo continua rodando o mesmo JavaScript da `next`. `any`, só com o motivo escrito (`biome-ignore`).
+- **Tipos em tudo:** `@ts-nocheck`, `@ts-ignore` e `@ts-expect-error` são proibidos no núcleo, e o lint recusa `any` sem o motivo escrito
+  (`// biome-ignore lint/suspicious/noExplicitAny: <motivo>`). Mudou só tipos? `npm run same-js` prova que o JavaScript continua o da `next`.
 - **Tipos dos formatos:** `scripts/lib/formats.ts` é gerado, junto com `schemas/`, por `npm run schemas`. Não o edite.
 
 ## Obrigações de cada PR
@@ -84,7 +82,7 @@ As regras completas estão no [`AGENTS.md`](AGENTS.md). Em resumo:
 - **Exemplos são documentação viva:** testes de snapshot leem `tests/fixtures/`, nunca `examples/`. Quem edita um
   exemplo roda `npm run ask`.
 - **Referência da CLI:** mudou o texto de ajuda em `scripts/cli.ts`? `npm run cli-doc` regenera `docs/cli.md`.
-- **Tipos do núcleo:** `npm run typecheck`. Arquivo novo nasce com tipos; a lista dos que ainda não têm só diminui (seção acima).
+- **Tipos do núcleo:** `npm run typecheck`. Todo arquivo do núcleo é verificado, sem exceção (seção acima).
 - **Lint como catraca:** não rebaixe regra nova a aviso para um PR passar.
 - **Changelog:** o que muda para quem usa entra em `## [Não lançado]` no [`CHANGELOG.md`](CHANGELOG.md), escrito à mão.
 
