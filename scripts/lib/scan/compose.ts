@@ -24,7 +24,7 @@ export function composeFacts(path: string, text: string): Fact[] {
     const deps = Array.isArray(s?.depends_on) ? s.depends_on : Object.keys(s?.depends_on ?? {});
     for (const d of deps) facts.push({ kind: 'depends-on', from: name, to: d, at: { file: path, line: doc.lineOf('services', name, 'depends_on') } });
     const env = Array.isArray(s?.environment)
-      ? Object.fromEntries(s.environment.map(x => String(x).split(/=(.*)/s).slice(0, 2)))
+      ? Object.fromEntries(s.environment.map(x => String(x).split(/=(.*)/s).slice(0, 2))) as Record<string, string>
       : (s?.environment ?? {});
     for (const [v, val] of Object.entries(env)) {
       const host = hostOf(val);

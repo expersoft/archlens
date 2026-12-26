@@ -19,8 +19,8 @@ import type { FileType } from './walk.ts';
 import type { SourceDoc } from './yaml.ts';
 
 /**
- * One thing the scan read, and where. What comes from a manifest (names, titles, images, versions) is what the file has
- * there: nothing checks that it is a text.
+ * One thing the scan read, and where. What comes from a manifest (names, titles, images) is what the file has there:
+ * nothing checks that it is a text. A malformed file can also leave a flow without `label`, or an env-ref without `var`.
  */
 export type Fact = { at: { file: string; line: number } } & (
   | { kind: 'service'; name: string; image?: string; build?: string; ports: string[] }
@@ -87,6 +87,7 @@ function extract(type: FileType, path: string, text: string, ctx: ScanContext): 
     const first = (docs[0]?.data ?? {}) as { openapi?: unknown; swagger?: unknown; asyncapi?: unknown };
     if (first.openapi || first.swagger) return { kind: 'openapi', facts: openapiFacts(path, docs[0]) };
     if (first.asyncapi) return { kind: 'asyncapi', facts: asyncapiFacts(path, docs[0]) };
+    // Not checked: only whether the two keys are there matters here; k8sFacts reads the rest.
     if (type === 'yaml' && docs.some(d => (d.data as { apiVersion?: unknown } | null)?.apiVersion && (d.data as { kind?: unknown } | null)?.kind)) return { kind: 'k8s', facts: k8sFacts(path, docs) };
     return { kind: null, facts: [] };
   }

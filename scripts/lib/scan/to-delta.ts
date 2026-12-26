@@ -290,6 +290,7 @@ export function toDelta(inv: Inventory, { role, system, id, base = null }: ToDel
 
   // claimed placeholders: removed, and every base relationship at either end re-emitted on the real element
   // with its ORIGINAL provenance (it is the other repository's fact, not this reading's)
+  // `reason` in a "remove" is outside the delta schema, which only has it in "status"; the merge ignores it.
   const ops: (NonNullable<Delta['ops']>[number] & { reason?: string })[] = [];
   for (const [pid, realId] of claims) {
     ops.push({ op: 'remove', id: pid, reason: `substituído por ${realId} (lido em ${ref})` });

@@ -56,6 +56,7 @@ export function buildFacts(path: string, text: string, ctx: { root: string }): F
     const dirs = globs.flatMap(g => (g.endsWith('/*')
       ? (existsSync(join(ctx.root, g.slice(0, -2))) ? readdirSync(join(ctx.root, g.slice(0, -2)), { withFileTypes: true }).filter(e => e.isDirectory()).map(e => `${g.slice(0, -2)}/${e.name}`) : [])
       : [g]));
+    // Not checked either, and the same holds: a workspace package of another shape may throw.
     const pkgs = dirs.map(d => ({ dir: d, pkg: JSON.parse(read(join(ctx.root, d, 'package.json')) ?? 'null') as PackageJson | null })).filter(x => x.pkg) as { dir: string; pkg: PackageJson }[];
     const byName = new Map(pkgs.map(x => [x.pkg.name, x.dir]));
     for (const { dir, pkg } of pkgs) {

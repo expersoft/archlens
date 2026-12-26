@@ -106,7 +106,7 @@ export function terraformFacts(path: string, text: string): Fact[] {
               cur.attrs[a[1]] = content;
             }
           } else if (/^(-?\d+(\.\d+)?|true|false)$/.test(v)) {
-            cur.attrs[a[1]] = JSON.parse(v);
+            cur.attrs[a[1]] = JSON.parse(v) as number | boolean;
           }
         }
       }
