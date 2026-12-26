@@ -735,6 +735,7 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
   function receipts(responses: RemoteResponse[]): ApplyProgress {
     for (const r of responses) if (r?.['archlens-remote'] !== PROTOCOL) throw responseError(`a resposta não é do protocolo archlens-remote ${PROTOCOL}`);
     const id = responses[0]?.request;
+    if (typeof id !== 'string') throw responseError('a resposta não diz de qual pedido é: falta "request", com o id do pedido');
     if (responses.some(r => r.request !== id)) throw responseError('as respostas são de pedidos diferentes');
     const j = journals().find(x => x.request?.id === id);
     if (!j) throw responseError(`a resposta é do pedido ${JSON.stringify(id)}, que nenhum apply espera (os applies ficam em ${rel(join(dir, APPLIES))})`);

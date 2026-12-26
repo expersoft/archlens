@@ -36,7 +36,7 @@ export function filterByStatus(model: Model, allowed: readonly Status[] = DEFAUL
 /** Resolve a view spec against a normalized model into a view IR (nodes, edges, boundaries/layers). */
 export function resolveView(model: Model, spec: SpecInput | null | undefined, { keep }: { keep?: Set<string> } = {}): View {
   if (!spec || typeof spec !== 'object') throw viewError('E_VIEW_SPEC', 'visão inválida', 'passe um objeto com "key" e "notation"');
-  const withKey = { key: spec.key ?? 'view', ...spec } as ViewSpec; // the notation is checked below
+  const withKey = { ...spec, key: spec.key ?? 'view' } as ViewSpec; // the notation is checked below
   const status = withKey.status ?? DEFAULT_STATUS;
   if (!Array.isArray(status)) {
     throw viewError('E_VIEW_STATUS', `"status" da visão "${withKey.key}" precisa ser uma lista`, `use uma lista, ex.: ["planned","active"] (opções: ${STATUSES.join(' | ')})`);

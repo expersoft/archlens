@@ -243,3 +243,8 @@ test('query --element --doc refuses a base without documentation, an unknown id 
   assert.match(run(['query', VAULT, '--view', 'x', '--doc']).stderr, /--doc.*--element/);
   assert.match(run(['query', VAULT, '--element', 'loja.pedidos', '--doc', '--format', 'json']).stderr, /--doc.*--format/);
 });
+
+test('vizinho sem nome aparece em "Em volta" pelo id', () => {
+  const raw = { model: { elements: ['a', 'b', 'c'].map(id => ({ id, type: 'node' })), relationships: [{ from: 'a', to: 'b', type: 'flow' }, { from: 'b', to: 'c', type: 'flow' }] } };
+  assert.deepEqual(elementCard({ raw }, 'a', { depth: 2 }).around.map(r => [r.id, r.name]), [['c', 'c']]);
+});

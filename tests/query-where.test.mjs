@@ -194,3 +194,11 @@ test('where inválido recusa com E_VIEW_WHERE', () => {
   }
   assert.throws(() => resolveView(shop(), { notation: 'c4', level: 'dynamic', scope: 'loja', steps: [], where: {} }), e => e.code === 'E_VIEW_WHERE');
 });
+
+test('visão vazia sem "key" se chama "view" na mensagem, e "key" nula é o mesmo que ausente', async () => {
+  const spec = { notation: 'c4', level: 'landscape', status: ['retired'] };
+  for (const s of [spec, { ...spec, key: null }]) {
+    await assert.rejects(buildView(shop(), s), e => e.code === 'E_VIEW_EMPTY' && e.message.startsWith('visão "view" ficou vazia'));
+  }
+  assert.equal(resolveView(shop(), { notation: 'c4', level: 'landscape', key: null }).key, 'view');
+});

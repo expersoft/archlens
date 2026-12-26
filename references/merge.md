@@ -281,7 +281,7 @@ documentação exige uma base `markdown` ou `gbrain`; converta com `store conver
 
 | Código | Quando | O que fazer |
 |---|---|---|
-| `E_DELTA_SCHEMA` | falta `"archlens-delta": "1.0"` ou op sem `op`/`id` | corrija o delta |
+| `E_DELTA_SCHEMA` | falta `"archlens-delta": "1.0"`, op sem `op`/`id`, ou campo no formato errado (texto ou objeto no lugar de uma lista) | corrija o delta |
 | plano `blocked` | o resultado teria erros de validação (`E_UNKNOWN_REF`, `E_UNKNOWN_TYPE`…) | corrija o delta e planeje de novo |
 | `E_DELTA_DOC` | item de `docs` com `id` desconhecido, removido ou repetido, ou texto com os marcadores do archlens (plano bloqueado) | corrija o delta e planeje de novo |
 | `E_STORE_DOC` | delta ou plano com documentação do nó numa base `json` | `store convert <base> --to markdown` (ou gbrain) e planeje de novo |

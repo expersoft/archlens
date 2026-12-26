@@ -123,7 +123,26 @@ function checkDelta(delta) {
   if (!delta || typeof delta !== 'object' || delta['archlens-delta'] !== '1.0') {
     throw mergeError('E_DELTA_SCHEMA', 'o delta precisa de "archlens-delta": "1.0" (veja references/merge.md)');
   }
-  for (const [i, op] of (delta.ops || []).entries()) {
+  const bad = (path, want) => mergeError('E_DELTA_SCHEMA', `"${path}" precisa ser ${want} (veja references/merge.md)`);
+  const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const listAt = (v, path) => {
+    if (v != null && !Array.isArray(v)) throw bad(path, 'uma lista');
+    return v ?? [];
+  };
+  const objectsAt = (v, path) => listAt(v, path).map((x, i) => {
+    if (!isObject(x)) throw bad(`${path}[${i}]`, 'um objeto');
+    return x;
+  });
+  if (delta.model != null && !isObject(delta.model)) throw bad('model', 'um objeto com "elements" e "relationships"');
+  const checkElements = (list, path) => listAt(list, path).forEach((e, i) => {
+    listAt(e?.tags, `${path}[${i}].tags`);
+    checkElements(e?.children, `${path}[${i}].children`);
+  });
+  checkElements(delta.model?.elements, 'model.elements');
+  objectsAt(delta.model?.relationships, 'model.relationships').forEach((r, i) => listAt(r.tags, `model.relationships[${i}].tags`));
+  objectsAt(delta.views, 'views').forEach((v, i) => { if (Array.isArray(v.steps)) objectsAt(v.steps, `views[${i}].steps`); });
+  listAt(delta.assumptions, 'assumptions');
+  for (const [i, op] of listAt(delta.ops, 'ops').entries()) {
     if (!op || !op.op || !op.id) throw mergeError('E_DELTA_SCHEMA', `ops[${i}] precisa de "op" e "id"`);
   }
   if (delta.docs !== undefined && !Array.isArray(delta.docs)) throw mergeError('E_DELTA_SCHEMA', '"docs" precisa ser uma lista de { id, text }');
@@ -336,7 +355,8 @@ function reconcile(ctx, { fields, keyPrefix, kind, target, dry = false, when }) 
   return { filled, changed };
 }
 
-function addList(target, key, list = []) {
+function addList(target, key, list) {
+  if (!list) return false;
   const cur = target[key] ?? [];
   const extra = list.filter(x => !cur.includes(x));
   if (!extra.length) return false;
