@@ -138,6 +138,7 @@ export async function renderViews(raw: RawModel, specs: SpecInput[], { title, pr
     let view: View;
     try { view = resolveView(model, spec, preview ? { keep: preview.keep } : {}); } catch (e) {
       if (preview) warnings.push(`  aviso: visão "${spec.key}" não abre na prévia: ${(e as Error).message}`);
+      // validateModel refuses a saved view without a key; a spec given by the caller may lack it, and then the key is undefined
       else failWith(spec.key!, spec.title ?? spec.key!, e);
       continue;
     }

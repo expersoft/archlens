@@ -15,7 +15,7 @@ import type { MatrixRow } from './query-archimate.ts';
 import type { MapView } from './view-summary.ts';
 
 type EdgeType = LaidEdge['type'];
-type C4Shape = LaidNode & { lines: { title: string[]; meta: string[]; desc: string[] }; headH: number; topH: number };
+type C4Shape = LaidNode & { lines: Required<LaidNode['lines']>; headH: number; topH: number };
 type AmShape = LaidNode & { type: ElementType; layer: Layer };
 
 export interface ViewDataNode {
@@ -307,7 +307,7 @@ function relSample(type: EdgeType, { derived = false, accessType }: { derived?: 
 function legend(v: LaidView): string {
   const items: string[] = [];
   if (v.notation === 'c4') {
-    const kinds = new Map();
+    const kinds = new Map<string | null | undefined, string | null | undefined>();
     for (const n of v.nodes) if (n.c4Label !== '') kinds.set(n.external ? 'external' : n.c4Kind, n.external ? 'Externo' : n.c4Label);
     for (const [k, l] of kinds) items.push(`<li><i class="sw c4-${k === 'softwareSystem' ? 'system' : k}"></i>${esc(l)}</li>`);
     if (v.nodes.some(n => n.queue)) items.push(`<li><svg class="sample" viewBox="0 0 64 20" width="64" height="20" aria-hidden="true"><path d="M8,2 h48 a6,8 0 0,1 0,16 h-48 a6,8 0 0,1 0,-16 z M56,2 a6,8 0 0,0 0,16" fill="var(--c4-container)" stroke="var(--edge)" stroke-width="1.4"/></svg><span><b>fila / tópico</b> — mensageria (publica → tópico ← consome)</span></li>`);

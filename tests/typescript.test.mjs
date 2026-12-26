@@ -43,7 +43,7 @@ test('nos arquivos com tipos, any só com motivo escrito', () => {
 test('o núcleo só importa node:, caminhos relativos e playwright-core (e, só como tipo, elkjs)', () => {
   for (const f of CORE) {
     // "import type" some ao rodar: o elkjs é de desenvolvimento, e o que roda é o de vendor/
-    const found = [...text(f).replace(/^import type [^\n]* from 'elkjs';$/gm, '').matchAll(/^(?:import|export|\})[^'\n]* from '([^']+)'|^import '([^']+)'|\bimport\('([^']+)'\)/gm)];
+    const found = [...text(f).replace(/^import type [^'\n]* from 'elkjs';$/gm, '').matchAll(/^(?:import|export|\})[^'\n]* from '([^']+)'|^import '([^']+)'|\bimport\('([^']+)'\)/gm)];
     for (const spec of found.map(m => m[1] ?? m[2] ?? m[3])) {
       assert.match(spec, /^(node:|\.{1,2}\/|playwright-core$)/, f);
     }

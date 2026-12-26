@@ -2,7 +2,7 @@
 // (vendored) generates hachure fills and doubled, slightly bowed outlines as plain SVG paths at build time.
 // Seeds come from element ids, so the same model always draws the same strokes. Colors are left to CSS.
 import rough from '../vendor/rough.esm.mjs';
-import type { Drawable } from '../vendor/rough.esm.mjs';
+import type { Drawable as Sketch } from '../vendor/rough.esm.mjs';
 
 const gen = rough.generator();
 const BASE = { roughness: 1.4, bowing: 1.2, strokeWidth: 1.8 };
@@ -35,11 +35,11 @@ function roundedRect(x: number, y: number, w: number, h: number, r: number): str
 const short = (d: string) => d.replace(/-?\d+\.\d+/g, v => String(Math.round(Number(v) * 10) / 10));
 
 /** rough.js drawable → SVG paths; hachure strokes (drawn thinner, with fillWeight) get "sk-fill", outlines lineClass. */
-function toSvg(drawable: Drawable, lineClass = 'sk-line'): string {
+function toSvg(drawable: Sketch, lineClass = 'sk-line'): string {
   return gen.toPaths(drawable).map(p => `<path class="${p.strokeWidth < BASE.strokeWidth ? 'sk-fill' : lineClass}" d="${short(p.d)}"/>`).join('');
 }
 
-function drawable(tag: string, seed: number, fill: boolean, size: Size): Drawable {
+function drawable(tag: string, seed: number, fill: boolean, size: Size): Sketch {
   const a = attrs(tag);
   const opts = { ...BASE, seed, ...(fill ? { ...HACHURE, hachureGap: hachureGapFor(size.w, size.h), fill: '#000' } : {}) };
   if (tag.startsWith('<circle')) return gen.circle(num(a.cx), num(a.cy), 2 * num(a.r), opts);

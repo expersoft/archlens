@@ -53,8 +53,9 @@ export interface LaidView extends ViewBase {
   summary?: MapView['summary'];
   /** Set in the summary map: whether every label fits without hovering. In the others, C4 shows them and ArchiMate does not. */
   edgeLabels?: boolean;
-  /** Only in ArchiMate: the style drawn, whether it was chosen here, and the score of each style tried. */
+  /** Only in ArchiMate: the style drawn, whether it was chosen here (only then with the score of each style tried), and why it is not the one asked for. */
   layoutStyle?: AmStyle; layoutAuto?: boolean; layoutNote?: string; layoutScores?: Partial<Record<AmStyle, LayoutQuality>>;
+  /** Only in the style "bands": boxes per row. */
   columns?: number;
 }
 /** What ELK gives back: the same graph, with the position and the size (optional in the types of the library) filled in. */
@@ -1010,6 +1011,7 @@ async function layoutArchimateStyled(view: ArchimateView): Promise<LaidView> {
     return { ...(await AM_ENGINES['bands-flow'](view) as LaidView), layoutStyle: 'bands-flow', layoutAuto: false,
       layoutNote: 'o estilo "bands" não desenha molduras de agrupamento nem aninhamento; usei "bands-flow"' };
   }
+  // 'auto', or a style that does not exist, has no engine
   if (AM_ENGINES[want as AmStyle]) return { ...(await AM_ENGINES[want as AmStyle](view) as LaidView), layoutStyle: want as AmStyle, layoutAuto: false };
   const tried: { style: AmStyle; laid: LaidView; q: LayoutQuality }[] = [];
   for (const style of AM_STYLES.filter(s => !(framed && s === 'bands'))) {
