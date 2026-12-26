@@ -117,6 +117,17 @@ test('archlens.cmd: CRLF, @echo off, setlocal e caminho relativo à própria pas
     assert.ok(text.includes(cond), cond);
 });
 
+test('archlens.cmd recusa o Node antigo e aceita o suportado', { skip: process.platform !== 'win32' }, () => {
+  for (const [version, ok] of [['20.19.0', false], ['22.17.1', false], ['22.18.0', true], ['23.5.0', false], ['23.6.0', true], ['24.0.0', true]]) {
+    const fake = join(tmp(), 'node.cmd');
+    writeFileSync(fake, `@echo off\r\nif "%~1"=="-p" (echo ${version}) else (echo rodou)\r\n`);
+    const r = spawnSync('cmd.exe', ['/d', '/c', CMD, 'help'], { encoding: 'utf8', env: { ...process.env, ARCHLENS_NODE: fake } });
+    assert.equal(r.status, ok ? 0 : 1, `${version}: ${r.stderr}`);
+    if (ok) assert.match(r.stdout, /rodou/, version);
+    else assert.ok(r.stderr.includes(`na linha 23, 23.6) (encontrado: ${version}`), r.stderr);
+  }
+});
+
 test('archlens.cmd roda o help e repassa o código de saída', { skip: process.platform !== 'win32' }, () => {
   const cmd = args => spawnSync('cmd.exe', ['/d', '/c', CMD, ...args], { encoding: 'utf8' });
   const r = cmd(['help']);
