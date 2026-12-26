@@ -137,6 +137,9 @@ export const C4_KIND_TYPES: Record<C4Kind, readonly ElementType[]> = {
   infrastructureNode: ['node', 'device', 'system-software', 'technology-service', 'communication-network'],
 };
 
+// Without the names every object inherits, so a "toString" written in a base is not a type.
+for (const table of [ELEMENT_TYPES, RELATIONSHIP_TYPES, C4_LABELS, C4_KIND_TYPES]) Object.setPrototypeOf(table, null);
+
 export const isPassive = (t: string | null | undefined): boolean => ELEMENT_TYPES[t as ElementType]?.aspect === 'passive';
 export const isMotivation = (t: string | null | undefined): boolean => ELEMENT_TYPES[t as ElementType]?.layer === 'motivation';
 
