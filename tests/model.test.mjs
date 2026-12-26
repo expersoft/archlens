@@ -320,3 +320,12 @@ test('"group": null means no group (not a schema error)', async () => {
   const { buildSchemas } = await import('../scripts/gen-schemas.mjs');
   assert.deepEqual(buildSchemas().delta.$defs.element.properties.group, { type: ['string', 'null'] });
 });
+
+test('scripts/lib/formats.ts está em dia com os schemas e só tem tipos', async () => {
+  const { buildFormats } = await import('../scripts/gen-schemas.mjs');
+  const onDisk = readFileSync(new URL('../scripts/lib/formats.ts', import.meta.url), 'utf8');
+  assert.equal(onDisk, await buildFormats(), 'desatualizado: rode npm run schemas');
+  const names = [...onDisk.matchAll(/^export interface (\w+)/gm)].map(m => m[1]);
+  assert.deepEqual(names.sort(), ['Delta', 'DeltaElement', 'DeltaRelationship', 'MergePlan', 'RawChangelogEntry', 'RawElement', 'RawModel', 'RawRelationship', 'RawSource', 'ViewSpec']);
+  assert.deepEqual(Object.keys(await import('../scripts/lib/formats.ts')), []);
+});

@@ -1,6 +1,7 @@
 // The core is TypeScript run by Node; `npm run typecheck` checks it. Files still without types are listed, and the list only shrinks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const inLib = readdirSync(join(ROOT, 'scripts/lib'), { recursive: true }).map(f => `scripts/lib/${f.split(sep).join('/')}`);
 const CORE = ['scripts/cli.ts', ...inLib.filter(f => f.endsWith('.ts'))].sort();
-const UNTYPED_MAX = 67;
+const UNTYPED_MAX = 57;
 const text = f => readFileSync(join(ROOT, f), 'utf8');
 
 test('não há .mjs em scripts/lib', () => {
@@ -29,6 +30,14 @@ test('a lista de arquivos sem tipos é a real', () => {
   assert.ok(unchecked.length <= UNTYPED_MAX, `eram ${UNTYPED_MAX} arquivos sem tipos: baixe o teto quando um ganhar tipos, nunca suba`);
   const hidden = CORE.filter(f => !unchecked.includes(f) && /@ts-nocheck/.test(text(f)));
   assert.deepEqual(hidden, [], 'o @ts-nocheck fica na primeira linha, onde a lista o vê');
+});
+
+test('nos arquivos com tipos, any só com motivo escrito', () => {
+  const unchecked = JSON.parse(text('tests/fixtures/sem-tipos.json'));
+  const biome = join(ROOT, 'node_modules/@biomejs/biome/bin/biome');
+  const args = ['lint', '--only=suspicious/noExplicitAny', '--error-on-warnings', '--colors=off', ...CORE.filter(f => !unchecked.includes(f))];
+  assert.doesNotThrow(() => execFileSync(process.execPath, [biome, ...args], { cwd: ROOT, encoding: 'utf8', stdio: 'pipe' }),
+    'troque o any por um tipo, ou justifique: // biome-ignore lint/suspicious/noExplicitAny: <motivo>');
 });
 
 test('o núcleo só importa node:, caminhos relativos e playwright-core', () => {

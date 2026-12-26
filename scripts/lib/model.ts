@@ -1,29 +1,56 @@
-// @ts-nocheck
 // Load + normalize a 2.0 base into a flat, ArchiMate-typed in-memory model. The free vocabulary (c4:*, "uses",
 // "children") is read only by canonical.ts, at the entrance.
 import { ELEMENT_TYPES, RELATIONSHIP_TYPES, C4_KIND_TYPES, checkRelationship, STATUSES } from './registry.ts';
 import { readSources, sourceProblem } from './sources.ts';
 import { aliasKey } from './match.ts';
 import { FORMAT, isCanonicalFormat } from './canonical.ts';
+import type { Aspect, C4Kind, ElementType, Layer, RelationshipType, Status } from './registry.ts';
+import type { RawElement, RawRelationship, RawSource, ViewSpec } from './formats.ts';
+import type { UncheckedElement, UncheckedModel } from './unchecked.ts';
 
-const ELEMENT_FIELDS = ['description', 'technology', 'owner', 'url', 'inferred', 'confidence', 'statusReason'];
-const isPropertyValue = v => ['string', 'number', 'boolean'].includes(typeof v) || (Array.isArray(v) && v.every(x => typeof x === 'string'));
-
+export type Properties = NonNullable<RawElement['properties']>;
+export interface ModelElement {
+  id: string; name: string; type: ElementType; layer: Layer; aspect: Aspect;
+  c4: { kind: C4Kind; external: boolean } | null;
+  parent: string | null; group: string | null;
+  /** The grouping it belongs to, its own or inherited from its ancestors. */
+  groupId: string | null;
+  tags: string[]; properties: Properties; status: Status; aliases: string[]; sources: RawSource[];
+  /** Where it is in the base file, for the messages. */
+  path: string;
+  description?: string | null; technology?: string | null; owner?: string | null; url?: string | null; inferred?: boolean | null;
+  confidence?: RawElement['confidence'] | null; statusReason?: string | null;
+}
+export interface ModelRelationship {
+  id: string; from: string; to: string; type: RelationshipType;
+  description?: string | null; technology?: string | null; tags: string[]; properties: Properties;
+  path: string; status: Status; sources: RawSource[];
+  inferred?: boolean | null; accessType?: RawRelationship['accessType']; statusReason?: string;
+}
+export interface ModelIssue { level: 'error' | 'warning'; code: string; message: string; path: string; hint: string }
 /**
- * @returns {{ name, description, meta, elements: Map<string, object>, relationships: object[],
- *             views: object[], issues: object[] }}
+ * The normalized model. What was checked, and is right when `issues` has no error: ids, types, layers, c4, parent, group,
+ * properties, status and the kind of each source. The other fields are copied as written in the base, and may be null.
  */
-export function normalizeModel(raw) {
-  const issues = [];
-  const issue = (level, code, message, path, hint) => issues.push({ level, code, message, path, hint });
-  const checkStatus = (status, where, p) => {
-    if (status !== undefined && !STATUSES.includes(status)) issue('error', 'E_STATUS', `status "${status}" inválido em ${where}`, `${p}.status`, `use ${STATUSES.join(' | ')}`);
+export interface Model {
+  name: string; description: string; meta: Record<string, unknown>; assumptions: string[];
+  elements: Map<string, ModelElement>; relationships: ModelRelationship[]; views: ViewSpec[]; issues: ModelIssue[];
+}
+
+const ELEMENT_FIELDS = ['description', 'technology', 'owner', 'url', 'inferred', 'confidence', 'statusReason'] as const;
+const isPropertyValue = (v: unknown) => ['string', 'number', 'boolean'].includes(typeof v) || (Array.isArray(v) && v.every(x => typeof x === 'string'));
+
+export function normalizeModel(raw: UncheckedModel | null | undefined): Model {
+  const issues: ModelIssue[] = [];
+  const issue = (level: ModelIssue['level'], code: string, message: string, path: string, hint: string) => issues.push({ level, code, message, path, hint });
+  const checkStatus = (status: Status | null | undefined, where: string, p: string) => {
+    if (status !== undefined && !STATUSES.includes(status!)) issue('error', 'E_STATUS', `status "${status}" inválido em ${where}`, `${p}.status`, `use ${STATUSES.join(' | ')}`);
   };
-  const checkSources = (list, p) => list.forEach((s, j) => {
+  const checkSources = (list: RawSource[], p: string) => list.forEach((s, j) => {
     const why = sourceProblem(s);
     if (why) issue('error', 'E_SOURCE', 'fonte inválida', `${p}.sources[${j}]`, why);
   });
-  const checkProperties = (props, owner, p) => {
+  const checkProperties = (props: UncheckedElement['properties'], owner: string, p: string) => {
     for (const [k, v] of Object.entries(props || {})) {
       if (!isPropertyValue(v)) {
         issue('error', 'E_SCHEMA', `propriedade "${k}" de "${owner}" não é texto, número, booleano nem lista de textos`, `${p}.properties.${k}`,
@@ -31,9 +58,9 @@ export function normalizeModel(raw) {
       }
     }
   };
-  const elements = new Map();
-  const relationships = [];
-  const empty = () => ({ name: raw?.name ?? 'sem nome', description: raw?.description ?? '', meta: {}, assumptions: [], elements, relationships, views: [], issues });
+  const elements = new Map<string, ModelElement>();
+  const relationships: ModelRelationship[] = [];
+  const empty = (): Model => ({ name: raw?.name ?? 'sem nome', description: raw?.description ?? '', meta: {}, assumptions: [], elements, relationships, views: [], issues });
 
   if (!raw || typeof raw !== 'object' || !raw.model) {
     issue('error', 'E_SCHEMA', 'documento sem a chave "model"', '$', `use { "archlens": "${FORMAT}", "name": "...", "model": { "elements": [], "relationships": [] } }`);
@@ -58,44 +85,44 @@ export function normalizeModel(raw) {
     if (e.children !== undefined) {
       issue('error', 'E_SCHEMA', `"${e.id}" tem "children", que não existe no formato ${FORMAT}`, `${p}.children`, 'liste cada filho no topo com "parent": "<id do pai>"');
     }
-    const spec = ELEMENT_TYPES[e.type];
+    const spec = ELEMENT_TYPES[e.type as ElementType];
     if (!spec) {
       issue('error', 'E_UNKNOWN_TYPE', `tipo desconhecido "${e.type}" em "${e.id}"`, `${p}.type`,
         'use um tipo ArchiMate sem prefixo (veja references/archimate.md); c4:* só vale na entrada (prompt, delta, scan), que o traduz');
       return;
     }
-    let c4 = null;
+    let c4: ModelElement['c4'] = null;
     if (e.c4 != null) {
       const kind = e.c4?.kind;
-      if (!C4_KIND_TYPES[kind]?.includes(e.type)) {
+      if (!C4_KIND_TYPES[kind]?.includes(e.type as ElementType)) {
         issue('error', 'E_C4_TYPE', `c4.kind "${kind}" não combina com o tipo "${e.type}" em "${e.id}"`, `${p}.c4`,
           C4_KIND_TYPES[kind] ? `um ${kind} é ${C4_KIND_TYPES[kind].join(' ou ')}` : `use ${Object.keys(C4_KIND_TYPES).join(' | ')}`);
       } else c4 = { kind, external: !!e.external };
     }
-    const node = {
+    const node: Omit<ModelElement, 'groupId'> = {
       id: e.id,
       name: e.name ?? e.id,
-      type: e.type,
+      type: e.type as ElementType,
       layer: spec.layer,
       aspect: spec.aspect,
       c4,
       parent: e.parent ?? null,
       group: e.group ?? null,
       tags: (e.tags || []).map(String),
-      properties: { ...(e.properties || {}) },
+      properties: { ...(e.properties || {}) } as Properties,
       status: e.status ?? 'active',
       aliases: Array.isArray(e.aliases) ? e.aliases.map(String) : [],
       sources: readSources(e),
       path: p,
     };
-    for (const f of ELEMENT_FIELDS) if (e[f] !== undefined) node[f] = e[f];
+    for (const f of ELEMENT_FIELDS) if (e[f] !== undefined) (node as Record<string, unknown>)[f] = e[f];
     checkStatus(e.status, `"${e.id}"`, p);
     if (e.aliases !== undefined && !Array.isArray(e.aliases)) {
       issue('error', 'E_SCHEMA', `"aliases" de "${e.id}" não é uma lista`, `${p}.aliases`, 'use uma lista de nomes, ex.: "aliases": ["orders-service"]');
     }
     checkProperties(e.properties, e.id, p);
     checkSources(node.sources, p);
-    elements.set(e.id, node);
+    elements.set(e.id, node as ModelElement);
     if (e.group != null && typeof e.group !== 'string') { // null: explicitly no group
       issue('error', 'E_SCHEMA', `"group" de "${e.id}" não é um id`, `${p}.group`, 'use o id de um elemento do tipo "grouping"');
       node.group = null;
@@ -110,7 +137,7 @@ export function normalizeModel(raw) {
   }
   for (const n of elements.values()) {
     const seen = new Set([n.id]);
-    for (let cur = n.parent; cur != null; cur = elements.get(cur)?.parent) {
+    for (let cur: string | null | undefined = n.parent; cur != null; cur = elements.get(cur)?.parent) {
       if (!seen.has(cur)) { seen.add(cur); continue; }
       issue('error', 'E_PARENT_CYCLE', `"${n.id}" está dentro de si mesmo pela cadeia de "parent"`, `${n.path}.parent`, 'corrija o "parent" de um dos elementos do ciclo');
       n.parent = null;
@@ -147,9 +174,9 @@ export function normalizeModel(raw) {
       n.group = null;
     }
   }
-  const effectiveGroup = id => {
-    const seen = new Set();
-    for (let cur = id; cur != null && !seen.has(cur); cur = elements.get(cur)?.parent) {
+  const effectiveGroup = (id: string) => {
+    const seen = new Set<string>();
+    for (let cur: string | null | undefined = id; cur != null && !seen.has(cur); cur = elements.get(cur)?.parent) {
       seen.add(cur);
       const g = elements.get(cur)?.group;
       if (g) return g;
@@ -159,7 +186,7 @@ export function normalizeModel(raw) {
   for (const n of elements.values()) n.groupId = n.type === 'grouping' ? null : effectiveGroup(n.id);
 
   // Aliases identify one element only (compared like the merge compares them).
-  const aliasOwner = new Map();
+  const aliasOwner = new Map<string, string>();
   for (const n of elements.values()) aliasOwner.set(aliasKey(n.id), n.id);
   for (const n of elements.values()) {
     for (const a of n.aliases) {
@@ -172,7 +199,7 @@ export function normalizeModel(raw) {
   }
 
   // C4 hierarchy rules
-  const expectedParent = { component: 'container', container: 'softwareSystem' };
+  const expectedParent: Partial<Record<C4Kind, C4Kind>> = { component: 'container', container: 'softwareSystem' };
   for (const n of elements.values()) {
     if (!n.c4) continue;
     const parent = n.parent ? elements.get(n.parent) : null;
@@ -187,7 +214,7 @@ export function normalizeModel(raw) {
     }
   }
 
-  const seen = new Map();
+  const seen = new Map<string, number>();
   (raw.model.relationships || []).forEach((r, i) => {
     const p = `model.relationships[${i}]`;
     if (!r || !r.from || !r.to) {
@@ -195,26 +222,26 @@ export function normalizeModel(raw) {
       return;
     }
     let bad = false;
-    for (const end of ['from', 'to']) {
-      if (!elements.has(r[end])) {
+    for (const end of ['from', 'to'] as const) {
+      if (!elements.has(r[end]!)) {
         issue('error', 'E_UNKNOWN_REF', `${end} "${r[end]}" não existe`, `${p}.${end}`, 'use o id de um elemento declarado');
         bad = true;
       }
     }
     if (bad) return;
-    const grp = ['from', 'to'].find(end => elements.get(r[end]).type === 'grouping');
+    const grp = (['from', 'to'] as const).find(end => elements.get(r[end]!)!.type === 'grouping');
     if (grp) {
       issue('error', 'E_GROUP_REL', `relação com o agrupamento "${r[grp]}"`, `${p}.${grp}`,
         'agrupamentos não são nós: indique os membros com "group" em vez de relacioná-los ao agrupamento');
       return;
     }
-    if (!RELATIONSHIP_TYPES[r.type]) {
+    if (!RELATIONSHIP_TYPES[r.type as RelationshipType]) {
       issue('error', 'E_REL_TYPE', `tipo de relacionamento desconhecido "${r.type}"`, `${p}.type`,
         `use ${Object.keys(RELATIONSHIP_TYPES).join('|')}; "uses" só vale na entrada, que o traduz para serving ou access`);
       return;
     }
-    const rel = {
-      from: r.from, to: r.to, type: r.type,
+    const rel: Omit<ModelRelationship, 'id'> & { id?: string } = {
+      from: r.from, to: r.to, type: r.type as RelationshipType,
       description: r.description, technology: r.technology,
       tags: (r.tags || []).map(String), properties: { ...(r.properties || {}) },
       path: p, status: r.status ?? 'active', sources: readSources(r),
@@ -225,12 +252,12 @@ export function normalizeModel(raw) {
     checkStatus(r.status, p, p);
     checkProperties(r.properties, `${r.from} → ${r.to}`, p);
     checkSources(rel.sources, p);
-    const check = checkRelationship(rel.type, elements.get(rel.from).type, elements.get(rel.to).type);
+    const check = checkRelationship(rel.type, elements.get(rel.from)!.type, elements.get(rel.to)!.type);
     if (check) issue(check.level, check.code, `${rel.type} "${rel.from}" → "${rel.to}"`, p, check.hint);
     let id = r.id ?? `${rel.from}-${rel.type}-${rel.to}`;
-    if (seen.has(id)) { seen.set(id, seen.get(id) + 1); id = `${id}#${seen.get(id)}`; } else seen.set(id, 1);
+    if (seen.has(id)) { seen.set(id, seen.get(id)! + 1); id = `${id}#${seen.get(id)}`; } else seen.set(id, 1);
     rel.id = id;
-    relationships.push(rel);
+    relationships.push(rel as ModelRelationship);
   });
 
   return {
@@ -244,26 +271,26 @@ export function normalizeModel(raw) {
   };
 }
 
-export function childrenOf(model, id) {
-  const out = [];
+export function childrenOf(model: Model, id: string): ModelElement[] {
+  const out: ModelElement[] = [];
   for (const e of model.elements.values()) if (e.parent === id) out.push(e);
   return out;
 }
 
-export function ancestors(model, id) {
-  const out = [];
+export function ancestors(model: Model, id: string): string[] {
+  const out: string[] = [];
   let cur = model.elements.get(id)?.parent;
   while (cur) { out.push(cur); cur = model.elements.get(cur)?.parent; }
   return out;
 }
 
 /** C4 kind of an element: the stored c4.kind (2.0 never infers it on read). */
-export function c4KindOf(model, el) {
+export function c4KindOf(model: Model, el: ModelElement | null | undefined): C4Kind | null {
   return el?.c4?.kind ?? null;
 }
 
 /** Orientation of a relationship as a C4 "uses" arrow (consumer → provider), or null if structural. */
-export function c4Orientation(rel) {
+export function c4Orientation(rel: Pick<ModelRelationship, 'type' | 'from' | 'to'>): { from: string; to: string } | null {
   switch (rel.type) {
     case 'serving': return { from: rel.to, to: rel.from };
     case 'access': case 'flow': case 'triggering': case 'association': return { from: rel.from, to: rel.to };

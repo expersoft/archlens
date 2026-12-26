@@ -122,6 +122,17 @@ test('forwardMerge traz a correção em um comando, com a versão da next e a de
   assert.equal(s.git('ls-remote', '--heads', 'origin').trim().split('\n').length, 2, 'nada foi enviado');
 });
 
+test('a correção chega ao arquivo que a next renomeou e encheu de tipos', () => {
+  const s = lines();
+  s.git('switch', '-q', 'next');
+  s.git('mv', 'src.txt', 'src.ts');
+  s.commit('tipos', { 'src.ts': 'um\ndois\ntrês\ntipos novos da linha v1\n' }); // 36% igual: abaixo dos 50% que o git usa
+  s.git('push', '-q', 'origin', 'next');
+  assert.equal(forwardMerge(s).status, 'merged');
+  assert.match(s.read('src.ts'), /dois corrigido[^]*tipos novos/);
+  assert.equal(s.git('ls-files', 'src.txt'), '');
+});
+
 test('forwardMerge instala, regenera os derivados e roda as checagens, nesta ordem', () => {
   const s = lines();
   forwardMerge(s);

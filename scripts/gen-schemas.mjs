@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Regenerates schemas/*.schema.json from the registry so enums never drift from the code.
+// Regenerates schemas/*.schema.json from the registry so enums never drift from the code, and scripts/lib/formats.ts, the
+// TypeScript types of the same formats.
 import { writeFileSync } from 'node:fs';
 import { ELEMENT_TYPES, RELATIONSHIP_TYPES, C4_KINDS, C4_KIND_TYPES, LAYER_ORDER, STATUSES } from './lib/registry.ts';
 import { ARCHIMATE_VIEWPOINTS } from './lib/query-archimate.ts';
@@ -158,10 +159,44 @@ export function buildSchemas() {
   return { model, view, delta, plan };
 }
 
+// Names in formats.ts: of each schema, and of what it defines.
+const ROOTS = { model: 'RawModel', view: 'ViewSpec', delta: 'Delta', plan: 'MergePlan' };
+const DEFINED = {
+  model: { element: 'RawElement', relationship: 'RawRelationship', source: 'RawSource', changelogEntry: 'RawChangelogEntry' },
+  delta: { element: 'DeltaElement', relationship: 'DeltaRelationship', source: 'RawSource' },
+};
+
+/** scripts/lib/formats.ts. One document with all the schemas: compiled one by one, each would repeat the types of the others. */
+export async function buildFormats() {
+  const { compile } = await import('json-schema-to-typescript'); // a development tool: only this function needs it
+  const schemas = buildSchemas();
+  const $defs = {};
+  const rename = (value, name) => {
+    if (Array.isArray(value)) return value.map(v => rename(v, name));
+    if (!value || typeof value !== 'object') return value;
+    if (typeof value.$ref === 'string') {
+      const own = /^#\/\$defs\/(\w+)$/.exec(value.$ref)?.[1], other = /^(\w+)\.schema\.json$/.exec(value.$ref)?.[1];
+      const target = own ? DEFINED[name]?.[own] : ROOTS[other];
+      if (!target) throw new Error(`gen-schemas: ${value.$ref} (${name}) não tem nome em formats.ts`);
+      return { $ref: `#/$defs/${target}` };
+    }
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rename(v, name)]));
+  };
+  for (const [name, { $schema, $id, title, $defs: own = {}, ...schema }] of Object.entries(schemas)) {
+    $defs[ROOTS[name]] = rename(schema, name);
+    for (const [k, v] of Object.entries(own)) $defs[DEFINED[name][k]] ??= rename(v, name);
+  }
+  const text = await compile({ $defs, type: 'object', additionalProperties: false }, 'Formats', { bannerComment: '', unreachableDefinitions: true });
+  // the document that joins them is not a format, and the note the tool leaves on each type only says where it came from
+  const types = text.replace(/^export interface Formats \{[^}]*\}\n/m, '').replace(/^\/\*\*\n \* This interface was referenced by [^\n]*\n \* via [^\n]*\n \*\/\n/gm, '');
+  return `// Gerado por \`npm run schemas\` a partir dos JSON Schemas (scripts/gen-schemas.mjs). Não edite.\n// Os formatos como são gravados; a base lida do disco pode ter campo ausente, nulo ou de outro tipo (unchecked.ts).\n${types.trimStart()}`;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const schemas = buildSchemas();
   for (const [name, schema] of Object.entries(schemas)) {
     writeFileSync(new URL(`../schemas/${name}.schema.json`, import.meta.url), JSON.stringify(schema, null, 2) + '\n');
   }
-  console.log(`✓ ${Object.keys(schemas).map(n => `schemas/${n}.schema.json`).join(', ')}`);
+  writeFileSync(new URL('./lib/formats.ts', import.meta.url), await buildFormats());
+  console.log(`✓ ${Object.keys(schemas).map(n => `schemas/${n}.schema.json`).join(', ')}, scripts/lib/formats.ts`);
 }
