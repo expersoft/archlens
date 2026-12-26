@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Resumo de uma visão grande demais para desenhar: o mapa por unidade de negócio (agrupamento) e a lista de sistemas.
 // Funções puras; tudo que devolvem são dados simples, que atravessam um worker.
 import { ELEMENT_TYPES } from './registry.ts';

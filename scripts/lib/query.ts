@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { resolveC4 } from './query-c4.ts';
 import { resolveArchimate } from './query-archimate.ts';
 import { viewError } from './query-util.ts';

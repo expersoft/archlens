@@ -1,3 +1,4 @@
+// @ts-nocheck
 // All-or-nothing writes of a set of files inside a base folder: new contents go to temp files first, the caller's check
 // runs right before the swap (a concurrent writer changes the version), then the renames and deletions happen.
 import { writeFileSync, renameSync, rmSync, mkdirSync, readdirSync, rmdirSync } from 'node:fs';

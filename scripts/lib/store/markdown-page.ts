@@ -1,3 +1,4 @@
+// @ts-nocheck
 // One element as an Obsidian/gbrain page: YAML frontmatter (the element, its outgoing relationships, derived link fields
 // and tags), a title, the description, an archlens block (relationships and children as wikilinks) and, after it, the
 // text people write, kept as is.

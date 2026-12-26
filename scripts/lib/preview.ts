@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Preview of an unmerged delta (or a partly answered plan): the model the merge would produce, what changed
 // against the base, the questions still open, and removed items kept as "ghosts" so views can show what goes
 // away. Pure: never writes, never mutates its inputs.

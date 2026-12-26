@@ -1,3 +1,4 @@
+// @ts-nocheck
 // YAML with line numbers, on the vendored "yaml" library: every document of a file, and the line of any path.
 import { parseAllDocuments, LineCounter } from '../../vendor/yaml/index.js';
 

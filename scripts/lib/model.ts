@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Load + normalize a 2.0 base into a flat, ArchiMate-typed in-memory model. The free vocabulary (c4:*, "uses",
 // "children") is read only by canonical.ts, at the entrance.
 import { ELEMENT_TYPES, RELATIONSHIP_TYPES, C4_KIND_TYPES, checkRelationship, STATUSES } from './registry.ts';

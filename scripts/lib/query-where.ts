@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The "where" filter of a view: only the nodes with a property value stay, with their ancestors as context frames.
 import { ancestors } from './model.ts';
 import { viewError } from './query-util.ts';

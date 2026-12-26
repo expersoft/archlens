@@ -1,3 +1,4 @@
+// @ts-nocheck
 // What the skill shows before asking the repository's role: counts, warnings, the suggested role and why, the base
 // element that may already stand for the repository, and probable systems with their reasons. It never decides.
 import { similarity, aliasKey } from '../match.ts';

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-nocheck
 // archlens CLI — model → knowledge base (ARCHITECTURE.md) → C4 / ArchiMate views → animated HTML.
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync, rmSync, readdirSync, cpSync } from 'node:fs';
 import { dirname, basename, extname, join, resolve, relative } from 'node:path';

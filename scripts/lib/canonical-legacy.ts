@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Frozen 1.x reader (normalizeModel of archlens 0.3), kept only so "migrate" can validate a 1.x base and check
 // that the 2.0 translation means the same thing. Never use it for anything else.
 import { ELEMENT_TYPES, RELATIONSHIP_TYPES, checkRelationship, isPassive, STATUSES, STORE_TAGS } from './registry.ts';

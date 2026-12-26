@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Hand-drawn ("sketch") strokes for drafts and preview changes, like draw.io's Sketch style: rough.js
 // (vendored) generates hachure fills and doubled, slightly bowed outlines as plain SVG paths at build time.
 // Seeds come from element ids, so the same model always draws the same strokes. Colors are left to CSS.

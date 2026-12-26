@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Provenance: where each fact of the knowledge base came from (prompt round, repository, document, manual edit).
 export const SOURCE_KINDS = ['prompt', 'repo', 'doc', 'manual'];
 

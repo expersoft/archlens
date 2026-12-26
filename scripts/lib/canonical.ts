@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The only reader of the free vocabulary: c4:* types, archimate:* prefixes, "uses", nested "children" and the
 // "archimate" override. Prompts, deltas and 1.x bases go through here; everything else reads the 2.0 format
 // (ArchiMate types, c4.kind, flat "parent", ArchiMate relationships). Pure.

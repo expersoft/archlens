@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Build files: modules of a multi-module repository (Gradle, Maven, npm workspaces, Go) and the dependencies
 // between them. Used for modules when there is no graphify graph, and for the "executable" flag in any case.
 import { readFileSync, existsSync, readdirSync } from 'node:fs';

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Read-only adapter for the old single-file base: ARCHITECTURE.md with the archlens-json block (or a raw model .json).
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';

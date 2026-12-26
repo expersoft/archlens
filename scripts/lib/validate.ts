@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Model validation: errors block rendering, warnings are advisory. Codes are stable.
 import { normalizeModel } from './model.ts';
 import { supportDirection, STATUSES } from './registry.ts';

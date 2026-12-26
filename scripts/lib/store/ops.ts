@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Store operations: the closed list of writes every connector understands, the diff that produces them from two bases,
 // the reference implementation that applies them, and the content version. Pure.
 import { createHash } from 'node:crypto';

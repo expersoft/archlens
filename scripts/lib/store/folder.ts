@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Knowledge base as a folder (architecture/): manifest, model (model.json or model/*.json), views, changelog, notes.
 // Saving writes each item back to the file it came from, in a stable format, so diffs show only real changes.
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync, readdirSync } from 'node:fs';

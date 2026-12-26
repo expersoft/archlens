@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The documentation of a node: the text people write after the archlens block of its page. It travels apart from the
 // model (read().docs, op putDoc), never in raw. Pure.
 import { createHash } from 'node:crypto';

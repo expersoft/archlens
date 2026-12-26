@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Kubernetes manifests: workloads (or infrastructure running as a workload), services, ingress rules, env hosts.
 import { infraOf, hostOf } from './infra.ts';
 

@@ -26,9 +26,10 @@
     "gui:build": "npm --prefix apps/gui ci && npm --prefix apps/gui run build",
     "gui:test": "npm --prefix apps/gui test",
     "lint": "biome lint .",
+    "typecheck": "tsc --noEmit",
     "coverage": "node --test --experimental-test-coverage tests/*.test.mjs",
     "check-schemas": "node scripts/gen-schemas.mjs && git diff --exit-code -- schemas",
-    "ci": "npm run lint && npm run check-plugin && npm run check-ask && npm run check-schemas && npm run check-cli-doc && npm run check-docs && npm test",
+    "ci": "npm run lint && npm run typecheck && npm run check-plugin && npm run check-ask && npm run check-schemas && npm run check-cli-doc && npm run check-docs && npm test",
     "release": "node scripts/release.mjs",
     "forward-merge": "node scripts/forward-merge.mjs",
     "cli-doc": "node scripts/gen-cli-doc.mjs",
@@ -41,6 +42,8 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.7",
-    "elkjs": "0.12.0"
+    "@types/node": "22.20.8",
+    "elkjs": "0.12.0",
+    "typescript": "5.9.3"
   }
 }

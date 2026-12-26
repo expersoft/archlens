@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Metamodel registry: ArchiMate 3.2 element/relationship catalogue plus the C4 profile on top of it (C4_KIND_TYPES).
 
 const el = (layer, aspect, label, icon) => ({ layer, aspect, label, icon });

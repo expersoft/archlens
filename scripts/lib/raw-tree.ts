@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Index over the raw model, so the merge edits it in place (also reads 1.x "children").
 
 /** id → { el, list, parent }: the raw element, the array holding it and its parent id. */

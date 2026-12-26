@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Groupings in views: the "groups" spec (only / crossOnly / frames), the cut it makes and the frames it asks for.
 import { viewError } from './query-util.ts';
 

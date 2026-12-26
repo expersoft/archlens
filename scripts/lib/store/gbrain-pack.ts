@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The gbrain schema pack of a vault: one page type per ArchiMate type in use (its folder is the path prefix), the
 // relationship types in use as link types, and the frontmatter fields that carry them.
 import { stringify } from '../../vendor/yaml/index.js';

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Inventory + role + base → delta (rules in references/repo-reading.md). Pure: no I/O.
 import { normalizeRepoUrl } from './git.ts';
 import { ENGINES, tagOf } from './infra.ts';

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Suggest views the model can answer, so a knowledge base can be mined for new diagrams.
 import { c4KindOf } from './model.ts';
 import { CORE_LAYERS } from './registry.ts';

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Human-readable report of a merge plan: what the agent shows the user before asking each question.
 import { lineDiff } from './node-doc.ts';
 

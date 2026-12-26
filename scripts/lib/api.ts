@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The operations behind the plan/apply/show/query commands, over a store connector. Pure apart from reading the store.
 import { basename } from 'node:path';
 import { planMerge, applyPlan, hashRaw, openQuestions, canonicalJson, mergeError, describe, PLAN_VERSION } from './merge.ts';

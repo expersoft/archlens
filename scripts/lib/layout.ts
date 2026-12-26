@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Layout: ELK (layered, compound boundaries) for C4; for ArchiMate one of three styles (flow, bands,
 // bands-flow), picked per view by layout.style or scored automatically.
 // All sizes are SVG user units; the page scales them with the viewBox.

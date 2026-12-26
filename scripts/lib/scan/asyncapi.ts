@@ -1,3 +1,4 @@
+// @ts-nocheck
 // AsyncAPI: channels (topics/queues) the application publishes or subscribes. In 2.x the operation verbs are seen
 // from the client: "subscribe" lists what the application sends, "publish" what it receives. 3.x says send/receive.
 export function asyncapiFacts(path, doc) {

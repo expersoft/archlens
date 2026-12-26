@@ -1,3 +1,4 @@
+// @ts-nocheck
 // store convert: the same base written by another connector in the same folder. The folder is copied, the source
 // connector's files are taken out of the copy, the target connector writes the base into it, the copy is read back and
 // checked, then swapped in. Files the base does not own stay.

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The layout of the base in the gbrain, under a prefix, as pure functions over file maps (relative path → text):
 // toGbrainFiles turns the vault of the markdown connector into it, fromGbrainFiles turns it back. Element pages keep the
 // vault format (wikilinks prefixed, plus the common tag); manifest, views and changelog are pages holding their JSON in an

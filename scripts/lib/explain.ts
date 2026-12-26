@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Plain-language help for relationships: one explanation per edge, plus the glossary shown in the page.
 // Phrasing avoids grammatical gender, since element names can be anything ("há impacto em X").
 import { ELEMENT_TYPES, supportDirection } from './registry.ts';

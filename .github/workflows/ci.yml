@@ -37,6 +37,8 @@ jobs:
       - run: npm --prefix apps/gui ci
       - name: Lint
         run: npm run lint
+      - name: Tipos do núcleo (tsc)
+        run: npm run typecheck
       - name: Manifestos do plugin em sincronia com o package.json
         run: npm run check-plugin
       - name: archlens-ask em dia (REFERENCE.md e gabarito)

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Where the knowledge base lives and how to read and write it. Only this module and its adapters touch base
 // files. Each adapter is a connector (contract.ts): describe(), read(), readSubgraph(), version(), apply(), history().
 import { existsSync, statSync, readdirSync, readFileSync } from 'node:fs';

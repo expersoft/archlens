@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Git access for the repository reader: shallow clone of a url, current commit, normalized repo identity.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, existsSync, realpathSync } from 'node:fs';

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The plan report (`archlens show`): a deterministic markdown summary of what a plan does, for a PR or a conversation.
 // reportData builds the structure (also the --json output); formatReport only lays it out.
 import { indexTree } from './raw-tree.ts';

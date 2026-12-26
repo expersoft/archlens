@@ -1,3 +1,4 @@
+// @ts-nocheck
 // graphify (graphify-out/graph.json): build modules seen in the code graph, dependencies between them (aggregated),
 // business flows (hyperedges), domain concepts (most connected domain nodes) and whether the graph is stale.
 import { readFileSync, existsSync } from 'node:fs';

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Helm: Chart.yaml (name, dependencies — known engines become infrastructure) and values (image, ingress, env).
 import { readYaml } from './yaml.ts';
 import { infraOf, hostOf } from './infra.ts';

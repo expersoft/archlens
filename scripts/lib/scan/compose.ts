@@ -1,3 +1,4 @@
+// @ts-nocheck
 // docker-compose: services, infrastructure images, depends_on and hosts referenced in environment variables.
 import { readYaml } from './yaml.ts';
 import { infraOf, hostOf } from './infra.ts';

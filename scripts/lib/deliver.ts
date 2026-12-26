@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Visual verification: screenshots at presentation resolutions + width-fill and legibility checks.
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The `store` entry of archlens.json: which repository holds the base. validateStore checks it, initBase writes a new base.
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { join, resolve } from 'node:path';

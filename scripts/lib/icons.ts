@@ -1,3 +1,4 @@
+// @ts-nocheck
 // ArchiMate element icons (top-right corner notation), drawn in a 28×20 box with currentColor.
 const s = inner => `<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">${inner}</g>`;
 

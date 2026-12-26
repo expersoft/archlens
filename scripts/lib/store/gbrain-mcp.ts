@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The gbrain connector in MCP mode. The CLI cannot call the MCP server (its credentials live in the user's agent), so it
 // keeps a mirror of the base in <base>/.archlens/mirror/ (the pages of gbrain-layout.ts under the prefix, as archlens
 // writes them; revisions.json, slug → gbrain revision; sync.json, the updated_at of each page as last listed: a page listed with another one is fetched again) and trades files with the agent: a

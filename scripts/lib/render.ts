@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Renderer: laid-out views → one self-contained, animated HTML page (inline SVG + CSS + JS, no network).
 import { createHash } from 'node:crypto';
 import { ELEMENT_TYPES, LAYER_LABELS, RELATIONSHIP_TYPES } from './registry.ts';

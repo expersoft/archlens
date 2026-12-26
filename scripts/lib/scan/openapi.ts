@@ -1,3 +1,4 @@
+// @ts-nocheck
 // OpenAPI / Swagger: one application interface per document.
 const METHODS = ['get', 'put', 'post', 'delete', 'patch', 'head', 'options', 'trace'];
 

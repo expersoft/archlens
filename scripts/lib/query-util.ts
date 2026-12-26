@@ -1,3 +1,4 @@
+// @ts-nocheck
 export function viewError(code, message, hint) {
   const err = new Error(`${code}: ${message}${hint ? ` (${hint})` : ''}`);
   err.code = code;

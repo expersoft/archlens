@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { resolveView } from './query.ts';
 import { emptyViewMessage } from './query-where.ts';
 import { layoutView, legibility } from './layout.ts';

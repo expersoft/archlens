@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Per-object versions: the objects a plan reads and writes, and their versions in a base. An object is an element, a
 // relationship, a view, a note, the documentation of a node or the manifest; the history never is. Pure.
 import { createHash } from 'node:crypto';

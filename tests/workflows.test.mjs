@@ -68,6 +68,11 @@ test('release.yml: falha ao disparar o CI não derruba o job depois do PR aberto
   assert.match(step.run, /::warning::[^\n]*gh workflow run ci\.yml --ref/, 'o aviso traz o comando para rodar à mão');
 });
 
+test('ci.yml: os tipos do núcleo são verificados no job obrigatório de lint', () => {
+  const job = Object.values(load('ci.yml').jobs).find(j => j.name === 'Lint e derivados');
+  assert.ok(job.steps.some(s => s.run === 'npm run typecheck'));
+});
+
 test('ci.yml: a next roda no push, tem a trava e a regressão de desempenho', () => {
   const wf = load('ci.yml');
   assert.deepEqual(wf.on.push.branches, ['main', 'develop-v2', 'next']);

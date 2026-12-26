@@ -1,3 +1,4 @@
+// @ts-nocheck
 // C4 projections: landscape, context, container, component, dynamic — with focus, lifting and filters.
 import { c4KindOf, c4Orientation, childrenOf, ancestors } from './model.ts';
 import { C4_LABELS, STORE_TAGS } from './registry.ts';

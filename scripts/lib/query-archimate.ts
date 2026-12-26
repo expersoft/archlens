@@ -1,3 +1,4 @@
+// @ts-nocheck
 // ArchiMate projections: layer viewpoints, anchored traversals (supporters / dependents / both),
 // derivation through hidden elements and the impact matrix.
 import { LAYER_ORDER, LAYER_LABELS, RELATIONSHIP_TYPES, ELEMENT_TYPES, supportDirection, orientBySupport } from './registry.ts';

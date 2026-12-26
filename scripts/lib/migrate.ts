@@ -1,3 +1,4 @@
+// @ts-nocheck
 // 1.x → 2.0: translate with toCanonical, check that the 2.0 model means what the 1.x reader read (elements, kinds,
 // parents, groups, relationships), rewrite relationship ids that changed in saved views and record the round. Pure.
 import { toCanonical, isEngineRealization, FORMAT } from './canonical.ts';

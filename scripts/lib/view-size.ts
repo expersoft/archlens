@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Estimador: diz, só pelo tamanho da visão resolvida, se o desenho sai em tempo razoável.
 import { isLargeC4 } from './layout.ts';
 

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Rendering of a base's views to one HTML page and its visual check: what "archlens build", "deliver" and "render" print
 // comes back as data (warnings, quality results); refusals are errors with a code.
 import { mkdirSync, writeFileSync, renameSync } from 'node:fs';

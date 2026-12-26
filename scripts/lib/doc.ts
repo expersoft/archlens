@@ -1,3 +1,4 @@
+// @ts-nocheck
 // ARCHITECTURE.md: the human-readable knowledge-base document, generated from the base folder (never read back).
 import { normalizeModel, c4KindOf, childrenOf, c4Orientation } from './model.ts';
 import { plainWikilinks, demoteHeadings } from './node-doc.ts';

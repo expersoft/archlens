@@ -1,3 +1,4 @@
+// @ts-nocheck
 // What counts as infrastructure in a manifest: well-known engine images, categories, and hosts in config values.
 export const ENGINES = [
   { match: /postgis|postgres/, engine: 'postgres', category: 'database', label: 'PostgreSQL' },

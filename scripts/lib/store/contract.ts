@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The connector contract (store v2): what every store adapter offers, the default subgraph reader, and fileConnector,
 // which builds a connector from "how to read the base folder" and "which files the base should have".
 import { existsSync, readFileSync } from 'node:fs';

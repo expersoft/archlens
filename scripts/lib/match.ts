@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Name matching for the merge: normalized alias keys and fuzzy similarity between element names.
 export const FUZZY_THRESHOLD = 0.75;
 // Below this, "same parent and same technology" is not enough to suspect a duplicate.

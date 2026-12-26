@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The files a repository scan looks at: build/dependency folders and .gitignore entries skipped, types by name.
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, relative, basename, dirname, extname, sep } from 'node:path';

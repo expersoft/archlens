@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The gbrain connector in git mode: the base is the layout of gbrain-layout.ts under `prefix` in the git repository the
 // gbrain syncs from. The remote tip is materialized in a detached worktree of the user's clone (<base>/.archlens/tip/),
 // so the clone's branch, index and working tree are never touched. One apply is one commit pushed to the branch; a

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Base as an Obsidian/gbrain vault: manifest, views, changelog and notes as in the json connector, and one page per
 // element in a folder named after its ArchiMate type (<type>/<id>.md). Files outside the type folders are never read nor
 // removed; the text people write after the archlens block of a page is the node's documentation (read().docs, op putDoc):

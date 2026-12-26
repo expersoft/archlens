@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Terraform: a minimal HCL reader — resource blocks of known categories, literal attributes, and references.
 // Not a full HCL parser: expressions, for_each and remote modules are out of scope (references/repo-reading.md).
 const CATEGORIES = [

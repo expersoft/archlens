@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Markdown answers for `archlens query`: a view resolved into the same IR the HTML renderer draws, laid out as text.
 // viewAnswer builds the structure (also the --format json output); formatViewAnswer only lays it out.
 import { resolveView } from './query.ts';

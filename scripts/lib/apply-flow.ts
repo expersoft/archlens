@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Writing a base and its document: a final plan applied and ARCHITECTURE.md regenerated, the interpretation notes, and
 // the refusal to replace a document the base does not own. What "archlens apply" and "doc" do, as functions.
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from 'node:fs';

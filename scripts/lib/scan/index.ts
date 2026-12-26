@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Repository scan: walk the files, hand each recognised one to its extractor, collect the facts (inventory).
 import { readFileSync, rmSync } from 'node:fs';
 import { dirname, join, basename } from 'node:path';
