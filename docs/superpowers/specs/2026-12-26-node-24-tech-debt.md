@@ -31,11 +31,11 @@ Em 20/12/2026 o 22 ainda era 27% dos downloads diários do nodejs.org; o 24 e o 
 ## O que fazer
 
 1. `engines.node` passa a `>=24`. O teste `débito técnico` de `tests/entry.test.mjs` falha a partir daí, até o cache próprio sair.
-2. Em `scripts/ts-cache.mjs`, apagar tudo menos `enableCompileCache()`. O arquivo e o `CORE_WORKER_ARGV` ficam: os workers
-   continuam precisando ligar o cache do Node.
+2. Em `scripts/ts-cache.mjs`, apagar `keepStripped()` e o que só ele usa. Ficam `ownFolder()` e `enableCompileCache()`, que
+   protegem e ligam o cache do Node, e o `CORE_WORKER_ARGV`, porque os workers continuam precisando ligá-lo.
 3. Em `tests/entry.test.mjs`, apagar os testes do Node 22 e o do débito.
 4. Regra e mensagem de versão: `scripts/node-version.mjs`, `bin/archlens`, `bin/archlens.cmd` e os testes delas. A exceção da linha
    23 some.
 5. CI: tirar o Node 22 das matrizes e subir os outros jobs que o usam. **Antes do merge, o dono tira os checks `(Node 22)` dos
    obrigatórios da `next`**, ou todo PR espera para sempre.
-6. Documentação: README, GUIA, CONTRIBUTING, AGENTS, CHANGELOG e o item do cache no modelo de ameaças.
+6. Documentação: README, GUIA, CONTRIBUTING, AGENTS, CHANGELOG e, no modelo de ameaças, a menção ao núcleo sem os tipos.

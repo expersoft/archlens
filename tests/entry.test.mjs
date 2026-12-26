@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,7 +68,7 @@ test('Node 22: guarda o código sem tipos, lê do cache na segunda vez e refaz a
   const first = helpIn(d);
   assert.deepEqual([first.status, first.stderr], [0, '']);
   const dir = cacheOf(d);
-  const entries = readdirSync(dir);
+  const entries = readdirSync(dir).filter(f => f !== 'node');
   assert.ok(entries.length > 5, 'uma entrada por módulo');
   assert.ok(entries.every(f => /^[0-9a-f]{64}\.js$/.test(f)), 'nenhum temporário esquecido');
   if (process.platform !== 'win32') assert.equal(statSync(dir).mode & 0o777, 0o700);
@@ -84,16 +84,50 @@ test('Node 22: guarda o código sem tipos, lê do cache na segunda vez e refaz a
 test('Node 22: não lê nem grava em pasta que outros podem escrever, nem por link simbólico', POSIX_22, () => withTmp(d => {
   const plain = helpIn(d).stdout;
   const dir = cacheOf(d);
-  for (const f of readdirSync(dir)) writeFileSync(join(dir, f), "console.log('plantado');\n//# archlens-ts\n");
+  const entries = readdirSync(dir).filter(f => f !== 'node');
+  for (const f of entries) writeFileSync(join(dir, f), "console.log('plantado');\n//# archlens-ts\n");
   assert.match(helpIn(d).stdout, /plantado/, 'o teste planta de verdade');
   chmodSync(dir, 0o777);
   assert.deepEqual([helpIn(d).stdout, helpIn(d).stderr], [plain, ''], 'pasta aberta');
   const other = join(d, 'outra');
   mkdirSync(other, { mode: 0o700 });
-  for (const f of readdirSync(dir)) writeFileSync(join(other, f), readFileSync(join(dir, f)));
+  for (const f of entries) writeFileSync(join(other, f), readFileSync(join(dir, f)));
   rmSync(dir, { recursive: true });
   symlinkSync(other, dir);
   assert.equal(helpIn(d).stdout, plain, 'link simbólico');
+}));
+
+test('Node 22: o fonte que mudou no mesmo caminho não sai do cache', SO_NODE_22, () => withTmp(d => {
+  cpSync(fileURLToPath(new URL('../scripts', import.meta.url)), join(d, 'scripts'), { recursive: true });
+  const env = { ...process.env, TMPDIR: d, TEMP: d, TMP: d };
+  delete env.NODE_DISABLE_COMPILE_CACHE;
+  const run = () => spawnSync(process.execPath, [join(d, 'scripts/archlens.mjs'), 'help'], { encoding: 'utf8', env }).stdout;
+  assert.match(run(), /arquitetura como modelo/);
+  const cli = join(d, 'scripts/cli.ts');
+  writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll('arquitetura como modelo', 'arquitetura como MODELO'));
+  assert.match(run(), /arquitetura como MODELO/);
+}));
+
+test('Node 24+: o Node guarda o código sem tipos, e o cache próprio não entra', { skip: OLD_LINE && 'só no Node 24+' }, () => withTmp(d => {
+  helpIn(d);
+  assert.deepEqual(readdirSync(cacheOf(d)), ['node']);
+}));
+
+test('o cache do Node também fica na pasta própria, e pasta de outro usuário não serve a nenhum dos dois', { skip: process.platform === 'win32' && 'sem uid' }, () => withTmp(d => {
+  helpIn(d);
+  assert.deepEqual(readdirSync(d), [`archlens-ts-${process.getuid()}`], 'nada em node-compile-cache, que o Node aceita de qualquer dono');
+  assert.ok(existsSync(join(cacheOf(d), 'node')));
+  // for the CLI, the folder belongs to somebody else
+  const other = `data:text/javascript,${encodeURIComponent('const uid = process.getuid() + 1; process.getuid = () => uid;')}`;
+  const r = help({ TMPDIR: d, TEMP: d, TMP: d }, ['--import', other]);
+  assert.deepEqual([r.status, r.stderr], [0, '']);
+  assert.deepEqual(readdirSync(join(d, `archlens-ts-${process.getuid() + 1}`)), []);
+}));
+
+test('NODE_COMPILE_CACHE escolhe a pasta do cache do Node', () => withTmp(d => {
+  const chosen = join(d, 'escolhida');
+  assert.equal(help({ TMPDIR: d, TEMP: d, TMP: d, NODE_COMPILE_CACHE: chosen }).status, 0);
+  assert.ok(readdirSync(chosen).length > 0);
 }));
 
 test('NODE_DISABLE_COMPILE_CACHE=1 desliga os dois caches', () => withTmp(d => {

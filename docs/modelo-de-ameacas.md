@@ -107,9 +107,11 @@ destinos internos depende das regras do proxy, ou de `plan.gitHosts`.
    pessoa nem por período. Só um "Desenhar tudo mesmo assim" roda por vez: quem pedir vários seguidos faz os dos outros esperarem.
 8. **A recusa do clone distingue "não resolve" de "rede interna".** Quem alcança a porta consegue descobrir se um nome
    existe no DNS interno. Fecha com o login (P06) ou com `plan.gitHosts`.
-9. **Código guardado em cache na pasta temporária** (só no Node 22 e 23). `scripts/ts-cache.mjs` guarda ali o núcleo sem os tipos
-   e o executa depois. A pasta tem de ser do próprio usuário, sem escrita para outros e sem ser link simbólico; senão o cache
-   não é usado (`tests/entry.test.mjs`). Quem já escreve como o usuário poderia mudar o próprio archlens.
-   `NODE_DISABLE_COMPILE_CACHE=1` o desliga. Sai com a [migração para o Node 24](superpowers/specs/2026-12-26-node-24-tech-debt.md).
+9. **Código guardado em cache na pasta temporária.** `scripts/ts-cache.mjs` liga o cache de compilação do Node e, no Node 22 e 23,
+   guarda também o núcleo sem os tipos; os dois são executados depois. Ficam numa pasta própria (`archlens-ts-<uid>`), que tem
+   de ser do usuário, sem escrita para outros e sem ser link simbólico; senão a CLI roda sem cache (`tests/entry.test.mjs`).
+   Quem já escreve como o usuário poderia mudar o próprio archlens. No Windows o dono não é conferido: a proteção é a pasta
+   temporária ser de cada usuário; num serviço que use `C:\Windows\Temp`, desligue o cache com `NODE_DISABLE_COMPILE_CACHE=1`.
+   Com `NODE_COMPILE_CACHE`, o cache do Node vai para a pasta escolhida, e protegê-la é de quem a escolheu.
 10. **Faixas IPv6 de transição** (endereços compatíveis com IPv4, 6to4, Teredo) não estão na lista de rede interna. Os
    sistemas atuais não as encaminham para a rede local.

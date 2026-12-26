@@ -43,6 +43,18 @@ test('todo nome da fronteira é usado pelo código de produção da GUI, que nã
   assert.deepEqual([...used].sort(), NAMES);
 });
 
+test('todo worker da GUI nasce com os caches do núcleo', () => {
+  const server = join(ROOT, 'apps/gui/server');
+  let found = 0;
+  for (const f of readdirSync(server, { recursive: true }).filter(x => x.endsWith('.mjs') && !x.endsWith('.test.mjs'))) {
+    for (const line of readFileSync(join(server, f), 'utf8').split('\n').filter(l => l.includes('new Worker('))) {
+      found++;
+      assert.match(line, /execArgv: CORE_WORKER_ARGV/, f);
+    }
+  }
+  assert.ok(found >= 4);
+});
+
 test('import profundo do núcleo reprova o lint da GUI', () => {
   const dir = mkdtempSync(join(tmpdir(), 'archlens-lint-'));
   copyFileSync(join(ROOT, 'biome.json'), join(dir, 'biome.json'));
