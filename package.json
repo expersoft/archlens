@@ -27,6 +27,7 @@
     "gui:test": "npm --prefix apps/gui test",
     "lint": "biome lint .",
     "typecheck": "tsc --noEmit",
+    "same-js": "node scripts/same-js.mjs",
     "coverage": "node --test --experimental-test-coverage tests/*.test.mjs",
     "check-schemas": "node scripts/gen-schemas.mjs && git diff --exit-code -- schemas",
     "ci": "npm run lint && npm run typecheck && npm run check-plugin && npm run check-ask && npm run check-schemas && npm run check-cli-doc && npm run check-docs && npm test",

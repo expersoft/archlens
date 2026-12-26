@@ -66,6 +66,7 @@ apenas a sintaxe que se apaga (nada de `enum`, `namespace` ou propriedade no con
 - **Worker que carrega o núcleo:** crie-o com `execArgv: CORE_WORKER_ARGV`, para ligar os mesmos caches.
 - **Tipos aos poucos:** os arquivos de `tests/fixtures/sem-tipos.json` começam com `// @ts-nocheck` e ainda não são verificados. Deu tipos a um?
   Apague o comentário, tire-o da lista e baixe o teto em `tests/typescript.test.mjs`.
+  `npm run same-js` prova que o arquivo continua rodando o mesmo JavaScript da `next`.
 
 ## Obrigações de cada PR
 
