@@ -159,7 +159,7 @@ Antes de começar: `node scripts/forward-merge.mjs --check` na `next` tem de est
 **Interfaces:**
 - Produces: a entrada pública passa a ser `scripts/lib/index.ts`; `scripts/cli.ts` executa a CLI ao ser importado, como o arquivo de hoje.
 
-- [ ] **Step 1: Fotografar a saída.** Guarde fora do repositório a saída de `query --view landscape`, `query --element tele.api` e `suggest` sobre `examples/telemedicina`, e de `help`.
+- [ ] **Step 1: Fotografar a saída.** Guarde fora do repositório a saída de `query --view landscape`, `query --element tele.api` e `validate` sobre `examples/telemedicina`, e de `help`.
 - [ ] **Step 2: Renomear com `git mv`** e trocar só os caminhos: imports estáticos e dinâmicos, `readFileSync` de fonte (`tests/cli.test.mjs`, `layer-colors.test.ts`,
   `labels.test.ts`, `tree.test.ts`), caminhos montados em texto (`apps/gui/e2e/standalone.test.mjs`), a regra do `biome.json` e `tests/core-boundary.test.mjs`.
   `scripts/archlens.mjs` fica, neste passo, com o shebang e `import './cli.ts';`.
