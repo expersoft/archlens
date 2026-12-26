@@ -624,3 +624,16 @@ test('plan sobre base com listas malformadas sai bloqueado com E_SCHEMA, sem err
     }
   }
 });
+
+test('base com lista vazia escrita como "", false ou 0 recebe o que o delta traz', () => {
+  const d = { 'archlens-delta': '1.0', assumptions: ['y'], views: [{ key: 'v', notation: 'c4', level: 'landscape' }] };
+  for (const empty of ['', false, 0, null]) {
+    const mem = memStore({ ...shop(), views: empty, assumptions: empty });
+    const { plan: p } = plan(mem, d);
+    assert.equal(p.blocked, false);
+    apply(mem, p);
+    const { raw } = mem.read();
+    assert.deepEqual(raw.assumptions, ['y'], JSON.stringify(empty));
+    assert.deepEqual(raw.views.map(v => v.key), ['v'], JSON.stringify(empty));
+  }
+});

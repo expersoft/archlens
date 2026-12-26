@@ -59,6 +59,10 @@ export function normalizeModel(raw: UncheckedModel | null | undefined): Model {
     return [];
   };
   const checkProperties = (props: UncheckedElement['properties'], owner: string, p: string) => {
+    if (props && (typeof props !== 'object' || Array.isArray(props))) {
+      issue('error', 'E_SCHEMA', `"properties" de "${owner}" não é um objeto`, `${p}.properties`, 'use um objeto, ex.: "properties": { "criticidade": "alta" }');
+      return;
+    }
     for (const [k, v] of Object.entries(props || {})) {
       if (!isPropertyValue(v)) {
         issue('error', 'E_SCHEMA', `propriedade "${k}" de "${owner}" não é texto, número, booleano nem lista de textos`, `${p}.properties.${k}`,

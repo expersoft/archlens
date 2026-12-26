@@ -83,7 +83,7 @@ export function objectVersionsOf(snapshot: MaybeEmpty | null | undefined, refs: 
       case 'element': return elementVersion(id);
       case 'relationship': return rels.has(id) ? elementVersion(rels.get(id)!.from) : null;
       case 'view': {
-        const view = (raw?.views ?? []).find(v => v?.key === id);
+        const view = (raw?.views || []).find(v => v?.key === id);
         return view ? sha(canonicalJson(view)) : null;
       }
       case 'note': return snapshot?.notes?.[id as NoteName] != null ? sha(snapshot.notes[id as NoteName]!) : null;

@@ -1136,3 +1136,41 @@ test('base com "views" ou "assumptions" malformados bloqueia o plano com E_SCHEM
   assert.ok(planMerge(base, delta({}, { ops: [{ op: 'remove', id: 'loja.api' }, { op: 'status', id: 'loja.web', status: 'retired' }] }), TODAY).items.length >= 2);
   for (const model of [undefined, null, 'x']) assert.throws(() => planMerge({ archlens: '2.0', name: 'x', model }, delta(), TODAY), e => e.code === 'E_SCHEMA' && /"model"/.test(e.message));
 });
+
+test('fechar um plano salvo confere o delta dele', () => {
+  const plan = planMerge(shop(), delta({}, { ops: [{ op: 'alias', id: 'loja.api', add: ['xyz'] }] }), TODAY);
+  plan.delta.ops[0].add = 'xyz';
+  assert.throws(() => applyPlan(shop(), plan, TODAY), e => e.code === 'E_DELTA_SCHEMA' && e.message.includes('"ops[0].add"'));
+});
+
+test('campo nulo não é gravado em elemento, relação ou visão novos, seja qual for o campo', () => {
+  const el = { id: 'nova', type: 'c4:container', parent: 'loja', name: 'Nova', group: null, tags: null, aliases: null, properties: null, inferred: null, confidence: null };
+  const rel = { from: 'loja.api', to: 'nova', type: 'uses', tags: null, properties: { a: null }, inferred: null, confidence: null };
+  const view = { key: 'v', notation: 'c4', level: 'landscape', title: null, scope: null, focus: null, steps: null, groups: null };
+  const plan = planMerge(shop(), delta({ elements: [el], relationships: [rel] }, { views: [view] }), TODAY);
+  assert.equal(plan.blocked, false);
+  const { raw } = applyPlan(shop(), plan, TODAY);
+  const added = [find(raw, 'nova'), raw.model.relationships.find(r => r.from === 'nova' || r.to === 'nova'), raw.views.find(v => v.key === 'v')];
+  for (const x of added) assert.doesNotMatch(JSON.stringify(x), /null/);
+  assert.ok(!('group' in added[0]) && !('properties' in added[1]));
+});
+
+test('base com "elements", "relationships", "tags" ou "properties" malformados não quebra nem perde o que tinha', () => {
+  const d = delta({ elements: [{ id: 'loja.api', type: 'c4:container', tags: ['k'], properties: { p: '1' } }] });
+  for (const model of [[], { elements: {} }, { elements: [], relationships: {} }, { elements: 'x' }]) {
+    assert.throws(() => planMerge({ archlens: '2.0', name: 'x', model }, d, TODAY), e => e.code === 'E_SCHEMA', JSON.stringify(model));
+  }
+  for (const [field, wrongs] of Object.entries({ tags: ['zz', {}], properties: ['zz', ['a'], 5] })) {
+    for (const wrong of wrongs) {
+      const base = shop();
+      find(base, 'loja.api')[field] = wrong;
+      const plan = planMerge(base, d, TODAY);
+      assert.equal(plan.blocked, true, `${field} = ${JSON.stringify(wrong)}`);
+      assert.ok(plan.errors.some(e => e.code === 'E_SCHEMA' && e.path.endsWith(field)));
+    }
+  }
+  const base = shop();
+  Object.assign(find(base, 'loja.api'), { tags: '', properties: '' });
+  const api = find(applyPlan(base, planMerge(base, d, TODAY), TODAY).raw, 'loja.api');
+  assert.deepEqual([api.tags, api.properties], [['k'], { p: '1' }]);
+});
