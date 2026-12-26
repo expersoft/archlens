@@ -25,19 +25,25 @@ if [ -n "$ARCHLENS_NODE" ]; then
   fi
 else
   node=$(command -v node) || {
-    echo "archlens: Node.js não encontrado. Instale o Node 18 ou mais novo (https://nodejs.org) ou aponte ARCHLENS_NODE para o executável." >&2
+    echo "archlens: Node.js não encontrado. Instale o Node 22.18 ou mais novo (https://nodejs.org) ou aponte ARCHLENS_NODE para o executável." >&2
     exit 127
   }
 fi
 
 version=$("$node" -p 'process.versions.node' 2>/dev/null)
 major=${version%%.*}
-case $major in
-  '' | *[!0-9]*) ok=no ;;
-  *) [ "$major" -ge 18 ] && ok=yes || ok=no ;;
+rest=${version#*.}
+minor=${rest%%.*}
+# O núcleo roda em TypeScript direto, o que o Node faz sozinho desde o 22.18 (e, na linha 23, desde o 23.6).
+ok=no
+case $major:$minor in
+  :* | *: | *[!0-9:]*) ;;
+  22:*) [ "$minor" -ge 18 ] && ok=yes ;;
+  23:*) [ "$minor" -ge 6 ] && ok=yes ;;
+  *) [ "$major" -ge 24 ] && ok=yes ;;
 esac
 if [ "$ok" = no ]; then
-  echo "archlens: o archlens precisa do Node 18 ou mais novo (encontrado: ${version:-desconhecida}, em $node)." >&2
+  echo "archlens: o archlens precisa do Node 22.18 ou mais novo (na linha 23, 23.6) (encontrado: ${version:-desconhecida}, em $node)." >&2
   exit 1
 fi
 

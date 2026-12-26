@@ -7,7 +7,7 @@ Nada aqui é instalado globalmente e o seu `~/.gbrain` não é tocado: tudo fica
 
 ## Montar
 
-Requer Node ≥ 18, git e [Bun](https://bun.sh) ≥ 1.4 no PATH. Da raiz do repositório:
+Requer Node ≥ 22.18, git e [Bun](https://bun.sh) ≥ 1.4 no PATH. Da raiz do repositório:
 
 ```bash
 node examples/loja-online-gbrain/setup.mjs        # ~1 min na primeira vez (baixa e instala o gbrain)

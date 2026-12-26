@@ -39,7 +39,7 @@ test('código de saída e stderr iguais ao node direto', POSIX, () => {
 
 test('argumentos com aspas e espaços chegam intactos', POSIX, () => {
   const spec = '{"key":"x","anchor":"a b"}';
-  const r = run(BIN, ['render', '--spec', spec, 'c d', ''], { ARCHLENS_NODE: fakeNode('22.0.0') });
+  const r = run(BIN, ['render', '--spec', spec, 'c d', ''], { ARCHLENS_NODE: fakeNode('22.18.0') });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.stdout.split('\n').slice(0, -1), [CLI, 'render', '--spec', spec, 'c d', '']);
 });
@@ -69,7 +69,7 @@ test('repositório com espaço no caminho', POSIX, () => {
 test('sem node no PATH: mensagem e 127', POSIX, () => {
   const r = run(BIN, ['help'], { PATH: '/nao-existe', ARCHLENS_NODE: '' });
   assert.equal(r.status, 127);
-  assert.equal(r.stderr, 'archlens: Node.js não encontrado. Instale o Node 18 ou mais novo (https://nodejs.org) ou aponte ARCHLENS_NODE para o executável.\n');
+  assert.equal(r.stderr, 'archlens: Node.js não encontrado. Instale o Node 22.18 ou mais novo (https://nodejs.org) ou aponte ARCHLENS_NODE para o executável.\n');
 });
 
 test('ARCHLENS_NODE inválido: mensagem e 127', POSIX, () => {
@@ -82,7 +82,18 @@ test('Node antigo: mensagem com versão e caminho, 1', POSIX, () => {
   const fake = fakeNode('16.20.2');
   const r = run(BIN, ['help'], { ARCHLENS_NODE: fake });
   assert.equal(r.status, 1);
-  assert.equal(r.stderr, `archlens: o archlens precisa do Node 18 ou mais novo (encontrado: 16.20.2, em ${fake}).\n`);
+  assert.equal(r.stderr, `archlens: o archlens precisa do Node 22.18 ou mais novo (na linha 23, 23.6) (encontrado: 16.20.2, em ${fake}).\n`);
+});
+
+for (const [version, ok] of [['20.19.0', false], ['22.17.1', false], ['22.18.0', true], ['23.5.0', false], ['23.6.0', true], ['24.0.0', true], ['26.1.0', true]])
+  test(`Node ${version}: ${ok ? 'aceito' : 'recusado'}`, POSIX, () => {
+    const r = run(BIN, ['help'], { ARCHLENS_NODE: fakeNode(version) });
+    assert.equal(r.status, ok ? 0 : 1, r.stderr);
+    if (!ok) assert.match(r.stderr, new RegExp(`precisa do Node 22\\.18 ou mais novo \\(na linha 23, 23\\.6\\) \\(encontrado: ${version}`));
+  });
+
+test('engines diz a mesma versão mínima dos lançadores', () => {
+  assert.equal(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).engines.node, '^22.18.0 || >=23.6.0');
 });
 
 test('bin/archlens é versionado executável e com LF', () => {
@@ -100,8 +111,21 @@ test('archlens.cmd: CRLF, @echo off, setlocal e caminho relativo à própria pas
   assert.match(text, /setlocal/i);
   assert.ok(text.includes('%~dp0..\\scripts\\archlens.mjs'));
   assert.match(text, /exit \/b/i);
-  for (const msg of ['Node.js não encontrado', 'ARCHLENS_NODE não aponta para um executável', 'precisa do Node 18 ou mais novo'])
+  for (const msg of ['Node.js não encontrado', 'ARCHLENS_NODE não aponta para um executável', 'Instale o Node 22.18 ou mais novo', 'precisa do Node 22.18 ou mais novo (na linha 23, 23.6)'])
     assert.ok(text.includes(msg), msg);
+  for (const cond of ['%MAJ% GEQ 24', '%MAJ% EQU 23 if %MIN% GEQ 6', '%MAJ% EQU 22 if %MIN% GEQ 18'])
+    assert.ok(text.includes(cond), cond);
+});
+
+test('archlens.cmd recusa o Node antigo e aceita o suportado', { skip: process.platform !== 'win32' }, () => {
+  for (const [version, ok] of [['20.19.0', false], ['22.17.1', false], ['22.18.0', true], ['23.5.0', false], ['23.6.0', true], ['24.0.0', true]]) {
+    const fake = join(tmp(), 'node.cmd');
+    writeFileSync(fake, `@echo off\r\nif "%~1"=="-p" (echo ${version}) else (echo rodou)\r\n`);
+    const r = spawnSync('cmd.exe', ['/d', '/c', CMD, 'help'], { encoding: 'utf8', env: { ...process.env, ARCHLENS_NODE: fake } });
+    assert.equal(r.status, ok ? 0 : 1, `${version}: ${r.stderr}`);
+    if (ok) assert.match(r.stdout, /rodou/, version);
+    else assert.ok(r.stderr.includes(`na linha 23, 23.6) (encontrado: ${version}`), r.stderr);
+  }
 });
 
 test('archlens.cmd roda o help e repassa o código de saída', { skip: process.platform !== 'win32' }, () => {

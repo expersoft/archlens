@@ -44,6 +44,8 @@ três skills rodam antes `remote pull` (o espelho local) e, uma vez por sessão,
 
 ### Instalação
 
+Requer Node 22.18 ou mais novo (na linha 23, 23.6 ou mais novo).
+
 Como plugin (marketplace do repositório):
 
 ```bash

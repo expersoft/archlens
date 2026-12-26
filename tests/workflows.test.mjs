@@ -146,3 +146,14 @@ test('o PR de versão da next, com CI por workflow_dispatch, também passa pela 
   assert.match(step.run, /if ! gh workflow run ci\.yml --ref "[^"]+" -f destino="\$BRANCH"/);
   assert.match(step.run, /::warning::[^\n]*-f destino=\$BRANCH/);
 });
+
+test('ci.yml: núcleo e GUI rodam no Node 22.18 exato, no 24 e no 26, com o rótulo que a regra da branch exige', () => {
+  const wf = load('ci.yml');
+  for (const [job, name] of [['nucleo', 'Núcleo e CLI'], ['gui', 'GUI']]) {
+    const { strategy, name: label, steps: list } = wf.jobs[job];
+    assert.deepEqual(strategy.matrix.include.map(m => [String(m.rotulo), String(m.versao)]), [['22', '22.18.0'], ['24', '24'], ['26', '26']]);
+    assert.equal(label, `${name} (Node \${{ matrix.rotulo }})`);
+    assert.equal(list.find(s => String(s.uses).startsWith('actions/setup-node')).with['node-version'], '${{ matrix.versao }}');
+  }
+  for (const s of steps(wf)) assert.doesNotMatch(String(s.with?.['node-version'] ?? ''), /^(18|20)/);
+});
