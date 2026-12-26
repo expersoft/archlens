@@ -5,6 +5,7 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mediana, medir, orcamentoDe, picoMemoriaMb, resumir } from './medir.mjs';
+import { importarNucleo } from './modulo.mjs';
 
 const BASE = 'bench';
 const JSON_HEADERS = { 'content-type': 'application/json' };
@@ -82,9 +83,9 @@ export function conferirVisao(gesto, resposta, referencia) {
 /** Número de nós de cada visão, resolvida pelo núcleo de `raiz` sem layout. */
 async function referencias(caminhoBase, raiz, specs) {
   if (!Object.keys(specs).length) return {};
-  const { openStore, resolveBase } = await importar(raiz, 'scripts/lib/store/index.mjs');
-  const { normalizeModel } = await importar(raiz, 'scripts/lib/model.mjs');
-  const { resolveView } = await importar(raiz, 'scripts/lib/query.mjs');
+  const { openStore, resolveBase } = await importarNucleo(raiz, 'store/index');
+  const { normalizeModel } = await importarNucleo(raiz, 'model');
+  const { resolveView } = await importarNucleo(raiz, 'query');
   const model = normalizeModel(openStore(resolveBase(caminhoBase)).read().raw);
   return Object.fromEntries(Object.entries(specs).map(([k, spec]) => [k, resolveView(model, spec).nodes.length]));
 }
@@ -172,7 +173,7 @@ export async function gestosServidor({ caminhoBase, raiz, faixa, alvos, repetico
     });
   }
 
-  const { openStore, resolveBase } = await importar(raiz, 'scripts/lib/store/index.mjs');
+  const { openStore, resolveBase } = await importarNucleo(raiz, 'store/index');
   const salvas = new Map(openStore(resolveBase(caminhoBase)).read().raw.views.map(({ key, ...spec }) => [key, spec]));
   const salva = (key) => {
     const spec = salvas.get(key);

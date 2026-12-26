@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gerarModelo } from '../bench/gerar.mjs';
 import { gravarBase } from '../bench/base.mjs';
+import { importarNucleo } from '../bench/modulo.mjs';
 import { openStore, resolveBase } from '../scripts/lib/store/index.mjs';
 
 const CLI = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'scripts/archlens.mjs');
@@ -42,4 +43,18 @@ test('json e markdown guardam o mesmo modelo e passam no validate', () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   })();
+});
+
+test('importarNucleo: prefere o .ts, aceita a raiz antiga em .mjs e diz o que faltou', async () => {
+  const raiz = mkdtempSync(join(tmpdir(), 'archlens-bench-modulo-'));
+  try {
+    mkdirSync(join(raiz, 'scripts/lib/store'), { recursive: true });
+    writeFileSync(join(raiz, 'scripts/lib/velho.mjs'), "export const ext = 'mjs';\n");
+    writeFileSync(join(raiz, 'scripts/lib/store/index.mjs'), "export const ext = 'mjs';\n");
+    writeFileSync(join(raiz, 'scripts/lib/store/index.ts'), "export const ext: string = 'ts';\n");
+    writeFileSync(join(raiz, 'package.json'), '{ "type": "module" }\n');
+    assert.equal((await importarNucleo(raiz, 'velho')).ext, 'mjs');
+    assert.equal((await importarNucleo(raiz, 'store/index')).ext, 'ts');
+    await assert.rejects(importarNucleo(raiz, 'nada'), (e) => e.message.includes('nada') && e.message.includes(raiz));
+  } finally { rmSync(raiz, { recursive: true, force: true }); }
 });

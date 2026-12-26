@@ -1,9 +1,8 @@
 // Pedidos concorrentes à GUI (P05): uma visão ampla em curso ("Desenhar tudo", `mode: 'force'`) e, enquanto ela não termina,
 // pedidos leves em sequência. O tempo de cada pedido é contado do envio.
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { ORCAMENTO_SOB_CARGA, orcamentoDe, picoMemoriaMb, resumir } from './medir.mjs';
 import { iniciarServidor, oQueVeio } from './servidor.mjs';
+import { importarNucleo } from './modulo.mjs';
 
 const BASE = 'bench';
 const JSON_HEADERS = { 'content-type': 'application/json' };
@@ -44,7 +43,7 @@ async function pedir(url, caminho, corpo, limiteMs) {
  * @returns {Promise<{ memoriaMb: number, ampla: { ms: number, veio: string, motivo?: string } | { erro: string }, pedidos: Array<{ gesto: string, ms: number, orcamento: number, passou: boolean, erro?: string }> }>}
  */
 export async function medirConcorrencia({ caminhoBase, raiz, alvos, visaoAmpla = 'paisagem', limiteMs = DEZ_MINUTOS, vigia }) {
-  const { openStore, resolveBase } = await import(pathToFileURL(join(raiz, 'scripts/lib/store/index.mjs')).href);
+  const { openStore, resolveBase } = await importarNucleo(raiz, 'store/index');
   const salvas = new Map(openStore(resolveBase(caminhoBase)).read().raw.views.map(({ key, ...spec }) => [key, spec]));
   const salva = (key) => {
     const spec = salvas.get(key);
