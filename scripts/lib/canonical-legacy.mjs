@@ -253,7 +253,7 @@ function resolveType(raw, hints = {}) {
   if (typeof raw !== 'string') return { error: 'E_UNKNOWN_TYPE' };
   const [ns, name] = raw.includes(':') ? raw.split(':', 2) : ['archimate', raw];
   if (ns === 'c4') {
-    if (!C4_TO_ARCHIMATE[name]) return { error: 'E_UNKNOWN_TYPE' };
+    if (!Object.hasOwn(C4_TO_ARCHIMATE, name)) return { error: 'E_UNKNOWN_TYPE' };
     let type = C4_TO_ARCHIMATE[name];
     if (name === 'container' && (hints.tags || []).some(t => DATA_TAGS.includes(String(t).toLowerCase()))) type = 'data-object';
     if (hints.archimate) {

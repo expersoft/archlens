@@ -42,7 +42,13 @@ export function validateModel(raw) {
   }
   warnings.push(...propertyWarnings(raw, model));
   const seenViews = new Set();
-  (model.views || []).forEach((v, i) => {
+  model.views.forEach(v => {
+    const i = raw.views.indexOf(v); // the model leaves out what is not a view
+    const ids = (list, field) => {
+      if (!list || Array.isArray(list)) return list || [];
+      errors.push({ code: 'E_SCHEMA', message: `"${field}" da visão "${v.key}" não é uma lista`, path: `views[${i}].${field}`, hint: `use uma lista de ids, ex.: "${field.split('.').pop()}": ["loja.api"]` });
+      return [];
+    };
     if (!v.key) errors.push({ code: 'E_VIEW_KEY', message: 'visão sem "key"', path: `views[${i}]`, hint: 'dê um identificador único à visão' });
     else if (seenViews.has(v.key)) errors.push({ code: 'E_VIEW_KEY', message: `visão duplicada "${v.key}"`, path: `views[${i}]`, hint: 'keys de visões são únicas' });
     seenViews.add(v.key);
@@ -64,7 +70,7 @@ export function validateModel(raw) {
           hint: `remova "${gid}" de groups.only ou acrescente "${g.status}" em "status" da visão` });
       }
     }
-    for (const f of ['scope', 'anchor', ...(v.focus || []), ...(v.expand || []), ...(v.nesting?.except ?? [])].map(k => (k === 'scope' || k === 'anchor') ? v[k] : k)) {
+    for (const f of ['scope', 'anchor', ...ids(v.focus, 'focus'), ...ids(v.expand, 'expand'), ...ids(v.nesting?.except, 'nesting.except')].map(k => (k === 'scope' || k === 'anchor') ? v[k] : k)) {
       if (f && !model.elements.has(f)) errors.push({ code: 'E_UNKNOWN_REF', message: `visão "${v.key}" referencia "${f}", que não existe`, path: `views[${i}]`, hint: 'use o id de um elemento do modelo' });
     }
   });
@@ -84,13 +90,13 @@ function propertyWarnings(raw, model) {
   const check = (owner, kind, props, path) => {
     for (const [k, v] of Object.entries(props || {})) {
       const warn = (message, hint) => out.push({ code: 'W_PROPERTY', message, path: `${path}.properties.${k}`, hint });
-      const def = catalog[k];
+      const def = Object.hasOwn(catalog, k) ? catalog[k] : null;
       if (!def) {
         warn(`propriedade "${k}" de "${owner}" não está no catálogo`, `declare "${k}" em "properties" do archlens.json, ou use uma das chaves: ${Object.keys(catalog).join(', ')}`);
         continue;
       }
       const type = def.type ?? 'string';
-      if (PROPERTY_TYPES[type] && !PROPERTY_TYPES[type](v)) warn(`propriedade "${k}" de "${owner}" deveria ser ${type}`, `ajuste o valor ${JSON.stringify(v)}`);
+      if (Object.hasOwn(PROPERTY_TYPES, type) && !PROPERTY_TYPES[type](v)) warn(`propriedade "${k}" de "${owner}" deveria ser ${type}`, `ajuste o valor ${JSON.stringify(v)}`);
       else if (Array.isArray(def.values)) {
         const off = (Array.isArray(v) ? v : [v]).filter(x => !def.values.includes(x));
         if (off.length) warn(`valor ${off.map(x => JSON.stringify(x)).join(', ')} de "${k}" em "${owner}" fora da lista`, `use ${def.values.join(' | ')}`);
