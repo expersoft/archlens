@@ -23,7 +23,7 @@ import type { Connector, Locator } from './contract.ts';
 import type { CodedError } from '../coded-error.ts';
 import type { GitStore, McpStore } from './config.ts';
 import type { FileMap } from './markdown.ts';
-import type { Carry, GbrainGitConnector } from './gbrain-git.ts';
+import type { Carry } from './gbrain-git.ts';
 import type { ApplyJournal, ConvertInfo, GbrainMcpConnector, Issued, JournalState } from './gbrain-mcp.ts';
 
 /** `dropped`: pages whose text people wrote had nowhere to go; `leftover`: the old folder, when it could not be removed. */
@@ -293,7 +293,7 @@ export function convertFromGbrain(locator: Locator, to: string, { force = false 
   const cur = source.read();
   if (!cur) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${source.describe()}`);
   const before = contentVersion(cur);
-  const vault = (source as GbrainGitConnector | GbrainMcpConnector).vault()!; // the base read right above is this one
+  const vault = source.vault!()!; // read again: in git mode, a base removed from the remote since the read above would be null
   // A vault keeps the text people wrote in the pages (and the text of removed elements); the json connector has nowhere to.
   const dropped = to === 'json' ? [...vault.base.ctx.pages.entries()].filter(([, p]) => (p.userText ?? '').trim()).map(([id]) => id) : [];
   if (dropped.length && !force) {

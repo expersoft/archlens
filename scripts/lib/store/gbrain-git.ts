@@ -35,7 +35,8 @@ export interface GbrainGitConnector extends Connector<ApplyResult> {
   apply(ops: StoreOp[], opts?: ApplyOptions & { carry?: Carry; fresh?: boolean }): ApplyResult;
 }
 /** The tip as loaded; without `files` when the branch does not exist and nothing will be written. */
-interface Tip { sha: string | null; files: FileMap; flat: FileMap; base: VaultBase | null }
+type Tip = { sha: string | null; files: FileMap; flat: FileMap; base: VaultBase | null } | { sha: null; files?: undefined; flat?: undefined; base: null };
+type LoadedTip = Extract<Tip, { files: FileMap }>;
 
 export const TIP = join('.archlens', 'tip');
 const RETRIES = 3; // pushes redone after a rejection
@@ -168,7 +169,7 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
   /** The tip's base: { sha, files, flat, base } (base null when there is no manifest under the prefix). */
   function load({ forWrite = false } = {}): Tip {
     const sha = fetchTip();
-    if (sha === null && !forWrite) return { sha, base: null } as Tip;
+    if (sha === null && !forWrite) return { sha, base: null };
     checkout(sha ?? emptyCommit());
     const files = readTree(tip, prefix);
     if (!files.has(`${prefix}/manifest.md`)) return { sha, files, flat: new Map(), base: null };
@@ -185,7 +186,7 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
   };
 
   /** The files under the prefix for `next` (path → text, null to delete), over the tip as loaded. */
-  function changes(cur: Tip, next: AppliedOps, carry: Carry | undefined): { out: FileChanges; preserved: string[] } {
+  function changes(cur: LoadedTip, next: AppliedOps, carry: Carry | undefined): { out: FileChanges; preserved: string[] } {
     // A base written from scratch can bring the human text of another vault (carry: { base, removed }, see convertToGbrain).
     const prior = cur.base ?? carry?.base;
     const flat = cur.base ? cur.flat : (carry?.removed ?? new Map<string, string>());
@@ -286,7 +287,7 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
       };
       let rejected: GitRun | undefined;
       for (let attempt = 0; attempt <= RETRIES; attempt++) {
-        const cur = load({ forWrite: true });
+        const cur = load({ forWrite: true }) as LoadedTip;
         try {
           verify(cur.base, cur.files);
           const next = applyOps(cur.base, ops);

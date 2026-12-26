@@ -10,9 +10,12 @@ import { gbrainMcpConnector } from './gbrain-mcp.ts';
 import { storeError } from './errors.ts';
 import { validateStore } from './config.ts';
 import type { GitStore, McpStore } from './config.ts';
+import type { GbrainMcpConnector } from './gbrain-mcp.ts';
 import type { Connector, Locator } from './contract.ts';
 
 type Resolved = Locator & { exists: boolean; docPath: string };
+/** Any connector, with what only the gbrain ones have (`remote`, `mode` and `assertWrite`: only in MCP mode). */
+export type OpenedStore = Connector & Partial<Pick<GbrainMcpConnector, 'mode' | 'remote' | 'vault' | 'assertWrite'>>;
 type ManifestFile = { store?: Record<string, unknown> };
 
 export { storeError, MANIFEST };
@@ -86,7 +89,7 @@ function folderKind(dir: string) {
   return existsSync(p) ? storeKind(readJson(p) as ManifestFile, rel(p)) : 'json';
 }
 
-export function openStore(locator: Locator): Connector {
+export function openStore(locator: Locator): OpenedStore {
   if (locator.kind !== 'folder') return legacyConnector(locator, { describe: `${rel(locator.path)} (formato antigo)`, error: legacyError(locator) });
   const kind = folderKind(locator.path);
   if (kind === 'markdown') return markdownConnector(locator, `${rel(locator.path)}/ (markdown)`);

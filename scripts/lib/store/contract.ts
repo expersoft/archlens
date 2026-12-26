@@ -10,6 +10,7 @@ import { objectVersionsOf, checkExpect } from './versions.ts';
 import type { RawChangelogEntry, RawModel, RawRelationship } from '../formats.ts';
 import type { AppliedOps, Snapshot, StoreOp } from './ops.ts';
 import type { FileChanges } from './atomic.ts';
+import type { ApplyJournal, Issued, RemoteResponse } from './gbrain-mcp.ts';
 import type { ExpectedVersions, ObjectConflict } from './versions.ts';
 export type { ExpectedVersions, ObjectConflict };
 
@@ -17,17 +18,20 @@ export type ConnectorKind = 'json' | 'markdown' | 'gbrain' | 'legacy';
 export type Versioning = 'object' | 'base';
 /** Where a base is: its folder, or the old single file. */
 export interface Locator { kind: 'folder' | 'legacy'; path: string; exists?: boolean; docPath?: string }
+/** With `anyFormat`, a base of the 1.x comes as written: its types, relationships and nested children are not the ones RawModel names. */
 export interface ReadOptions { anyFormat?: boolean }
 export interface SubgraphQuery { seeds?: string[]; depth?: number; via?: RawRelationship['type'][] }
 export interface ApplyOptions {
   /** What the plan read: the versions of its objects, or else (`expect` missing) the version of the whole base. */
   expect?: ExpectedVersions; baseVersion?: string | null;
   recheck?: (base: Snapshot | null) => ObjectConflict[];
+  /** Only a gbrain in MCP mode reads these: the plan its journal keeps, and the response to its read-check. */
+  plan?: ApplyJournal['plan']; readCheck?: RemoteResponse[];
 }
 /** `preserved`: files written to keep text people wrote in what was removed; `entry`: the round as written. */
 export interface ApplyResult { version: string | null; preserved: string[]; entry: RawChangelogEntry | null; commit?: string }
 /** What every store adapter offers. Only a gbrain in MCP mode answers apply with a request for the agent instead of a result. */
-export interface Connector<Applied = unknown> {
+export interface Connector<Applied = ApplyResult | Issued> {
   kind: ConnectorKind; writable: boolean; locator: Locator; versioning: Versioning; supportsDocs: boolean;
   describe(): string;
   read(opts?: ReadOptions): Snapshot | null;

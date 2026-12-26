@@ -60,12 +60,12 @@ interface Receipt {
   slug?: unknown; request_id?: unknown; state?: unknown; revision?: unknown;
   pages?: unknown; batch_request_id?: unknown; client_request_id?: unknown;
 }
-/** A page of a put_pages receipt, unchecked. */
-interface BatchEntry { slug?: unknown; state?: unknown; revision?: unknown; duplicate_of?: unknown; error?: { error?: unknown; code?: unknown; current_revision?: string } }
+/** A page of a put_pages receipt, unchecked (current_revision goes to the journal as it came, only to be shown). */
+interface BatchEntry { slug?: unknown; state?: unknown; revision?: unknown; duplicate_of?: unknown; error?: { error?: unknown; code?: unknown; current_revision?: unknown } }
 
 // ---- the journal of an apply ----
 type PageState = 'requested' | 'pending' | 'unsent' | 'committed' | 'revision_conflict' | 'failed' | 'reread';
-/** One page to write: `expected` guards it (null: create only), `slug` only while its call is being made. */
+/** One page to write: `expected` guards it (null: create only). `slug` is there while its call is made, and stays after a retry. */
 interface PageWrite {
   slug?: string; op: 'put' | 'delete' | 'restore'; content?: string | null; expected?: string | null;
   state?: PageState; request_id?: string; revision?: string | null; current?: string | null; duplicateOf?: string;
@@ -108,7 +108,6 @@ export interface ApplyProgress {
   id: string; state: JournalState; entry: RawChangelogEntry | null; committed: string[]; conflicts: string[]; pending: string[];
   duplicates: { slug: string; of: string }[]; request?: RemoteRequest;
 }
-export interface McpApplyOptions extends ApplyOptions { plan?: ApplyJournal['plan']; readCheck?: RemoteResponse[] }
 /** A request for the agent; `apply` is the journal it opened (none for the read-check that comes first). */
 export interface Issued { request: RemoteRequest; apply?: string; entry?: RawChangelogEntry | null }
 export interface GbrainRemote {
@@ -125,7 +124,7 @@ export interface GbrainMcpConnector extends Connector<ApplyResult | Issued> {
   kind: 'gbrain'; mode: 'mcp'; remote: GbrainRemote;
   vault(): VaultView | null;
   assertWrite(): void;
-  apply(ops: StoreOp[], opts?: McpApplyOptions): ApplyResult | Issued;
+  apply(ops: StoreOp[], opts?: ApplyOptions): ApplyResult | Issued;
   create(cur: Snapshot, opts?: { carry?: Carry; convert?: ConvertInfo }): Issued & { apply: string; pages: number };
 }
 
@@ -567,7 +566,7 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
         return { slug, state: 'committed', revision: pg.revision };
       }
       const code = pg.error?.error ?? pg.error?.code ?? null;
-      if (CONFLICT_CODES.has(code)) return { slug, state: 'revision_conflict', current: pg.error!.current_revision ?? null };
+      if (CONFLICT_CODES.has(code)) return { slug, state: 'revision_conflict', current: (pg.error!.current_revision ?? null) as string | null };
       return { slug, state: PENDING_STATES.has(pg.state) ? 'pending' : 'failed' };
     });
   }
@@ -577,7 +576,7 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
    * first (the pages the plan only read), then, with its response (`readCheck`), the apply request; the journal opens
    * with it. { request, apply?: journal id, entry? }.
    */
-  function apply(ops: StoreOp[], { expect, baseVersion = null, recheck, plan, readCheck }: McpApplyOptions = {}): ApplyResult | Issued {
+  function apply(ops: StoreOp[], { expect, baseVersion = null, recheck, plan, readCheck }: ApplyOptions = {}): ApplyResult | Issued {
     assertWrite();
     const cur = load();
     const snapshot = cur.base && { raw: cur.base.raw, notes: cur.base.notes, docs: cur.base.docs };
