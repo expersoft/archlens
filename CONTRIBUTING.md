@@ -89,10 +89,17 @@ Na `next` rodam mais dois jobs: `Correções da 0.x incorporadas` (seção acima
 
 A integração com um gbrain real (`.github/workflows/gbrain.yml`) roda à mão e uma vez por semana; não bloqueia PR.
 
-**Proteção de branch (configurar no GitHub, em `develop-v2`, `next` e `main`):** exigir PR, exigir os checks `Lint e derivados`,
-`Núcleo e CLI (Node 20)`, `(Node 22)`, `(Node 24)`, `GUI (Node 20)`, `(Node 22)`, `(Node 24)`,
-`Testes com Chromium (e2e e checagem visual)` e `Lançadores no Windows`, e exigir a branch em dia com o destino.
-Na `next`, exija também `Correções da 0.x incorporadas` e `Base compatível com a 0.x`.
+**Proteção de branch (Settings → Rules → Rulesets, uma regra por branch, sem exceção para administradores):**
+
+- **Em `main`, `develop-v2` e `next`:** exigir PR; impedir apagar a branch e forçar push; exigir os checks
+  `Lint e derivados`, `Núcleo e CLI (Node 20)`, `(Node 22)`, `(Node 24)`, `GUI (Node 20)`, `(Node 22)`, `(Node 24)`,
+  `Testes com Chromium (e2e e checagem visual)` e `Lançadores no Windows`.
+- **Só na `next`:** exigir também `Correções da 0.x incorporadas` e `Base compatível com a 0.x`.
+- **Branch em dia com o destino:** exigir em `develop-v2` e `next`, **não na `main`**. Cada promoção cria na `main` um
+  commit de merge que a `develop-v2` não tem; com a exigência, toda promoção ficaria bloqueada.
+- **Tipo de merge:** `main` e `next` aceitam só *merge commit*; a `develop-v2` aceita qualquer um.
+
+Renomeou um job do CI? Atualize também a regra: um check exigido que não existe mais bloqueia todos os PRs da branch.
 
 ## Medir desempenho
 
