@@ -22,6 +22,12 @@ export function normalizeModel(raw) {
     const why = sourceProblem(s);
     if (why) issue('error', 'E_SOURCE', 'fonte inválida', `${p}.sources[${j}]`, why);
   });
+  /** `value`, or [] when it is missing or is not a list (then with an issue; `what` starts its message). */
+  const listOf = (value, what, p, hint) => {
+    if (!value || Array.isArray(value)) return value || [];
+    issue('error', 'E_SCHEMA', `${what} não é uma lista`, p, hint);
+    return [];
+  };
   const checkProperties = (props, owner, p) => {
     for (const [k, v] of Object.entries(props || {})) {
       if (!isPropertyValue(v)) {
@@ -44,7 +50,7 @@ export function normalizeModel(raw) {
     return empty();
   }
 
-  (raw.model.elements || []).forEach((e, i) => {
+  listOf(raw.model.elements, '"model.elements"', 'model.elements', 'use uma lista de elementos, ex.: [{ "id": "loja", "type": "application-component" }]').forEach((e, i) => {
     const p = `model.elements[${i}]`;
     if (!e || typeof e.id !== 'string' || !e.id) {
       issue('error', 'E_MISSING_ID', 'elemento sem "id"', p, 'todo elemento precisa de um id único (ex.: "loja.api")');
@@ -80,7 +86,7 @@ export function normalizeModel(raw) {
       c4,
       parent: e.parent ?? null,
       group: e.group ?? null,
-      tags: (e.tags || []).map(String),
+      tags: listOf(e.tags, `"tags" de "${e.id}"`, `${p}.tags`, 'use uma lista de textos, ex.: "tags": ["crítico"]').map(String),
       properties: { ...(e.properties || {}) },
       status: e.status ?? 'active',
       aliases: Array.isArray(e.aliases) ? e.aliases.map(String) : [],
@@ -187,7 +193,7 @@ export function normalizeModel(raw) {
   }
 
   const seen = new Map();
-  (raw.model.relationships || []).forEach((r, i) => {
+  listOf(raw.model.relationships, '"model.relationships"', 'model.relationships', 'use uma lista de relacionamentos, ex.: [{ "from": "web", "to": "api", "type": "serving" }]').forEach((r, i) => {
     const p = `model.relationships[${i}]`;
     if (!r || !r.from || !r.to) {
       issue('error', 'E_SCHEMA', 'relacionamento sem "from"/"to"', p, 'informe from e to com ids de elementos');
@@ -215,7 +221,7 @@ export function normalizeModel(raw) {
     const rel = {
       from: r.from, to: r.to, type: r.type,
       description: r.description, technology: r.technology,
-      tags: (r.tags || []).map(String), properties: { ...(r.properties || {}) },
+      tags: listOf(r.tags, `"tags" de ${r.from} → ${r.to}`, `${p}.tags`, 'use uma lista de textos, ex.: "tags": ["crítico"]').map(String), properties: { ...(r.properties || {}) },
       path: p, status: r.status ?? 'active', sources: readSources(r),
     };
     if (r.inferred !== undefined) rel.inferred = r.inferred;
@@ -232,13 +238,19 @@ export function normalizeModel(raw) {
     relationships.push(rel);
   });
 
+  const views = listOf(raw.views, '"views"', 'views', 'use uma lista de visões, ex.: [{ "key": "panorama", "notation": "c4", "level": "landscape" }]').filter((v, i) => {
+    if (v && typeof v === 'object') return true;
+    issue('error', 'E_SCHEMA', 'visão que não é um objeto', `views[${i}]`, 'use { "key": "...", "notation": "c4" } ou remova o item');
+    return false;
+  });
+
   return {
     name: raw.name ?? 'Arquitetura',
     description: raw.description ?? '',
     meta: { ...(raw.meta || {}) },
     assumptions: raw.assumptions || [],
     elements, relationships,
-    views: raw.views || [],
+    views,
     issues,
   };
 }

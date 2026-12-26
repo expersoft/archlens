@@ -5,6 +5,13 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Base com campo no formato errado.** `"tags": "x"`, `"elements": {}`, `"views": [null]` e outros campos que deviam ser listas derrubavam o
+  `validate` e a leitura da base com um erro de JavaScript. Agora viram `E_SCHEMA`, com o caminho do campo e um exemplo.
+- **Tipo inexistente aceito.** Um elemento ou relacionamento com tipo `"toString"`, `"constructor"` ou outro nome que o JavaScript
+  dá a todo objeto passava como válido. Agora é tipo desconhecido, como qualquer outro.
+
 ## [0.7.0] — 2026-12-25
 
 ### Adicionado
