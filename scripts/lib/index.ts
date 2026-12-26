@@ -7,6 +7,8 @@ export type { Delta, DeltaElement, DeltaRelationship, MergePlan, RawElement, Raw
 export type { Model, ModelElement, ModelIssue, ModelRelationship } from './model.ts';
 export type { C4Kind, ElementType, Layer, RelationshipType, Status } from './registry.ts';
 export type { SpecInput } from './view-ir.ts';
+export type { Connector, Locator, ObjectConflict } from './store/contract.ts';
+export type { Snapshot, StoreOp } from './store/ops.ts';
 export type { View } from './query.ts';
 export type { ArchimateView, MatrixRow } from './query-archimate.ts';
 export type { C4View } from './query-c4.ts';

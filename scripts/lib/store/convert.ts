@@ -1,4 +1,3 @@
-// @ts-nocheck
 // store convert: the same base written by another connector in the same folder. The folder is copied, the source
 // connector's files are taken out of the copy, the target connector writes the base into it, the copy is read back and
 // checked, then swapped in. Files the base does not own stay.
@@ -17,12 +16,34 @@ import { validateStore, probeGitRepo, ignoreMirror } from './config.ts';
 import { gbrainGitConnector, TIP } from './gbrain-git.ts';
 import { gbrainMcpConnector, APPLIES, MIRROR, REMOTE, SESSION } from './gbrain-mcp.ts';
 import { assertGbrainIds } from './gbrain-layout.ts';
+import type { RawModel } from '../formats.ts';
+import type { Snapshot } from './ops.ts';
+import type { ObjectConflict } from './versions.ts';
+import type { Connector, Locator } from './contract.ts';
+import type { CodedError } from '../coded-error.ts';
+import type { GitStore, McpStore } from './config.ts';
+import type { FileMap } from './markdown.ts';
+import type { Carry } from './gbrain-git.ts';
+import type { ApplyJournal, ConvertInfo, GbrainMcpConnector, Issued, JournalState } from './gbrain-mcp.ts';
+
+/** `dropped`: pages whose text people wrote had nowhere to go; `leftover`: the old folder, when it could not be removed. */
+export interface Converted {
+  from: string; to: string; version: string | null; leftover: string | null; dropped: string[];
+  mirror?: boolean; pages?: number; commit?: string; warnings?: string[];
+}
+/** A convert to the gbrain in MCP mode, waiting for the agent. */
+export type ConvertRequested = Issued & { pages: number; mode: 'mcp'; connector: GbrainMcpConnector; from: string; to: 'gbrain'; version: string | null; dropped: string[] };
+export interface PendingConvert { id: string; state: JournalState; store: McpStore; connector: GbrainMcpConnector }
+type ManifestFile = Omit<RawModel, 'model'> & { store?: Record<string, unknown>; layout?: unknown };
+/** The refusal of an apply that starts a base: the pages or objects already there. */
+type ApplyError = CodedError & { conflicts?: ObjectConflict[]; pages?: string[] };
+type ConvertJournal = ApplyJournal & { convert: ConvertInfo };
 
 /** The base without the documentation of its nodes: a conversion carries that text as it is written (see `carry`), or drops it. */
-const modelOf = ({ raw, notes }) => ({ raw, notes });
+const modelOf = ({ raw, notes }: Snapshot): Snapshot => ({ raw, notes });
 
 /** The files of `kind` in `dir` that are the base itself (not notes, views or changelog, which every connector shares). */
-function ownFiles(dir, kind) {
+function ownFiles(dir: string, kind: string): string[] {
   if (kind === 'markdown') return [...readVault(dir).ctx.pages.values()].map(p => p.rel).concat(existsSync(join(dir, PACK_FILE)) ? [PACK_FILE] : []);
   const { origins, layout } = loadFolder(dir);
   const model = layout?.model ?? 'model.json';
@@ -32,11 +53,11 @@ function ownFiles(dir, kind) {
 }
 
 /** Pages of the vault with text people wrote after the archlens block (the json connector has nowhere to keep it). */
-function pagesWithHumanText(dir) {
+function pagesWithHumanText(dir: string): string[] {
   return [...readVault(dir).ctx.pages.entries()].filter(([, p]) => (p.userText ?? '').trim()).map(([id, p]) => p.rel ?? id);
 }
 
-export function convertFolder(locator, to, { force = false } = {}) {
+export function convertFolder(locator: Locator, to: string, { force = false }: { force?: boolean } = {}): Converted {
   if (!['json', 'markdown'].includes(to)) throw storeError('E_STORE_CONVERT', `conector de destino desconhecido "${to}"; use json ou markdown`);
   const source = openStore(locator);
   if (!source.writable) source.apply([]);
@@ -59,7 +80,7 @@ export function convertFolder(locator, to, { force = false } = {}) {
     for (const d of new Set([...own].map(rel => dirname(rel)).filter(d => d !== '.'))) {
       if (existsSync(join(tmp, d)) && !readdirSync(join(tmp, d)).length) rmSync(join(tmp, d), { recursive: true });
     }
-    const { store, layout, ...top } = readJson(join(tmp, MANIFEST));
+    const { store, layout, ...top } = readJson(join(tmp, MANIFEST)) as ManifestFile;
     writeFileSync(join(tmp, MANIFEST), JSON.stringify({ ...top, ...(to === 'markdown' ? { store: { kind: 'markdown' } } : {}) }, null, 2) + '\n');
     const target = to === 'markdown' ? markdownConnector({ ...locator, path: tmp }, tmp) : jsonConnector({ ...locator, path: tmp }, tmp);
     target.apply(diffRaw(target.read(), modelOf(cur)), { baseVersion: target.version() });
@@ -71,22 +92,22 @@ export function convertFolder(locator, to, { force = false } = {}) {
     if (existsSync(old) && !existsSync(dir)) renameSync(old, dir);
     throw e;
   }
-  let leftover = null;
+  let leftover: string | null = null;
   try { rmSync(old, { recursive: true, force: true }); } catch { leftover = old; }
   return { from: source.kind, to, version: before, leftover, dropped };
 }
 
 /** Writes `text` over `path` through a temporary file next to it. */
-function writeAtomic(path, text) {
+function writeAtomic(path: string, text: string): void {
   const tmp = `${path}.tmp-${process.pid}`;
   writeFileSync(tmp, text);
   renameSync(tmp, path);
 }
 
 /** notes/removidos/** of a vault (relative path → text): the text of elements that were removed. */
-function removedFiles(dir) {
-  const out = new Map();
-  const walk = rel => {
+function removedFiles(dir: string): FileMap {
+  const out: FileMap = new Map();
+  const walk = (rel: string) => {
     if (!existsSync(join(dir, rel))) return;
     for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
       const r = `${rel}/${e.name}`;
@@ -99,7 +120,7 @@ function removedFiles(dir) {
 }
 
 /** Removes the folders of `rels` that the removal left empty. */
-function dropEmptied(dir, rels) {
+function dropEmptied(dir: string, rels: string[]): void {
   for (const d of new Set(rels.map(rel => dirname(rel)).filter(d => d !== '.'))) {
     if (existsSync(join(dir, d)) && !readdirSync(join(dir, d)).length) rmSync(join(dir, d), { recursive: true });
   }
@@ -110,7 +131,7 @@ function dropEmptied(dir, rels) {
  * the archlens exists under the prefix (E_STORE_EXISTS). Only then the local folder changes: archlens.json becomes the
  * configuration one and the old model files go; notes/, diagrams/ and files the base does not own stay.
  */
-export function convertToGbrain(locator, store) {
+export function convertToGbrain(locator: Locator, store: Record<string, unknown>): Converted | ConvertRequested {
   const valid = validateStore(store);
   if (valid.kind !== 'gbrain') throw storeError('E_STORE_CONVERT', 'o destino de "store convert" para o gbrain é --to gbrain --mode git --repo R ou --mode mcp --server S');
   if (valid.mode === 'mcp') return convertToGbrainMcp(locator, valid);
@@ -125,16 +146,16 @@ export function convertToGbrain(locator, store) {
   const own = [...new Set([...ownFiles(dir, source.kind), 'views.json', 'changelog.json'])];
   const target = gbrainGitConnector(locator, valid);
   // The text people wrote in the pages of a vault, and the text kept of removed elements, travel with the base.
-  const carry = source.kind === 'markdown' ? { base: readVault(dir), removed: removedFiles(dir) } : undefined;
+  const carry: Carry | undefined = source.kind === 'markdown' ? { base: readVault(dir), removed: removedFiles(dir) } : undefined;
   const ops = diffRaw(null, modelOf(cur));
   const expect = Object.fromEntries([...writeSetOf(ops)].map(ref => [ref, null]));
   try {
     target.apply(ops, { expect, carry, fresh: true });
   } catch (e) {
-    if (e.code === 'E_STORE_CONFLICT' || e.code === 'E_STORE_EXISTS') {
-      const found = e.pages ?? (e.conflicts ?? []).map(c => c.ref);
+    if ((e as ApplyError).code === 'E_STORE_CONFLICT' || (e as ApplyError).code === 'E_STORE_EXISTS') {
+      const found = (e as ApplyError).pages ?? ((e as ApplyError).conflicts ?? []).map(c => c.ref);
       throw storeError('E_STORE_EXISTS', `${valid.remote}/${valid.branch} já tem páginas do archlens em ${valid.prefix}/ (${found.slice(0, 5).join(', ')}${found.length > 5 ? ` e mais ${found.length - 5}` : ''}); nada foi gravado. `
-        + 'Use outro --prefix ou leia a base de lá com um archlens.json de configuração (archlens init --store gbrain)', { conflicts: e.conflicts, pages: e.pages });
+        + 'Use outro --prefix ou leia a base de lá com um archlens.json de configuração (archlens init --store gbrain)', { conflicts: (e as ApplyError).conflicts, pages: (e as ApplyError).pages });
     }
     throw e;
   }
@@ -151,9 +172,9 @@ export function convertToGbrain(locator, store) {
 }
 
 /** The journals of the applies in `dir` (oldest first). */
-function appliesOf(dir) {
+function appliesOf(dir: string): ApplyJournal[] {
   const d = join(dir, APPLIES);
-  return existsSync(d) ? readdirSync(d).filter(f => f.endsWith('.json')).map(f => JSON.parse(readFileSync(join(d, f), 'utf8')))
+  return existsSync(d) ? readdirSync(d).filter(f => f.endsWith('.json')).map((f): ApplyJournal => JSON.parse(readFileSync(join(d, f), 'utf8')))
     .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)) : [];
 }
 
@@ -161,9 +182,9 @@ function appliesOf(dir) {
  * The convert to a gbrain in MCP mode waiting for its receipts, if any: { id, state, store, connector } for the last
  * journal that carries a `convert` and was not closed (finishedAt) while archlens.json is still the local one; null otherwise. Its connector runs --receipts, --resume and --undo.
  */
-export function pendingConvertToMcp(locator) {
+export function pendingConvertToMcp(locator: Locator): PendingConvert | null {
   if (openStore(locator).kind === 'gbrain') return null;
-  const j = appliesOf(locator.path).filter(x => x.convert && x.state !== 'undone' && !x.finishedAt).at(-1);
+  const j = appliesOf(locator.path).filter(x => x.convert && x.state !== 'undone' && !x.finishedAt).at(-1) as ConvertJournal | undefined;
   if (!j) return null;
   return { id: j.id, state: j.state, store: j.convert.store, connector: gbrainMcpConnector(locator, j.convert.store) };
 }
@@ -174,7 +195,7 @@ export function pendingConvertToMcp(locator) {
  * journal; nothing local changes until finishConvertToMcp, after all the receipts are in. The text people wrote in the
  * pages of a vault, and notes/removidos/**, travel in the pages like in git mode.
  */
-function convertToGbrainMcp(locator, valid) {
+function convertToGbrainMcp(locator: Locator, valid: McpStore): ConvertRequested {
   const dir = locator.path;
   const source = openStore(locator);
   if (source.kind === 'gbrain') throw storeError('E_STORE_CONVERT', `${source.describe()} já usa o conector gbrain`);
@@ -187,7 +208,7 @@ function convertToGbrainMcp(locator, valid) {
       + `retome com --resume ou desfaça com --undo ${open.id}`);
   }
   const connector = gbrainMcpConnector(locator, valid);
-  const carry = source.kind === 'markdown' ? { base: readVault(dir), removed: removedFiles(dir) } : undefined;
+  const carry: Carry | undefined = source.kind === 'markdown' ? { base: readVault(dir), removed: removedFiles(dir) } : undefined;
   const own = [...new Set([...ownFiles(dir, source.kind), 'views.json', 'changelog.json'])];
   const made = connector.create(cur, { carry, convert: { store: valid, from: source.kind, version: contentVersion(cur), own } });
   return { ...made, mode: 'mcp', connector, from: source.kind, to: 'gbrain', version: contentVersion(cur), dropped: [] };
@@ -198,17 +219,17 @@ function convertToGbrainMcp(locator, valid) {
  * as the original base, which has to be the one the request was made from; only then archlens.json becomes the
  * configuration one and the model files go (notes/, diagrams/ and files the base does not own stay).
  */
-export function finishConvertToMcp(locator) {
+export function finishConvertToMcp(locator: Locator): Converted {
   const dir = locator.path;
   const pend = pendingConvertToMcp(locator);
-  const j = pend && appliesOf(dir).find(x => x.id === pend.id);
+  const j = pend && appliesOf(dir).find(x => x.id === pend.id) as ConvertJournal | null | undefined;
   if (!j || j.state !== 'committed') {
     throw storeError('E_STORE_CONVERT', `a conversão para o gbrain ainda não terminou (${j ? `apply ${j.id} "${j.state}"` : 'nenhum pedido'}); a pasta local não foi alterada`);
   }
-  const there = pend.connector.read();
+  const there = pend!.connector.read();
   if (!there || contentVersion(there) !== j.convert.version) throw storeError('E_STORE_CONVERT', 'a base lida do espelho não reproduz a original; a pasta local não foi alterada (confira as páginas gravadas no gbrain)');
   const source = openStore(locator);
-  const cur = source.read();
+  const cur = source.read()!;
   if (contentVersion(cur) !== j.convert.version) {
     throw storeError('E_STORE_CONVERT', 'a base local mudou depois do pedido de conversão; a pasta local não foi alterada. Desfaça o apply com --undo e converta de novo');
   }
@@ -222,12 +243,12 @@ export function finishConvertToMcp(locator) {
 }
 
 /** Every file under `dir` as a path relative to it. */
-function filesUnder(dir, rel = '') {
+function filesUnder(dir: string, rel = ''): string[] {
   return readdirSync(join(dir, rel), { withFileTypes: true }).flatMap(e => (e.isDirectory() ? filesUnder(dir, join(rel, e.name)) : [join(rel, e.name)]));
 }
 
 /** Removes the clone's registration of the worktree at `path` whose folder is gone (<common dir>/worktrees/<name>, by its gitdir). */
-function dropRegistration(repo, path) {
+function dropRegistration(repo: string, path: string): void {
   const common = spawnSync('git', ['-C', repo, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' });
   if (common.status !== 0) return;
   const admin = join(resolve(repo, common.stdout.trim()), 'worktrees');
@@ -240,7 +261,7 @@ function dropRegistration(repo, path) {
 }
 
 /** Takes the tip worktree (<dir>/.archlens/tip) out of the clone and the folder; the base is local again. */
-function dropTip(dir, store) {
+function dropTip(dir: string, store: GitStore | McpStore): void {
   if (store.mode === 'mcp') {
     // The mirror and the requests belong to the gbrain base; the journals stay.
     for (const sub of [MIRROR, REMOTE, SESSION]) rmSync(join(dir, sub), { recursive: true, force: true });
@@ -264,7 +285,7 @@ function dropTip(dir, store) {
  * Brings a gbrain (git) base back to the folder as json or markdown: the base is written to a temporary folder, read back
  * and checked, and its files go over the folder (archlens.json last), which keeps its notes/, diagrams/ and other files.
  */
-export function convertFromGbrain(locator, to, { force = false } = {}) {
+export function convertFromGbrain(locator: Locator, to: string, { force = false }: { force?: boolean } = {}): Converted {
   if (!['json', 'markdown'].includes(to)) throw storeError('E_STORE_CONVERT', `conector de destino desconhecido "${to}"; use json ou markdown`);
   const dir = locator.path;
   const source = openStore(locator);
@@ -272,18 +293,18 @@ export function convertFromGbrain(locator, to, { force = false } = {}) {
   const cur = source.read();
   if (!cur) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${source.describe()}`);
   const before = contentVersion(cur);
-  const vault = source.vault();
+  const vault = source.vault!()!; // read again: in git mode, a base removed from the remote since the read above would be null
   // A vault keeps the text people wrote in the pages (and the text of removed elements); the json connector has nowhere to.
   const dropped = to === 'json' ? [...vault.base.ctx.pages.entries()].filter(([, p]) => (p.userText ?? '').trim()).map(([id]) => id) : [];
   if (dropped.length && !force) {
     throw storeError('E_STORE_CONVERT', `${dropped.length} página(s) têm texto das pessoas depois do bloco do archlens (${dropped.slice(0, 10).join(', ')}) e o conector json não tem onde guardá-lo; nada foi trocado. Use --force para convertê-las perdendo esse texto`);
   }
-  const store = validateStore(readJson(join(dir, MANIFEST)).store);
+  const store = validateStore((readJson(join(dir, MANIFEST)) as ManifestFile).store) as GitStore | McpStore;
   const tmp = `${dir}.convert-${process.pid}`;
   try {
     mkdirSync(tmp, { recursive: true });
     writeFileSync(join(tmp, MANIFEST), JSON.stringify({ archlens: cur.raw.archlens ?? FORMAT, name: cur.raw.name, ...(to === 'markdown' ? { store: { kind: 'markdown' } } : {}) }, null, 2) + '\n');
-    let target: any;
+    let target: Connector;
     if (to === 'markdown') {
       // The vault's pages are rendered over the gbrain's, so what people wrote in them comes along.
       target = markdownConnector({ ...locator, path: tmp }, tmp);

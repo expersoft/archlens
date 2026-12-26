@@ -1,13 +1,22 @@
-// @ts-nocheck
 // ARCHITECTURE.md: the human-readable knowledge-base document, generated from the base folder (never read back).
 import { normalizeModel, c4KindOf, childrenOf, c4Orientation } from './model.ts';
 import { plainWikilinks, demoteHeadings } from './node-doc.ts';
 import { filterByStatus, resolveView } from './query.ts';
 import { supportReach } from './query-archimate.ts';
 import { ELEMENT_TYPES, LAYER_ORDER, LAYER_LABELS, C4_LABELS, STORE_TAGS } from './registry.ts';
+import type { Layer } from './registry.ts';
+import type { Model, ModelElement, ModelRelationship } from './model.ts';
+import type { ArchimateView } from './query-archimate.ts';
+import type { RawModel } from './formats.ts';
+import type { CodedError } from './coded-error.ts';
+import type { Docs } from './node-doc.ts';
+
+export type NoteName = 'overview' | 'notes' | 'assumptions';
+/** Hand-written notes that are there, by name. */
+export type Notes = { [name in NoteName]?: string };
 
 /** Hand-written notes of a knowledge base (architecture/notes/<name>.md). */
-export const NOTE_NAMES = ['overview', 'notes', 'assumptions'];
+export const NOTE_NAMES: readonly NoteName[] = ['overview', 'notes', 'assumptions'];
 
 export const NOTE_GUIDES = {
   overview: '_Descreva aqui o propósito da arquitetura, o problema de negócio e as principais decisões._',
@@ -15,7 +24,7 @@ export const NOTE_GUIDES = {
 };
 
 /** What the document shows for each note when the base has none. */
-export function noteDefaults(raw) {
+export function noteDefaults(raw: RawModel | null | undefined): Record<NoteName, string> {
   return {
     overview: raw?.description || NOTE_GUIDES.overview,
     assumptions: (raw?.assumptions || []).map(a => `- ${a}`).join('\n') || '_Nenhuma premissa registrada._',
@@ -25,24 +34,24 @@ export function noteDefaults(raw) {
 
 const BLOCK_RE = /```archlens-json[^\n]*\n([\s\S]*?)\n```/;
 
-export function extractModel(markdown) {
+export function extractModel(markdown: string): unknown {
   const m = BLOCK_RE.exec(markdown);
   if (!m) {
-    const err = new Error('E_NO_MODEL_BLOCK: o markdown não tem um bloco ```archlens-json (gere-o com "archlens doc")');
+    const err: CodedError = new Error('E_NO_MODEL_BLOCK: o markdown não tem um bloco ```archlens-json (gere-o com "archlens doc")');
     err.code = 'E_NO_MODEL_BLOCK';
     throw err;
   }
   try {
     return JSON.parse(m[1]);
   } catch (e) {
-    const err = new Error(`E_MODEL_JSON: o bloco archlens-json não é JSON válido: ${e.message}`);
+    const err: CodedError = new Error(`E_MODEL_JSON: o bloco archlens-json não é JSON válido: ${(e as Error).message}`);
     err.code = 'E_MODEL_JSON';
     throw err;
   }
 }
 
-const cell = v => (v === undefined || v === null || v === '' ? '—' : String(v).replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' '));
-const table = (head, rows) => rows.length
+const cell = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : String(v).replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' '));
+const table = (head: string[], rows: unknown[][]) => rows.length
   ? [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map(r => `| ${r.map(cell).join(' | ')} |`)].join('\n')
   : '_Nenhum._';
 
@@ -50,13 +59,13 @@ const table = (head, rows) => rows.length
  * What depends on an application and what sustains it: (id) => { business, technology }, lists of names in the order of the
  * model. The same answer as the layered view anchored on it (tests/doc-dependencies.test.mjs), without resolving one per application.
  */
-export function appDependencies(model) {
+export function appDependencies(model: Model): (id: string) => { business: string[]; technology: string[] } {
   const visible = filterByStatus(model);
   const reach = supportReach(visible);
   const order = new Map([...visible.elements.keys()].map((id, i) => [id, i]));
-  const names = (found, layers) => [...found.keys()]
-    .filter(id => { const e = visible.elements.get(id); return e.type !== 'grouping' && layers.includes(e.layer); })
-    .sort((a, b) => order.get(a) - order.get(b)).map(id => visible.elements.get(id).name);
+  const names = (found: Map<string, unknown>, layers: Layer[]) => [...found.keys()]
+    .filter(id => { const e = visible.elements.get(id)!; return e.type !== 'grouping' && layers.includes(e.layer); })
+    .sort((a, b) => order.get(a)! - order.get(b)!).map(id => visible.elements.get(id)!.name);
   return id => {
     // an application hidden by its status is no anchor: the view says so, with its error
     if (!visible.elements.has(id)) resolveView(model, { key: `imp-${id}`, notation: 'archimate', viewpoint: 'layered', anchor: id });
@@ -65,26 +74,26 @@ export function appDependencies(model) {
   };
 }
 
-export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } = {}) {
+export function generateDoc(raw: RawModel, { notes = {}, source = 'architecture/', docs }: { notes?: Notes; source?: string; docs?: Docs } = {}): string {
   const model = normalizeModel(raw);
   const src = source.endsWith('/') ? source : `${source}/`;
-  const note = name => notes[name] ?? noteDefaults(raw)[name];
+  const note = (name: NoteName) => notes[name] ?? noteDefaults(raw)[name];
   const els = [...model.elements.values()];
-  const name = id => model.elements.get(id)?.name ?? id;
-  const kind = el => c4KindOf(model, el);
+  const name = (id: string) => model.elements.get(id)?.name ?? id;
+  const kind = (el: ModelElement) => c4KindOf(model, el);
   // A C4 "uses": serving between two C4 elements, read consumer → provider.
-  const uses = r => r.type === 'serving' && !!model.elements.get(r.from)?.c4 && !!model.elements.get(r.to)?.c4;
+  const uses = (r: ModelRelationship) => r.type === 'serving' && !!model.elements.get(r.from)?.c4 && !!model.elements.get(r.to)?.c4;
   const hasC4 = els.some(e => e.c4);
   const hasArchimate = els.some(e => !e.c4);
   const hasStatus = els.some(e => e.status !== 'active') || model.relationships.some(r => r.status !== 'active');
   const hasSources = els.some(e => e.sources.length);
   const KIND_ABBR = { prompt: 'P', repo: 'R', doc: 'D', manual: 'M' };
   const extraHead = [...(hasStatus ? ['Status'] : []), ...(hasSources ? ['Fontes'] : [])];
-  const extra = e => [
+  const extra = (e: ModelElement) => [
     ...(hasStatus ? [e.status] : []),
     ...(hasSources ? [[...new Set(e.sources.map(s => KIND_ABBR[s.kind] ?? s.kind))].join(' ')] : []),
   ];
-  const out = [];
+  const out: string[] = [];
 
   out.push('---');
   out.push(`archlens: "${raw.archlens ?? '1.0'}"`);
@@ -92,7 +101,7 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } 
   out.push(`source: ${src}`);
   const changelog = raw.changelog || [];
   out.push(`revision: ${changelog.length}`);
-  if (changelog.length) out.push(`updated: ${changelog.at(-1).date}`);
+  if (changelog.length) out.push(`updated: ${changelog.at(-1)!.date}`);
   out.push(`notations: [${[hasC4 && 'c4', hasArchimate && 'archimate'].filter(Boolean).join(', ')}]`);
   out.push(`elements: ${els.length}`);
   out.push(`relationships: ${model.relationships.length}`);
@@ -109,7 +118,7 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } 
   const byLayer = LAYER_ORDER.map(l => [LAYER_LABELS[l], layered.filter(e => e.layer === l).length]).filter(r => r[1]);
   out.push(table(['Camada', 'Elementos'], byLayer), '');
   if (hasC4) {
-    const c4counts = ['person', 'softwareSystem', 'container', 'component'].map(k => [C4_LABELS[k], els.filter(e => kind(e) === k).length]).filter(r => r[1]);
+    const c4counts = (['person', 'softwareSystem', 'container', 'component'] as const).map(k => [C4_LABELS[k], els.filter(e => kind(e) === k).length]).filter(r => r[1]);
     out.push(table(['Tipo C4', 'Quantidade'], c4counts), '');
   }
 
@@ -176,16 +185,16 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } 
   const live = [...filterByStatus(model).elements.values()];
   const anchors = live.filter(e => ['product', 'capability', 'value-stream'].includes(e.type));
   const fallback = anchors.length ? anchors : live.filter(e => e.type === 'business-service');
-  const groupByLayer = view => LAYER_ORDER.map(l => [l, view.nodes.filter(n => !n.isAnchor && n.layer === l)]).filter(([, ns]) => ns.length);
+  const groupByLayer = (view: ArchimateView) => LAYER_ORDER.map((l): [Layer, ArchimateView['nodes']] => [l, view.nodes.filter(n => !n.isAnchor && n.layer === l)]).filter(([, ns]) => ns.length);
   for (const a of fallback) {
-    const v = resolveView(model, { key: `trace-${a.id}`, notation: 'archimate', viewpoint: 'layered', anchor: a.id, traverse: { mode: 'supporters' } });
+    const v = resolveView(model, { key: `trace-${a.id}`, notation: 'archimate', viewpoint: 'layered', anchor: a.id, traverse: { mode: 'supporters' } }) as ArchimateView;
     out.push(`### ${a.name} (${ELEMENT_TYPES[a.type].label}) — o que sustenta`, '');
     const groups = groupByLayer(v);
     if (!groups.length) out.push('_Nenhum elemento de suporte modelado._', '');
     for (const [l, ns] of groups) out.push(`- **${LAYER_LABELS[l]}:** ${ns.map(n => n.name).join(', ')}`);
     out.push('');
   }
-  const apps = live.filter(e => e.type === 'application-component' && ['softwareSystem', 'container'].includes(kind(e)) && !e.c4?.external);
+  const apps = live.filter(e => e.type === 'application-component' && ['softwareSystem', 'container'].includes(kind(e)!) && !e.c4?.external);
   if (apps.length) {
     const dependenciesOf = appDependencies(model);
     out.push('### Dependências por aplicação', '');
@@ -220,13 +229,13 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } 
 
   // Properties (free-form key/value pairs of the elements)
   const propRows = els
-    .flatMap(e => Object.entries(e.properties ?? {}).map(([k, v]) => [e.name, k, Array.isArray(v) ? v.join(', ') : v]))
+    .flatMap(e => Object.entries(e.properties ?? {}).map(([k, v]): [string, string, unknown] => [e.name, k, Array.isArray(v) ? v.join(', ') : v]))
     .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
   if (propRows.length) out.push('## Propriedades', '', table(['Elemento', 'Propriedade', 'Valor'], propRows), '');
 
   // Documentation of the nodes (the text people write on their pages), by name; headings go under the node's own
   const documented = els
-    .map(e => [e, (docs && Object.hasOwn(docs, e.id) ? docs[e.id] : '').trim()])
+    .map((e): [ModelElement, string] => [e, (docs && Object.hasOwn(docs, e.id) ? docs[e.id] : '').trim()])
     .filter(([, text]) => text)
     .sort((a, b) => a[0].name.localeCompare(b[0].name) || a[0].id.localeCompare(b[0].id));
   if (documented.length) {
@@ -236,11 +245,11 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } 
 
   // Sources
   out.push('## Fontes', '');
-  const bySource = new Map();
+  const bySource = new Map<string, { kind: string; ref: string; path?: string; date?: string; items: Set<string> }>();
   for (const item of [...els, ...model.relationships]) {
     for (const s of item.sources) {
       const k = `${s.kind}|${s.ref ?? ''}|${s.path ?? ''}`;
-      const row = bySource.get(k) ?? { kind: s.kind, ref: s.ref ?? (s.path ? '' : '(trechos de texto livre)'), path: s.path, date: s.date, items: new Set() };
+      const row = bySource.get(k) ?? { kind: s.kind, ref: s.ref ?? (s.path ? '' : '(trechos de texto livre)'), path: s.path, date: s.date, items: new Set<string>() };
       row.items.add(item.id);
       if (s.date && (!row.date || s.date > row.date)) row.date = s.date;
       bySource.set(k, row);
@@ -254,7 +263,7 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } 
   out.push('## Visões', '');
   out.push(table(['key', 'Notação', 'Tipo', 'Escopo / âncora', 'Descrição'], model.views.map(v => [
     `\`${v.key}\``, v.notation, v.notation === 'c4' ? v.level : `${v.viewpoint ?? 'layered'}${v.traverse?.mode ? ` (${v.traverse.mode})` : ''}`,
-    [v.scope, v.anchor, ...(v.focus || [])].filter(Boolean).map(name).join(', '), v.title ?? v.description,
+    [v.scope, v.anchor, ...(v.focus || [])].filter(Boolean).map(name as (id: string | undefined) => string).join(', '), v.title ?? v.description,
   ])), '');
 
   // History
@@ -264,7 +273,7 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } 
     out.push(table(['Data', 'Fonte', 'Resumo', 'Mudanças', 'Decisões'], changelog.slice(-10).reverse().map(e => [
       e.date, e.source ? `${e.source.kind}${e.source.ref ? ` ${e.source.ref}` : ''}` : '—', e.summary,
       [`+${e.added?.length ?? 0}`, `~${e.changed?.length ?? 0}`, `−${e.removed?.length ?? 0}`,
-        Object.keys(e.status ?? {}).length ? `status ${Object.keys(e.status).length}` : '',
+        Object.keys(e.status ?? {}).length ? `status ${Object.keys(e.status!).length}` : '',
         e.docs?.length ? `doc ${e.docs.length}` : ''].filter(Boolean).join(' '),
       (e.decisions ?? []).join('; '),
     ])), '');
