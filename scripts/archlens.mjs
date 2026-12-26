@@ -105,6 +105,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a.startsWith('--')) {
       const k = a.slice(2);
+      if (k === '_') fail('opção desconhecida "--_"'); // args._ is the list of arguments
       const next = argv[i + 1];
       if (next === undefined || next.startsWith('--')) args[k] = true; else { args[k] = next; i++; }
     } else args._.push(a);
@@ -148,6 +149,17 @@ function fail(msg, code = 1) { console.error(`archlens: ${msg}`); process.exit(c
 function readJson(path) {
   if (!existsSync(path)) fail(`arquivo não encontrado: ${path}`);
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch (e) { fail(`${path}: JSON inválido: ${e.message}`); }
+}
+
+/** The inventory of an earlier "scan --out" (scan --from). */
+function readInventory(path) {
+  const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const listOf = v => Array.isArray(v) && v.every(isObj);
+  const inv = readJson(path);
+  if (inv?.['archlens-inventory'] !== '1.0' || !isObj(inv.repo) || !isObj(inv.files) || !listOf(inv.facts) || !listOf(inv.skipped)) {
+    throw new Error(`E_SCAN_INVENTORY: ${path} não é um inventário do archlens (gere com "archlens scan <pasta> --out ${path}")`);
+  }
+  return inv;
 }
 
 function atomicWrite(path, content) {
@@ -214,7 +226,7 @@ function openFile(path) {
 }
 
 /** The options of deliverHtml / buildDiagrams from the command line (--title, --shots, --strict, --full). */
-const deliverOpts = (args, preview, docs) => ({ title: args.title, preview, docs: preview ? undefined : docs, shots: args.shots && args.shots !== true ? args.shots : true, strict: !!args.strict, full: !!args.full });
+const deliverOpts = (args, preview, docs) => ({ title: typeof args.title === 'string' ? args.title : undefined, preview, docs: preview ? undefined : docs, shots: args.shots && args.shots !== true ? args.shots : true, strict: !!args.strict, full: !!args.full });
 
 /** Prints a delivery (rendering lines, quality table, result) and returns the exit code: 1 when a view was left out, 3 with quality
  *  problems; exits 3 when --strict refused it. */
@@ -311,8 +323,9 @@ function afterApply(store, res) {
   const saved = loadBase(store); // the document follows what is on disk (a split model regroups items by file)
   const doc = res.doc ?? writeDoc(store, saved);
   const e = res.entry;
-  const st = Object.keys(e.status).length;
-  console.log(`✓ ${store.describe()} e ${relPath(doc)} (revisão ${saved.raw.changelog.length}, rodada ${e.id}): +${e.added.length} ~${e.changed.length} −${e.removed.length}${e.docs?.length ? ` doc ${e.docs.length}` : ''}${st ? `, ${st} mudança(s) de status` : ''}`);
+  const st = Object.keys(e.status ?? {}).length; // a plan edited by hand may have lost its lists
+  const count = list => list?.length ?? 0;
+  console.log(`✓ ${store.describe()} e ${relPath(doc)} (revisão ${saved.raw.changelog.length}, rodada ${e.id}): +${count(e.added)} ~${count(e.changed)} −${count(e.removed)}${e.docs?.length ? ` doc ${e.docs.length}` : ''}${st ? `, ${st} mudança(s) de status` : ''}`);
   for (const rel of res.preserved) console.log(`  texto da página removida guardado em ${relPath(join(store.locator.path, rel))}`);
   console.log(`  commit sugerido: git add ${relPath(store.locator.path)} ${relPath(doc)} && git commit -m ${JSON.stringify(`docs(arquitetura): ${e.summary}`)}`);
 }
@@ -366,6 +379,10 @@ function remoteApply(store, flow, args, names, { committed, convert } = {}) {
     return;
   }
   if (res.state === 'undone') {
+    if (convert) { // the base of a convert is still the local one, untouched
+      console.log(`✓ conversão ${res.id} desfeita: ${res.committed.length} página(s) do gbrain de volta ao que eram; a pasta local continua como estava`);
+      return;
+    }
     const saved = loadBase(store);
     const doc = saved.raw ? writeDoc(store, saved) : null;
     console.log(`✓ apply ${res.id} desfeito: ${res.committed.length} página(s) do gbrain de volta ao que eram${doc ? `; ${relPath(doc)} regenerado` : ''}`);
@@ -435,7 +452,7 @@ async function main() {
       let port;
       if (args.port !== undefined) {
         port = Number(args.port);
-        if (!Number.isInteger(port) || port < 0 || port > 65535) fail('--port aceita um número de 0 a 65535');
+        if (args.port === true || !Number.isInteger(port) || port < 0 || port > 65535) fail('--port aceita um número de 0 a 65535');
       }
       let llm;
       if (args.llm !== undefined) {
@@ -510,7 +527,10 @@ async function main() {
     case 'resolve': {
       const model = normalizeModel(load());
       const specs = specsOf(model);
-      const out = specs.map(s => { const v = resolveView(model, s, preview ? { keep: preview.keep } : {}); return preview ? annotateView(v, preview) : v; });
+      let out;
+      try {
+        out = specs.map(s => { const v = resolveView(model, s, preview ? { keep: preview.keep } : {}); return preview ? annotateView(v, preview) : v; });
+      } catch (e) { fail(e.message); }
       console.log(JSON.stringify(out.length === 1 ? out[0] : out, null, 2));
       break;
     }
@@ -536,7 +556,7 @@ async function main() {
       const raw = load();
       const model = normalizeModel(raw);
       if (!args.out || args.out === true) fail('informe --out arquivo.html');
-      const { html, failed } = await buildHtml(raw, specsOf(model), { title: args.title, preview, docs: preview ? undefined : base.docs, full: !!args.full });
+      const { html, failed } = await buildHtml(raw, specsOf(model), { title: typeof args.title === 'string' ? args.title : undefined, preview, docs: preview ? undefined : base.docs, full: !!args.full });
       atomicWrite(args.out, html);
       console.log(`✓ ${args.out}`);
       if (args.open) openFile(args.out);
@@ -687,7 +707,7 @@ async function main() {
         }
       }
       let inv;
-      try { inv = val('from') ? readJson(val('from')) : scanSource(file, { ref: val('ref'), helmRender: !!args['helm-render'] }); } catch (e) { fail(e.message); }
+      try { inv = val('from') ? readInventory(val('from')) : scanSource(file, { ref: val('ref'), helmRender: !!args['helm-render'] }); } catch (e) { fail(e.message); }
       if (val('out')) atomicWrite(val('out'), JSON.stringify(inv, null, 2) + '\n');
       if (!args.delta) {
         const s = summarize(inv, base);
