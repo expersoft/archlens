@@ -68,3 +68,21 @@ test('base 1.x com histórico ou visões malformados é recusada com E_SCHEMA e 
   const step = { key: 'd', notation: 'c4', level: 'dynamic', scope: 'loja', steps: [null] };
   assert.doesNotThrow(() => migrateRaw({ ...shop(), views: [step] }, TODAY));
 });
+
+test('base 1.x com listas do modelo malformadas é recusada com E_SCHEMA e o caminho', () => {
+  const bad = (change, path) => {
+    const raw = shop();
+    change(raw);
+    const res = migrateRaw(raw, TODAY);
+    assert.equal(res.raw, null);
+    assert.ok(res.errors.some(e => e.code === 'E_SCHEMA' && e.path === path), `${path}: ${JSON.stringify(res.errors)}`);
+  };
+  bad(r => { r.model.elements = {}; }, 'model.elements');
+  bad(r => { r.model.relationships = {}; }, 'model.relationships');
+  bad(r => { r.model.elements[0].tags = 'x'; }, 'model.elements[0].tags');
+  bad(r => { r.model.elements[0].children = 'x'; }, 'model.elements[0].children');
+  bad(r => { r.model.relationships[0].tags = 'x'; }, 'model.relationships[0].tags');
+  const { errors, raw } = migrateRaw({ ...shop(), changelog: 0, views: '' }, TODAY);
+  assert.deepEqual(errors, []);
+  assert.equal(raw.changelog.length, 1);
+});

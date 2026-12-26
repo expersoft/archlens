@@ -24,14 +24,15 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 - **Cartão do elemento.** Um vizinho sem nome aparece em **Em volta** pelo id, não em branco.
 - **Visão vazia sem `key`.** A mensagem diz `visão "view"`, não `visão "undefined"`.
 - **Resposta em lista num plano editado à mão.** `"resolution": ["keep"]` passava por válida e, num conflito de campo, gravava uma lista vazia no lugar do
-  valor. Agora só um texto é resposta: qualquer outra coisa deixa a pergunta em aberto.
+  valor. Agora só um texto é resposta: qualquer outra coisa deixa a pergunta em aberto. O delta de um plano salvo é conferido de novo ao fechá-lo.
 - **Apelidos e propriedades como texto no delta.** `"add": "xyz"` numa op `alias` gravava os apelidos `x`, `y` e `z`, e `"properties": "xy"` gravava uma propriedade
   por letra. Agora são recusados com `E_DELTA_SCHEMA`, como `focus`, `expand`, `include`, `steps`, `nesting.except` e `groups.only` de uma visão que não sejam listas.
-- **`null` num campo do delta.** `"description": null` podia gravar `null` na base. Agora é o mesmo que não informar o campo; `group` e os itens de
-  `properties` continuam a usar `null` para remover.
+- **`null` num campo do delta.** `"description": null` podia gravar `null` na base. Agora é o mesmo que não informar o campo, em elemento, relação ou visão;
+  `group` e os itens de `properties` continuam a usar `null` para remover.
 - **Base com `views` ou `assumptions` malformados.** O `plan` e o `migrate` mostram `E_SCHEMA` com o caminho do campo, em vez de um erro de JavaScript; o
-  `migrate` também confere o `changelog`.
-- **Passo de visão dinâmica que não é um objeto.** Vira `E_VIEW_STEP`, com o número do passo.
+  `migrate` também confere o `changelog` e as listas do modelo.
+- **`properties` que não é um objeto na base.** `"properties": "xy"` passava no `validate`. Agora vira `E_SCHEMA`.
+- **Passos de visão dinâmica malformados.** `steps` que não é uma lista, ou um passo que não é um objeto, vira `E_VIEW_STEP`.
 - **Relatório do plano.** Um elemento sem nome aparece pelo id, não como `undefined`.
 
 ## [0.7.0] — 2026-12-25

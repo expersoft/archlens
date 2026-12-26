@@ -79,6 +79,7 @@ export function applyPlan(baseRaw, plan, { today, docs } = {}) {
   if (plan?.['archlens-plan'] !== PLAN_VERSION) throw mergeError('E_PLAN_SCHEMA', 'o arquivo não é um plano do archlens (gere com "archlens merge --plan")');
   // Plans made against a connector carry its version, which the connector checks when it applies the ops.
   if (!('storeVersion' in plan) && hashRaw(baseRaw) !== plan.baseHash) throw mergeError('E_PLAN_STALE', 'a base mudou depois que o plano foi gerado; rode "archlens merge --plan" de novo');
+  checkDelta(plan.delta); // a saved plan may be edited by hand, or older than the check
   const { applicable: open, resolutions } = questionsOf(plan);
   const pending = open.filter(i => i.resolution == null);
   if (pending.length) throw mergeError('E_PLAN_PENDING', `${pending.length} decisão(ões) sem resposta: item(ns) ${pending.map(i => i.n).join(', ')}`, { pending });
@@ -123,19 +124,18 @@ function checkDelta(delta) {
     throw mergeError('E_DELTA_SCHEMA', 'o delta precisa de "archlens-delta": "1.0" (veja references/merge.md)');
   }
   const bad = (path, want) => mergeError('E_DELTA_SCHEMA', `"${path}" precisa ser ${want} (veja references/merge.md)`);
-  const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
   const listAt = (v, path) => {
     if (v != null && !Array.isArray(v)) throw bad(path, 'uma lista');
     return v ?? [];
   };
   const objectsAt = (v, path) => listAt(v, path).map((x, i) => {
-    if (!isObject(x)) throw bad(`${path}[${i}]`, 'um objeto');
+    if (!isPlainObject(x)) throw bad(`${path}[${i}]`, 'um objeto');
     return x;
   });
   const objectAt = (v, path) => {
-    if (v != null && !isObject(v)) throw bad(path, 'um objeto');
+    if (v != null && !isPlainObject(v)) throw bad(path, 'um objeto');
   };
-  if (delta.model != null && !isObject(delta.model)) throw bad('model', 'um objeto com "elements" e "relationships"');
+  if (delta.model != null && !isPlainObject(delta.model)) throw bad('model', 'um objeto com "elements" e "relationships"');
   const checkElements = (list, path) => listAt(list, path).forEach((e, i) => {
     listAt(e?.tags, `${path}[${i}].tags`);
     objectAt(e?.properties, `${path}[${i}].properties`);
@@ -170,13 +170,15 @@ function emptyBase(delta) {
   };
 }
 
-/** A null field of a delta says nothing, as if absent; only "group" and the items of "properties" use null, to remove. */
+/** A null field of an element, relationship or view says nothing, as if absent; only "group" and the items of "properties" use null, to remove. */
 function dropNulls(delta) {
-  const drop = (item, fields) => { for (const f of fields) if (f !== 'group' && item[f] === null) delete item[f]; };
-  const walk = list => { for (const e of list ?? []) if (e && typeof e === 'object') { drop(e, ELEMENT_FIELDS); walk(e.children); } };
+  const drop = item => { for (const f of Object.keys(item)) if (f !== 'group' && item[f] === null) delete item[f]; };
+  const walk = list => { for (const e of list ?? []) if (e && typeof e === 'object') { drop(e); walk(e.children); } };
   walk(delta.model?.elements);
-  for (const r of delta.model?.relationships ?? []) if (r) drop(r, REL_FIELDS);
+  for (const x of [...(delta.model?.relationships ?? []), ...(delta.views ?? [])]) drop(x);
 }
+
+const isPlainObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** What is there of a list of the base; validation reports one that is not a list, or an item that is not an object, and blocks the plan. */
 const listOf = v => (Array.isArray(v) ? v : []);
@@ -184,9 +186,11 @@ const viewsOf = raw => listOf(raw.views).filter(v => v && typeof v === 'object')
 
 function runMerge(baseRaw, delta, { mode, resolutions = new Map(), docs = {}, reviewed = new Map() }) {
   const raw = baseRaw ? structuredClone(baseRaw) : emptyBase(delta);
-  if (!raw.model || typeof raw.model !== 'object') throw mergeError('E_SCHEMA', 'a base não tem a chave "model"');
-  raw.model.elements ??= [];
-  raw.model.relationships ??= [];
+  if (!raw.model || typeof raw.model !== 'object' || Array.isArray(raw.model)) throw mergeError('E_SCHEMA', 'a base não tem a chave "model", ou ela não é um objeto');
+  for (const f of ['elements', 'relationships']) {
+    raw.model[f] ||= [];
+    if (!Array.isArray(raw.model[f])) throw mergeError('E_SCHEMA', `"model.${f}" da base não é uma lista`);
+  }
   delta = structuredClone(delta); // never mutate (or share nested objects with) the caller's delta
   dropNulls(delta);
   const ctx = {
@@ -346,7 +350,9 @@ function fieldsOf(target, incoming, names) {
     ...Object.entries(incoming.properties || {}).map(([k, v]) => [`properties.${k}`, target.properties && Object.hasOwn(target.properties, k) ? target.properties[k] : undefined, v, x => {
       // "properties": { k: null } removes the property (and the empty object it leaves).
       if (x === null) { if (target.properties) { delete target.properties[k]; if (!Object.keys(target.properties).length) delete target.properties; } return; }
-      Object.defineProperty(target.properties ??= {}, k, { value: x, writable: true, enumerable: true, configurable: true });
+      target.properties ||= {};
+      if (!isPlainObject(target.properties)) return; // validation reports it, and blocks the plan
+      Object.defineProperty(target.properties, k, { value: x, writable: true, enumerable: true, configurable: true });
     }]),
   ];
 }
@@ -384,7 +390,8 @@ function reconcile(ctx, { fields, keyPrefix, kind, target, dry = false, when }) 
 
 function addList(target, key, list) {
   if (!list) return false;
-  const cur = target[key] ?? [];
+  const cur = target[key] || [];
+  if (!Array.isArray(cur)) return false; // validation reports it, and blocks the plan
   const extra = list.filter(x => !cur.includes(x));
   if (!extra.length) return false;
   target[key] = [...cur, ...extra];
@@ -449,14 +456,18 @@ function mergeElementInto(ctx, baseId, el, parentId, { dry = false, when, aliase
   note(ctx, { key: `el:${el.id}`, class: filled || changed || more ? 'enrich' : 'unchanged', kind: 'element', target: baseId, ...(el.id !== baseId ? { from: el.id } : {}) });
 }
 
+/** A null property removes a key; on a new element or relationship there is none to remove. */
+function dropNullProperties(node) {
+  if (!node.properties) return;
+  for (const [k, v] of Object.entries(node.properties)) if (v === null) delete node.properties[k];
+  if (!Object.keys(node.properties).length) delete node.properties;
+}
+
 function insertElement(ctx, el, parentId) {
   const { source, sources, parent, ...rest } = el;
   const node = structuredClone(rest);
-  // A null property removes a key; on a new element there is none to remove.
-  if (node.properties && typeof node.properties === 'object') {
-    for (const [k, v] of Object.entries(node.properties)) if (v === null) delete node.properties[k];
-    if (!Object.keys(node.properties).length) delete node.properties;
-  }
+  if (node.group === null) delete node.group;
+  dropNullProperties(node);
   const srcs = deltaSources(el, ctx.delta.source);
   if (srcs.length) node.sources = srcs;
   attach(ctx.raw, ctx.tree, node, parentId);
@@ -540,6 +551,7 @@ function mergeRelationships(ctx) {
     let id = r.id ?? generated;
     for (let n = 2; byId.has(id); n++) id = `${generated}#${n}`;
     const node = structuredClone({ ...rest, id });
+    dropNullProperties(node);
     const srcs = deltaSources(dr, ctx.delta.source);
     if (srcs.length) node.sources = srcs;
     ctx.raw.model.relationships.push(node);
@@ -588,7 +600,7 @@ function rewriteView(ctx, view) {
 
 function mergeViews(ctx) {
   if (!ctx.delta.views?.length) return;
-  ctx.raw.views ??= [];
+  ctx.raw.views ||= []; // validation accepts "", false and 0 as an empty list
   if (!Array.isArray(ctx.raw.views)) return;
   for (const dv of ctx.delta.views) {
     const v = rewriteView(ctx, dv);
@@ -614,7 +626,7 @@ function mergeViews(ctx) {
 }
 
 function mergeAssumptions(ctx) {
-  const current = ctx.raw.assumptions ?? [];
+  const current = ctx.raw.assumptions || [];
   if (!Array.isArray(current)) return;
   const extra = [...new Set(ctx.delta.assumptions || [])].filter(a => !current.includes(a));
   if (!extra.length) return;

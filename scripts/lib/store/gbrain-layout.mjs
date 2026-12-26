@@ -47,7 +47,7 @@ export function gbrainSlug(segment) {
 export function assertGbrainIds(raw) {
   const ids = [
     ...(raw.model?.elements ?? []).map(e => e?.id),
-    ...(raw.views ?? []).map(v => v?.key),
+    ...(raw.views || []).map(v => v?.key),
   ].filter(id => typeof id === 'string');
   const reserved = ids.filter(id => RESERVED.has(id.toLowerCase()));
   if (reserved.length) {

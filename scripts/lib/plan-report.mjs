@@ -40,7 +40,7 @@ export function reportData(baseRaw, plan, preview, { currentVersion } = {}) {
   }
   relationships.sort(byKey);
 
-  const baseViews = new Map((baseRaw?.views ?? []).map(v => [v.key, v]));
+  const baseViews = new Map((baseRaw?.views || []).map(v => [v.key, v]));
   const views = [
     ...(plan.delta?.views ?? []).filter(v => v?.key).map(v => ({ key: v.key, title: v.title ?? null, kind: baseViews.has(v.key) ? 'changed' : 'added' })),
     ...preview.droppedViews.map(key => ({ key, title: baseViews.get(key)?.title ?? null, kind: 'dropped' })),
