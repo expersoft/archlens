@@ -1,14 +1,10 @@
 // The tools the planning agent can call. Query tools reuse the search executors; none of them writes the base.
 import { readFileSync } from 'node:fs';
-import { plan as planDelta, show } from '../../../../scripts/lib/api.mjs';
-import { openQuestions, validResolution, resolutionKind } from '../../../../scripts/lib/merge.mjs';
-import { describeItem } from '../../../../scripts/lib/merge-report.mjs';
+import {
+  plan as planDelta, show, openQuestions, validResolution, resolutionKind, describeItem, summarize, formatSummary,
+  toDelta, normalizeRepoUrl, c4KindOf, docsUnsupported,
+} from '../../../../scripts/lib/index.mjs';
 import { QUERY_TOOLS, docForCard, findTool, cardTool, relationsTool, tryViewTool } from '../ask/tools.mjs';
-import { summarize, formatSummary } from '../../../../scripts/lib/scan/summary.mjs';
-import { toDelta } from '../../../../scripts/lib/scan/to-delta.mjs';
-import { normalizeRepoUrl } from '../../../../scripts/lib/scan/git.mjs';
-import { c4KindOf } from '../../../../scripts/lib/model.mjs';
-import { docsUnsupported } from '../../../../scripts/lib/store/errors.mjs';
 import { replanDraft, draftBytes, DRAFT_MAX_BYTES } from './draft.mjs';
 import { openRepo, readRepoFile, grepRepo, checkRepo, READ_MAX, GREP_MAX } from './repo.mjs';
 

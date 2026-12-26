@@ -1,14 +1,8 @@
 // The tools the search agent can call. Query tools return text for the model; final tools end the search.
-import { resolveView } from '../../../../scripts/lib/query.mjs';
-import { whereEmptyNote } from '../../../../scripts/lib/query-where.mjs';
-import { layoutView } from '../../../../scripts/lib/layout.mjs';
-import { sizeAlerts, viewAlertInfo } from '../../../../scripts/lib/view-build.mjs';
-import { fitsView } from '../../../../scripts/lib/view-size.mjs';
-import { tooLargeNote } from '../../../../scripts/lib/view-summary.mjs';
-import { query } from '../../../../scripts/lib/api.mjs';
-import { explainEdge } from '../../../../scripts/lib/explain.mjs';
-import { suggestViews } from '../../../../scripts/lib/suggest.mjs';
-import { LAYER_LABELS } from '../../../../scripts/lib/registry.mjs';
+import {
+  resolveView, whereEmptyNote, layoutView, sizeAlerts, viewAlertInfo, fitsView, tooLargeNote, query, explainEdge,
+  suggestViews, LAYER_LABELS,
+} from '../../../../scripts/lib/index.mjs';
 import { findElements, labelsOf } from '../catalog.mjs';
 import { logCause, stopReason } from '../views.mjs';
 import { combine, raceAbort } from './abort.mjs';

@@ -9,14 +9,11 @@ import { runPlan } from './agent.mjs';
 import { hideMachinePaths } from '../redact.mjs';
 import { checkRepo, scrubCredentials } from './repo.mjs';
 import { ONE_REPO } from './tools.mjs';
-import { normalizeRepoUrl } from '../../../../scripts/lib/scan/git.mjs';
+import {
+  normalizeRepoUrl, applyAndDocument, writeNotes, buildDiagrams, openQuestions, describeItem, checkDocText,
+  plainWikilinks, docsUnsupported,
+} from '../../../../scripts/lib/index.mjs';
 import { buildPreview, previewActions, previewFlip, previewElement } from './preview.mjs';
-import { applyAndDocument, writeNotes } from '../../../../scripts/lib/apply-flow.mjs';
-import { buildDiagrams } from '../../../../scripts/lib/build.mjs';
-import { openQuestions } from '../../../../scripts/lib/merge.mjs';
-import { describeItem } from '../../../../scripts/lib/merge-report.mjs';
-import { checkDocText, plainWikilinks } from '../../../../scripts/lib/node-doc.mjs';
-import { docsUnsupported } from '../../../../scripts/lib/store/errors.mjs';
 
 const MESSAGE_MAX = 20000;
 const HISTORY_MAX = 40;

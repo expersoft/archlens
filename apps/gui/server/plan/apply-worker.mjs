@@ -2,8 +2,7 @@
 // on the main thread its steps would arrive together, already done, and every request would wait meanwhile.
 // workerData = { path, plan }. Posts { step } at each step, then { result } or { error }.
 import { parentPort, workerData } from 'node:worker_threads';
-import { openStore, resolveBase } from '../../../../scripts/lib/store/index.mjs';
-import { applyAndDocument } from '../../../../scripts/lib/apply-flow.mjs';
+import { openStore, resolveBase, applyAndDocument } from '../../../../scripts/lib/index.mjs';
 
 try {
   const store = openStore(resolveBase(workerData.path));

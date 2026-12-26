@@ -4,11 +4,9 @@ import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
-import { openStore, resolveBase, MANIFEST } from '../../../scripts/lib/store/index.mjs';
-import { readJson } from '../../../scripts/lib/store/folder.mjs';
-import { contentVersion } from '../../../scripts/lib/store/ops.mjs';
-import { subgraphOf } from '../../../scripts/lib/store/contract.mjs';
-import { normalizeModel, c4KindOf } from '../../../scripts/lib/model.mjs';
+import {
+  openStore, resolveBase, MANIFEST, readJson, contentVersion, subgraphOf, normalizeModel, c4KindOf,
+} from '../../../scripts/lib/index.mjs';
 import { hideMachinePaths } from './redact.mjs';
 
 const guiError = (message) => Object.assign(new Error(message), { code: 'E_GUI_BASE' });

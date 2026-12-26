@@ -4,12 +4,10 @@
 // Posts { id, result } or { id, error }; a 'view' posts { id, map, mapError? } before drawing (null when the view is not heavy,
 // or when the map failed, with the error).
 import { parentPort } from 'node:worker_threads';
-import { normalizeModel } from '../../../scripts/lib/model.mjs';
-import { layoutView } from '../../../scripts/lib/layout.mjs';
-import { renderHtml, viewData } from '../../../scripts/lib/render.mjs';
-import { drawSummary, drawWhole, resolveFilled, viewAlertInfo } from '../../../scripts/lib/view-build.mjs';
-import { fitsView, isHeavy } from '../../../scripts/lib/view-size.mjs';
-import { tooLargeNote } from '../../../scripts/lib/view-summary.mjs';
+import {
+  normalizeModel, layoutView, renderHtml, viewData, drawSummary, drawWhole, resolveFilled, viewAlertInfo, fitsView,
+  isHeavy, tooLargeNote,
+} from '../../../scripts/lib/index.mjs';
 import { ranOut } from './view-pool.mjs';
 
 const bases = new Map(); // baseId → { raw } until the first use, then { model }: only the last version received

@@ -1,14 +1,9 @@
 // The preview of a planning draft: the base as the plan would leave it, drawn with what changes marked.
 import { createHash } from 'node:crypto';
-import { relationshipIds } from '../../../../scripts/lib/merge.mjs';
-import { preview as previewOf, show, query } from '../../../../scripts/lib/api.mjs';
-import { previewSummary, annotateView } from '../../../../scripts/lib/preview.mjs';
-import { normalizeModel } from '../../../../scripts/lib/model.mjs';
-import { resolveView } from '../../../../scripts/lib/query.mjs';
-import { emptyViewMessage } from '../../../../scripts/lib/query-where.mjs';
-import { lineDiff } from '../../../../scripts/lib/node-doc.mjs';
-import { ELEMENT_TYPES } from '../../../../scripts/lib/registry.mjs';
-import { subgraphOf } from '../../../../scripts/lib/store/contract.mjs';
+import {
+  relationshipIds, preview as previewOf, show, query, previewSummary, annotateView, normalizeModel, resolveView,
+  emptyViewMessage, lineDiff, ELEMENT_TYPES, subgraphOf,
+} from '../../../../scripts/lib/index.mjs';
 import { navHelpers } from '../bases.mjs';
 import { labelsOf } from '../catalog.mjs';
 import { hideMachinePaths } from '../redact.mjs';

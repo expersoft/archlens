@@ -1,9 +1,5 @@
 // What the GUI lists for a base: its views (saved and suggested) and its elements; plus search by name.
-import { suggestViews } from '../../../scripts/lib/suggest.mjs';
-import { filterByStatus } from '../../../scripts/lib/query.mjs';
-import { similarity } from '../../../scripts/lib/match.mjs';
-import { groupOf } from '../../../scripts/lib/query-groups.mjs';
-import { ELEMENT_TYPES, C4_LABELS } from '../../../scripts/lib/registry.mjs';
+import { suggestViews, filterByStatus, similarity, groupOf, ELEMENT_TYPES, C4_LABELS } from '../../../scripts/lib/index.mjs';
 import { traversalSpec } from './navigation.mjs';
 import { membersOf, unitsOf } from './units.mjs';
 

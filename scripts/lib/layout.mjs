@@ -5,8 +5,8 @@ import { createRequire } from 'node:module';
 import { ELEMENT_TYPES, LAYER_LABELS } from './registry.mjs';
 
 const require = createRequire(import.meta.url);
-const ELK = require('../vendor/elk.bundled.js');
-const elk = new ELK();
+let elk; // loaded at the first layout: most of what imports this module never draws
+const elkEngine = () => (elk ??= new (require('../vendor/elk.bundled.js'))());
 
 export const FONT = { title: 20, meta: 15, desc: 15, edge: 15, band: 16, amName: 17 };
 export const MIN_FONT = 15;            // smallest text that carries meaning (meta, descriptions, edge labels)
@@ -170,7 +170,7 @@ async function runElk(view, direction, ratio, layerGap = 120) {
       labels: [{ id: `${e.id}:label`, text: labels.get(e.id).lines.join(' ') || ' ', width: labels.get(e.id).w, height: labels.get(e.id).h }],
     })),
   };
-  const res = await elk.layout(graph);
+  const res = await elkEngine().layout(graph);
   return { res, boxes, labels };
 }
 
@@ -452,7 +452,7 @@ async function runAmElk(view, DIR) {
         labels: e.label ? [{ id: `${e.id}:label`, text: lab.lines.join(' '), width: lab.w, height: lab.h }] : [] };
     }),
   };
-  const res = await elk.layout(graph);
+  const res = await elkEngine().layout(graph);
   const pos = new Map();
   const visit = c => { pos.set(c.id, c); (c.children || []).forEach(visit); };
   (res.children || []).forEach(visit);
@@ -733,7 +733,7 @@ async function layoutArchimateMix(view, { maxRouting = Infinity } = {}) {
     const bandFrames = amFrames(view).filter(f => f.layer === layer);
     const framed = new Set(bandFrames.flatMap(f => f.members));
     const inner = edges.filter(e => set.has(e.from) && set.has(e.to));
-    const res = await elk.layout({
+    const res = await elkEngine().layout({
       id: 'band',
       layoutOptions: {
         'elk.algorithm': 'layered', 'elk.direction': 'RIGHT', 'elk.edgeRouting': 'ORTHOGONAL',
