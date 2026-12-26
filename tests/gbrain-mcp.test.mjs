@@ -513,6 +513,17 @@ test('a full apply round trip through the fake gbrain', () => {
   assert.deepEqual(pull(w.store, w.gbrain).requests.map(r => r.step), ['list']);
 });
 
+test('recibo sem "request" é recusado com E_REMOTE_RESPONSE, mesmo com um apply já concluído', () => {
+  const w = ready();
+  const { request: req } = requestApply(w, finalPlan(w, [cache], [cacheToRh]));
+  assert.equal(w.store.remote.receipts([w.gbrain.run(req)]).state, 'committed');
+  const before = mirrorFiles(w.dir);
+  for (const extra of [{}, { request: null }]) {
+    assert.throws(() => w.store.remote.receipts([{ 'archlens-remote': '1.0', results: [], ...extra }]), e => e.code === 'E_REMOTE_RESPONSE' && /"request"/.test(e.message));
+  }
+  assert.deepEqual(mirrorFiles(w.dir), before);
+});
+
 test('a read-set page changed in gbrain after the plan is refused at read-check', () => {
   const w = ready();
   const p = finalPlan(w, [cache], [cacheToRh]);

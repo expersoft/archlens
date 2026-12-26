@@ -19,6 +19,12 @@ export function parseJson(text, path) {
   }
 }
 
+/** `value` when it is an object, as a manifest or a model file must be; otherwise E_STORE_JSON naming `path`. */
+export function requireObject(value, path) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  throw storeError('E_STORE_JSON', `${path}: o conteúdo precisa ser um objeto JSON, como { … } (recebido ${JSON.stringify(value).slice(0, 40)})`, { file: path });
+}
+
 export function readJson(path) {
   let text;
   try { text = readFileSync(path, 'utf8'); } catch (e) {
@@ -58,8 +64,9 @@ const inside = p => typeof p === 'string' && p !== '' && !/^([\\/]|[A-Za-z]:)/.t
  * else is refused, because saving would write files that loading never reads back.
  */
 function modelLayout(layout = {}) {
-  const model = layout.model ?? 'model.json';
   const bad = why => storeError('E_STORE_LAYOUT', `"layout" em ${MANIFEST}: ${why}`);
+  if (!layout || typeof layout !== 'object' || Array.isArray(layout)) throw bad(`deve ser um objeto como { "model": "model/" } (recebido ${JSON.stringify(layout)})`);
+  const model = layout.model ?? 'model.json';
   if (!inside(model) || !(model.endsWith('/') || model.endsWith('.json'))) {
     throw bad(`"model" deve ser um arquivo .json ou uma pasta terminada em "/", relativo à base e sem ".." (recebido ${JSON.stringify(model)})`);
   }
@@ -98,7 +105,7 @@ function rootIndex(elements) {
 export function loadFolder(dir, { anyFormat = false } = {}) {
   const manifestPath = join(dir, MANIFEST);
   if (!existsSync(manifestPath)) throw storeError('E_STORE_NOT_BASE', `${dir} não é uma base archlens (falta ${MANIFEST})`);
-  const { layout, store, ...top } = readJson(manifestPath);
+  const { layout, store, ...top } = requireObject(readJson(manifestPath), manifestPath);
   const kind = storeKind({ store }, manifestPath);
   if (kind !== 'json') {
     throw storeError('E_STORE_UNSUPPORTED', `"store" em ${manifestPath} indica o conector "${kind}"; esta pasta não é uma base json`);
@@ -114,7 +121,10 @@ export function loadFolder(dir, { anyFormat = false } = {}) {
   const seen = new Map(); // element id (nested included) → file
   for (const rel of modelFiles(dir, layout)) {
     const path = join(dir, rel);
-    const part = existsSync(path) ? readJson(path) : {};
+    const part = existsSync(path) ? requireObject(readJson(path), path) : {};
+    for (const f of ['elements', 'relationships']) {
+      if (part[f] != null && !Array.isArray(part[f])) throw storeError('E_STORE_JSON', `${path}: "${f}" precisa ser uma lista`, { file: path });
+    }
     for (const el of part.elements ?? []) {
       for (const id of rootIndex([el]).keys()) {
         if (seen.has(id) && seen.get(id) !== rel) throw storeError('E_STORE_DUP_ID', `elemento "${id}" aparece em ${seen.get(id)} e em ${rel}`);

@@ -362,3 +362,14 @@ test('nome que todo objeto do JavaScript tem não é tipo, kind nem propriedade 
   const { warnings } = validateModel(pair({ properties: { toString: 1 } }, {}, { properties: { squad: {} } }));
   assert.ok(warnings.some(w => w.code === 'W_PROPERTY' && w.path.endsWith('.toString')));
 });
+
+test('histórico, premissas e fontes malformados são apontados na validação', () => {
+  const at = raw => validateModel(raw).errors.map(e => [e.code, e.path]);
+  for (const wrong of ['texto', 5, { a: 1 }]) {
+    assert.deepEqual(at(pair({}, {}, { changelog: wrong })), [['E_SCHEMA', 'changelog']]);
+    assert.deepEqual(at(pair({}, {}, { assumptions: wrong })), [['E_SCHEMA', 'assumptions']]);
+  }
+  assert.deepEqual(at(pair({}, {}, { changelog: [{ id: 'r' }, null, 'x'] })), [['E_SCHEMA', 'changelog[1]'], ['E_SCHEMA', 'changelog[2]']]);
+  assert.deepEqual(at(pair({}, {}, { changelog: null, assumptions: null })), []);
+  assert.deepEqual(at(pair({ sources: [null, { kind: 'prompt', ref: 'r' }, 5] })), [['E_SOURCE', 'model.elements[0].sources[0]'], ['E_SOURCE', 'model.elements[0].sources[2]']]);
+});

@@ -49,8 +49,8 @@ export function whereEmptyNote(model, spec) {
 
 /** What to say about a resolved view with no nodes. */
 export const emptyViewMessage = (model, spec, view) => (view.whereResults?.length === 0
-  ? `visão "${spec.key}": ${whereEmptyNote(model, spec)}`
-  : `visão "${spec.key}" ficou vazia — revise scope/anchor/filtros`);
+  ? `visão "${view.key}": ${whereEmptyNote(model, spec)}`
+  : `visão "${view.key}" ficou vazia — revise scope/anchor/filtros`);
 
 /** The cut of `where` over `nodeIds`: `results` match it or are named in `include`; `kept` adds their ancestors in `nodeIds`. */
 export function cutByWhere(model, where, nodeIds, { include = [] } = {}) {

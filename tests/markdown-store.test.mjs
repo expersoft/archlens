@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, readdi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore, resolveBase } from '../scripts/lib/store/index.mjs';
+import { readVaultFiles } from '../scripts/lib/store/markdown.mjs';
 import { diffRaw, contentVersion } from '../scripts/lib/store/ops.mjs';
 import { parse as parseYaml } from '../scripts/vendor/yaml/index.js';
 import { asBase } from './helpers.mjs';
@@ -367,4 +368,10 @@ test('um elemento com o nome de um membro de Object não ganha nem perde texto',
   putDoc(c(), 'Trocado', '__proto__');
   assert.equal(c().readDoc('__proto__'), 'Trocado');
   assert.equal(c().readDoc('constructor'), 'Texto de constructor');
+});
+
+test('archlens.json com null no vault recusa dizendo o arquivo', () => {
+  for (const v of ['null', '[]', '"x"']) {
+    assert.throws(() => readVaultFiles(new Map([['archlens.json', v]])), e => e.code === 'E_STORE_JSON' && e.message.includes('archlens.json'), v);
+  }
 });

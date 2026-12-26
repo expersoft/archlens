@@ -178,3 +178,13 @@ test('rastreabilidade com todas as ofertas retired não tem seção de oferta', 
   const md = generateDoc(asBase(retire(raw(), isOffer)));
   assert.doesNotMatch(section(md, 'Rastreabilidade'), /— o que sustenta/);
 });
+
+test('histórico, premissas e fontes malformados não derrubam o documento', () => {
+  const base = asBase(raw());
+  const ok = generateDoc(base);
+  for (const changelog of [null, 'x', 5, {}, [null], ['x']]) assert.equal(generateDoc({ ...base, changelog }), ok, JSON.stringify(changelog));
+  for (const assumptions of ['x', 5, {}]) assert.equal(generateDoc({ ...base, assumptions }), ok, JSON.stringify(assumptions));
+  const withNull = structuredClone(base);
+  for (const x of [...withNull.model.elements, ...withNull.model.relationships]) x.sources = [null, 5, ...(x.sources ?? [])];
+  assert.equal(generateDoc(withNull), ok);
+});

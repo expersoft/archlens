@@ -124,7 +124,7 @@ export function elementCard(subRaw, id, { history = [], depth = 1 } = {}) {
     rounds: roundsOf(history, id),
     around: els.filter(e => (dist.get(e.id) ?? 0) >= 2 && dist.get(e.id) <= depth)
       .sort((a, b) => dist.get(a.id) - dist.get(b.id) || a.id.localeCompare(b.id))
-      .map(e => ({ ...rowOf(e), distance: dist.get(e.id), kind: e.c4?.kind ?? null })),
+      .map(e => ({ ...rowOf(e), name: e.name ?? e.id, distance: dist.get(e.id), kind: e.c4?.kind ?? null })),
   };
 }
 

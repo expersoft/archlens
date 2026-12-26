@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { ELEMENT_TYPES } from '../registry.mjs';
 import { sortParentsFirst, isCanonicalFormat, FORMAT } from '../canonical.mjs';
 import { storeError } from './errors.mjs';
-import { MANIFEST, parseJson, noteFiles } from './folder.mjs';
+import { MANIFEST, parseJson, requireObject, noteFiles } from './folder.mjs';
 import { NOTE_NAMES } from '../doc.mjs';
 import { docOfUserText, userTextOfDoc } from '../node-doc.mjs';
 import { renderPage, parsePage, pagePath, BEGIN, END } from './markdown-page.mjs';
@@ -44,7 +44,7 @@ export function readVaultFiles(files, { anyFormat = false, where = '' } = {}) {
     if (!files.has(rel)) throw storeError('E_STORE_JSON', `${at(rel)}: JSON inválido: arquivo ausente`, { file: at(rel) });
     return parseJson(files.get(rel), at(rel));
   };
-  const { store, layout, ...top } = json(MANIFEST);
+  const { store, layout, ...top } = requireObject(json(MANIFEST), at(MANIFEST));
   if (!anyFormat && !isCanonicalFormat(top.archlens)) {
     throw storeError('E_STORE_FORMAT', `${where || 'a base'} está no formato ${top.archlens ?? '1.x'}; o archlens lê só o formato ${FORMAT}`);
   }

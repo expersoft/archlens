@@ -1049,3 +1049,31 @@ test('propriedade com nome de membro do Object (constructor, __proto__) não vir
   assert.deepEqual(Object.keys(p).sort(), ['__proto__', 'constructor', 'criticidade', 'owner', 'toString']);
   assert.equal(JSON.parse(JSON.stringify(p))['__proto__'], 'y');
 });
+
+test('delta com campo no formato errado recusa com E_DELTA_SCHEMA e o caminho do campo', () => {
+  const cases = {
+    model: ['x', 5, []], 'model.elements': ['x', 5, {}], 'model.relationships': ['x', 5, {}], views: ['x', 5, {}], assumptions: ['x', 5, {}], ops: ['x', 5, {}],
+  };
+  for (const [path, wrongs] of Object.entries(cases)) {
+    for (const wrong of wrongs) {
+      const [top, field] = path.split('.');
+      const d = { 'archlens-delta': '1.0', [top]: field ? { [field]: wrong } : wrong };
+      assert.throws(() => planMerge(shop(), d, TODAY), e => e.code === 'E_DELTA_SCHEMA' && e.message.includes(`"${path}"`), `${path} = ${JSON.stringify(wrong)}`);
+    }
+  }
+  const refused = (d, path) => assert.throws(() => planMerge(shop(), d, TODAY), e => e.code === 'E_DELTA_SCHEMA' && e.message.includes(path), path);
+  refused(delta({ elements: [{ id: 'loja.api', tags: 'core' }] }), 'model.elements[0].tags');
+  refused(delta({ elements: [{ id: 'loja', children: [{ id: 'loja.api', tags: 'core' }] }] }), 'model.elements[0].children[0].tags');
+  refused(delta({ elements: [{ id: 'loja', children: {} }] }), 'model.elements[0].children');
+  refused(delta({ relationships: [null] }), 'model.relationships[0]');
+  refused(delta({ relationships: [{ from: 'loja.web', to: 'loja.api', type: 'serving', tags: 5 }] }), 'model.relationships[0].tags');
+  refused(delta({}, { views: [null] }), 'views[0]');
+  refused(delta({}, { views: ['x'] }), 'views[0]');
+  refused(delta({}, { views: [{ key: 'd', notation: 'c4', level: 'dynamic', steps: [null] }] }), 'views[0].steps[0]');
+});
+
+test('campo nulo no delta é o mesmo que ausente', () => {
+  const d = { 'archlens-delta': '1.0', model: { elements: [{ id: 'loja.api', tags: null }], relationships: null }, views: null, assumptions: null, ops: null };
+  assert.equal(planMerge(shop(), d, TODAY).blocked, false);
+  assert.equal(planMerge(shop(), { 'archlens-delta': '1.0', model: null }, TODAY).blocked, false);
+});
