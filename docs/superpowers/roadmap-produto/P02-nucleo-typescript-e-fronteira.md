@@ -2,6 +2,8 @@
 
 **Linha:** v1 · **Tamanho:** G · **Depende de:** P00 · **Desbloqueia:** P03, P04, P13, P17
 
+**Spec:** [2026-12-26](../specs/2026-12-26-nucleo-typescript-design.md), que fecha as decisões abaixo e prevalece sobre este brief.
+
 ## Objetivo
 
 O núcleo (`scripts/lib/`, CLI) passa a ter tipos verificados, e a GUI consome o núcleo por **uma fronteira pública
