@@ -1,7 +1,7 @@
 # P02: núcleo em TypeScript com fronteira pública
 
 **Data:** 2026-12-26 · **Brief:** [P02](../roadmap-produto/P02-nucleo-typescript-e-fronteira.md) · **Linha:** v1 (`next`) ·
-**Situação:** aguardando aprovação do dono
+**Situação:** aprovado pelo dono em 2026-12-26
 
 ## Por que
 
@@ -55,12 +55,12 @@ CLI ficar perceptivelmente mais lenta.
 
 ### 1. Fronteira pública
 
-`scripts/lib/index` reexporta, por nome, o que o código de produção de `apps/gui/server` usa hoje (cerca de 50 funções
+`scripts/lib/index` reexporta, por nome, o que o código de produção de `apps/gui/server` usa hoje (63 funções
 e constantes de 30 módulos), agrupado por assunto: base e store, modelo, consulta e visões, desenho, plano, scan,
 documentação. Nada de `export *`: acrescentar um nome é uma decisão visível no diff.
 
 - O lint (`noRestrictedImports`) proíbe `apps/gui/**` de importar outro caminho de `scripts/`. Exceções: testes
-  (`*.test.*`, `e2e/`) e `eval/`, que usa também o `gen-ask`.
+  (`*.test.*`, `e2e/`, `test-bases`) e `eval/`, que usa também o `gen-ask`.
 - Os testes do front que leem o texto de `registry` e `render` passam a importar o valor pela fronteira, onde ele já é
   exportado, ou leem o caminho novo.
 - A CLI continua importando os módulos direto: ela é do núcleo, e carregar só o necessário importa para o tempo dela.
@@ -68,12 +68,12 @@ documentação. Nada de `export *`: acrescentar um nome é uma decisão visível
 
 ### 2. Como roda
 
-- **Arquivos:** `scripts/lib/**/*.mjs` viram `.ts`. `scripts/lib/package.json` com `{ "type": "module" }` diz ao Node que
-  são módulos ES; sem ele, o Node avisa e relê cada arquivo. `scripts/vendor/` não muda.
+- **Arquivos:** `scripts/lib/**/*.mjs` viram `.ts`. `scripts/package.json` com `{ "type": "module" }` diz ao Node que são
+  módulos ES; sem ele, o Node avisa e relê cada arquivo. `scripts/vendor/package.json` declara `"type": "commonjs"`,
+  porque o ELK é CommonJS.
 - **CLI:** o conteúdo de `scripts/archlens.mjs` vai para `scripts/cli.ts`. `scripts/archlens.mjs` continua existindo, com
   poucas linhas: liga o cache de compilação (`module.enableCompileCache()`) e importa a CLI. Os lançadores, os testes e a
-  documentação seguem chamando o mesmo arquivo. `scripts/package.json` declara `"type": "module"`, e
-  `scripts/vendor/package.json`, `"type": "commonjs"`, porque o ELK é CommonJS.
+  documentação seguem chamando o mesmo arquivo. Quem o chama direto num Node antigo recebe a mesma mensagem do lançador.
 - **Cache:** fica na pasta temporária padrão do Node; `NODE_DISABLE_COMPILE_CACHE=1` desliga. Se não puder gravar, o
   comando roda igual, só mais devagar.
 - **Ferramentas do repositório** (`scripts/*.mjs` como `release` e `forward-merge`) continuam `.mjs`.
@@ -97,7 +97,7 @@ documentação. Nada de `export *`: acrescentar um nome é uma decisão visível
 ### 4. Node 22.18
 
 - `engines`, os dois lançadores e as mensagens passam a exigir 22.18. O lançador precisa comparar também a versão
-  menor: hoje só olha a maior.
+  menor: hoje só olha a maior. No Node 23, só serve do 23.6 em diante, porque antes disso ele não roda `.ts` sozinho.
 - O CI da `next` testa **22.18 (exato, com o rótulo "Node 22"), 24 e 26**. O 20 sai, porque o archlens deixa de rodar
   nele; o 26 entra por ser a versão com suporte ativo.
 - **O dono ajusta a regra da `next` antes do merge desse PR:** troca os dois checks `(Node 20)` por `(Node 26)`. Sem isso,
