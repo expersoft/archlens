@@ -5,6 +5,11 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Mudado
+
+- **A v1 exige Node 22.18 ou mais novo** (na linha 23, 23.6 ou mais novo). Antes bastava o 18, que saiu de suporte em 2025. Para atualizar:
+  instale a versão LTS de <https://nodejs.org> ou aponte `ARCHLENS_NODE` para um executável mais novo. A 0.x continua aceitando o Node 18.
+
 ## [1.0.0-alpha.0] — 2026-12-25
 
 ### Mudado

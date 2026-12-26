@@ -66,7 +66,7 @@ claude plugin install archlens
 ou ligue-as à mão: `ln -s <repo>/skills/archlens-* ~/.claude/skills/`. Quem tinha `~/.claude/skills/archlens → <repo>`
 precisa remover esse link: o `SKILL.md` da raiz não existe mais.
 
-Requisitos: Node ≥ 18. O layout usa o ELK, já incluído em `scripts/vendor/` (licença EPL-2.0).
+Requisitos: Node 22.18 ou mais novo (na linha 23, 23.6 ou mais novo). O layout usa o ELK, já incluído em `scripts/vendor/` (licença EPL-2.0).
 Sem o Chromium, tudo funciona, exceto os screenshots e a medição de largura e fonte do `deliver`.
 
 ## Usando com o Claude

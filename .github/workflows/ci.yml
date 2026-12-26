@@ -55,19 +55,22 @@ jobs:
         run: npm --prefix apps/gui audit --audit-level=high
 
   nucleo:
-    name: Núcleo e CLI (Node ${{ matrix.node }})
+    name: Núcleo e CLI (Node ${{ matrix.rotulo }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # Node 18 fica fora: o playwright-core 1.63 exige Node 20 e derruba `archlens build` (ver o spec do P01).
-        node: [20, 22, 24]
+        # 22.18.0 é o mínimo aceito (package.json, engines). O rótulo entra no nome do check, que a regra da branch exige.
+        include:
+          - { rotulo: 22, versao: 22.18.0 }
+          - { rotulo: 24, versao: 24 }
+          - { rotulo: 26, versao: 26 }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: ${{ matrix.node }}
+          node-version: ${{ matrix.versao }}
           cache: npm
           cache-dependency-path: |
             package-lock.json
@@ -79,18 +82,21 @@ jobs:
       - run: npm test
 
   gui:
-    name: GUI (Node ${{ matrix.node }})
+    name: GUI (Node ${{ matrix.rotulo }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22, 24]
+        include:
+          - { rotulo: 22, versao: 22.18.0 }
+          - { rotulo: 24, versao: 24 }
+          - { rotulo: 26, versao: 26 }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: ${{ matrix.node }}
+          node-version: ${{ matrix.versao }}
           cache: npm
           cache-dependency-path: |
             package-lock.json

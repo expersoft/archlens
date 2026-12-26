@@ -70,7 +70,7 @@ toca a GUI, `npm run gui:test`.
 
 Todo PR roda `.github/workflows/ci.yml`: lint (Biome), derivados em dia (`check-plugin`, `check-ask`, `check-schemas`,
 `check-cli-doc`, `prompt:check`), links e comandos da documentação (`check-docs`), `npm audit`, a suíte da raiz e a
-suíte e o build da GUI em Node 20, 22 e 24, os testes com Chromium (e2e da GUI e checagem visual, com relatório de
+suíte e o build da GUI em Node 22.18, 24 e 26, os testes com Chromium (e2e da GUI e checagem visual, com relatório de
 cobertura no resumo do job) e os lançadores no Windows.
 
 Em PR para `develop-v2` ou `next`, o job `Regressão de desempenho (P05)` mede a base e o PR (faixas `pequena` e `media`, nível 1, os dois conectores,
@@ -92,8 +92,10 @@ A integração com um gbrain real (`.github/workflows/gbrain.yml`) roda à mão 
 **Proteção de branch (Settings → Rules → Rulesets, uma regra por branch, sem exceção para administradores):**
 
 - **Em `main`, `develop-v2` e `next`:** exigir PR; impedir apagar a branch e forçar push; exigir os checks
-  `Lint e derivados`, `Núcleo e CLI (Node 20)`, `(Node 22)`, `(Node 24)`, `GUI (Node 20)`, `(Node 22)`, `(Node 24)`,
+  `Lint e derivados`, `Núcleo e CLI (Node 22)`, `(Node 24)`, `GUI (Node 22)`, `(Node 24)`,
   `Testes com Chromium (e2e e checagem visual)` e `Lançadores no Windows`.
+- **Mais uma versão do Node, conforme a linha:** `Núcleo e CLI (Node 20)` e `GUI (Node 20)` em `main` e `develop-v2`;
+  `(Node 26)` dos dois na `next`. A `main` passa a seguir a `next` no dia da 1.0.0.
 - **Só na `next`:** exigir também `Correções da 0.x incorporadas` e `Base compatível com a 0.x`.
 - **Branch em dia com o destino:** exigir em `develop-v2` e `next`, **não na `main`**. Cada promoção cria na `main` um
   commit de merge que a `develop-v2` não tem; com a exigência, toda promoção ficaria bloqueada.
