@@ -39,7 +39,7 @@ export function canonicalType(raw: unknown, { archimate }: { archimate?: string 
   if (typeof raw !== 'string') return { error: 'E_UNKNOWN_TYPE' };
   const [ns, name] = raw.includes(':') ? raw.split(':', 2) : ['archimate', raw];
   if (ns === 'c4') {
-    if (!C4_TO_ARCHIMATE[name as C4Kind]) return { error: 'E_UNKNOWN_TYPE' };
+    if (!Object.hasOwn(C4_TO_ARCHIMATE, name)) return { error: 'E_UNKNOWN_TYPE' };
     if (archimate == null) return { type: C4_TO_ARCHIMATE[name as C4Kind], c4Kind: name as C4Kind };
     const override = String(archimate).replace(/^archimate:/, '');
     return ELEMENT_TYPES[override as ElementType] ? { type: override as ElementType, c4Kind: name as C4Kind } : { error: 'E_UNKNOWN_TYPE' };
