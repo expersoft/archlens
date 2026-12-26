@@ -146,7 +146,11 @@ export function resolveC4(model: Model, spec: ViewSpec): C4View {
         seenPairs.set(`${s.from}>${s.to}`, nth + 1);
         rel = pair[nth] ?? pair[0];
       }
-      const from = (s.from ?? (rel && c4Orientation(rel)!.from))!, to = (s.to ?? (rel && c4Orientation(rel)!.to))!;
+      const o = rel && c4Orientation(rel); // null for a structural relationship: it says nothing of who calls whom
+      if (rel && !o && (s.from == null || s.to == null)) {
+        throw viewError('E_VIEW_STEP', `passo ${i + 1} usa a relação "${s.rel}" (${rel.type}), que não tem sentido de interação`, 'informe "from" e "to" no passo, ou use em "rel" uma relação de uso ou de fluxo');
+      }
+      const from = (s.from ?? o?.from)!, to = (s.to ?? o?.to)!; // one that is missing is refused below
       for (const x of [from, to]) if (!model.elements.has(x)) throw viewError('E_UNKNOWN_REF', `passo ${i + 1} referencia "${x}", que não existe`, 'use ids de elementos ou "rel" com o id de um relacionamento');
       const a = rep(from), b = rep(to);
       if (!a || !b) throw viewError('E_VIEW_STEP', `passo ${i + 1} (${from} → ${to}) não é visível nesta visão`, 'confira o scope da visão dinâmica');

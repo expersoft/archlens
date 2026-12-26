@@ -18,7 +18,7 @@ import { gbrainMcpConnector, APPLIES, MIRROR, REMOTE, SESSION } from './gbrain-m
 import { assertGbrainIds } from './gbrain-layout.ts';
 import type { RawModel } from '../formats.ts';
 import type { Snapshot } from './ops.ts';
-import type { ObjectConflict } from './versions.ts';
+import type { DuplicateConflict, ObjectConflict } from './versions.ts';
 import type { Connector, Locator } from './contract.ts';
 import type { CodedError } from '../coded-error.ts';
 import type { GitStore, McpStore } from './config.ts';
@@ -36,7 +36,7 @@ export type ConvertRequested = Issued & { pages: number; mode: 'mcp'; connector:
 export interface PendingConvert { id: string; state: JournalState; store: McpStore; connector: GbrainMcpConnector }
 type ManifestFile = Omit<RawModel, 'model'> & { store?: Record<string, unknown>; layout?: unknown };
 /** The refusal of an apply that starts a base: the pages or objects already there. */
-type ApplyError = CodedError & { conflicts?: ObjectConflict[]; pages?: string[] };
+type ApplyError = CodedError & { conflicts?: (ObjectConflict | DuplicateConflict)[]; pages?: string[] };
 type ConvertJournal = ApplyJournal & { convert: ConvertInfo };
 
 /** The base without the documentation of its nodes: a conversion carries that text as it is written (see `carry`), or drops it. */

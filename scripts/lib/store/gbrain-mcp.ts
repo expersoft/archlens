@@ -22,7 +22,7 @@ import { prefixOf } from './gbrain-git.ts';
 import type { ElementType } from '../registry.ts';
 import type { NoteName } from '../doc.ts';
 import type { RawChangelogEntry } from '../formats.ts';
-import type { Snapshot, StoreOp } from './ops.ts';
+import type { MaybeEmpty, Snapshot, StoreOp } from './ops.ts';
 import type { ApplyOptions, ApplyResult, Connector, Locator, ObjectConflict } from './contract.ts';
 import type { FileChanges } from './atomic.ts';
 import type { McpStore } from './config.ts';
@@ -205,7 +205,7 @@ function unwrap(result: ToolEnvelope | null | undefined, where: string): ToolRes
 }
 
 /** `<prefix>/...` page slug of an object of `snapshot`, or null when the object is not there. */
-export function pageOf(ref: string, snapshot: Snapshot | null | undefined, prefix: string): string | null {
+export function pageOf(ref: string, snapshot: MaybeEmpty | null | undefined, prefix: string): string | null {
   const raw = snapshot?.raw;
   if (!raw) return null;
   const at = ref.indexOf(':');
@@ -735,6 +735,7 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
   function receipts(responses: RemoteResponse[]): ApplyProgress {
     for (const r of responses) if (r?.['archlens-remote'] !== PROTOCOL) throw responseError(`a resposta não é do protocolo archlens-remote ${PROTOCOL}`);
     const id = responses[0]?.request;
+    if (typeof id !== 'string') throw responseError('a resposta não diz de qual pedido é: falta "request", com o id do pedido');
     if (responses.some(r => r.request !== id)) throw responseError('as respostas são de pedidos diferentes');
     const j = journals().find(x => x.request?.id === id);
     if (!j) throw responseError(`a resposta é do pedido ${JSON.stringify(id)}, que nenhum apply espera (os applies ficam em ${rel(join(dir, APPLIES))})`);

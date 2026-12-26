@@ -49,7 +49,7 @@ export function viewAlerts(view: Pick<Drawable, 'key'> & { nodes: unknown[] }, l
 export function resolveFilled(model: Model, spec: SpecInput): View {
   const view = resolveView(model, spec);
   if (!view.nodes.length) {
-    throw Object.assign(new Error(emptyViewMessage(model, spec as SpecInput & { key: string }, view)), { code: 'E_VIEW_EMPTY' });
+    throw Object.assign(new Error(emptyViewMessage(model, spec, view)), { code: 'E_VIEW_EMPTY' });
   }
   return view;
 }

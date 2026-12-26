@@ -46,9 +46,11 @@ export function normalizeModel(raw: UncheckedModel | null | undefined): Model {
   const checkStatus = (status: Status | null | undefined, where: string, p: string) => {
     if (status !== undefined && !STATUSES.includes(status!)) issue('error', 'E_STATUS', `status "${status}" inválido em ${where}`, `${p}.status`, `use ${STATUSES.join(' | ')}`);
   };
-  const checkSources = (list: RawSource[], p: string) => list.forEach((s, j) => {
+  /** The sources that are objects, with an issue for each malformed one. */
+  const sourcesOf = (list: RawSource[], p: string) => list.filter((s, j) => {
     const why = sourceProblem(s);
     if (why) issue('error', 'E_SOURCE', 'fonte inválida', `${p}.sources[${j}]`, why);
+    return s && typeof s === 'object';
   });
   /** `value`, or [] when it is missing or is not a list (then with an issue; `what` starts its message). */
   const listOf = <T>(value: T[] | null | undefined, what: string, p: string, hint: string): T[] => {
@@ -118,7 +120,7 @@ export function normalizeModel(raw: UncheckedModel | null | undefined): Model {
       properties: { ...(e.properties || {}) } as Properties,
       status: e.status ?? 'active',
       aliases: Array.isArray(e.aliases) ? e.aliases.map(String) : [],
-      sources: readSources(e),
+      sources: sourcesOf(readSources(e), p),
       path: p,
     };
     for (const f of ELEMENT_FIELDS) if (e[f] !== undefined) (node as Record<string, unknown>)[f] = e[f];
@@ -127,7 +129,6 @@ export function normalizeModel(raw: UncheckedModel | null | undefined): Model {
       issue('error', 'E_SCHEMA', `"aliases" de "${e.id}" não é uma lista`, `${p}.aliases`, 'use uma lista de nomes, ex.: "aliases": ["orders-service"]');
     }
     checkProperties(e.properties, e.id, p);
-    checkSources(node.sources, p);
     elements.set(e.id, node as ModelElement);
     if (e.group != null && typeof e.group !== 'string') { // null: explicitly no group
       issue('error', 'E_SCHEMA', `"group" de "${e.id}" não é um id`, `${p}.group`, 'use o id de um elemento do tipo "grouping"');
@@ -250,14 +251,13 @@ export function normalizeModel(raw: UncheckedModel | null | undefined): Model {
       from: r.from, to: r.to, type: r.type as RelationshipType,
       description: r.description, technology: r.technology,
       tags: listOf(r.tags, `"tags" de ${r.from} → ${r.to}`, `${p}.tags`, 'use uma lista de textos, ex.: "tags": ["crítico"]').map(String), properties: { ...(r.properties || {}) },
-      path: p, status: r.status ?? 'active', sources: readSources(r),
+      path: p, status: r.status ?? 'active', sources: sourcesOf(readSources(r), p),
     };
     if (r.inferred !== undefined) rel.inferred = r.inferred;
     if (r.type === 'access' && r.accessType) rel.accessType = r.accessType;
     if (r.statusReason) rel.statusReason = r.statusReason;
     checkStatus(r.status, p, p);
     checkProperties(r.properties, `${r.from} → ${r.to}`, p);
-    checkSources(rel.sources, p);
     const check = checkRelationship(rel.type, elements.get(rel.from)!.type, elements.get(rel.to)!.type);
     if (check) issue(check.level, check.code, `${rel.type} "${rel.from}" → "${rel.to}"`, p, check.hint);
     let id = r.id ?? `${rel.from}-${rel.type}-${rel.to}`;
@@ -272,11 +272,16 @@ export function normalizeModel(raw: UncheckedModel | null | undefined): Model {
     return false;
   });
 
+  listOf(raw.changelog, '"changelog"', 'changelog', 'o histórico é uma lista de rodadas, escrita pelo "archlens apply"').forEach((e, i) => {
+    if (!e || typeof e !== 'object') issue('error', 'E_SCHEMA', 'rodada do histórico que não é um objeto', `changelog[${i}]`, 'remova o item');
+  });
+  const assumptions = listOf(raw.assumptions, '"assumptions"', 'assumptions', 'use uma lista de textos, ex.: ["o pagamento é externo"]');
+
   return {
     name: raw.name ?? 'Arquitetura',
     description: raw.description ?? '',
     meta: { ...(raw.meta || {}) },
-    assumptions: raw.assumptions || [],
+    assumptions,
     elements, relationships,
     views,
     issues,

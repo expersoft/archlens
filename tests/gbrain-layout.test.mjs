@@ -193,3 +193,12 @@ test('the pack carries the extra page types even without a prefix', () => {
   const pack = parseYaml(toGbrainFiles(smallVault(), { prefix: '' }).get('gbrain-pack.yaml'));
   assert.ok(pack.page_types.some(t => t.name === 'archlens-changelog'));
 });
+
+test('página com YAML inválido no cabeçalho recusa dizendo qual página é', () => {
+  for (const rel of ['application-component/loja.md', 'notes/overview.md', 'views/landscape.md']) {
+    const files = toGbrainFiles(smallVault(), { prefix: 'archlens' });
+    const text = files.get(`archlens/${rel}`);
+    files.set(`archlens/${rel}`, text.replace(/^---\n/, '---\nquebrado: A: : x\n'));
+    assert.throws(() => fromGbrainFiles(files, { prefix: 'archlens' }), e => e.code === 'E_STORE_MD' && e.message.includes(rel) && /YAML inválido/.test(e.message), rel);
+  }
+});

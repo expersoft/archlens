@@ -34,6 +34,12 @@ export function parseJson(text: string, path: string): unknown {
   }
 }
 
+/** `value` when it is an object, as a manifest or a model file must be; otherwise E_STORE_JSON naming `path`. */
+export function requireObject(value: unknown, path: string): object {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  throw storeError('E_STORE_JSON', `${path}: o conteúdo precisa ser um objeto JSON, como { … } (recebido ${JSON.stringify(value).slice(0, 40)})`, { file: path });
+}
+
 export function readJson(path: string): unknown {
   let text: string;
   try { text = readFileSync(path, 'utf8'); } catch (e) {
@@ -73,8 +79,9 @@ const inside = (p: unknown): p is string => typeof p === 'string' && p !== '' &&
  * else is refused, because saving would write files that loading never reads back.
  */
 function modelLayout(layout: Layout = {}): { model: string; split: boolean; defaultFile: string } {
-  const model = layout.model ?? 'model.json';
   const bad = (why: string) => storeError('E_STORE_LAYOUT', `"layout" em ${MANIFEST}: ${why}`);
+  if (!layout || typeof layout !== 'object' || Array.isArray(layout)) throw bad(`deve ser um objeto como { "model": "model/" } (recebido ${JSON.stringify(layout)})`);
+  const model = layout.model ?? 'model.json';
   if (!inside(model) || !(model.endsWith('/') || model.endsWith('.json'))) {
     throw bad(`"model" deve ser um arquivo .json ou uma pasta terminada em "/", relativo à base e sem ".." (recebido ${JSON.stringify(model)})`);
   }
@@ -113,7 +120,7 @@ function rootIndex(elements: NestedElement[]): Map<string, string> {
 export function loadFolder(dir: string, { anyFormat = false }: ReadOptions = {}): JsonBase {
   const manifestPath = join(dir, MANIFEST);
   if (!existsSync(manifestPath)) throw storeError('E_STORE_NOT_BASE', `${dir} não é uma base archlens (falta ${MANIFEST})`);
-  const { layout, store, ...top } = readJson(manifestPath) as Omit<RawModel, 'model'> & { layout?: Layout; store?: object };
+  const { layout, store, ...top } = requireObject(readJson(manifestPath), manifestPath) as Omit<RawModel, 'model'> & { layout?: Layout; store?: object };
   const kind = storeKind({ store }, manifestPath);
   if (kind !== 'json') {
     throw storeError('E_STORE_UNSUPPORTED', `"store" em ${manifestPath} indica o conector "${kind}"; esta pasta não é uma base json`);
@@ -129,7 +136,10 @@ export function loadFolder(dir: string, { anyFormat = false }: ReadOptions = {})
   const seen = new Map<string, string>(); // element id (nested included) → file
   for (const rel of modelFiles(dir, layout)) {
     const path = join(dir, rel);
-    const part = existsSync(path) ? readJson(path) as ModelFile : {};
+    const part = existsSync(path) ? requireObject(readJson(path), path) as ModelFile : {};
+    for (const f of ['elements', 'relationships'] as const) {
+      if (part[f] != null && !Array.isArray(part[f])) throw storeError('E_STORE_JSON', `${path}: "${f}" precisa ser uma lista`, { file: path });
+    }
     for (const el of part.elements ?? []) {
       for (const id of rootIndex([el]).keys()) {
         if (seen.has(id) && seen.get(id) !== rel) throw storeError('E_STORE_DUP_ID', `elemento "${id}" aparece em ${seen.get(id)} e em ${rel}`);
@@ -144,7 +154,7 @@ export function loadFolder(dir: string, { anyFormat = false }: ReadOptions = {})
   if (existsSync(join(dir, 'views.json'))) raw.views = readJson(join(dir, 'views.json')) as RawModel['views'];
   if (existsSync(join(dir, 'changelog.json'))) raw.changelog = readJson(join(dir, 'changelog.json')) as RawModel['changelog'];
   const ids = relationshipIds(raw);
-  relationships.forEach((r, i) => origins.relationships.set(ids.get(r), relFiles[i]));
+  relationships.forEach((r, i) => origins.relationships.set(ids.get(r)!, relFiles[i]));
   const notes = readNotes(dir);
   return { raw, notes, origins, layout, store };
 }
@@ -207,7 +217,7 @@ export function folderContents(dir: string, raw: RawModel, { notes = {}, origins
 
   const ids = relationshipIds(raw);
   for (const r of model?.relationships ?? []) {
-    let rel = L.split ? origins?.relationships.get(ids.get(r)) : L.model;
+    let rel = L.split ? origins?.relationships.get(ids.get(r)!) : L.model;
     // A new relationship goes with the side that depends on it (the consumer of a serving), like a C4 "uses".
     const owner = r && typeof r === 'object' ? (c4Orientation(r as ModelRelationship)?.from ?? r.from) : undefined;
     if (!rel) rel = rootOf.has(owner!) ? fileFor(rootOf.get(owner!)!) : L.defaultFile;

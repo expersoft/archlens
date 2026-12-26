@@ -82,7 +82,11 @@ const readBlock = (text: string, rel: string) => {
 const readFrontmatter = (text: string, rel: string) => {
   const m = /^---\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(text);
   if (!m) throw storeError('E_STORE_MD', `${rel}: falta o frontmatter (--- … ---) no início do arquivo`, { file: rel });
-  return { fm: (parseYaml(m[1] ?? '') ?? {}) as Frontmatter, body: text.slice(m[0].length) };
+  let fm: unknown;
+  try { fm = parseYaml(m[1] ?? ''); } catch (e) {
+    throw storeError('E_STORE_MD', `${rel}: YAML inválido no frontmatter: ${(e as Error).message}`, { file: rel });
+  }
+  return { fm: (fm ?? {}) as Frontmatter, body: text.slice(m[0].length) };
 };
 const page = (type: string, title: string, extra: Frontmatter, summary: string, value: unknown) => `${frontmatter({ type, title, ...extra, tags: [COMMON_TAG] })}# ${display(title)}\n\n${summary}${block(value)}`;
 

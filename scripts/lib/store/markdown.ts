@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { ELEMENT_TYPES } from '../registry.ts';
 import { sortParentsFirst, isCanonicalFormat, FORMAT } from '../canonical.ts';
 import { storeError } from './errors.ts';
-import { MANIFEST, parseJson, noteFiles } from './folder.ts';
+import { MANIFEST, parseJson, requireObject, noteFiles } from './folder.ts';
 import { NOTE_NAMES } from '../doc.ts';
 import { docOfUserText, userTextOfDoc } from '../node-doc.ts';
 import { renderPage, parsePage, pagePath, BEGIN, END } from './markdown-page.ts';
@@ -64,7 +64,7 @@ export function readVaultFiles(files: FileMap, { anyFormat = false, where = '' }
     if (!files.has(rel)) throw storeError('E_STORE_JSON', `${at(rel)}: JSON inválido: arquivo ausente`, { file: at(rel) });
     return parseJson(files.get(rel)!, at(rel));
   };
-  const { store, layout, ...top } = json(MANIFEST) as Omit<RawModel, 'model'>;
+  const { store, layout, ...top } = requireObject(json(MANIFEST), at(MANIFEST)) as Omit<RawModel, 'model'>;
   if (!anyFormat && !isCanonicalFormat(top.archlens)) {
     throw storeError('E_STORE_FORMAT', `${where || 'a base'} está no formato ${top.archlens ?? '1.x'}; o archlens lê só o formato ${FORMAT}`);
   }

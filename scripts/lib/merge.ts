@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Incremental merge of a delta into the knowledge base. planMerge classifies and never decides;
 // applyPlan replays the same merge with the user's answers. Pure: no file I/O.
 import { createHash } from 'node:crypto';
@@ -9,34 +8,117 @@ import { addSources, deltaSources } from './sources.ts';
 import { indexTree, orderDelta, attach, detach, descendantsOf } from './raw-tree.ts';
 import { FORMAT, canonicalElements, canonicalRelationship, sortParentsFirst } from './canonical.ts';
 import { docHash, checkDocText } from './node-doc.ts';
+import type { CodedError } from './coded-error.ts';
+import type { CanonicalRelationship, TypeAndKind } from './canonical.ts';
+import type { Delta, DeltaElement, DeltaRelationship, MergePlan, RawChangelogEntry, RawElement, RawModel, RawRelationship, RawSource, ViewSpec } from './formats.ts';
+import type { Candidate, MatchEntry } from './match.ts';
+import type { Docs } from './node-doc.ts';
+import type { FlatElement, TreeIndex } from './raw-tree.ts';
+import type { ElementType, RelationshipType, Status } from './registry.ts';
+import type { Sourced } from './sources.ts';
+import type { StoreOp } from './store/ops.ts';
+import type { Finding } from './validate.ts';
+
+/** What keeps the plan from being applied: a finding of the validation, or of the merge, which may come without a hint. */
+export type PlanError = Omit<Finding, 'hint'> & { hint?: string };
+/** What removing an element takes with it. `members`: only for a grouping, whose members lose it and stay. */
+export type Cascade = { elements: string[]; relationships: string[]; views: { key: string; action: 'remove' | 'trim' }[]; members?: string[] };
+/** `when`: the item only exists under that answer ("<key>=<answer>"). `resolution`: only a question's counts; the file is edited by hand, so validResolution checks it. */
+type ItemBase = { n: number; key: string; when?: string; resolution?: string | null };
+type DocText = { kind: 'doc'; target: string; field: 'doc'; base: string; delta: string };
+export type NewItem = ItemBase & { class: 'new'; op?: undefined } & (
+  | { kind: 'element'; target: string; type?: string; name: string; parent: string | null }
+  | { kind: 'relationship'; target: string; from: string; to: string; type?: string }
+  | { kind: 'view'; target: string }
+  | { kind: 'assumption'; target: string; added: string[] });
+/** An item of the delta that matched the base with no question; `from`: its id in the delta, when it is another. */
+export type MatchedItem = ItemBase & { class: 'unchanged' | 'enrich'; op?: undefined } & (
+  | { kind: 'element'; target: string; from?: string }
+  | { kind: 'relationship' | 'view'; target: string }
+  | DocText);
+export type ConflictItem = ItemBase & { class: 'conflict'; op?: undefined } & (
+  | { kind: 'element' | 'relationship'; target: string; field: string; base: unknown; delta: unknown }
+  | { kind: 'view'; target: string; base: ViewSpec; delta: ViewSpec }
+  | DocText);
+export type DuplicateItem = ItemBase & { class: 'possible-duplicate'; op?: undefined; kind: 'element'; target: string; candidate: string; score: number; why: string };
+/** One of the delta's ops. With `error`, it was refused, and `op` may be any text; `noop`: the base already is so. */
+export type OpItem = ItemBase & { class: 'op'; kind?: undefined; target: string } & (
+  | { op: 'rename'; noop?: undefined; from: string; to: string; error?: undefined }
+  | { op: 'rename'; noop: true; error?: undefined }
+  | { op: 'alias'; noop?: undefined; add: string[]; error?: undefined }
+  | { op: 'status'; noop?: undefined; from: Status; status: Status; reason?: string; views?: string[]; error?: undefined }
+  | { op: 'status'; noop: true; from?: undefined; status: Status; reason?: undefined; views?: undefined; error?: undefined }
+  | { op: 'remove'; noop?: undefined; cascade: Cascade; error?: undefined }
+  | { op: string; noop?: undefined; from?: undefined; status?: undefined; reason?: undefined; views?: undefined; cascade?: undefined; error: 'E_UNKNOWN_REF' | 'E_OP' | 'E_STATUS' });
+/** One line of a plan (in a blocked one, an id, key or end the delta lacks is missing here too). The conflicts, the possible duplicates and the removals and retirements are questions. */
+export type PlanItem = NewItem | MatchedItem | ConflictItem | DuplicateItem | OpItem;
+/** What the plan says of a node's documentation: `base` is the text there is, `delta` the one that replaces it. */
+export type DocItem = Extract<PlanItem, { kind: 'doc' }>;
+/** An item before the plan numbers it. */
+type Unnumbered<T> = T extends unknown ? Omit<T, 'n'> : never;
+export type DraftItem = Unnumbered<PlanItem>;
+/** A plan as planMerge makes it (and `finalize` closes it, with `ops` and what goes with them). */
+export interface Plan extends MergePlan {
+  base: string; created: string; items: PlanItem[]; summary: Record<string, number>; blocked: boolean; errors: PlanError[];
+  entry?: RawChangelogEntry | null; ops?: StoreOp[];
+}
+/** key → resolution, as someone wrote them. */
+export type Answers = Map<string, unknown>;
+export interface PlanOptions {
+  base?: string; today?: string; answers?: Answers | Record<string, unknown> | null; storeVersion?: string | null; docs?: Docs;
+}
+/** What the merge's decisions relied on, and the documentation in the end. `entry` is null when the plan changes nothing. */
+export interface AppliedPlan { raw: RawModel; entry: RawChangelogEntry | null; read: Set<string>; candidates: Record<string, string[]>; docs: Docs }
+
+type MergedModel = RawModel & { model: { relationships: RawRelationship[] } };
+type RelIds = Map<RawRelationship, string>;
+/** What naming the relationships of a model takes. */
+interface RelContext { raw: { model: { relationships: RawRelationship[] } }; tree: TreeIndex }
+interface MergeContext extends RelContext {
+  raw: MergedModel; delta: Delta; mode: 'plan' | 'apply'; resolutions: Answers; items: DraftItem[]; errors: PlanError[];
+  aliases: Map<string, string>; idMap: Map<string, string>; fresh: Set<string>; freshSources: WeakSet<RawSource>;
+  log: { added: string[]; changed: Set<string>; status: Record<string, Status>; removed: string[]; decisions: string[]; docs: string[] };
+  read: Set<string>; candidates: Map<string, string[]>; docs: Map<string, string>; reviewed: Map<string, string>;
+  inBase: { elements: Set<string>; relationships: Set<RawRelationship>; views: Set<string> };
+  pool: MatchEntry[]; removing: Set<string>; typeOf: (id: string) => ElementType | null; inferredKinds: Set<string>;
+  /** Set when the ops start (runOps). */
+  relIds: RelIds;
+}
+/** An element of the delta, in the vocabulary of 2.0. */
+type IncomingElement = FlatElement['el'];
+/** An element or a relationship seen as its fields, to compare and fill them by name. */
+interface FieldBag { properties?: Record<string, unknown>; [field: string]: unknown }
+/** "nesting" when it is an object; the short form, a string, has no "except". */
+type NestingSpec = Extract<ViewSpec['nesting'], object>;
+type FieldMerge = [field: string, base: unknown, delta: unknown, apply: (v: unknown) => void];
 
 export const PLAN_VERSION = '1.0';
 const ELEMENT_FIELDS = ['type', 'name', 'description', 'technology', 'external', 'c4', 'owner', 'url', 'status', 'statusReason', 'group'];
 const REL_FIELDS = ['description', 'technology', 'accessType', 'status', 'statusReason'];
-export const VIEW_REFS = ['scope', 'anchor'];
-export const VIEW_LISTS = ['focus', 'expand', 'include'];
-const RESOLUTION = {
+export const VIEW_REFS = ['scope', 'anchor'] as const;
+export const VIEW_LISTS = ['focus', 'expand', 'include'] as const;
+const RESOLUTION: Record<string, RegExp> = {
   conflict: /^(keep|take|value:[\s\S]*)$/,
   'view-conflict': /^(keep|take)$/,
   'possible-duplicate': /^(same|different)$/,
   op: /^(yes|no)$/,
 };
 
-export function mergeError(code, message, extra = {}) {
-  const err = new Error(`${code}: ${message}`);
+export function mergeError<X extends object = object>(code: string, message: string, extra: X = {} as X): Error & { code: string } & X {
+  const err = new Error(`${code}: ${message}`) as Error & { code: string };
   err.code = code;
   return Object.assign(err, extra);
 }
 
-export function hashRaw(raw) {
+export function hashRaw(raw: RawModel | null | undefined): string {
   return raw ? `sha256:${createHash('sha256').update(JSON.stringify(raw)).digest('hex')}` : 'none';
 }
 
 /** JSON with sorted keys (undefined dropped), so equality ignores key order. */
-export function canonicalJson(v) {
+export function canonicalJson(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
   if (v && typeof v === 'object') {
-    return `{${Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(',')}}`;
+    return `{${Object.keys(v).sort().filter(k => (v as Record<string, unknown>)[k] !== undefined).map(k => `${JSON.stringify(k)}:${canonicalJson((v as Record<string, unknown>)[k])}`).join(',')}}`;
   }
   return JSON.stringify(v);
 }
@@ -48,7 +130,7 @@ const isoToday = () => new Date().toISOString().slice(0, 10);
  * a possible duplicate answered "same" is planned (and its follow-up questions asked) as apply will see it.
  * `docs` (id → text): the documentation of the base's nodes, which travels apart from the model.
  */
-export function planMerge(baseRaw, delta, opts = {}) {
+export function planMerge(baseRaw: RawModel | null | undefined, delta: Delta, opts: PlanOptions = {}): Plan {
   return planContext(baseRaw, delta, opts).plan;
 }
 
@@ -56,19 +138,19 @@ export function planMerge(baseRaw, delta, opts = {}) {
  * What a plan simulates, for previews: the merged model (open questions at their plan default, answered
  * ones as answered), the plan itself and delta id → final id. Pure; never throws on a blocked plan.
  */
-export function previewMerge(baseRaw, delta, opts = {}) {
+export function previewMerge(baseRaw: RawModel | null | undefined, delta: Delta, opts: PlanOptions = {}): { plan: Plan; raw: MergedModel; idMap: Map<string, string> } {
   const { ctx, plan } = planContext(baseRaw, delta, opts);
   return { plan, raw: ctx.raw, idMap: ctx.idMap };
 }
 
-function planContext(baseRaw, delta, { base = 'ARCHITECTURE.md', today, answers, storeVersion, docs } = {}) {
+function planContext(baseRaw: RawModel | null | undefined, delta: Delta, { base = 'ARCHITECTURE.md', today, answers, storeVersion, docs }: PlanOptions = {}): { ctx: MergeContext; plan: Plan } {
   checkDelta(delta);
   const earlier = answers instanceof Map ? answers : new Map(Object.entries(answers ?? {}));
   const ctx = runMerge(baseRaw, delta, { mode: 'plan', resolutions: earlier, docs });
   const errors = [...ctx.errors, ...validateModel(ctx.raw).errors];
-  const summary = {};
+  const summary: Record<string, number> = {};
   for (const it of ctx.items) if (!it.when) summary[it.class] = (summary[it.class] ?? 0) + 1;
-  const plan = {
+  const plan: Plan = {
     'archlens-plan': PLAN_VERSION, base, baseHash: hashRaw(baseRaw), ...(storeVersion !== undefined ? { storeVersion } : {}), created: today ?? isoToday(), delta,
     items: ctx.items.map((it, i) => ({ n: i + 1, ...it })), summary, blocked: errors.length > 0, errors,
   };
@@ -76,7 +158,7 @@ function planContext(baseRaw, delta, { base = 'ARCHITECTURE.md', today, answers,
 }
 
 /** `docs` as in planMerge; the result's `docs` is the whole documentation in the end, not only what the plan changed. */
-export function applyPlan(baseRaw, plan, { today, docs } = {}) {
+export function applyPlan(baseRaw: RawModel | null | undefined, plan: Plan, { today, docs }: { today?: string; docs?: Docs } = {}): AppliedPlan {
   if (plan?.['archlens-plan'] !== PLAN_VERSION) throw mergeError('E_PLAN_SCHEMA', 'o arquivo não é um plano do archlens (gere com "archlens merge --plan")');
   // Plans made against a connector carry its version, which the connector checks when it applies the ops.
   if (!('storeVersion' in plan) && hashRaw(baseRaw) !== plan.baseHash) throw mergeError('E_PLAN_STALE', 'a base mudou depois que o plano foi gerado; rode "archlens merge --plan" de novo');
@@ -87,7 +169,7 @@ export function applyPlan(baseRaw, plan, { today, docs } = {}) {
   if (bad.length) throw mergeError('E_PLAN_RESOLUTION', `resposta inválida no(s) item(ns) ${bad.map(i => `${i.n} ("${i.resolution}")`).join(', ')}`);
   const date = today ?? isoToday();
   // The text each documentation item was reviewed against: its hash in a key is not enough once the text is gone.
-  const reviewed = new Map(plan.items.filter(i => i.kind === 'doc').map(i => [i.target, i.base]));
+  const reviewed = new Map(plan.items.filter(i => i.kind === 'doc').map((i): [string, string] => [i.target, i.base]));
   const ctx = runMerge(baseRaw, plan.delta, { mode: 'apply', resolutions, docs, reviewed });
   const errors = [...ctx.errors, ...validateModel(ctx.raw).errors];
   if (errors.length) throw mergeError('E_MERGE_INVALID', `o resultado do merge é inválido (${errors.length} erro(s)); nada foi gravado`, { errors });
@@ -100,11 +182,11 @@ export function applyPlan(baseRaw, plan, { today, docs } = {}) {
 }
 
 /** The questions of a plan that apply given its own answers (a `when` item only exists under its parent's answer). */
-function questionsOf(plan) {
+function questionsOf(plan: Plan): { applicable: PlanItem[]; resolutions: Answers } {
   // Only questions take answers; a resolution written on an informational item is ignored.
   const questions = plan.items.filter(i => 'resolution' in i && isQuestion(i));
-  const resolutions = new Map(questions.map(i => [i.key, i.resolution]));
-  const applies = it => {
+  const resolutions = new Map(questions.map((i): [string, unknown] => [i.key, i.resolution]));
+  const applies = (it: PlanItem) => {
     if (!it.when) return true;
     const at = it.when.lastIndexOf('=');
     return resolutions.get(it.when.slice(0, at)) === it.when.slice(at + 1);
@@ -113,17 +195,37 @@ function questionsOf(plan) {
 }
 
 /** The applicable questions of a plan whose answer is missing or invalid; none means apply can run. */
-export const openQuestions = plan => questionsOf(plan).applicable.filter(i => !validResolution(i, i.resolution));
+export const openQuestions = (plan: Plan): PlanItem[] => questionsOf(plan).applicable.filter(i => !validResolution(i, i.resolution));
 
-const isQuestion = it => it.class === 'conflict' || it.class === 'possible-duplicate'
+const isQuestion = (it: PlanItem): boolean => it.class === 'conflict' || it.class === 'possible-duplicate'
   || (it.class === 'op' && !it.noop && !it.error && (it.op === 'remove' || (it.op === 'status' && it.status === 'retired')));
-export const resolutionKind = it => (it.class === 'conflict' && (it.kind === 'view' || it.kind === 'doc') ? 'view-conflict' : it.class);
+export const resolutionKind = (it: Pick<DraftItem, 'class' | 'kind'>): string => (it.class === 'conflict' && (it.kind === 'view' || it.kind === 'doc') ? 'view-conflict' : it.class);
 
-function checkDelta(delta) {
+function checkDelta(delta: Delta): void {
   if (!delta || typeof delta !== 'object' || delta['archlens-delta'] !== '1.0') {
     throw mergeError('E_DELTA_SCHEMA', 'o delta precisa de "archlens-delta": "1.0" (veja references/merge.md)');
   }
-  for (const [i, op] of (delta.ops || []).entries()) {
+  const bad = (path: string, want: string) => mergeError('E_DELTA_SCHEMA', `"${path}" precisa ser ${want} (veja references/merge.md)`);
+  type Item = Record<string, unknown>;
+  const isObject = (v: unknown): v is Item => !!v && typeof v === 'object' && !Array.isArray(v);
+  const listAt = (v: unknown, path: string): (Item | null | undefined)[] => {
+    if (v != null && !Array.isArray(v)) throw bad(path, 'uma lista');
+    return v ?? [];
+  };
+  const objectsAt = (v: unknown, path: string) => listAt(v, path).map((x, i) => {
+    if (!isObject(x)) throw bad(`${path}[${i}]`, 'um objeto');
+    return x;
+  });
+  if (delta.model != null && !isObject(delta.model)) throw bad('model', 'um objeto com "elements" e "relationships"');
+  const checkElements = (list: unknown, path: string): void => listAt(list, path).forEach((e, i) => {
+    listAt(e?.tags, `${path}[${i}].tags`);
+    checkElements(e?.children, `${path}[${i}].children`);
+  });
+  checkElements(delta.model?.elements, 'model.elements');
+  objectsAt(delta.model?.relationships, 'model.relationships').forEach((r, i) => listAt(r.tags, `model.relationships[${i}].tags`));
+  objectsAt(delta.views, 'views').forEach((v, i) => { if (Array.isArray(v.steps)) objectsAt(v.steps, `views[${i}].steps`); });
+  listAt(delta.assumptions, 'assumptions');
+  for (const [i, op] of listAt(delta.ops, 'ops').entries()) {
     if (!op || !op.op || !op.id) throw mergeError('E_DELTA_SCHEMA', `ops[${i}] precisa de "op" e "id"`);
   }
   if (delta.docs !== undefined && !Array.isArray(delta.docs)) throw mergeError('E_DELTA_SCHEMA', '"docs" precisa ser uma lista de { id, text }');
@@ -132,24 +234,26 @@ function checkDelta(delta) {
   }
 }
 
-function emptyBase(delta) {
+function emptyBase(delta: Delta): RawModel {
   return {
     archlens: FORMAT, name: delta.name ?? 'Arquitetura', ...(delta.description ? { description: delta.description } : {}),
     model: { elements: [], relationships: [] }, views: [],
   };
 }
 
-function runMerge(baseRaw, delta, { mode, resolutions = new Map(), docs = {}, reviewed = new Map() }) {
-  const raw = baseRaw ? structuredClone(baseRaw) : emptyBase(delta);
+function runMerge(baseRaw: RawModel | null | undefined, delta: Delta, { mode, resolutions = new Map(), docs = {}, reviewed = new Map() }:
+  { mode: MergeContext['mode']; resolutions?: Answers; docs?: Docs; reviewed?: Map<string, string> }): MergeContext {
+  const raw = (baseRaw ? structuredClone(baseRaw) : emptyBase(delta)) as MergedModel; // the lists are filled in right below
   raw.model.elements ??= [];
   raw.model.relationships ??= [];
   delta = structuredClone(delta); // never mutate (or share nested objects with) the caller's delta
+  // The rest of the context is filled in below, before the merge that reads it.
   const ctx = {
     raw, delta, mode, resolutions, items: [], errors: [],
     tree: indexTree(raw), aliases: new Map(), idMap: new Map(), fresh: new Set(), freshSources: new WeakSet(),
     log: { added: [], changed: new Set(), status: {}, removed: [], decisions: [], docs: [] },
     read: new Set(), candidates: new Map(), docs: new Map(Object.entries(docs)), reviewed,
-  };
+  } as Partial<MergeContext> as MergeContext;
   // The base's own objects, so that only they enter the read set (not what this delta adds).
   ctx.inBase = { elements: new Set(ctx.tree.keys()), relationships: new Set(raw.model.relationships), views: new Set((raw.views || []).map(v => v?.key)) };
   // Fuzzy pool frozen before any merge, so simulated answers in plan mode cannot change what apply sees.
@@ -160,7 +264,7 @@ function runMerge(baseRaw, delta, { mode, resolutions = new Map(), docs = {}, re
   ctx.typeOf = id => ctx.tree.get(id)?.el.type ?? null;
   // The delta in the 2.0 vocabulary: elements here (kinds inferred only for elements new to the base),
   // relationships once their ends resolve (mergeRelationships). The caller's delta is kept as written.
-  const lookup = id => {
+  const lookup = (id: string): TypeAndKind | null => {
     const el = ctx.tree.get(resolveRef(ctx, id))?.el;
     return el ? { type: el.type, kind: el.c4?.kind ?? null } : null;
   };
@@ -177,16 +281,17 @@ function runMerge(baseRaw, delta, { mode, resolutions = new Map(), docs = {}, re
   return ctx;
 }
 
-export const validResolution = (it, r) => r != null && RESOLUTION[resolutionKind(it)].test(String(r));
+export const validResolution = (it: Pick<DraftItem, 'class' | 'kind'>, r: unknown): boolean => r != null && RESOLUTION[resolutionKind(it)].test(String(r));
 
 /**
  * Records a question. Plan mode answers with an earlier valid answer (pre-filled in the item) or the
  * simulated default (left pending); apply mode with the user's answer.
  */
-function decide(ctx, item, simulated) {
-  const r = ctx.resolutions.get(item.key);
+function decide(ctx: MergeContext, item: DraftItem, simulated: string): string {
+  // Not checked: validResolution compares the text, so a list of one, ["keep"], also gets here, and a conflict then writes [].
+  const r = ctx.resolutions.get(item.key) as string | null | undefined;
   if (ctx.mode === 'plan') {
-    const earlier = validResolution(item, r) ? r : null;
+    const earlier = validResolution(item, r) ? r! : null;
     ctx.items.push({ ...item, resolution: earlier });
     return earlier ?? simulated;
   }
@@ -197,44 +302,45 @@ function decide(ctx, item, simulated) {
   return r;
 }
 
-function note(ctx, item) {
+function note(ctx: MergeContext, item: DraftItem): void {
   ctx.items.push(item);
 }
 
 /** The tree entry of element `id`; a base element consulted for a decision enters the read set. */
-function readElement(ctx, id) {
-  if (ctx.inBase.elements.has(id)) ctx.read.add(`element:${id}`);
-  return ctx.tree.get(id);
+function readElement(ctx: MergeContext, id: string | null) {
+  if (ctx.inBase.elements.has(id!)) ctx.read.add(`element:${id}`);
+  return ctx.tree.get(id!);
 }
 
-function readRelationship(ctx, r, id) {
+function readRelationship(ctx: MergeContext, r: RawRelationship, id: string): void {
   if (ctx.inBase.relationships.has(r)) ctx.read.add(`relationship:${id}`);
 }
 
-function readView(ctx, key) {
+function readView(ctx: MergeContext, key: string): void {
   if (ctx.inBase.views.has(key)) ctx.read.add(`view:${key}`);
 }
 
 /** Delta reference → canonical base id (delta id already merged, base id, or base alias). */
-function resolveRef(ctx, ref) {
+function resolveRef<R extends string | null | undefined>(ctx: MergeContext, ref: R): R | string {
   if (ref == null) return ref;
-  const id = ctx.idMap.has(ref) ? ctx.idMap.get(ref) : ctx.tree.has(ref) ? ref : ctx.aliases.get(aliasKey(ref)) ?? ref;
+  const id = ctx.idMap.has(ref) ? ctx.idMap.get(ref)! : ctx.tree.has(ref) ? ref : ctx.aliases.get(aliasKey(ref)) ?? ref;
   readElement(ctx, id);
   return id;
 }
 
 /** An element as findCandidates compares it (apply rechecks the elements a plan creates with it). */
-export const describe = (el, parent) => ({
+export const describe = (el: RawElement | IncomingElement, parent?: string | null): MatchEntry => ({
   id: el.id, names: [el.name ?? el.id, ...aliasesOf(el)], parent: parent ?? null, technology: el.technology,
-  type: el.type ?? null,
+  type: (el.type ?? null) as ElementType | null, // canonical: the entrance translated the 1.x and c4 names
 });
 
+type Match = { id: string; candidate?: undefined; candidates?: undefined } | { id?: undefined; candidate: Candidate | undefined; candidates: string[] };
 /** The base element `el` is (`id`), or the possible duplicates found for it (`candidates`, best first; the best asked about). */
-function findMatch(ctx, el, parentId) {
-  const matched = id => { readElement(ctx, id); return { id }; };
+function findMatch(ctx: MergeContext, el: IncomingElement, parentId: string | null): Match {
+  const matched = (id: string) => { readElement(ctx, id); return { id }; };
   if (ctx.tree.has(el.id)) return matched(el.id);
   // An element this delta removes (e.g. a placeholder a repository reading replaces) is never the match.
-  const removed = id => ctx.removing.has(id);
+  const removed = (id: string) => ctx.removing.has(id);
   for (const k of [el.id, el.name, ...aliasesOf(el)]) {
     const id = k == null ? null : ctx.aliases.get(aliasKey(k));
     if (id && !removed(id)) return matched(id);
@@ -246,8 +352,8 @@ function findMatch(ctx, el, parentId) {
   return { candidate: found[0], candidates: found.map(c => c.id) };
 }
 
-function mergeElements(ctx) {
-  const isGrouping = el => el.type === 'grouping';
+function mergeElements(ctx: MergeContext): void {
+  const isGrouping = (el: IncomingElement) => el.type === 'grouping';
   // Groupings first, so a member's "group" already resolves to the base id (duplicate answered same, alias, name).
   const list = orderDelta(ctx.delta.model?.elements);
   const ordered = [...list.filter(x => x.el.type && isGrouping(x.el)), ...list.filter(x => !(x.el.type && isGrouping(x.el)))];
@@ -265,7 +371,7 @@ function mergeElements(ctx) {
       const key = `dup:${el.id}`;
       const res = decide(ctx, { key, class: 'possible-duplicate', kind: 'element', target: el.id, candidate: c.id, score: c.score, why: c.why }, 'different');
       // Unanswered: show what "same" would ask, as conditional questions. Answered: plan it for real.
-      if (ctx.mode === 'plan' && !ctx.items.at(-1).resolution) mergeElementInto(ctx, c.id, el, parentId, { dry: true, when: `${key}=same` });
+      if (ctx.mode === 'plan' && !ctx.items.at(-1)!.resolution) mergeElementInto(ctx, c.id, el, parentId, { dry: true, when: `${key}=same` });
       if (res === 'same') {
         ctx.idMap.set(el.id, c.id);
         ctx.log.decisions.push(`duplicata: ${el.id} = ${c.id}`);
@@ -275,29 +381,29 @@ function mergeElements(ctx) {
       }
       if (ctx.mode === 'apply') ctx.log.decisions.push(`duplicata descartada: ${el.id} ≠ ${c.id}`);
     }
-    ctx.candidates.set(el.id, match.candidates);
+    ctx.candidates.set(el.id, match.candidates!);
     insertElement(ctx, el, parentId);
   }
 }
 
-function sameValue(field, a, b) {
+function sameValue(field: string, a: unknown, b: unknown): boolean {
   if (field === 'name') return aliasKey(a) === aliasKey(b);
   return canonicalJson(a) === canonicalJson(b);
 }
 
-function parseValue(text, like) {
+function parseValue(text: string, like: unknown): string | number | boolean {
   if (typeof like === 'boolean') return text === 'true';
   if (typeof like === 'number') return Number(text);
   return text;
 }
 
 /** [field, baseValue, deltaValue, apply] for the named fields plus every property the delta sets. */
-function fieldsOf(target, incoming, names) {
+function fieldsOf(target: FieldBag, incoming: FieldBag, names: string[]): FieldMerge[] {
   return [
     // "group": null takes the element out of its group: the key is removed, not set to null.
-    ...names.map(f => [f, target[f] ?? (f === 'status' ? 'active' : undefined), incoming[f], v => { if (f === 'group' && v === null) delete target[f]; else target[f] = v; }]),
+    ...names.map((f): FieldMerge => [f, target[f] ?? (f === 'status' ? 'active' : undefined), incoming[f], v => { if (f === 'group' && v === null) delete target[f]; else target[f] = v; }]),
     // Own keys only: a property named like an Object member (constructor, __proto__) is just a property.
-    ...Object.entries(incoming.properties || {}).map(([k, v]) => [`properties.${k}`, target.properties && Object.hasOwn(target.properties, k) ? target.properties[k] : undefined, v, x => {
+    ...Object.entries(incoming.properties || {}).map(([k, v]): FieldMerge => [`properties.${k}`, target.properties && Object.hasOwn(target.properties, k) ? target.properties[k] : undefined, v, x => {
       // "properties": { k: null } removes the property (and the empty object it leaves).
       if (x === null) { if (target.properties) { delete target.properties[k]; if (!Object.keys(target.properties).length) delete target.properties; } return; }
       Object.defineProperty(target.properties ??= {}, k, { value: x, writable: true, enumerable: true, configurable: true });
@@ -306,7 +412,8 @@ function fieldsOf(target, incoming, names) {
 }
 
 /** Field by field: empty in the base → fill; different → conflict question. Returns { filled, changed }. */
-function reconcile(ctx, { fields, keyPrefix, kind, target, dry = false, when }) {
+function reconcile(ctx: MergeContext, { fields, keyPrefix, kind, target, dry = false, when }:
+  { fields: FieldMerge[]; keyPrefix: string; kind: 'element' | 'relationship'; target: string; dry?: boolean; when?: string }): { filled: boolean; changed: boolean } {
   let filled = false;
   let changed = false;
   for (const [field, bv, dv, apply] of fields) {
@@ -317,16 +424,16 @@ function reconcile(ctx, { fields, keyPrefix, kind, target, dry = false, when }) 
       if (!dry) { apply(dv); filled = true; }
       continue;
     }
-    const item = { key: `${keyPrefix}:${field}`, class: 'conflict', kind, target, field, base: bv, delta: dv, ...(when ? { when } : {}) };
+    const item: DraftItem = { key: `${keyPrefix}:${field}`, class: 'conflict', kind, target, field, base: bv, delta: dv, ...(when ? { when } : {}) };
     if (dry) {
       const r = ctx.mode === 'plan' ? ctx.resolutions.get(item.key) : null;
-      ctx.items.push({ ...item, resolution: validResolution(item, r) ? r : null });
+      ctx.items.push({ ...item, resolution: validResolution(item, r) ? r as string : null });
       continue;
     }
     const res = decide(ctx, item, 'take');
     if (res === 'keep') {
       // A kept name is still a name people use for the element: keep it as an alias (asked once).
-      if (kind === 'element' && field === 'name' && addAliases(ctx, target, [dv])) changed = true;
+      if (kind === 'element' && field === 'name' && addAliases(ctx, target, [dv as string])) changed = true;
       continue;
     }
     apply(res === 'take' ? dv : parseValue(res.slice('value:'.length), dv));
@@ -336,7 +443,8 @@ function reconcile(ctx, { fields, keyPrefix, kind, target, dry = false, when }) 
   return { filled, changed };
 }
 
-function addList(target, key, list = []) {
+function addList<K extends string>(target: { [k in K]?: string[] }, key: K, list: string[] | null | undefined): boolean {
+  if (!list) return false;
   const cur = target[key] ?? [];
   const extra = list.filter(x => !cur.includes(x));
   if (!extra.length) return false;
@@ -345,13 +453,13 @@ function addList(target, key, list = []) {
 }
 
 /** A malformed (non-list) "aliases" is ignored here and reported by validation, which blocks the plan. */
-const aliasesOf = el => (Array.isArray(el.aliases) ? el.aliases : []);
+const aliasesOf = (el: { aliases?: string[] }): string[] => (Array.isArray(el.aliases) ? el.aliases : []);
 
-function addAliases(ctx, id, list) {
-  const target = ctx.tree.get(id).el;
+function addAliases(ctx: MergeContext, id: string, list: (string | null | undefined)[]): boolean {
+  const target = ctx.tree.get(id)!.el;
   if (target.aliases !== undefined && !Array.isArray(target.aliases)) return false;
   const known = new Set([aliasKey(id), ...(target.name != null ? [aliasKey(target.name)] : []), ...aliasesOf(target).map(aliasKey)]);
-  const extra = [];
+  const extra: string[] = [];
   for (const a of list) {
     if (a == null || known.has(aliasKey(a))) continue;
     known.add(aliasKey(a));
@@ -363,7 +471,7 @@ function addAliases(ctx, id, list) {
   return true;
 }
 
-function moveElement(ctx, baseId, newParent) {
+function moveElement(ctx: MergeContext, baseId: string, newParent: string): void {
   if (newParent === baseId || descendantsOf(ctx.tree, baseId).includes(newParent)) {
     ctx.errors.push({
       code: 'E_PARENT_CYCLE', path: 'model.elements',
@@ -373,20 +481,21 @@ function moveElement(ctx, baseId, newParent) {
     return;
   }
   detach(ctx.tree, baseId);
-  attach(ctx.raw, ctx.tree, ctx.tree.get(baseId).el, newParent);
+  attach(ctx.raw, ctx.tree, ctx.tree.get(baseId)!.el, newParent);
 }
 
-function mergeElementInto(ctx, baseId, el, parentId, { dry = false, when, aliases = [] } = {}) {
-  const entry = readElement(ctx, baseId);
+function mergeElementInto(ctx: MergeContext, baseId: string, el: IncomingElement, parentId: string | null, { dry = false, when, aliases = [] }:
+  { dry?: boolean; when?: string; aliases?: (string | undefined)[] } = {}): void {
+  const entry = readElement(ctx, baseId)!;
   const target = entry.el;
   // A delta name that is already an alias of the element is not a conflict (the user answered it before).
   const knownName = el.name != null && aliasesOf(target).some(a => aliasKey(a) === aliasKey(el.name));
   // A kind the entrance inferred (the delta did not say it) is never written onto an element the base already has.
   const inferredKind = ctx.inferredKinds?.has(el.id);
-  const fields = fieldsOf(target, el, ELEMENT_FIELDS).filter(([f]) => !(f === 'name' && knownName) && !(f === 'c4' && inferredKind));
+  const fields = fieldsOf(target as unknown as FieldBag, el as FieldBag, ELEMENT_FIELDS).filter(([f]) => !(f === 'name' && knownName) && !(f === 'c4' && inferredKind));
   if (parentId != null && parentId !== entry.parent) {
     readElement(ctx, entry.parent); // the old parent: the move is decided against it
-    fields.push(['parent', entry.parent ?? undefined, parentId, v => moveElement(ctx, baseId, resolveRef(ctx, v))]);
+    fields.push(['parent', entry.parent ?? undefined, parentId, v => moveElement(ctx, baseId, resolveRef(ctx, v as string))]);
   }
   const { filled, changed } = reconcile(ctx, { fields, keyPrefix: `el:${el.id}`, kind: 'element', target: baseId, dry, when });
   if (dry) return;
@@ -402,9 +511,9 @@ function mergeElementInto(ctx, baseId, el, parentId, { dry = false, when, aliase
   note(ctx, { key: `el:${el.id}`, class: filled || changed || more ? 'enrich' : 'unchanged', kind: 'element', target: baseId, ...(el.id !== baseId ? { from: el.id } : {}) });
 }
 
-function insertElement(ctx, el, parentId) {
+function insertElement(ctx: MergeContext, el: IncomingElement, parentId: string | null): void {
   const { source, sources, parent, ...rest } = el;
-  const node = structuredClone(rest);
+  const node = structuredClone(rest) as RawElement; // validation reports a type that is missing or unknown
   // A null property removes a key; on a new element there is none to remove.
   if (node.properties && typeof node.properties === 'object') {
     for (const [k, v] of Object.entries(node.properties)) if (v === null) delete node.properties[k];
@@ -420,12 +529,12 @@ function insertElement(ctx, el, parentId) {
   note(ctx, { key: `el:${el.id}`, class: 'new', kind: 'element', target: node.id, type: el.type, name: el.name ?? el.id, parent: parentId });
 }
 
-function relKey(ctx, r) {
-  return RELATIONSHIP_TYPES[r.type] ? `${r.from}|${r.type}|${r.to}` : null;
+function relKey(ctx: RelContext, r: DeltaRelationship | RawRelationship): string | null {
+  return RELATIONSHIP_TYPES[r.type as RelationshipType] ? `${r.from}|${r.type}|${r.to}` : null;
 }
 
 /** Generated id of a raw relationship (before de-duplication): explicit id, or from-type-to. */
-export function relId(ctx, r) {
+export function relId(ctx: RelContext, r: DeltaRelationship | RawRelationship): string {
   return r.id ?? `${r.from}-${r.type}-${r.to}`;
 }
 
@@ -433,45 +542,45 @@ export function relId(ctx, r) {
  * raw relationship → id, exactly as normalizeModel names it: walking the list in order, repeated ids get
  * "#2", "#3"…; relationships normalizeModel would skip (bad ends or type) keep their generated id.
  */
-export function relIds(ctx) {
-  const ids = new Map();
-  const seen = new Map();
+export function relIds(ctx: RelContext): RelIds {
+  const ids: RelIds = new Map();
+  const seen = new Map<string, number>();
   for (const r of ctx.raw.model.relationships) {
     if (!r || typeof r !== 'object') continue;
-    const valid = r.from && r.to && ctx.tree.has(r.from) && ctx.tree.has(r.to) && !!RELATIONSHIP_TYPES[r.type];
+    const valid = r.from && r.to && ctx.tree.has(r.from) && ctx.tree.has(r.to) && !!RELATIONSHIP_TYPES[r.type!];
     let id = relId(ctx, r);
     if (valid) {
-      if (seen.has(id)) { seen.set(id, seen.get(id) + 1); id = `${id}#${seen.get(id)}`; } else seen.set(id, 1);
+      if (seen.has(id)) { seen.set(id, seen.get(id)! + 1); id = `${id}#${seen.get(id)}`; } else seen.set(id, 1);
     }
     ids.set(r, id);
   }
   return ids;
 }
 
-function relContext(raw) {
+function relContext(raw: Partial<RawModel> | null | undefined): RelContext & Pick<MergeContext, 'typeOf'> {
   const model = { elements: raw?.model?.elements ?? [], relationships: raw?.model?.relationships ?? [] };
   const tree = indexTree({ model });
-  const typeOf = id => tree.get(id)?.el.type ?? null;
+  const typeOf = (id: string) => tree.get(id)?.el.type ?? null;
   return { raw: { model }, tree, typeOf };
 }
 
 /** raw relationship → id as normalizeModel names it, for any raw model (the preview diffs relationships by it). */
-export function relationshipIds(raw) {
+export function relationshipIds(raw: Partial<RawModel> | null | undefined): RelIds {
   return relIds(relContext(raw));
 }
 
 /** raw relationship → canonical "from|type|to" (null when it does not read), for any raw model. */
-export function relationshipKeys(raw) {
+export function relationshipKeys(raw: Partial<RawModel> | null | undefined): Map<RawRelationship, string | null> {
   const ctx = relContext(raw);
   return new Map(ctx.raw.model.relationships.filter(r => r && typeof r === 'object').map(r => [r, relKey(ctx, r)]));
 }
 
-function mergeRelationships(ctx) {
-  const byKey = new Map(); // from|type|to → relationships (parallels share a key)
-  const byId = new Map();
-  const fresh = new Set(); // relationships added by this delta
+function mergeRelationships(ctx: MergeContext): void {
+  const byKey = new Map<string, RawRelationship[]>(); // from|type|to → relationships (parallels share a key)
+  const byId = new Map<string, RawRelationship>();
+  const fresh = new Set<RawRelationship>(); // relationships added by this delta
   const ids = relIds(ctx);
-  const index = (r, id, k) => {
+  const index = (r: RawRelationship, id: string, k: string | null) => {
     byId.set(id, r);
     if (k) byKey.set(k, [...(byKey.get(k) ?? []), r]);
   };
@@ -484,15 +593,15 @@ function mergeRelationships(ctx) {
     const k = relKey(ctx, r);
     const base = (r.id && byId.get(r.id)) || (k && sameRelationship(byKey.get(k) ?? [], r, fresh, removing));
     if (base) {
-      readRelationship(ctx, base, ids.get(base));
-      mergeRelInto(ctx, base, ids.get(base), r, i);
+      readRelationship(ctx, base, ids.get(base)!);
+      mergeRelInto(ctx, base, ids.get(base)!, r, i);
       return;
     }
-    const { source, sources, ...rest } = r;
+    const { source, sources, ...rest } = r as typeof r & Sourced;
     const generated = relId(ctx, { ...r, id: undefined });
     let id = r.id ?? generated;
     for (let n = 2; byId.has(id); n++) id = `${generated}#${n}`;
-    const node = structuredClone({ ...rest, id });
+    const node = structuredClone({ ...rest, id }) as RawRelationship; // validation reports an unknown type
     const srcs = deltaSources(dr, ctx.delta.source);
     if (srcs.length) node.sources = srcs;
     ctx.raw.model.relationships.push(node);
@@ -511,16 +620,16 @@ function mergeRelationships(ctx) {
  * Those the delta removes (`removing`) never match; and when it removes one of the group, `r` may be what replaces it, so
  * the first in the base is not a guess worth making: it would rewrite a parallel nobody mentioned.
  */
-function sameRelationship(all, r, fresh, removing) {
+function sameRelationship(all: RawRelationship[], r: DeltaRelationship | CanonicalRelationship, fresh: Set<RawRelationship>, removing: Set<RawRelationship>): RawRelationship | null {
   const group = all.filter(g => !removing.has(g));
-  const same = f => r[f] !== undefined && group.find(g => g[f] !== undefined && sameValue(f, g[f], r[f]));
-  const bare = x => x.description === undefined && x.technology === undefined;
-  const guess = group.length === all.length ? () => true : g => bare(g) && bare(r);
+  const same = (f: 'description' | 'technology') => r[f] !== undefined && group.find(g => g[f] !== undefined && sameValue(f, g[f], r[f]));
+  const bare = (x: DeltaRelationship | RawRelationship) => x.description === undefined && x.technology === undefined;
+  const guess = group.length === all.length ? () => true : (g: RawRelationship) => bare(g) && bare(r);
   return same('description') || same('technology') || group.find(g => !fresh.has(g) && guess(g)) || null;
 }
 
-function mergeRelInto(ctx, base, id, r, i) {
-  const { filled, changed } = reconcile(ctx, { fields: fieldsOf(base, r, REL_FIELDS), keyPrefix: `rel:${i}`, kind: 'relationship', target: id });
+function mergeRelInto(ctx: MergeContext, base: RawRelationship, id: string, r: DeltaRelationship, i: number): void {
+  const { filled, changed } = reconcile(ctx, { fields: fieldsOf(base as unknown as FieldBag, r as unknown as FieldBag, REL_FIELDS), keyPrefix: `rel:${i}`, kind: 'relationship', target: id });
   let more = addList(base, 'tags', r.tags);
   if (r.inferred === false && base.inferred) { delete base.inferred; more = true; }
   addSources(base, deltaSources(r, ctx.delta.source), ctx.freshSources);
@@ -528,18 +637,18 @@ function mergeRelInto(ctx, base, id, r, i) {
   note(ctx, { key: `rel:${i}`, class: filled || changed || more ? 'enrich' : 'unchanged', kind: 'relationship', target: id });
 }
 
-function rewriteView(ctx, view) {
+function rewriteView(ctx: MergeContext, view: ViewSpec): ViewSpec {
   const v = structuredClone(view);
   for (const f of VIEW_REFS) if (v[f]) v[f] = resolveRef(ctx, v[f]);
   for (const f of VIEW_LISTS) if (Array.isArray(v[f])) v[f] = v[f].map(x => resolveRef(ctx, x));
-  if (Array.isArray(v.nesting?.except)) v.nesting.except = v.nesting.except.map(x => resolveRef(ctx, x));
+  if (Array.isArray((v.nesting as NestingSpec | undefined)?.except)) (v.nesting as NestingSpec).except = (v.nesting as NestingSpec).except!.map(x => resolveRef(ctx, x));
   if (Array.isArray(v.steps)) {
     v.steps = v.steps.map(s => ({ ...s, ...(s.from ? { from: resolveRef(ctx, s.from) } : {}), ...(s.to ? { to: resolveRef(ctx, s.to) } : {}) }));
   }
   return v;
 }
 
-function mergeViews(ctx) {
+function mergeViews(ctx: MergeContext): void {
   if (!ctx.delta.views?.length) return;
   ctx.raw.views ??= [];
   for (const dv of ctx.delta.views) {
@@ -565,7 +674,7 @@ function mergeViews(ctx) {
   }
 }
 
-function mergeAssumptions(ctx) {
+function mergeAssumptions(ctx: MergeContext): void {
   const current = ctx.raw.assumptions || [];
   const extra = [...new Set(ctx.delta.assumptions || [])].filter(a => !current.includes(a));
   if (!extra.length) return;
@@ -574,17 +683,17 @@ function mergeAssumptions(ctx) {
 }
 
 /** The relationship an op names, by the ids fixed when the ops started; one an earlier op removed is gone. */
-function findRelationship(ctx, id) {
+function findRelationship(ctx: MergeContext, id: string): RawRelationship | null {
   for (const [r, rid] of ctx.relIds) if (rid === id) return ctx.raw.model.relationships.includes(r) ? r : null;
   return null;
 }
 
-function runOps(ctx) {
+function runOps(ctx: MergeContext): void {
   // Fixed once: the "#2", "#3"… of id-less parallels are positions, which each removal would shift under the next op.
   ctx.relIds = relIds(ctx);
   (ctx.delta.ops || []).forEach((op, i) => {
     const key = `op:${i}`;
-    const opError = (code, message, hint) => {
+    const opError = (code: 'E_UNKNOWN_REF' | 'E_OP' | 'E_STATUS', message: string, hint: string) => {
       ctx.errors.push({ code, message: `ops[${i}] (${op.op}): ${message}`, path: `ops[${i}]`, hint });
       note(ctx, { key, class: 'op', op: op.op, target: op.id, error: code });
     };
@@ -592,15 +701,15 @@ function runOps(ctx) {
     const el = ctx.tree.get(elId)?.el ?? null;
     const rel = el ? null : findRelationship(ctx, op.id);
     if (!el && !rel) return opError('E_UNKNOWN_REF', `"${op.id}" não existe`, 'use o id (ou alias) de um elemento, ou o id de uma relação');
-    const id = el ? elId : ctx.relIds.get(rel);
+    const id = el ? elId : ctx.relIds.get(rel!)!;
     if (rel) readRelationship(ctx, rel, id);
-    const target = el ?? rel;
+    const target = (el ?? rel)!;
     switch (op.op) {
       case 'rename': {
         if (!el) return opError('E_OP', 'rename só vale para elementos', 'para relações, mude "description" pelo delta');
-        if (!op.name || op.name === target.name) return note(ctx, { key, class: 'op', op: 'rename', target: id, noop: true });
-        const old = target.name;
-        target.name = op.name;
+        if (!op.name || op.name === (target as RawElement).name) return note(ctx, { key, class: 'op', op: 'rename', target: id, noop: true });
+        const old = (target as RawElement).name;
+        (target as RawElement).name = op.name;
         if (old) addAliases(ctx, id, [old]);
         ctx.log.changed.add(id);
         return note(ctx, { key, class: 'op', op: 'rename', target: id, from: old ?? id, to: op.name });
@@ -615,7 +724,7 @@ function runOps(ctx) {
         const from = target.status ?? 'active';
         if (from === op.status) return note(ctx, { key, class: 'op', op: 'status', target: id, status: op.status, noop: true });
         const broken = el && op.status === 'retired' ? viewsHiding(ctx, id) : [];
-        const item = { key, class: 'op', op: 'status', target: id, from, status: op.status, ...(op.reason ? { reason: op.reason } : {}),
+        const item: DraftItem = { key, class: 'op', op: 'status', target: id, from, status: op.status, ...(op.reason ? { reason: op.reason } : {}),
           ...(broken.length ? { views: broken } : {}) };
         if (op.status === 'retired') {
           if (decide(ctx, item, 'yes') !== 'yes') { ctx.log.decisions.push(`status ${id} → retired: recusado`); return undefined; }
@@ -627,7 +736,7 @@ function runOps(ctx) {
         return undefined;
       }
       case 'remove': {
-        const { cascade, rels } = el ? removalCascade(ctx, id) : { cascade: { elements: [], relationships: [id], views: [] }, rels: [rel] };
+        const { cascade, rels } = el ? removalCascade(ctx, id) : { cascade: { elements: [], relationships: [id], views: [] }, rels: [rel!] };
         // Everything the cascade reaches is read (cascade.relationships holds the ids of rels, in order).
         for (const x of [...cascade.elements, ...(cascade.members || [])]) readElement(ctx, x);
         rels.forEach((r, k) => readRelationship(ctx, r, cascade.relationships[k]));
@@ -641,7 +750,7 @@ function runOps(ctx) {
         return undefined;
       }
       default:
-        return opError('E_OP', `operação desconhecida "${op.op}"`, 'use rename | alias | status | remove');
+        return opError('E_OP', `operação desconhecida "${(op as { op: string }).op}"`, 'use rename | alias | status | remove');
     }
   });
 }
@@ -652,21 +761,21 @@ function runOps(ctx) {
  * Neither does it vanish when the text was emptied since: the node then asks again, with the hash of the empty text.
  * Apply refuses a text other than the one the plan's item was reviewed against.
  */
-function mergeDocs(ctx) {
-  const seen = new Set();
+function mergeDocs(ctx: MergeContext): void {
+  const seen = new Set<string>();
   (ctx.delta.docs || []).forEach((d, i) => {
-    const fail = message => { ctx.errors.push({ code: 'E_DELTA_DOC', path: `docs[${i}]`, message: `docs[${i}]: ${message}` }); };
+    const fail = (message: string) => { ctx.errors.push({ code: 'E_DELTA_DOC', path: `docs[${i}]`, message: `docs[${i}]: ${message}` }); };
     const id = resolveRef(ctx, d.id);
     if (!ctx.tree.has(id)) return fail(ctx.log.removed.includes(id) ? `"${id}" é removido por este delta` : `"${d.id}" não existe`);
     if (seen.has(id)) return fail(`"${id}" aparece mais de uma vez`);
     seen.add(id);
-    try { checkDocText(d.text, id); } catch (e) { return fail(e.message.slice(e.code.length + 2)); }
+    try { checkDocText(d.text, id); } catch (e) { return fail((e as Error).message.slice((e as CodedError).code!.length + 2)); }
     const base = ctx.docs.get(id) ?? '';
     const seenBase = ctx.reviewed.get(id);
     if (seenBase !== undefined && seenBase.trim() !== base.trim()) {
       throw mergeError('E_PLAN_REPLAN', `a documentação de "${id}" mudou depois que o plano foi revisado; nada foi gravado. Gere o plano de novo reaproveitando as respostas: archlens plan <base> --answers <plano> --out <novo>`);
     }
-    const item = { kind: 'doc', target: id, field: 'doc', base, delta: d.text };
+    const item: DocText = { kind: 'doc', target: id, field: 'doc', base, delta: d.text };
     const write = () => {
       if (d.text.trim()) ctx.docs.set(id, d.text); else ctx.docs.delete(id);
       ctx.log.docs.push(id);
@@ -686,37 +795,37 @@ function mergeDocs(ctx) {
 }
 
 /** Saved views that stop resolving when `id` (and what is nested in it) is retired: it is their scope, anchor, focus or a group in groups.only. */
-function viewsHiding(ctx, id) {
+function viewsHiding(ctx: MergeContext, id: string): string[] {
   const hidden = new Set([id, ...descendantsOf(ctx.tree, id)]);
   return (ctx.raw.views || [])
     .filter(v => !(Array.isArray(v.status) && v.status.includes('retired')))
-    .filter(v => [v.scope, v.anchor, ...(Array.isArray(v.focus) ? v.focus : []), ...(Array.isArray(v.groups?.only) ? v.groups.only : [])].some(x => hidden.has(x)))
+    .filter(v => [v.scope, v.anchor, ...(Array.isArray(v.focus) ? v.focus : []), ...(Array.isArray(v.groups?.only) ? v.groups.only : [])].some(x => hidden.has(x!)))
     .map(v => v.key);
 }
 
 /** What removing element `id` takes with it: the plan's cascade (ids) and the raw relationships to drop. */
-function removalCascade(ctx, id) {
+function removalCascade(ctx: MergeContext, id: string): { cascade: Cascade; rels: RawRelationship[] } {
   if (ctx.typeOf(id) === 'grouping') return groupingCascade(ctx, id);
   const gone = new Set([id, ...descendantsOf(ctx.tree, id)]);
   const ids = ctx.relIds;
   const rels = ctx.raw.model.relationships.filter(r => gone.has(r?.from) || gone.has(r?.to));
-  const views = [];
+  const views: Cascade['views'] = [];
   for (const v of ctx.raw.views || []) {
-    if (VIEW_REFS.some(f => gone.has(v[f]))) views.push({ key: v.key, action: 'remove' });
-    else if (VIEW_LISTS.some(f => (v[f] || []).some(x => gone.has(x))) || (v.nesting?.except || []).some(x => gone.has(x)) || (v.steps || []).some(s => gone.has(s.from) || gone.has(s.to))) {
+    if (VIEW_REFS.some(f => gone.has(v[f]!))) views.push({ key: v.key, action: 'remove' });
+    else if (VIEW_LISTS.some(f => (v[f] || []).some(x => gone.has(x))) || ((v.nesting as NestingSpec | undefined)?.except || []).some(x => gone.has(x)) || (v.steps || []).some(s => gone.has(s.from!) || gone.has(s.to!))) {
       views.push({ key: v.key, action: 'trim' });
     }
   }
-  return { cascade: { elements: [...gone], relationships: rels.map(r => ids.get(r)), views }, rels };
+  return { cascade: { elements: [...gone], relationships: rels.map(r => ids.get(r)!), views }, rels };
 }
 
 /**
  * Removing a grouping removes only it: its direct members (by "group", or nested in it) lose the membership and stay;
  * saved views drop it from groups.only (a view left with no group is removed; crossOnly needs two groups).
  */
-function groupingCascade(ctx, id) {
+function groupingCascade(ctx: MergeContext, id: string): { cascade: Cascade; rels: RawRelationship[] } {
   const members = [...ctx.tree].filter(([x, { el, parent }]) => x !== id && (el.group === id || parent === id)).map(([x]) => x);
-  const views = [];
+  const views: Cascade['views'] = [];
   for (const v of ctx.raw.views || []) {
     const only = v.groups?.only;
     if (!Array.isArray(only) || !only.includes(id)) continue;
@@ -725,9 +834,9 @@ function groupingCascade(ctx, id) {
   return { cascade: { elements: [id], relationships: [], views, members }, rels: [] };
 }
 
-function applyRemoval(ctx, cascade, rels) {
+function applyRemoval(ctx: MergeContext, cascade: Cascade, rels: RawRelationship[]): void {
   for (const m of cascade.members || []) {
-    const entry = ctx.tree.get(m);
+    const entry = ctx.tree.get(m)!;
     if (entry.el.group === cascade.elements[0]) delete entry.el.group;
     if (entry.parent === cascade.elements[0]) { // nested in the grouping: back to the top level
       detach(ctx.tree, m);
@@ -744,25 +853,25 @@ function applyRemoval(ctx, cascade, rels) {
   ctx.pool = ctx.pool.filter(p => !gone.has(p.id));
   const action = new Map(cascade.views.map(v => [v.key, v.action]));
   if (!action.size) return;
-  ctx.raw.views = ctx.raw.views.filter(v => action.get(v.key) !== 'remove').map(v => {
+  ctx.raw.views = ctx.raw.views!.filter(v => action.get(v.key) !== 'remove').map(v => {
     if (action.get(v.key) !== 'trim') return v;
     const t = { ...v };
     for (const f of VIEW_LISTS) if (Array.isArray(t[f])) t[f] = t[f].filter(x => !gone.has(x));
     if (Array.isArray(t.groups?.only) && t.groups.only.some(x => gone.has(x))) {
-      t.groups = { ...t.groups, only: t.groups.only.filter(x => !gone.has(x)) };
-      if (t.groups.crossOnly && t.groups.only.length < 2) t.groups.crossOnly = false;
+      t.groups = { ...t.groups, only: t.groups.only.filter(x => !gone.has(x)) as [string, ...string[]] }; // one is left, or the view would go
+      if (t.groups.crossOnly && t.groups.only!.length < 2) t.groups.crossOnly = false;
     }
-    if (Array.isArray(t.nesting?.except)) { // an empty except returns the old nesting shape
-      const { except, ...rest } = t.nesting;
-      const kept = except.filter(x => !gone.has(x));
+    if (Array.isArray((t.nesting as NestingSpec | undefined)?.except)) { // an empty except returns the old nesting shape
+      const { except, ...rest } = t.nesting as NestingSpec;
+      const kept = except!.filter(x => !gone.has(x));
       t.nesting = kept.length ? { ...rest, except: kept } : rest;
     }
-    if (Array.isArray(t.steps)) t.steps = t.steps.filter(s => !gone.has(s.from) && !gone.has(s.to));
+    if (Array.isArray(t.steps)) t.steps = t.steps.filter(s => !gone.has(s.from!) && !gone.has(s.to!));
     return t;
   });
 }
 
-function changelogEntry(ctx, date) {
+function changelogEntry(ctx: MergeContext, date: string): RawChangelogEntry {
   const seq = (ctx.raw.changelog || []).filter(e => e.date === date).length + 1;
   const { added, changed, status, removed, decisions, docs } = ctx.log;
   return {

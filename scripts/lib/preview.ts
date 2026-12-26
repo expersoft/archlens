@@ -1,48 +1,75 @@
-// @ts-nocheck
 // Preview of an unmerged delta (or a partly answered plan): the model the merge would produce, what changed
 // against the base, the questions still open, and removed items kept as "ghosts" so views can show what goes
 // away. Pure: never writes, never mutates its inputs.
 import { previewMerge, relationshipIds, relationshipKeys, canonicalJson, mergeError, resolutionKind } from './merge.ts';
 import { indexTree, attach } from './raw-tree.ts';
 import { describeItem } from './merge-report.ts';
+import type { Delta, RawElement, RawModel, RawRelationship, ViewSpec } from './formats.ts';
+import type { Docs } from './node-doc.ts';
+import type { Cascade, OpItem, Plan, PlanItem } from './merge.ts';
+import type { TreeEntry } from './raw-tree.ts';
+import type { View } from './query.ts';
+
+export type ChangeKind = 'added' | 'changed' | 'retired' | 'removed';
+/** A field that changed; undefined on the side that does not have it. */
+export interface FieldChange { field: string; before: unknown; after: unknown }
+/** `fields`: only for 'changed' and 'retired'. */
+export interface Change { kind: ChangeKind; fields?: FieldChange[] }
+/** A question still open; `assumed` is the answer the preview shows. */
+export type PendingQuestion = { n: number; key: string; question: string; assumed: string | null; options: string[] };
+/** The base after a change, and what changed. */
+export interface Preview {
+  /** The result, with what went away put back. */
+  raw: RawModel;
+  changes: Map<string, Change>; relChanges: Map<string, Change>;
+  /** Id of a relationship in the base → its id in `raw`. */
+  relMap: Map<string, string>;
+  /** Open questions by what they are about: an element or relationship id, or "view:<key>". */
+  pending: Map<string, PendingQuestion[]>;
+  /** What the views show even when its status would hide it. */
+  keep: Set<string>;
+  views: ViewSpec[]; droppedViews: string[];
+}
+/** The preview of a plan. */
+export interface PlanPreview extends Preview { plan: Plan }
 
 const ELEMENT_COMPARED = ['name', 'type', 'description', 'technology', 'external', 'c4', 'parent', 'group', 'status', 'statusReason', 'tags', 'aliases', 'properties', 'owner', 'url'];
 const REL_COMPARED = ['description', 'technology', 'accessType', 'status', 'statusReason', 'tags', 'properties'];
-const OPTIONS = { conflict: ['keep', 'take', 'value:<x>'], 'view-conflict': ['keep', 'take'], 'possible-duplicate': ['same', 'different'], op: ['yes', 'no'] };
-const ASSUMED = { conflict: 'take', 'possible-duplicate': 'different', op: 'yes' };
+const OPTIONS: Record<string, string[]> = { conflict: ['keep', 'take', 'value:<x>'], 'view-conflict': ['keep', 'take'], 'possible-duplicate': ['same', 'different'], op: ['yes', 'no'] };
+const ASSUMED: Record<string, string> = { conflict: 'take', 'possible-duplicate': 'different', op: 'yes' };
 
-const elementValue = (entry, f) => (f === 'parent' ? entry.parent ?? undefined : f === 'status' ? entry.el.status ?? 'active' : entry.el[f]);
-const relValue = (r, f) => (f === 'status' ? r.status ?? 'active' : r[f]);
-const diff = (names, a, b, get) => names
+const elementValue = (entry: TreeEntry, f: string): unknown => (f === 'parent' ? entry.parent ?? undefined : f === 'status' ? entry.el.status ?? 'active' : entry.el[f as keyof RawElement]);
+const relValue = (r: RawRelationship, f: string): unknown => (f === 'status' ? r.status ?? 'active' : r[f as keyof RawRelationship]);
+const diff = <T>(names: string[], a: T, b: T, get: (item: T, field: string) => unknown): FieldChange[] => names
   .filter(f => canonicalJson(get(a, f)) !== canonicalJson(get(b, f)))
   .map(f => ({ field: f, before: get(a, f), after: get(b, f) }));
-const turnedRetired = (before, after) => after.status === 'retired' && (before.status ?? 'active') !== 'retired';
-const groupBy = (list, keyOf) => {
-  const out = new Map();
+const turnedRetired = (before: { status?: string }, after: { status?: string }): boolean => after.status === 'retired' && (before.status ?? 'active') !== 'retired';
+const groupBy = <T>(list: T[], keyOf: (x: T) => string): Map<string, T[]> => {
+  const out = new Map<string, T[]>();
   for (const x of list) {
     const k = keyOf(x);
     if (!out.has(k)) out.set(k, []);
-    out.get(k).push(x);
+    out.get(k)!.push(x);
   }
   return out;
 };
 
-export function previewModel(baseRaw, { delta, plan, docs } = {}) {
+export function previewModel(baseRaw: RawModel | null | undefined, { delta, plan, docs }: { delta?: Delta; plan?: Plan; docs?: Docs } = {}): PlanPreview {
   if (!delta === !plan) throw mergeError('E_PREVIEW_INPUT', 'informe um delta ou um plano (e não os dois)');
-  const answers = plan ? new Map(plan.items.filter(i => i.resolution != null).map(i => [i.key, i.resolution])) : undefined;
-  const merged = previewMerge(baseRaw, plan ? plan.delta : delta, { answers, docs, ...(plan?.base ? { base: plan.base } : {}) });
+  const answers = plan ? new Map(plan.items.filter(i => i.resolution != null).map((i): [string, unknown] => [i.key, i.resolution])) : undefined;
+  const merged = previewMerge(baseRaw, plan ? plan.delta : delta!, { answers, docs, ...(plan?.base ? { base: plan.base } : {}) });
   if (merged.plan.blocked) {
     throw mergeError('E_PREVIEW_BLOCKED', `o plano está bloqueado (${merged.plan.errors.length} erro(s)); corrija o delta antes de pré-visualizar`,
       { errors: merged.plan.errors, plan: merged.plan });
   }
   // merged.raw is a private clone: runMerge never shares objects with the base or the delta
-  const d = diffModels(baseRaw, merged.raw, { deltaViews: (plan ? plan.delta : delta).views, removedRels: removedRelIds(merged.plan) });
+  const d = diffModels(baseRaw, merged.raw, { deltaViews: (plan ? plan.delta : delta!).views, removedRels: removedRelIds(merged.plan) });
   return { ...d, pending: pendingByTarget(merged.plan, merged.idMap, d.relMap), plan: merged.plan };
 }
 
 /** Ids of the base relationships the plan's removals take away (an open question counts as "yes", as the preview assumes). */
-export function removedRelIds(plan) {
-  const removals = plan.items.filter(i => i.class === 'op' && i.op === 'remove' && i.resolution !== 'no');
+export function removedRelIds(plan: Plan): Set<string> {
+  const removals = plan.items.filter((i): i is OpItem & { cascade?: Cascade } => i.class === 'op' && i.op === 'remove' && i.resolution !== 'no');
   return new Set(removals.flatMap(i => i.cascade?.relationships ?? []));
 }
 
@@ -51,10 +78,11 @@ export function removedRelIds(plan) {
  * Mutates `raw` (ghosts of what went away are put back) and returns it; `relMap` maps base relationship ids to the preview's.
  * `removedRels`: ids of base relationships known to be removed, which never pair with one of the result.
  */
-export function diffModels(baseRaw, raw, { deltaViews = [], removedRels = new Set() } = {}) {
-  const before = baseRaw ? indexTree(baseRaw) : new Map();
+export function diffModels(baseRaw: RawModel | null | undefined, raw: RawModel, { deltaViews = [], removedRels = new Set() }:
+  { deltaViews?: ViewSpec[] | null; removedRels?: Set<string> } = {}): Preview {
+  const before = baseRaw ? indexTree(baseRaw) : new Map<string, TreeEntry>();
   const after = indexTree(raw);
-  const changes = new Map();
+  const changes = new Map<string, Change>();
   for (const [id, a] of after) {
     const b = before.get(id);
     if (!b) { changes.set(id, { kind: 'added' }); continue; }
@@ -73,7 +101,7 @@ export function diffModels(baseRaw, raw, { deltaViews = [], removedRels = new Se
   if (removedGroups.size) {
     for (const [id, a] of after) {
       const b = before.get(id);
-      const g = b && [b.el.group, b.parent].find(x => removedGroups.has(x));
+      const g = b && [b.el.group, b.parent].find(x => removedGroups.has(x!));
       if (g && a.el.group == null && a.el.type !== 'grouping') a.el.group = g;
     }
   }
@@ -82,12 +110,12 @@ export function diffModels(baseRaw, raw, { deltaViews = [], removedRels = new Se
 
   const { views, droppedViews } = previewViews(baseRaw?.views ?? [], raw.views ?? [], deltaViews ?? []);
 
-  const gone = ([, c]) => c.kind === 'removed' || c.kind === 'retired';
+  const gone = ([, c]: [string, Change]) => c.kind === 'removed' || c.kind === 'retired';
   const keep = new Set([...[...changes].filter(gone), ...[...relChanges].filter(gone)].map(([id]) => id));
   // What sits inside an element retired here stays visible too (a retired system's container view is not empty).
   const retired = new Set([...changes].filter(([, c]) => c.kind === 'retired').map(([id]) => id));
-  const underRetired = id => {
-    const seen = new Set();
+  const underRetired = (id: string) => {
+    const seen = new Set<string>();
     for (let cur = after.get(id)?.parent; cur != null && !seen.has(cur); cur = after.get(cur)?.parent) {
       if (retired.has(cur)) return true;
       seen.add(cur);
@@ -103,10 +131,10 @@ export function diffModels(baseRaw, raw, { deltaViews = [], removedRels = new Se
  * drop or trim it), except those the delta brings, which show as the merge leaves them; plus the delta's new views.
  * `droppedViews`: base views the apply removes or trims (not counting the delta's own changes).
  */
-function previewViews(baseViews, resultViews, deltaViews) {
+function previewViews(baseViews: ViewSpec[], resultViews: ViewSpec[], deltaViews: ViewSpec[]): Pick<Preview, 'views' | 'droppedViews'> {
   const fromDelta = new Set(deltaViews.map(v => v?.key));
   const result = new Map(resultViews.map(v => [v.key, v]));
-  const views = baseViews.map(v => (fromDelta.has(v.key) && result.has(v.key) ? result.get(v.key) : v));
+  const views = baseViews.map(v => (fromDelta.has(v.key) && result.has(v.key) ? result.get(v.key)! : v));
   const baseKeys = new Set(baseViews.map(v => v.key));
   views.push(...resultViews.filter(v => fromDelta.has(v.key) && !baseKeys.has(v.key)));
   const droppedViews = baseViews
@@ -121,24 +149,24 @@ function previewViews(baseViews, resultViews, deltaViews) {
  * description, then technology, then order. Also returns base id → id in the preview (to re-key open questions).
  * Removed relationships are appended to `raw` as ghosts.
  */
-function diffRelationships(baseRaw, raw, removedRels) {
-  const beforeIds = baseRaw ? relationshipIds(baseRaw) : new Map();
-  const beforeKeys = baseRaw ? relationshipKeys(baseRaw) : new Map();
+function diffRelationships(baseRaw: RawModel | null | undefined, raw: RawModel, removedRels: Set<string>): Pick<Preview, 'relChanges' | 'relMap'> {
+  const beforeIds = baseRaw ? relationshipIds(baseRaw) : new Map<RawRelationship, string>();
+  const beforeKeys = baseRaw ? relationshipKeys(baseRaw) : new Map<RawRelationship, string | null>();
   const afterIds = relationshipIds(raw);
   const afterKeys = relationshipKeys(raw);
-  const groupOf = (keys, ids) => r => keys.get(r) ?? `id:${ids.get(r)}`;
-  const isRemoved = r => removedRels.has(beforeIds.get(r));
+  const groupOf = (keys: Map<RawRelationship, string | null>, ids: Map<RawRelationship, string>) => (r: RawRelationship) => keys.get(r) ?? `id:${ids.get(r)}`;
+  const isRemoved = (r: RawRelationship) => removedRels.has(beforeIds.get(r)!);
   const before = groupBy([...beforeIds.keys()].filter(r => !isRemoved(r)), groupOf(beforeKeys, beforeIds));
   const after = groupBy([...afterIds.keys()], groupOf(afterKeys, afterIds));
-  const pairs = []; // [base, result, flipped]
-  const leftBase = [];
-  const leftResult = new Set();
-  const sameText = f => (a, b) => (a[f] ?? '') === (b[f] ?? '');
+  const pairs: [RawRelationship, RawRelationship, boolean][] = []; // [base, result, flipped]
+  const leftBase: RawRelationship[] = [];
+  const leftResult = new Set<RawRelationship>();
+  const sameText = (f: 'description' | 'technology') => (a: RawRelationship, b: RawRelationship) => (a[f] ?? '') === (b[f] ?? '');
   for (const k of new Set([...before.keys(), ...after.keys()])) {
     const pool = [...(after.get(k) ?? [])];
     let rest = before.get(k) ?? [];
     for (const same of [sameText('description'), sameText('technology'), () => true]) {
-      const next = [];
+      const next: RawRelationship[] = [];
       for (const b of rest) {
         const i = pool.findIndex(a => same(a, b));
         if (i < 0) next.push(b); else pairs.push([b, pool.splice(i, 1)[0], false]);
@@ -159,23 +187,23 @@ function diffRelationships(baseRaw, raw, removedRels) {
     pairs.push([b, a, true]);
   }
 
-  const relChanges = new Map();
-  const relMap = new Map();
+  const relChanges = new Map<string, Change>();
+  const relMap = new Map<string, string>();
   for (const [b, a, flipped] of pairs) {
-    const oldId = beforeIds.get(b), id = afterIds.get(a);
+    const oldId = beforeIds.get(b)!, id = afterIds.get(a)!;
     relMap.set(oldId, id);
     const fields = diff(REL_COMPARED, b, a, relValue);
     if (flipped) fields.unshift({ field: 'id', before: oldId, after: id });
     if (fields.length) relChanges.set(id, { kind: turnedRetired(b, a) ? 'retired' : 'changed', fields });
   }
-  for (const a of leftResult) relChanges.set(afterIds.get(a), { kind: 'added' });
+  for (const a of leftResult) relChanges.set(afterIds.get(a)!, { kind: 'added' });
   const taken = new Set(afterIds.values());
   for (const b of removed) {
-    const oldId = beforeIds.get(b);
+    const oldId = beforeIds.get(b)!;
     let id = oldId;
     for (let n = 1; taken.has(id); n++) id = `${oldId.replace(/#\d+$/, '')}#removed${n > 1 ? n : ''}`;
     taken.add(id);
-    raw.model.relationships.push({ ...structuredClone(b), id });
+    raw.model.relationships!.push({ ...structuredClone(b), id });
     relChanges.set(id, { kind: 'removed' });
     relMap.set(oldId, id);
   }
@@ -183,22 +211,22 @@ function diffRelationships(baseRaw, raw, removedRels) {
 }
 
 /** Open questions of the plan (applicable `when` only), keyed by the element / relationship / view they are about. */
-function pendingByTarget(plan, idMap, relMap = new Map()) {
-  const answered = new Map(plan.items.filter(i => i.resolution != null).map(i => [i.key, i.resolution]));
-  const applies = it => {
+function pendingByTarget(plan: Plan, idMap: Map<string, string>, relMap: Map<string, string> = new Map()): Preview['pending'] {
+  const answered = new Map(plan.items.filter(i => i.resolution != null).map((i): [string, unknown] => [i.key, i.resolution]));
+  const applies = (it: PlanItem) => {
     if (!it.when) return true;
     const at = it.when.lastIndexOf('=');
     return answered.get(it.when.slice(0, at)) === it.when.slice(at + 1);
   };
-  const out = new Map();
-  const add = (id, entry) => {
+  const out: Preview['pending'] = new Map();
+  const add = (id: string | null | undefined, entry: PendingQuestion) => {
     if (id == null) return;
     if (!out.has(id)) out.set(id, []);
-    out.get(id).push(entry);
+    out.get(id)!.push(entry);
   };
   for (const it of plan.items) {
     if (!('resolution' in it) || it.resolution != null || !applies(it)) continue;
-    const entry = { n: it.n, key: it.key, question: describeItem(it), assumed: ASSUMED[it.class] ?? null,
+    const entry: PendingQuestion = { n: it.n, key: it.key, question: describeItem(it), assumed: ASSUMED[it.class] ?? null,
       options: OPTIONS[resolutionKind(it)] ?? [] };
     if (it.class === 'possible-duplicate') {
       add(idMap.get(it.target) ?? it.target, entry);
@@ -209,9 +237,9 @@ function pendingByTarget(plan, idMap, relMap = new Map()) {
   return out;
 }
 
-export function previewSummary(p) {
-  const tally = map => {
-    const count = kinds => [...map.values()].filter(c => kinds.includes(c.kind)).length;
+export function previewSummary(p: PlanPreview): string {
+  const tally = (map: Map<string, Change>) => {
+    const count = (kinds: ChangeKind[]) => [...map.values()].filter(c => kinds.includes(c.kind)).length;
     return `+${count(['added'])} ~${count(['changed'])} −${count(['removed', 'retired'])}`;
   };
   const docs = p.plan.items.filter(i => i.kind === 'doc' && i.class !== 'unchanged' && i.resolution !== 'keep').length;
@@ -221,7 +249,7 @@ export function previewSummary(p) {
 }
 
 /** Marks a resolved view (IR) with the preview: node.change / changeFields / pending, edge.change / pending, view.pending. */
-export function annotateView(view, p) {
+export function annotateView<V extends View>(view: V, p: Preview): V {
   const about = p.pending.get(`view:${view.key}`);
   if (about) view.pending = about;
   for (const n of view.nodes) {

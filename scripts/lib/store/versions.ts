@@ -5,10 +5,12 @@ import { canonicalJson } from '../merge.ts';
 import { docHash, docOf } from '../node-doc.ts';
 import { manifestOf, relationshipsById } from './ops.ts';
 import type { NoteName } from '../doc.ts';
-import type { Snapshot, StoredRelationship, StoreOp } from './ops.ts';
+import type { MaybeEmpty, StoredRelationship, StoreOp } from './ops.ts';
 
 /** An object of a base by its reference (see refOf), at two moments; null when it does not exist. */
-export interface ObjectConflict { ref: string; planned: string | null; current: string | null }
+export interface ObjectConflict { ref: string; reason?: undefined; planned: string | null; current: string | null }
+/** An element the plan creates that looks like one (`candidate`) the plan did not know. */
+export interface DuplicateConflict { ref: string; reason: 'possible-duplicate'; candidate: string }
 /** ref → the version a plan read, null for an object that did not exist. */
 export type ExpectedVersions = Record<string, string | null>;
 
@@ -24,7 +26,7 @@ const parseRef = (ref: string) => {
  * The objects `ops` write. A relationship lives with its origin element, so writing it writes that element too
  * (for a removed relationship, the origin is looked up in `snapshot` when given).
  */
-export function writeSetOf(ops: StoreOp[] | null | undefined, snapshot?: Snapshot | null): Set<string> {
+export function writeSetOf(ops: StoreOp[] | null | undefined, snapshot?: MaybeEmpty | null): Set<string> {
   const out = new Set<string>();
   let origins: Map<string, StoredRelationship>;
   const originOf = (id: string) => {
@@ -63,7 +65,7 @@ const sha = (text: string) => `sha256:${createHash('sha256').update(text).digest
  * canonical content of an element with the relationships that leave it (a relationship has its origin element's version),
  * of a view, of a note's text, of a node's documentation or of the manifest. For connectors without their own objectVersions.
  */
-export function objectVersionsOf(snapshot: Snapshot | null | undefined, refs: Iterable<string>): Map<string, string | null> {
+export function objectVersionsOf(snapshot: MaybeEmpty | null | undefined, refs: Iterable<string>): Map<string, string | null> {
   const raw = snapshot?.raw ?? null;
   const elements = new Map((raw?.model?.elements ?? []).filter(e => e && typeof e.id === 'string').map(e => [e.id, e]));
   const rels = relationshipsById(raw);
