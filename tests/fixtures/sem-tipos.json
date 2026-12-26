@@ -5,7 +5,6 @@
   "scripts/lib/build.ts",
   "scripts/lib/deliver.ts",
   "scripts/lib/doc.ts",
-  "scripts/lib/explain.ts",
   "scripts/lib/icons.ts",
   "scripts/lib/layout.ts",
   "scripts/lib/merge-report.ts",
@@ -14,11 +13,6 @@
   "scripts/lib/node-doc.ts",
   "scripts/lib/plan-report.ts",
   "scripts/lib/preview.ts",
-  "scripts/lib/query-archimate.ts",
-  "scripts/lib/query-c4.ts",
-  "scripts/lib/query-groups.ts",
-  "scripts/lib/query-md.ts",
-  "scripts/lib/query.ts",
   "scripts/lib/render.ts",
   "scripts/lib/scan/asyncapi.ts",
   "scripts/lib/scan/build.ts",
@@ -51,9 +45,5 @@
   "scripts/lib/store/markdown-page.ts",
   "scripts/lib/store/markdown.ts",
   "scripts/lib/store/ops.ts",
-  "scripts/lib/store/versions.ts",
-  "scripts/lib/suggest.ts",
-  "scripts/lib/view-build.ts",
-  "scripts/lib/view-size.ts",
-  "scripts/lib/view-summary.ts"
+  "scripts/lib/store/versions.ts"
 ]

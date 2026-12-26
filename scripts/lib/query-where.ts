@@ -2,7 +2,7 @@
 import { ancestors } from './model.ts';
 import { viewError } from './query-util.ts';
 import type { Model, ModelElement } from './model.ts';
-import type { ViewSpec } from './formats.ts';
+import type { SpecInput } from './view-ir.ts';
 
 /** The checked "where" of a view: property → the values that match, as text. */
 export type Where = Record<string, string[]>;
@@ -13,7 +13,7 @@ const normalized = (v: unknown) => String(v).trim().toLowerCase();
 const valuesOf = (v: unknown) => (Array.isArray(v) ? v : [v]).filter(isValue).map(normalized);
 
 /** Normalized "where" of a view spec: { property: [values] }, or null without it. */
-export function whereSpec(spec: Pick<ViewSpec, 'key' | 'where'>): Where | null {
+export function whereSpec(spec: SpecInput): Where | null {
   const where = spec.where;
   if (where === undefined) return null;
   const invalid = () => viewError('E_VIEW_WHERE', `"where" da visão "${spec.key}" precisa ser um objeto de propriedades com texto, número, booleano ou lista desses`,
@@ -38,7 +38,7 @@ export function matchesWhere(el: Pick<ModelElement, 'properties'>, where: Where)
  * The answer for a view with no node matching its `where`. It speaks of the view only: the model may have the value
  * elsewhere, as containers in a landscape, and then it says how many and at which C4 level or type.
  */
-export function whereEmptyNote(model: Model, spec: ViewSpec): string {
+export function whereEmptyNote(model: Model, spec: SpecInput): string {
   const where = whereSpec(spec)!;
   const count = new Map<string, number>();
   for (const el of model.elements.values()) {
@@ -53,7 +53,7 @@ export function whereEmptyNote(model: Model, spec: ViewSpec): string {
 }
 
 /** What to say about a resolved view with no nodes. */
-export const emptyViewMessage = (model: Model, spec: ViewSpec, view: { whereResults?: string[] | null }): string => (view.whereResults?.length === 0
+export const emptyViewMessage = (model: Model, spec: SpecInput & { key: string }, view: { whereResults?: string[] | null }): string => (view.whereResults?.length === 0
   ? `visão "${spec.key}": ${whereEmptyNote(model, spec)}`
   : `visão "${spec.key}" ficou vazia — revise scope/anchor/filtros`);
 

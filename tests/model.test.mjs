@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { normalizeModel } from '../scripts/lib/model.ts';
 import { validateModel } from '../scripts/lib/validate.ts';
+import { canonicalType } from '../scripts/lib/canonical.ts';
 import { ELEMENT_TYPES, C4_KIND_TYPES } from '../scripts/lib/registry.ts';
 import { asBase } from './helpers.mjs';
 
@@ -328,4 +329,45 @@ test('scripts/lib/formats.ts está em dia com os schemas e só tem tipos', async
   const names = [...onDisk.matchAll(/^export interface (\w+)/gm)].map(m => m[1]);
   assert.deepEqual(names.sort(), ['Delta', 'DeltaElement', 'DeltaRelationship', 'MergePlan', 'RawChangelogEntry', 'RawElement', 'RawModel', 'RawRelationship', 'RawSource', 'ViewSpec']);
   assert.deepEqual(Object.keys(await import('../scripts/lib/formats.ts')), []);
+});
+
+const pair = (el = {}, rel = {}, top = {}) => ({ archlens: '2.0', model: {
+  elements: [{ id: 'a', type: 'node', ...el }, { id: 'b', type: 'node' }], relationships: [{ from: 'a', to: 'b', type: 'association', ...rel }] }, ...top });
+const view = v => pair({}, {}, { views: [{ key: 'v', notation: 'c4', level: 'landscape', ...v }] });
+
+test('campo que devia ser lista e não é vira E_SCHEMA com o caminho, não um erro de JavaScript', () => {
+  const cases = {
+    'model.elements[0].tags': v => pair({ tags: v }), 'model.relationships[0].tags': v => pair({}, { tags: v }),
+    'model.elements': v => ({ archlens: '2.0', model: { elements: v } }), 'model.relationships': v => ({ archlens: '2.0', model: { elements: [], relationships: v } }),
+    views: v => pair({}, {}, { views: v }), 'views[0].focus': v => view({ focus: v }), 'views[0].expand': v => view({ expand: v }),
+    'views[0].nesting.except': v => view({ nesting: { mode: 'nested', except: v } }),
+  };
+  for (const [path, raw] of Object.entries(cases)) {
+    for (const wrong of ['texto', 5, { a: 1 }, true]) {
+      const { errors } = validateModel(raw(wrong));
+      assert.deepEqual(errors.map(e => [e.code, e.path]), [['E_SCHEMA', path]], `${path} = ${JSON.stringify(wrong)}`);
+      assert.match(errors[0].message, /não é uma lista/);
+      assert.ok(errors[0].hint);
+    }
+    assert.doesNotThrow(() => validateModel(raw(null)), `${path} nulo é o mesmo que ausente`);
+  }
+});
+
+test('visão que não é objeto é apontada, e as outras mantêm o caminho', () => {
+  const raw = pair({}, {}, { views: [null, 'x', { notation: 'c4' }] });
+  assert.deepEqual(validateModel(raw).errors.map(e => [e.code, e.path]), [['E_SCHEMA', 'views[0]'], ['E_SCHEMA', 'views[1]'], ['E_VIEW_KEY', 'views[2]']]);
+  assert.equal(normalizeModel(raw).views.length, 1);
+});
+
+test('nome que todo objeto do JavaScript tem não é tipo, kind nem propriedade do catálogo', () => {
+  const codes = raw => validateModel(raw).errors.map(e => e.code);
+  for (const name of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
+    assert.deepEqual(codes({ archlens: '2.0', model: { elements: [{ id: 'a', type: name }] } }), ['E_UNKNOWN_TYPE'], name);
+    assert.deepEqual(codes(pair({}, { type: name })), ['E_REL_TYPE'], name);
+    assert.deepEqual(codes(pair({ c4: { kind: name } })), ['E_C4_TYPE'], name);
+    for (const free of [name, `c4:${name}`, `archimate:${name}`]) assert.deepEqual(canonicalType(free), { error: 'E_UNKNOWN_TYPE' }, free);
+    assert.doesNotThrow(() => validateModel(pair({ properties: { q: 1 } }, {}, { properties: { q: { type: name } } })), name);
+  }
+  const { warnings } = validateModel(pair({ properties: { toString: 1 } }, {}, { properties: { squad: {} } }));
+  assert.ok(warnings.some(w => w.code === 'W_PROPERTY' && w.path.endsWith('.toString')));
 });

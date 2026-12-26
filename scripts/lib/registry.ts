@@ -107,7 +107,7 @@ export const RELATIONSHIP_TYPES = {
 
 // Presentation order of layers (top → bottom in layered diagrams).
 export const LAYER_ORDER = ['motivation', 'strategy', 'business', 'application', 'technology', 'physical', 'implementation', 'other'] as const;
-export const CORE_LAYERS: readonly Layer[] = ['business', 'application', 'technology'];
+export const CORE_LAYERS = ['business', 'application', 'technology'] as const satisfies readonly Layer[];
 
 /** Lifecycle of elements and relationships; views hide `retired` unless asked. */
 export const STATUSES = ['draft', 'planned', 'active', 'deprecated', 'retired'] as const;
@@ -136,6 +136,9 @@ export const C4_KIND_TYPES: Record<C4Kind, readonly ElementType[]> = {
   deploymentNode: ['node', 'device', 'system-software', 'technology-service', 'communication-network'],
   infrastructureNode: ['node', 'device', 'system-software', 'technology-service', 'communication-network'],
 };
+
+// Without the names every object inherits, so a "toString" written in a base is not a type.
+for (const table of [ELEMENT_TYPES, RELATIONSHIP_TYPES, C4_LABELS, C4_KIND_TYPES]) Object.setPrototypeOf(table, null);
 
 export const isPassive = (t: string | null | undefined): boolean => ELEMENT_TYPES[t as ElementType]?.aspect === 'passive';
 export const isMotivation = (t: string | null | undefined): boolean => ELEMENT_TYPES[t as ElementType]?.layer === 'motivation';
