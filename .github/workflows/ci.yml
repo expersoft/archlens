@@ -132,6 +132,8 @@ jobs:
         run: npx playwright-core install --with-deps chromium
       - name: Testes da raiz que abrem navegador (com cobertura)
         shell: bash # pipefail: o tee não pode esconder a falha dos testes
+        env:
+          NODE_DISABLE_COMPILE_CACHE: '1' # o cache que a CLI liga torna a cobertura imprecisa
         run: |
           node --test --experimental-test-coverage \
             --test-reporter=spec --test-reporter-destination=stdout \

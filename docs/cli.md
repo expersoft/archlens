@@ -1,6 +1,6 @@
 # Referência da CLI
 
-<!-- Gerado por `npm run cli-doc` a partir de `archlens --help`. Não edite: mude o texto de ajuda em scripts/archlens.mjs. -->
+<!-- Gerado por `npm run cli-doc` a partir de `archlens --help`. Não edite: mude o texto de ajuda em scripts/cli.ts. -->
 
 O texto abaixo é o que `archlens --help` imprime. Guia de uso: [GUIA.md](GUIA.md).
 
