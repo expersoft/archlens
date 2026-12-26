@@ -1,7 +1,24 @@
-// @ts-nocheck
 // Metamodel registry: ArchiMate 3.2 element/relationship catalogue plus the C4 profile on top of it (C4_KIND_TYPES).
+import type { RawElement, RawRelationship } from './formats.ts';
 
-const el = (layer, aspect, label, icon) => ({ layer, aspect, label, icon });
+export type Layer = (typeof LAYER_ORDER)[number];
+export type Aspect = 'active' | 'behavior' | 'passive' | 'motivation' | 'composite';
+export interface ElementSpec { layer: Layer; aspect: Aspect; label: string; icon: string }
+export interface RelationshipSpec { label: string; category: 'structural' | 'dependency' | 'dynamic' | 'other'; strength: number }
+export type ElementType = keyof typeof ELEMENT_TYPES;
+export type RelationshipType = keyof typeof RELATIONSHIP_TYPES;
+export type Status = (typeof STATUSES)[number];
+export type C4Kind = (typeof C4_KINDS)[number];
+
+// The types of the formats come from the JSON Schemas, which come from this file: tsc fails when they drift.
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+type Checked<T extends true[]> = T;
+export type SameAsFormats = Checked<[
+  Same<ElementType, RawElement['type']>, Same<RelationshipType, NonNullable<RawRelationship['type']>>,
+  Same<Status, NonNullable<RawElement['status']>>, Same<C4Kind, NonNullable<RawElement['c4']>['kind']>,
+]>;
+
+const el = (layer: Layer, aspect: Aspect, label: string, icon: string): ElementSpec => ({ layer, aspect, label, icon });
 
 export const ELEMENT_TYPES = {
   // Strategy
@@ -86,32 +103,32 @@ export const RELATIONSHIP_TYPES = {
   flow: { label: 'flow', category: 'dynamic', strength: 1 },
   specialization: { label: 'specialization', category: 'other', strength: 0 },
   association: { label: 'association', category: 'other', strength: 0 },
-};
+} satisfies Record<string, RelationshipSpec>;
 
 // Presentation order of layers (top → bottom in layered diagrams).
-export const LAYER_ORDER = ['motivation', 'strategy', 'business', 'application', 'technology', 'physical', 'implementation', 'other'];
-export const CORE_LAYERS = ['business', 'application', 'technology'];
+export const LAYER_ORDER = ['motivation', 'strategy', 'business', 'application', 'technology', 'physical', 'implementation', 'other'] as const;
+export const CORE_LAYERS: readonly Layer[] = ['business', 'application', 'technology'];
 
 /** Lifecycle of elements and relationships; views hide `retired` unless asked. */
-export const STATUSES = ['draft', 'planned', 'active', 'deprecated', 'retired'];
-export const LAYER_LABELS = {
+export const STATUSES = ['draft', 'planned', 'active', 'deprecated', 'retired'] as const;
+export const LAYER_LABELS: Record<Layer, string> = {
   motivation: 'Motivação', strategy: 'Estratégia', business: 'Negócio', application: 'Aplicação',
   technology: 'Tecnologia', physical: 'Física', implementation: 'Implementação e Migração', other: 'Outros',
 };
 // Abstraction rank used to judge the direction of serving/realization across layers.
-export const LAYER_RANK = { physical: 0, technology: 1, application: 2, business: 3, strategy: 4, motivation: 5, implementation: 2.5, other: 2.5 };
+export const LAYER_RANK: Record<Layer, number> = { physical: 0, technology: 1, application: 2, business: 3, strategy: 4, motivation: 5, implementation: 2.5, other: 2.5 };
 
 // Tags that make a C4 container a data store (cylinder in C4, 🛢 in the document; a 1.x data-object container).
-export const STORE_TAGS = ['database', 'datastore', 'data-store', 'bucket', 'storage'];
+export const STORE_TAGS: readonly string[] = ['database', 'datastore', 'data-store', 'bucket', 'storage'];
 
-export const C4_KINDS = ['person', 'softwareSystem', 'container', 'component', 'deploymentNode', 'infrastructureNode'];
-export const C4_LABELS = {
+export const C4_KINDS = ['person', 'softwareSystem', 'container', 'component', 'deploymentNode', 'infrastructureNode'] as const;
+export const C4_LABELS: Record<C4Kind, string> = {
   person: 'Person', softwareSystem: 'Software System', container: 'Container', component: 'Component',
   deploymentNode: 'Deployment Node', infrastructureNode: 'Infrastructure Node',
 };
 
 /** The C4 profile: which ArchiMate types each C4 kind may sit on. */
-export const C4_KIND_TYPES = {
+export const C4_KIND_TYPES: Record<C4Kind, readonly ElementType[]> = {
   person: ['business-actor', 'business-role'],
   softwareSystem: ['application-component'],
   container: ['application-component', 'application-event'],
@@ -120,17 +137,19 @@ export const C4_KIND_TYPES = {
   infrastructureNode: ['node', 'device', 'system-software', 'technology-service', 'communication-network'],
 };
 
-export const isPassive = t => ELEMENT_TYPES[t]?.aspect === 'passive';
-export const isMotivation = t => ELEMENT_TYPES[t]?.layer === 'motivation';
+export const isPassive = (t: string | null | undefined): boolean => ELEMENT_TYPES[t as ElementType]?.aspect === 'passive';
+export const isMotivation = (t: string | null | undefined): boolean => ELEMENT_TYPES[t as ElementType]?.layer === 'motivation';
+
+export interface RelationshipProblem { level: 'error' | 'warning'; code: string; hint: string }
 
 /**
  * Simplified ArchiMate relationship rules. Returns null when fine, or { level, code, hint }.
  * Not the full normative table: it catches the mistakes that matter for traversal.
  */
-export function checkRelationship(type, src, dst) {
+export function checkRelationship(type: RelationshipType, src: ElementType, dst: ElementType): RelationshipProblem | null {
   const a = ELEMENT_TYPES[src], b = ELEMENT_TYPES[dst];
   if (!a || !b) return null;
-  const composite = x => x.aspect === 'composite';
+  const composite = (x: ElementSpec) => x.aspect === 'composite';
   if (type === 'association') return null;
   if (type === 'specialization') {
     return src === dst ? null : { level: 'error', code: 'E_REL_INVALID', hint: 'specialization só entre elementos do mesmo tipo' };
@@ -173,7 +192,7 @@ export function checkRelationship(type, src, dst) {
 }
 
 /** Which end of a relationship "supports" the other. Returns [supporter, supported] or null. */
-export function supportDirection(rel) {
+export function supportDirection(rel: { type: RelationshipType; from: string; to: string }): [supporter: string, supported: string] | null {
   switch (rel.type) {
     case 'serving': case 'realization': case 'assignment': case 'influence':
       return [rel.from, rel.to];
@@ -187,7 +206,7 @@ export function supportDirection(rel) {
 }
 
 /** Orient a (derived) relationship of `type` given supporter/supported ends. */
-export function orientBySupport(type, supporter, supported) {
+export function orientBySupport(type: RelationshipType, supporter: string, supported: string): { from: string; to: string } {
   return ['composition', 'aggregation', 'access'].includes(type)
     ? { from: supported, to: supporter }
     : { from: supporter, to: supported };

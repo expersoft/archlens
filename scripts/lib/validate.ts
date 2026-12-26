@@ -1,17 +1,23 @@
-// @ts-nocheck
 // Model validation: errors block rendering, warnings are advisory. Codes are stable.
 import { normalizeModel } from './model.ts';
 import { supportDirection, STATUSES } from './registry.ts';
 import { whereSpec } from './query-where.ts';
+import type { CodedError } from './coded-error.ts';
+import type { Model, ModelElement, ModelIssue } from './model.ts';
+import type { RawModel } from './formats.ts';
+import type { UncheckedModel } from './unchecked.ts';
 
-export function validateModel(raw) {
+export type Finding = Omit<ModelIssue, 'level'>;
+type PropertyType = NonNullable<NonNullable<RawModel['properties']>[string]['type']>;
+
+export function validateModel(raw: UncheckedModel | null | undefined): { errors: Finding[]; warnings: Finding[]; model: Model } {
   const model = normalizeModel(raw);
-  const strip = ({ level, ...rest }) => rest;
+  const strip = ({ level, ...rest }: ModelIssue): Finding => rest;
   const errors = model.issues.filter(i => i.level === 'error').map(strip);
   const warnings = model.issues.filter(i => i.level === 'warning').map(strip);
 
   // Advisory checks that need the whole model.
-  const connected = new Set();
+  const connected = new Set<string>();
   for (const r of model.relationships) { connected.add(r.from); connected.add(r.to); }
   for (const e of model.elements.values()) {
     if (e.parent) { connected.add(e.id); connected.add(e.parent); }
@@ -42,7 +48,7 @@ export function validateModel(raw) {
     warnings.push({ code: 'W_INFERRED', message: `${inferred.length} elemento(s) inferidos (texto livre ou leitura de repositório)`, path: 'model.elements', hint: 'revise a seção "Premissas e inferências" do ARCHITECTURE.md' });
   }
   warnings.push(...propertyWarnings(raw, model));
-  const seenViews = new Set();
+  const seenViews = new Set<string>();
   (model.views || []).forEach((v, i) => {
     if (!v.key) errors.push({ code: 'E_VIEW_KEY', message: 'visão sem "key"', path: `views[${i}]`, hint: 'dê um identificador único à visão' });
     else if (seenViews.has(v.key)) errors.push({ code: 'E_VIEW_KEY', message: `visão duplicada "${v.key}"`, path: `views[${i}]`, hint: 'keys de visões são únicas' });
@@ -52,7 +58,7 @@ export function validateModel(raw) {
         hint: `use uma lista com ${STATUSES.join(' | ')}, ex.: ["planned","active"]` });
     }
     try { whereSpec(v); } catch (e) {
-      errors.push({ code: e.code, message: `visão "${v.key}" tem "where" inválido: ${JSON.stringify(v.where)}`, path: `views[${i}].where`, hint: e.hint });
+      errors.push({ code: (e as CodedError).code!, message: `visão "${v.key}" tem "where" inválido: ${JSON.stringify(v.where)}`, path: `views[${i}].where`, hint: (e as CodedError).hint! });
     }
     const shown = Array.isArray(v.status) ? v.status : STATUSES.filter(s => s !== 'retired');
     for (const gid of Array.isArray(v.groups?.only) ? v.groups.only : []) {
@@ -65,26 +71,26 @@ export function validateModel(raw) {
           hint: `remova "${gid}" de groups.only ou acrescente "${g.status}" em "status" da visão` });
       }
     }
-    for (const f of ['scope', 'anchor', ...(v.focus || []), ...(v.expand || []), ...(v.nesting?.except ?? [])].map(k => (k === 'scope' || k === 'anchor') ? v[k] : k)) {
+    for (const f of ['scope', 'anchor', ...(v.focus || []), ...(v.expand || []), ...((v.nesting as { except?: string[] } | undefined)?.except ?? [])].map(k => (k === 'scope' || k === 'anchor') ? v[k] : k)) {
       if (f && !model.elements.has(f)) errors.push({ code: 'E_UNKNOWN_REF', message: `visão "${v.key}" referencia "${f}", que não existe`, path: `views[${i}]`, hint: 'use o id de um elemento do modelo' });
     }
   });
   return { errors, warnings, model };
 }
 
-const PROPERTY_TYPES = {
+const PROPERTY_TYPES: Record<PropertyType, (v: unknown) => boolean> = {
   string: v => typeof v === 'string', number: v => typeof v === 'number', boolean: v => typeof v === 'boolean',
   'string[]': v => Array.isArray(v) && v.every(x => typeof x === 'string'),
 };
 
 /** With a property catalog ("properties" in archlens.json): unknown keys, wrong types, values off the list, wrong element type. */
-function propertyWarnings(raw, model) {
+function propertyWarnings(raw: UncheckedModel | null | undefined, model: Model): Finding[] {
   const catalog = raw?.properties;
   if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) return [];
-  const out = [];
-  const check = (owner, kind, props, path) => {
+  const out: Finding[] = [];
+  const check = (owner: string, kind: string, props: ModelElement['properties'], path: string) => {
     for (const [k, v] of Object.entries(props || {})) {
-      const warn = (message, hint) => out.push({ code: 'W_PROPERTY', message, path: `${path}.properties.${k}`, hint });
+      const warn = (message: string, hint: string) => out.push({ code: 'W_PROPERTY', message, path: `${path}.properties.${k}`, hint });
       const def = catalog[k];
       if (!def) {
         warn(`propriedade "${k}" de "${owner}" não está no catálogo`, `declare "${k}" em "properties" do archlens.json, ou use uma das chaves: ${Object.keys(catalog).join(', ')}`);
@@ -93,7 +99,7 @@ function propertyWarnings(raw, model) {
       const type = def.type ?? 'string';
       if (PROPERTY_TYPES[type] && !PROPERTY_TYPES[type](v)) warn(`propriedade "${k}" de "${owner}" deveria ser ${type}`, `ajuste o valor ${JSON.stringify(v)}`);
       else if (Array.isArray(def.values)) {
-        const off = (Array.isArray(v) ? v : [v]).filter(x => !def.values.includes(x));
+        const off = (Array.isArray(v) ? v : [v]).filter(x => !def.values!.includes(x));
         if (off.length) warn(`valor ${off.map(x => JSON.stringify(x)).join(', ')} de "${k}" em "${owner}" fora da lista`, `use ${def.values.join(' | ')}`);
       }
       if (Array.isArray(def.appliesTo) && !def.appliesTo.includes(kind)) warn(`propriedade "${k}" não se aplica a ${kind} ("${owner}")`, `"${k}" vale para ${def.appliesTo.join(', ')}`);

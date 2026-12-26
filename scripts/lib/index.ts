@@ -1,6 +1,12 @@
 // Public boundary of the core: all that the GUI (and any other consumer) may import from scripts/. By name, never
 // `export *`: a new name is a decision (tests/core-boundary.test.mjs). The CLI is part of the core and imports the modules.
 
+// types: they do not exist at run time, so they are not in the list of names
+export type { CodedError } from './coded-error.ts';
+export type { Delta, DeltaElement, DeltaRelationship, MergePlan, RawElement, RawModel, RawRelationship, RawSource, ViewSpec } from './formats.ts';
+export type { Model, ModelElement, ModelIssue, ModelRelationship } from './model.ts';
+export type { C4Kind, ElementType, Layer, RelationshipType, Status } from './registry.ts';
+
 // base and store
 export { MANIFEST, openStore, resolveBase } from './store/index.ts';
 export { readJson } from './store/folder.ts';
