@@ -243,3 +243,27 @@ test('an odd "store" value is refused the same way by openStore and loadFolder, 
     assert.equal(openStore(resolveBase(dir)).read().raw.name, shop().name, JSON.stringify(store));
   }
 });
+
+test('arquivo da base com null ou outra forma no lugar do objeto recusa dizendo o arquivo', () => {
+  const broken = (files) => {
+    const dir = tmp();
+    saveFolder(dir, shop());
+    for (const [f, v] of Object.entries(files)) writeFileSync(join(dir, f), JSON.stringify(v));
+    return dir;
+  };
+  const refused = (dir, code, text) => {
+    for (const read of [() => loadFolder(dir), () => openStore(resolveBase(dir)).read()]) {
+      assert.throws(read, e => e.code === code && e.message.includes(text), text);
+    }
+  };
+  for (const v of [null, [], 'x', 5]) {
+    refused(broken({ 'archlens.json': v }), 'E_STORE_JSON', 'archlens.json');
+    refused(broken({ 'model.json': v }), 'E_STORE_JSON', 'model.json');
+    refused(broken({ 'archlens.json': { archlens: '2.0', layout: v } }), 'E_STORE_LAYOUT', 'layout');
+  }
+  for (const v of [{}, 'x', 5]) {
+    refused(broken({ 'model.json': { elements: v } }), 'E_STORE_JSON', '"elements"');
+    refused(broken({ 'model.json': { relationships: v } }), 'E_STORE_JSON', '"relationships"');
+  }
+  assert.deepEqual(loadFolder(broken({ 'model.json': { elements: null } })).raw.model, { elements: [], relationships: [] });
+});

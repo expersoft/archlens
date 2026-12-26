@@ -11,6 +11,18 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   `validate` e a leitura da base com um erro de JavaScript. Agora viram `E_SCHEMA`, com o caminho do campo e um exemplo.
 - **Tipo inexistente aceito.** Um elemento ou relacionamento com tipo `"toString"`, `"constructor"` ou outro nome que o JavaScript
   dá a todo objeto passava como válido. Agora é tipo desconhecido, como qualquer outro.
+- **Delta com campo no formato errado.** `"elements": {}`, `"tags": "x"` e semelhantes derrubavam o `plan` com um erro de JavaScript ou
+  eram ignorados. Agora viram `E_DELTA_SCHEMA`, com o caminho do campo.
+- **Arquivos da base com `null`.** `archlens.json`, `model.json` ou `"layout"` com `null`, uma lista ou um texto no lugar do objeto são recusados com o nome
+  do arquivo. Um `model.json` com `[]` era lido como base vazia.
+- **Histórico, premissas e fontes malformados.** `"changelog": [null]` ou `"assumptions": "x"` viram `E_SCHEMA` no `validate` e não derrubam mais o
+  `archlens doc`; uma fonte `null` também não.
+- **Página do gbrain com YAML inválido.** A mensagem agora diz qual página é (`E_STORE_MD`).
+- **Recibo sem `request`.** `archlens apply --receipts` recusa o arquivo com `E_REMOTE_RESPONSE`, em vez de um erro de JavaScript, quando já
+  há um apply concluído.
+- **Passo de visão dinâmica com relação estrutural.** `"rel"` com uma composição, por exemplo, sem `"from"` e `"to"`, vira `E_VIEW_STEP`.
+- **Cartão do elemento.** Um vizinho sem nome aparece em **Em volta** pelo id, não em branco.
+- **Visão vazia sem `key`.** A mensagem diz `visão "view"`, não `visão "undefined"`.
 
 ## [0.7.0] — 2026-12-25
 

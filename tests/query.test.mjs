@@ -75,6 +75,16 @@ test('c4 dynamic view numbers the steps', () => {
   assert.equal(v.edges[1].to, 'loja.api', 'step endpoints are lifted to the view level');
 });
 
+test('passo dinâmico com relação que não é interação pede "from" e "to", com E_VIEW_STEP', () => {
+  const raw = asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));
+  raw.model.relationships.push({ id: 'contem', from: 'loja', to: 'loja.api', type: 'composition' });
+  const view = step => resolveView(normalizeModel(raw), { key: 'd', notation: 'c4', level: 'dynamic', scope: 'loja', steps: [step] });
+  for (const step of [{ rel: 'contem' }, { rel: 'contem', from: 'loja.web' }, { rel: 'contem', to: 'loja.api' }]) {
+    assert.throws(() => view(step), e => e.code === 'E_VIEW_STEP' && /passo 1/.test(e.message) && /contem/.test(e.message) && /composition/.test(e.message));
+  }
+  assert.equal(view({ rel: 'contem', from: 'loja.web', to: 'loja.api' }).edges.length, 1);
+});
+
 // ---------- ArchiMate ----------
 
 test('archimate layer viewpoint without anchor keeps only that layer', () => {

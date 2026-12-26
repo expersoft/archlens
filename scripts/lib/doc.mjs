@@ -17,7 +17,7 @@ export const NOTE_GUIDES = {
 export function noteDefaults(raw) {
   return {
     overview: raw?.description || NOTE_GUIDES.overview,
-    assumptions: (raw?.assumptions || []).map(a => `- ${a}`).join('\n') || '_Nenhuma premissa registrada._',
+    assumptions: (Array.isArray(raw?.assumptions) ? raw.assumptions : []).map(a => `- ${a}`).join('\n') || '_Nenhuma premissa registrada._',
     notes: NOTE_GUIDES.notes,
   };
 }
@@ -89,7 +89,8 @@ export function generateDoc(raw, { notes = {}, source = 'architecture/', docs } 
   out.push(`archlens: "${raw.archlens ?? '1.0'}"`);
   out.push(`name: ${JSON.stringify(model.name)}`);
   out.push(`source: ${src}`);
-  const changelog = raw.changelog || [];
+  // Whatever is not a round is left out: validation reports it.
+  const changelog = (Array.isArray(raw.changelog) ? raw.changelog : []).filter(e => e && typeof e === 'object');
   out.push(`revision: ${changelog.length}`);
   if (changelog.length) out.push(`updated: ${changelog.at(-1).date}`);
   out.push(`notations: [${[hasC4 && 'c4', hasArchimate && 'archimate'].filter(Boolean).join(', ')}]`);
