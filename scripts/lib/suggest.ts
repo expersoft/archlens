@@ -1,19 +1,23 @@
-// @ts-nocheck
 // Suggest views the model can answer, so a knowledge base can be mined for new diagrams.
 import { c4KindOf } from './model.ts';
 import { CORE_LAYERS } from './registry.ts';
+import type { Model, ModelElement } from './model.ts';
+import type { ViewSpec } from './formats.ts';
 
-export function suggestViews(model) {
+/** `why`: what the view answers. */
+export type SuggestedView = ViewSpec & { why: string };
+
+export function suggestViews(model: Model): SuggestedView[] {
   const els = [...model.elements.values()];
-  const kind = e => c4KindOf(model, e);
-  const children = new Map(); // parent → its elements, in model order: one pass, not one per system
+  const kind = (e: ModelElement) => c4KindOf(model, e);
+  const children = new Map<string, ModelElement[]>(); // parent → its elements, in model order: one pass, not one per system
   for (const e of els) {
     if (!e.parent) continue;
     const siblings = children.get(e.parent);
     if (siblings) siblings.push(e); else children.set(e.parent, [e]);
   }
-  const childrenOf = id => children.get(id) ?? [];
-  const out = [];
+  const childrenOf = (id: string) => children.get(id) ?? [];
+  const out: SuggestedView[] = [];
   const systems = els.filter(e => kind(e) === 'softwareSystem');
   if (systems.length > 1) out.push({ key: 'landscape', notation: 'c4', level: 'landscape', why: 'todos os sistemas e pessoas' });
   for (const s of systems.filter(s => !s.c4?.external)) {
@@ -35,7 +39,7 @@ export function suggestViews(model) {
   for (const p of els.filter(e => e.type === 'business-process')) {
     out.push({ key: `process-${p.id}`, notation: 'archimate', viewpoint: 'layered', anchor: p.id, traverse: { mode: 'supporters' }, why: `aplicações e tecnologia por trás de ${p.name}` });
   }
-  for (const a of els.filter(e => e.type === 'application-component' && ['softwareSystem', 'container'].includes(kind(e)) && !e.c4?.external)) {
+  for (const a of els.filter(e => e.type === 'application-component' && ['softwareSystem', 'container'].includes(kind(e)!) && !e.c4?.external)) {
     out.push({ key: `impact-${a.id}`, notation: 'archimate', viewpoint: 'impact', anchor: a.id, traverse: { mode: 'both' }, output: ['diagram', 'matrix'], why: `matriz de dependência de ${a.name}` });
   }
   if (els.filter(e => e.type === 'grouping').length > 1) {

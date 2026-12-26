@@ -6,6 +6,13 @@ export type { CodedError } from './coded-error.ts';
 export type { Delta, DeltaElement, DeltaRelationship, MergePlan, RawElement, RawModel, RawRelationship, RawSource, ViewSpec } from './formats.ts';
 export type { Model, ModelElement, ModelIssue, ModelRelationship } from './model.ts';
 export type { C4Kind, ElementType, Layer, RelationshipType, Status } from './registry.ts';
+export type { SpecInput } from './view-ir.ts';
+export type { View } from './query.ts';
+export type { ArchimateView, MatrixRow } from './query-archimate.ts';
+export type { C4View } from './query-c4.ts';
+export type { ElementCard, ViewAnswer } from './query-md.ts';
+export type { MapView, ViewSummary } from './view-summary.ts';
+export type { BuiltView, ViewAlert } from './view-build.ts';
 
 // base and store
 export { MANIFEST, openStore, resolveBase } from './store/index.ts';

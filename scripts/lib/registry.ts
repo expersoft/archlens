@@ -107,7 +107,7 @@ export const RELATIONSHIP_TYPES = {
 
 // Presentation order of layers (top → bottom in layered diagrams).
 export const LAYER_ORDER = ['motivation', 'strategy', 'business', 'application', 'technology', 'physical', 'implementation', 'other'] as const;
-export const CORE_LAYERS: readonly Layer[] = ['business', 'application', 'technology'];
+export const CORE_LAYERS = ['business', 'application', 'technology'] as const satisfies readonly Layer[];
 
 /** Lifecycle of elements and relationships; views hide `retired` unless asked. */
 export const STATUSES = ['draft', 'planned', 'active', 'deprecated', 'retired'] as const;

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const inLib = readdirSync(join(ROOT, 'scripts/lib'), { recursive: true }).map(f => `scripts/lib/${f.split(sep).join('/')}`);
 const CORE = ['scripts/cli.ts', ...inLib.filter(f => f.endsWith('.ts'))].sort();
-const UNTYPED_MAX = 57;
+const UNTYPED_MAX = 47;
 const text = f => readFileSync(join(ROOT, f), 'utf8');
 
 test('não há .mjs em scripts/lib', () => {

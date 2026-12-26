@@ -1,16 +1,24 @@
-// @ts-nocheck
 // Plain-language help for relationships: one explanation per edge, plus the glossary shown in the page.
 // Phrasing avoids grammatical gender, since element names can be anything ("há impacto em X").
 import { ELEMENT_TYPES, supportDirection } from './registry.ts';
+import type { ElementType, RelationshipType } from './registry.ts';
+import type { RawRelationship } from './formats.ts';
 
-const aspect = t => ELEMENT_TYPES[t]?.aspect;
-const layer = t => ELEMENT_TYPES[t]?.layer;
+/** What the explanation reads of an edge: of a view, of the summary map (`undirected`) or of the model. */
+export interface ExplainableEdge {
+  from: string; to: string; type: RelationshipType | 'uses'; label?: string | null; technology?: string | null;
+  count?: number; accessType?: RawRelationship['accessType'] | null; derived?: boolean; via?: string[]; undirected?: boolean;
+}
+export type NamedNodes = Record<string, { name: string; type?: ElementType | null }>;
+/** Empty strings when not applicable. */
+export interface Explanation { title: string; sentence: string; meaning: string; reading: string; impact: string; c4: string; derived: string }
+interface GlossaryEntry { label: string; notation: string; meaning: string; reading: string; example: string }
 
-/**
- * Explain one view edge. `nodes` maps id → { name, type }.
- * @returns {{ title, sentence, meaning, reading, impact, c4, derived }} (empty strings when not applicable)
- */
-export function explainEdge(edge, nodes, notation) {
+const aspect = (t: ElementType | null | undefined) => ELEMENT_TYPES[t!]?.aspect;
+const layer = (t: ElementType | null | undefined) => ELEMENT_TYPES[t!]?.layer;
+
+/** Explain one view edge. `nodes` maps id → { name, type }. */
+export function explainEdge(edge: ExplainableEdge, nodes: NamedNodes, notation?: string): Explanation {
   const A = nodes[edge.from]?.name ?? edge.from;
   const B = nodes[edge.to]?.name ?? edge.to;
   if (edge.undirected) { // linha do mapa resumido: um par de unidades, não uma relação
@@ -29,7 +37,7 @@ export function explainEdge(edge, nodes, notation) {
       const parts = [`${A} chama ou depende de ${B}`];
       if (edge.label) parts.push(`para: ${edge.label}`);
       meaning = parts.join(', ') + (edge.technology ? ` [${edge.technology}]` : '') + '.';
-      if (edge.count > 1) meaning += ` Agrega ${edge.count} relações entre elementos internos.`;
+      if (edge.count! > 1) meaning += ` Agrega ${edge.count} relações entre elementos internos.`;
       break;
     }
     case 'composition':
@@ -56,7 +64,7 @@ export function explainEdge(edge, nodes, notation) {
       break;
     case 'realization':
       if (layer(tb) === 'motivation') {
-        sentence = ['requirement', 'constraint', 'principle'].includes(tb) ? `${A} atende a ${B}.` : `${A} contribui para ${B}.`;
+        sentence = ['requirement', 'constraint', 'principle'].includes(tb!) ? `${A} atende a ${B}.` : `${A} contribui para ${B}.`;
         meaning = `${A} é um meio concreto de alcançar ${B}.`;
       } else if (ta === 'data-object' && tb === 'business-object') {
         sentence = `${A} realiza ${B}.`;
@@ -103,7 +111,7 @@ export function explainEdge(edge, nodes, notation) {
   if (edge.type === 'uses') impact = `Se ${B} falhar, há impacto em ${A}.`;
   else if (edge.type === 'triggering' || edge.type === 'flow') impact = `${B} depende de ${A} para acontecer.`;
   else {
-    const d = supportDirection(edge);
+    const d = supportDirection(edge as ExplainableEdge & { type: RelationshipType });
     if (d) impact = `Se ${nodes[d[0]]?.name ?? d[0]} falhar, há impacto em ${nodes[d[1]]?.name ?? d[1]}.`;
   }
 
@@ -114,7 +122,7 @@ export function explainEdge(edge, nodes, notation) {
   return { title, sentence, meaning, reading, impact, c4, derived };
 }
 
-export const GLOSSARY = {
+export const GLOSSARY: { types: Record<RelationshipType | 'uses', GlossaryEntry>; derived: string; confusions: { q: string; a: string }[] } = {
   types: {
     uses: {
       label: 'usa (C4)', notation: 'linha tracejada, seta cheia no destino',

@@ -392,7 +392,9 @@ export function viewData(v) {
 // reaches it with the diagram already up) that is parsed only when a drawer opens, and only for nodes in some view; the
 // embed has no drawer, so it never carries them.
 // `failed` ({ title, reason }): the views left out of the page, listed in a fixed notice.
-export function renderHtml({ title, subtitle = '', views, preview, embed = false, docs, failed = [] }) {
+export function renderHtml({ title, subtitle = '', views, preview, embed = false, docs, failed = [] }: {
+  title: string; subtitle?: string; views: unknown[]; preview?: unknown; embed?: boolean; docs?: Record<string, string>; failed?: { title: string; reason: string }[];
+}): string {
   const data = views.map(viewData);
   const inViews = new Set(views.flatMap(v => v.nodes.map(n => n.id)));
   const pageDocs = embed ? {} : Object.fromEntries(Object.entries(docs ?? {}).filter(([id, h]) => inViews.has(id) && h));
