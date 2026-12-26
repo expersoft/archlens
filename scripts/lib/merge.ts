@@ -50,7 +50,7 @@ export type OpItem = ItemBase & { class: 'op'; kind?: undefined; target: string 
   | { op: 'status'; noop: true; from?: undefined; status: Status; reason?: undefined; views?: undefined; error?: undefined }
   | { op: 'remove'; noop?: undefined; cascade: Cascade; error?: undefined }
   | { op: string; noop?: undefined; from?: undefined; status?: undefined; reason?: undefined; views?: undefined; cascade?: undefined; error: 'E_UNKNOWN_REF' | 'E_OP' | 'E_STATUS' });
-/** One line of a plan. The conflicts, the possible duplicates and the removals and retirements are questions. */
+/** One line of a plan (in a blocked one, an id, key or end the delta lacks is missing here too). The conflicts, the possible duplicates and the removals and retirements are questions. */
 export type PlanItem = NewItem | MatchedItem | ConflictItem | DuplicateItem | OpItem;
 /** What the plan says of a node's documentation: `base` is the text there is, `delta` the one that replaces it. */
 export type DocItem = Extract<PlanItem, { kind: 'doc' }>;
@@ -288,7 +288,7 @@ export const validResolution = (it: Pick<DraftItem, 'class' | 'kind'>, r: unknow
  * simulated default (left pending); apply mode with the user's answer.
  */
 function decide(ctx: MergeContext, item: DraftItem, simulated: string): string {
-  // validResolution compares its text, so a list of one, ["yes"], also gets here as valid; a string is what the plan asks for.
+  // Not checked: validResolution compares the text, so a list of one, ["keep"], also gets here, and a conflict then writes [].
   const r = ctx.resolutions.get(item.key) as string | null | undefined;
   if (ctx.mode === 'plan') {
     const earlier = validResolution(item, r) ? r! : null;

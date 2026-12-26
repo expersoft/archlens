@@ -12,7 +12,7 @@ import type { DocItem, Plan } from './merge.ts';
 import type { DiffLine } from './node-doc.ts';
 import type { ChangeKind, FieldChange, PendingQuestion, Preview } from './preview.ts';
 
-/** `name`: missing on an element the base has without one. */
+/** `name`: missing on an element without one, in the base or in the delta. */
 export interface ReportElement { id: string; name?: string; type: ElementType; c4: C4Kind | null; parent: string | null }
 export interface ReportChange { id: string; name: string; retired: boolean; fields: FieldChange[] }
 export interface ReportRelationship {

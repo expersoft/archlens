@@ -155,9 +155,9 @@ Dois terços são parâmetro sem tipo (`TS7006`, 1.984 de 3.087). O P04 pode com
 - Produces: em `merge.ts`, `PlanItem`, união por `class` (`new`, `unchanged`, `enrich`, `conflict`, `possible-duplicate`, `op`), e `Plan`, que é `MergePlan` com
   `items: PlanItem[]`; em `preview.ts`, `Preview` (o `{ raw, changes, relChanges, … }` de `diffModels`); em `api.ts`, assinaturas completas das funções exportadas.
 
-- [ ] **Step 1: Tipar** na ordem `merge`, `merge-report`, `plan-report`, `preview`, `migrate`, `apply-flow`, `api`, com as mesmas três verificações.
-- [ ] **Step 2: Resolução de item.** `validResolution` e `resolutionKind` aceitam plano editado à mão: `resolution` é `unknown` na entrada.
-- [ ] **Step 3: Verificar,** revisão independente **e PR 7**.
+- [x] **Step 1: Tipar** na ordem `merge`, `merge-report`, `plan-report`, `preview`, `migrate`, `apply-flow`, `api`, com as mesmas três verificações.
+- [x] **Step 2: Resolução de item.** `validResolution` e `resolutionKind` aceitam plano editado à mão: `resolution` é `unknown` na entrada.
+- [x] **Step 3: Verificar,** revisão independente **e PR 7**.
 
 ### Task 7: Scan (PR 8)
 

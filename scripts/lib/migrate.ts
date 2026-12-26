@@ -20,7 +20,7 @@ export function migrateRaw(raw: UncheckedModel, { today = new Date().toISOString
   const legacy = normalizeLegacy(raw);
   const legacyErrors = legacy.issues.filter(i => i.level === 'error').map(({ level, ...i }) => i);
   if (legacyErrors.length) return { raw: null, report: null, idMap: new Map(), errors: legacyErrors, diffs: [] };
-  const { raw: v2, report, databases } = toCanonical(raw as FreeModel); // the 1.x reading found no error in it
+  const { raw: v2, report, databases } = toCanonical(raw as FreeModel); // the 1.x reading checked the model, not the changelog nor the items of "views"
   const model = normalizeModel(v2);
   const { diffs, idMap } = equivalence(legacy, model, databases);
   for (const v of v2.views ?? []) {
