@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { query } from '../scripts/lib/api.mjs';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { viewAnswer, formatViewAnswer, elementCard } from '../scripts/lib/query-md.mjs';
-import { resolveBase, openStore } from '../scripts/lib/store/index.mjs';
+import { query } from '../scripts/lib/api.ts';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { viewAnswer, formatViewAnswer, elementCard } from '../scripts/lib/query-md.ts';
+import { resolveBase, openStore } from '../scripts/lib/store/index.ts';
 import { matchSnapshot, memStore } from './helpers.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));

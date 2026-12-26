@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { ARCHIMATE_PT, C4_PT, typeLine } from './labels';
 
 const dir = (import.meta as unknown as { dirname: string }).dirname;
-const registry = readFileSync(`${dir}/../../../../scripts/lib/registry.mjs`, 'utf8') as string;
+const registry = readFileSync(`${dir}/../../../../scripts/lib/registry.ts`, 'utf8') as string;
 
 describe('typeLine', () => {
   it('ArchiMate e C4 numa linha em pt-BR', () => {

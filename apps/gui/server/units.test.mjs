@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeModel } from '../../../scripts/lib/model.mjs';
+import { normalizeModel } from '../../../scripts/lib/model.ts';
 import { navHelpers } from './bases.mjs';
 import { catalog } from './catalog.mjs';
 import { actionsFor, crossing } from './navigation.mjs';
-import { resolveView } from '../../../scripts/lib/query.mjs';
+import { resolveView } from '../../../scripts/lib/query.ts';
 import { unitsOf } from './units.mjs';
 
 const el = (id, type, extra = {}) => ({ id, type, name: id, ...extra });

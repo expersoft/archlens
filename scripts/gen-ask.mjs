@@ -8,11 +8,11 @@ import { fileURLToPath } from 'node:url';
 import {
   ELEMENT_TYPES, RELATIONSHIP_TYPES, LAYER_ORDER, LAYER_LABELS, STATUSES, STORE_TAGS, C4_KINDS, C4_LABELS, C4_KIND_TYPES,
   supportDirection,
-} from './lib/registry.mjs';
-import { GLOSSARY } from './lib/explain.mjs';
-import { ARCHIMATE_VIEWPOINTS } from './lib/query-archimate.mjs';
-import { gbrainPack } from './lib/store/gbrain-pack.mjs';
-import { COMMON_TAG } from './lib/store/gbrain-layout.mjs';
+} from './lib/registry.ts';
+import { GLOSSARY } from './lib/explain.ts';
+import { ARCHIMATE_VIEWPOINTS } from './lib/query-archimate.ts';
+import { gbrainPack } from './lib/store/gbrain-pack.ts';
+import { COMMON_TAG } from './lib/store/gbrain-layout.ts';
 import { parse as parseYaml } from './vendor/yaml/index.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -52,7 +52,7 @@ function supportCell(type) {
 
 /** The content of REFERENCE.md. */
 export function buildReference() {
-  const colors = themeColors(read('scripts/lib/render.mjs'));
+  const colors = themeColors(read('scripts/lib/render.ts'));
   const inverses = relationshipInverses();
   const ink = colors['am-ink'] ?? '#18202c';
   const out = [];

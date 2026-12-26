@@ -5,8 +5,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validateStore, initBase } from '../scripts/lib/store/config.mjs';
-import { storeKind } from '../scripts/lib/store/folder.mjs';
+import { validateStore, initBase } from '../scripts/lib/store/config.ts';
+import { storeKind } from '../scripts/lib/store/folder.ts';
 
 const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));
 const run = (args, cwd) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8' });

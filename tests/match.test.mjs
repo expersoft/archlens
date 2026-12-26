@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aliasKey, similarity, findCandidates, FUZZY_THRESHOLD } from '../scripts/lib/match.mjs';
+import { aliasKey, similarity, findCandidates, FUZZY_THRESHOLD } from '../scripts/lib/match.ts';
 
 test('aliasKey ignores accents, case and punctuation', () => {
   assert.equal(aliasKey('API de Notificações'), 'api de notificacoes');

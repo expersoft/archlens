@@ -29,7 +29,7 @@ Vale para a linha 0.x. Cada barreira cita o teste que a prova; se o teste sair, 
 
 | Barreira | Prova |
 |---|---|
-| Todo texto da base é escapado ao entrar no HTML (`esc`, `escH` em `scripts/lib/render.mjs`); a documentação do nó passa pelo `markdown-it` com `html: false` | `apps/gui/e2e/xss.test.mjs` (base de cargas `tests/fixtures/xss/base.mjs`) |
+| Todo texto da base é escapado ao entrar no HTML (`esc`, `escH` em `scripts/lib/render.ts`); a documentação do nó passa pelo `markdown-it` com `html: false` | `apps/gui/e2e/xss.test.mjs` (base de cargas `tests/fixtures/xss/base.mjs`) |
 | O documento do diagrama declara uma CSP: só o script do cliente roda (pelo hash) e a página não faz requisição por script nem carrega recurso de fora, com exceção de imagens `https` (a documentação de um nó pode mostrá-las) | `tests/render-csp.test.mjs`, `apps/gui/e2e/standalone.test.mjs` |
 | Na GUI, o diagrama roda num iframe sem origem (`sandbox="allow-scripts allow-downloads"`): não lê a página, o armazenamento nem a API do host | `apps/gui/e2e/isolation.test.mjs` |
 | A ponte entre a GUI e o diagrama só aceita mensagens do iframe dela, de origem `null`, com forma e tamanho conferidos | `apps/gui/web/src/bridge.test.ts` |

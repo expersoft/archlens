@@ -5,11 +5,11 @@ import { cpSync, mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveBase, openStore } from '../scripts/lib/store/index.mjs';
-import { plan as planOf } from '../scripts/lib/api.mjs';
-import { applyAndDocument, writeNotes, writeDocument } from '../scripts/lib/apply-flow.mjs';
-import { buildDiagrams, renderViews } from '../scripts/lib/build.mjs';
-import { inspectHtml } from '../scripts/lib/deliver.mjs';
+import { resolveBase, openStore } from '../scripts/lib/store/index.ts';
+import { plan as planOf } from '../scripts/lib/api.ts';
+import { applyAndDocument, writeNotes, writeDocument } from '../scripts/lib/apply-flow.ts';
+import { buildDiagrams, renderViews } from '../scripts/lib/build.ts';
+import { inspectHtml } from '../scripts/lib/deliver.ts';
 
 const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));
 const EXAMPLE = fileURLToPath(new URL('../examples/loja-online/', import.meta.url));

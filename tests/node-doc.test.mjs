@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { docHash, checkDocText, docOfUserText, userTextOfDoc, docOf, lineDiff, plainWikilinks, demoteHeadings, docToHtml } from '../scripts/lib/node-doc.mjs';
-import { BEGIN, END } from '../scripts/lib/store/markdown-page.mjs';
+import { docHash, checkDocText, docOfUserText, userTextOfDoc, docOf, lineDiff, plainWikilinks, demoteHeadings, docToHtml } from '../scripts/lib/node-doc.ts';
+import { BEGIN, END } from '../scripts/lib/store/markdown-page.ts';
 
 test('docHash is the sha256 of the trimmed text', () => {
   assert.equal(docHash('  Texto\n'), `sha256:${createHash('sha256').update('Texto').digest('hex')}`);

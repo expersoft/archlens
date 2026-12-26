@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync, rmSync, realpathSync, statSync, readFileSyn
 import { readdir, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, sep, isAbsolute } from 'node:path';
-import { normalizeRepoUrl } from '../../../../scripts/lib/index.mjs';
+import { normalizeRepoUrl } from '../../../../scripts/lib/index.ts';
 import { cleanRepoUrl } from './draft.mjs';
 import { assertCloneHost, httpsProxied } from './netguard.mjs';
 

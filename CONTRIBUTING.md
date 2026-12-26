@@ -54,10 +54,10 @@ As regras completas estão no [`AGENTS.md`](AGENTS.md). Em resumo:
 - **archlens-ask:** avaliar se a mudança toca o que ele copia. Se tocar, `npm run ask` e atualizar à mão
   `INSTRUCTIONS.md`, `RULES.md`, `EXAMPLES.md` e, se for o caso, `eval/perguntas.json`. Se não tocar, escrever
   "archlens-ask: sem impacto" na descrição do PR.
-- **GUI:** em mudanças de `render.mjs`, `query*.mjs`, `view-build.mjs` ou `store/`, avaliar o impacto e rodar
+- **GUI:** em mudanças de `render.ts`, `query*.ts`, `view-build.ts` ou `store/`, avaliar o impacto e rodar
   `npm run gui:test`; mudou o cliente do diagrama ou o servidor, rodar também `npm --prefix apps/gui run test:e2e`.
   Prompts da GUI desatualizados: `npm --prefix apps/gui run prompt`.
-  O código da GUI importa do núcleo só `scripts/lib/index.mjs`; o lint recusa os outros módulos.
+  O código da GUI importa do núcleo só `scripts/lib/index.ts`; o lint recusa os outros módulos.
 - **Exemplos são documentação viva:** testes de snapshot leem `tests/fixtures/`, nunca `examples/`. Quem edita um
   exemplo roda `npm run ask`.
 - **Referência da CLI:** mudou o texto de ajuda em `scripts/archlens.mjs`? `npm run cli-doc` regenera `docs/cli.md`.
@@ -81,8 +81,8 @@ abaixo de 50 ms nas duas medições não contam). Ficam de fora os gestos que de
 `pequena` quase só medem a espera fixa do servidor. O `cli-apply` roda só na `pequena`: uma regressão do
 `apply` que só aparece em base maior não é pega pelo CI. Os JSON sobem como artefato. Como a medição no runner compartilhado tem ruído, uma regressão
 na primeira comparação só falha o job se uma segunda medição (base e PR de novo, `--confirmar`) a confirmar. O job não é
-check obrigatório da proteção de branch. O bench importa módulos internos da árvore medida (`scripts/lib/query.mjs`,
-`scripts/lib/model.mjs`, `scripts/lib/store/index.mjs`, `apps/gui/server/ask/scripted.mjs`, `apps/gui/server/plan/draft.mjs` e a assinatura de
+check obrigatório da proteção de branch. O bench importa módulos internos da árvore medida (`scripts/lib/query.ts`,
+`scripts/lib/model.ts`, `scripts/lib/store/index.ts`, `apps/gui/server/ask/scripted.mjs`, `apps/gui/server/plan/draft.mjs` e a assinatura de
 `startServer`): um PR que os renomeia ou muda deve esperar gestos ausentes no lado da base do `desempenho`.
 
 Na `next` rodam mais dois jobs: `Correções da 0.x incorporadas` (seção acima) e `Base compatível com a 0.x`, em que a CLI da

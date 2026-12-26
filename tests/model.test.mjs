@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { validateModel } from '../scripts/lib/validate.mjs';
-import { ELEMENT_TYPES, C4_KIND_TYPES } from '../scripts/lib/registry.mjs';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { validateModel } from '../scripts/lib/validate.ts';
+import { ELEMENT_TYPES, C4_KIND_TYPES } from '../scripts/lib/registry.ts';
 import { asBase } from './helpers.mjs';
 
 const shopRaw = () => JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url)));
@@ -125,7 +125,7 @@ test('valid model has no errors', () => {
   assert.deepEqual(errors, []);
 });
 
-import { addSources } from '../scripts/lib/sources.mjs';
+import { addSources } from '../scripts/lib/sources.ts';
 
 const findRaw = (r, id) => {
   let hit;

@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { wrap, layoutView, frameChipWidth, MAX_ROUTING } from '../scripts/lib/layout.mjs';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { resolveView } from '../scripts/lib/query.mjs';
+import { wrap, layoutView, frameChipWidth, MAX_ROUTING } from '../scripts/lib/layout.ts';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { resolveView } from '../scripts/lib/query.ts';
 import { asBase } from './helpers.mjs';
 
 test('wrap honours "\\n" as a forced line break', () => {

@@ -12,7 +12,7 @@ import { ONE_REPO } from './tools.mjs';
 import {
   normalizeRepoUrl, applyAndDocument, writeNotes, buildDiagrams, openQuestions, describeItem, checkDocText,
   plainWikilinks, docsUnsupported,
-} from '../../../../scripts/lib/index.mjs';
+} from '../../../../scripts/lib/index.ts';
 import { buildPreview, previewActions, previewFlip, previewElement } from './preview.mjs';
 
 const MESSAGE_MAX = 20000;

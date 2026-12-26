@@ -2,7 +2,7 @@
 // and restored by the user.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { plan as planDelta, answersOf, isFinal } from '../../../../scripts/lib/index.mjs';
+import { plan as planDelta, answersOf, isFinal } from '../../../../scripts/lib/index.ts';
 import { checkEdits, composeDelta, screenAnswers, screenConflicts, findDeltaElement } from './edits.mjs';
 
 export const DRAFT_VERSION = '1.0';

@@ -1,0 +1,47 @@
+// Public boundary of the core: all that the GUI (and any other consumer) may import from scripts/. By name, never
+// `export *`: a new name is a decision (tests/core-boundary.test.mjs). The CLI is part of the core and imports the modules.
+
+// base and store
+export { MANIFEST, openStore, resolveBase } from './store/index.ts';
+export { readJson } from './store/folder.ts';
+export { contentVersion } from './store/ops.ts';
+export { subgraphOf } from './store/contract.ts';
+export { docsUnsupported } from './store/errors.ts';
+
+// model
+export { c4KindOf, normalizeModel } from './model.ts';
+export { C4_LABELS, ELEMENT_TYPES, LAYER_LABELS, supportDirection } from './registry.ts';
+export { similarity } from './match.ts';
+
+// query
+export { filterByStatus, resolveView } from './query.ts';
+export { nestingSpec, visualParents } from './query-archimate.ts';
+export { groupOf } from './query-groups.ts';
+export { emptyViewMessage, whereEmptyNote } from './query-where.ts';
+export { formatViewAnswer, viewAnswer } from './query-md.ts';
+export { suggestViews } from './suggest.ts';
+export { explainEdge } from './explain.ts';
+
+// views and drawing
+export { layoutView } from './layout.ts';
+export { CLIENT_SCRIPT_HASH, renderHtml, viewData } from './render.ts';
+export { buildView, drawSummary, drawWhole, resolveFilled, sizeAlerts, viewAlertInfo } from './view-build.ts';
+export { fitsView, isHeavy } from './view-size.ts';
+export { summarizeView, tooLargeNote } from './view-summary.ts';
+export { buildDiagrams } from './build.ts';
+
+// plan and apply
+export { answersOf, isFinal, plan, preview, query, show } from './api.ts';
+export { applyAndDocument, writeNotes } from './apply-flow.ts';
+export { openQuestions, relationshipIds, resolutionKind, validResolution } from './merge.ts';
+export { describeItem } from './merge-report.ts';
+export { annotateView, previewSummary } from './preview.ts';
+
+// scan
+export { scanDir } from './scan/index.ts';
+export { normalizeRepoUrl } from './scan/git.ts';
+export { formatSummary, summarize } from './scan/summary.ts';
+export { toDelta } from './scan/to-delta.ts';
+
+// documentation
+export { checkDocText, lineDiff, plainWikilinks } from './node-doc.ts';

@@ -6,7 +6,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import {
   openStore, resolveBase, MANIFEST, readJson, contentVersion, subgraphOf, normalizeModel, c4KindOf,
-} from '../../../scripts/lib/index.mjs';
+} from '../../../scripts/lib/index.ts';
 import { hideMachinePaths } from './redact.mjs';
 
 const guiError = (message) => Object.assign(new Error(message), { code: 'E_GUI_BASE' });

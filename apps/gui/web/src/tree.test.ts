@@ -5,7 +5,7 @@ import type { Catalog, ElementEntry } from './api';
 import { buildTree, folderContents, doors, filterElements, INITIAL_OPEN, openTo, visibleRows, type TreeNode } from './tree';
 
 const dir = (import.meta as unknown as { dirname: string }).dirname;
-const registry = readFileSync(`${dir}/../../../../scripts/lib/registry.mjs`, 'utf8') as string;
+const registry = readFileSync(`${dir}/../../../../scripts/lib/registry.ts`, 'utf8') as string;
 const TYPES = [...registry.matchAll(/'([a-z-]+)': el\('([a-z]+)', '[a-z]+', '([^']+)'/g)]
   .map((m) => ({ type: m[1] as string, layer: m[2] as string, typeLabel: m[3] as string }));
 

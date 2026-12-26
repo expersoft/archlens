@@ -4,7 +4,7 @@ export type Theme = 'light' | 'dark';
 
 /** Tema da interface (barra, laterais). Separado do tema do diagrama. */
 export const GUI_THEME_KEY = 'archlens-gui-theme';
-/** Tema do diagrama: a mesma chave que a página do iframe lê (scripts/lib/render.mjs). */
+/** Tema do diagrama: a mesma chave que a página do iframe lê (scripts/lib/render.ts). */
 export const DIAGRAM_THEME_KEY = 'archlens-theme';
 
 function systemTheme(): Theme {

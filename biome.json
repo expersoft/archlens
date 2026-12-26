@@ -50,8 +50,8 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["**/scripts/**", "!**/scripts/lib/index.mjs"],
-                    "message": "A GUI importa do núcleo só scripts/lib/index.mjs. Falta um nome? Exporte-o lá."
+                    "group": ["**/scripts/**", "!**/scripts/lib/index.ts"],
+                    "message": "A GUI importa do núcleo só scripts/lib/index.ts. Falta um nome? Exporte-o lá."
                   }
                 ]
               }

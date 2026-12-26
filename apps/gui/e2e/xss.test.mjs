@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { startServer, DIST_DIR } from '../server/index.mjs';
 import { abrirPanorama } from './panorama.mjs';
-import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
+import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
 import { xssOps, VIEWS, DOCS, IMAGE } from '../../../tests/fixtures/xss/base.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');

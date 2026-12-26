@@ -1,5 +1,5 @@
 // A base whose every text field tries to run script. Used by apps/gui/e2e/xss.test.mjs to prove the escaping of
-// scripts/lib/render.mjs and of the GUI: nothing here may execute, and the CSP must not even have to act.
+// scripts/lib/render.ts and of the GUI: nothing here may execute, and the CSP must not even have to act.
 // Each field carries its own number, so a payload that runs says which field let it through.
 
 /** What every payload tries: mark the page and tell whoever embeds it. */

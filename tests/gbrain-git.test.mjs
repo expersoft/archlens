@@ -4,13 +4,13 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, rmSync, existsSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { openStore, resolveBase } from '../scripts/lib/store/index.mjs';
-import { gbrainGitConnector, gitEnvFor } from '../scripts/lib/store/gbrain-git.mjs';
-import { initBase, validateStore } from '../scripts/lib/store/config.mjs';
-import { diffRaw, contentVersion } from '../scripts/lib/store/ops.mjs';
-import { plan, apply } from '../scripts/lib/api.mjs';
-import { convertToGbrain, convertFromGbrain, convertFolder } from '../scripts/lib/store/convert.mjs';
-import { canonicalJson } from '../scripts/lib/merge.mjs';
+import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
+import { gbrainGitConnector, gitEnvFor } from '../scripts/lib/store/gbrain-git.ts';
+import { initBase, validateStore } from '../scripts/lib/store/config.ts';
+import { diffRaw, contentVersion } from '../scripts/lib/store/ops.ts';
+import { plan, apply } from '../scripts/lib/api.ts';
+import { convertToGbrain, convertFromGbrain, convertFolder } from '../scripts/lib/store/convert.ts';
+import { canonicalJson } from '../scripts/lib/merge.ts';
 
 // Hermetic git: no global or system config (identity, signing, hooks), messages in English.
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C', LANG: 'C' });

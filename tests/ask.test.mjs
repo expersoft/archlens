@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { themeColors, relationshipInverses, buildReference } from '../scripts/gen-ask.mjs';
-import { ELEMENT_TYPES, RELATIONSHIP_TYPES } from '../scripts/lib/registry.mjs';
+import { ELEMENT_TYPES, RELATIONSHIP_TYPES } from '../scripts/lib/registry.ts';
 
 test('themeColors reads the light theme only', () => {
   const css = ':root{--biz:#fff5a8;--biz-s:#a89a2c;}\n@media (prefers-color-scheme: dark){:root{--biz:#5a5220;}}';

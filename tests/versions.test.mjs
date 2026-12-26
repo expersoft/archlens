@@ -5,11 +5,11 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openStore, resolveBase } from '../scripts/lib/store/index.mjs';
-import { diffRaw, contentVersion, applyOps } from '../scripts/lib/store/ops.mjs';
-import { checkExpect, writeSetOf, objectVersionsOf } from '../scripts/lib/store/versions.mjs';
-import { docHash } from '../scripts/lib/node-doc.mjs';
-import { plan, apply } from '../scripts/lib/api.mjs';
+import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
+import { diffRaw, contentVersion, applyOps } from '../scripts/lib/store/ops.ts';
+import { checkExpect, writeSetOf, objectVersionsOf } from '../scripts/lib/store/versions.ts';
+import { docHash } from '../scripts/lib/node-doc.ts';
+import { plan, apply } from '../scripts/lib/api.ts';
 
 const TODAY = { today: '2026-10-17' };
 const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));

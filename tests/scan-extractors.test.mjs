@@ -4,17 +4,17 @@ import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'nod
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readYaml } from '../scripts/lib/scan/yaml.mjs';
-import { k8sFacts } from '../scripts/lib/scan/k8s.mjs';
-import { helmChartFacts, helmValuesFacts } from '../scripts/lib/scan/helm.mjs';
-import { terraformFacts } from '../scripts/lib/scan/terraform.mjs';
-import { openapiFacts } from '../scripts/lib/scan/openapi.mjs';
-import { asyncapiFacts } from '../scripts/lib/scan/asyncapi.mjs';
-import { gradleModules, buildFacts } from '../scripts/lib/scan/build.mjs';
-import { graphifyFacts } from '../scripts/lib/scan/graphify.mjs';
-import { scanDir } from '../scripts/lib/scan/index.mjs';
-import { summarize, formatSummary } from '../scripts/lib/scan/summary.mjs';
-import { toDelta } from '../scripts/lib/scan/to-delta.mjs';
+import { readYaml } from '../scripts/lib/scan/yaml.ts';
+import { k8sFacts } from '../scripts/lib/scan/k8s.ts';
+import { helmChartFacts, helmValuesFacts } from '../scripts/lib/scan/helm.ts';
+import { terraformFacts } from '../scripts/lib/scan/terraform.ts';
+import { openapiFacts } from '../scripts/lib/scan/openapi.ts';
+import { asyncapiFacts } from '../scripts/lib/scan/asyncapi.ts';
+import { gradleModules, buildFacts } from '../scripts/lib/scan/build.ts';
+import { graphifyFacts } from '../scripts/lib/scan/graphify.ts';
+import { scanDir } from '../scripts/lib/scan/index.ts';
+import { summarize, formatSummary } from '../scripts/lib/scan/summary.ts';
+import { toDelta } from '../scripts/lib/scan/to-delta.ts';
 
 const fx = p => fileURLToPath(new URL(`./fixtures/repos/${p}`, import.meta.url));
 const read = p => readFileSync(fx(p), 'utf8');

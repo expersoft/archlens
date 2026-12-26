@@ -3,11 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once, EventEmitter } from 'node:events';
 import { createViewPool } from './view-pool.mjs';
-import { normalizeModel } from '../../../scripts/lib/model.mjs';
-import { resolveView } from '../../../scripts/lib/query.mjs';
-import { layoutView } from '../../../scripts/lib/layout.mjs';
-import { renderHtml, viewData } from '../../../scripts/lib/render.mjs';
-import { buildView, viewAlertInfo } from '../../../scripts/lib/view-build.mjs';
+import { normalizeModel } from '../../../scripts/lib/model.ts';
+import { resolveView } from '../../../scripts/lib/query.ts';
+import { layoutView } from '../../../scripts/lib/layout.ts';
+import { renderHtml, viewData } from '../../../scripts/lib/render.ts';
+import { buildView, viewAlertInfo } from '../../../scripts/lib/view-build.ts';
 import { asBase } from '../../../tests/helpers.mjs';
 import { chainLinks } from './test-bases.mjs';
 
@@ -485,7 +485,7 @@ test('erro no resumo não impede o desenho: map vem null e o erro vai para o log
   assert.equal(await r.map, null);
   assert.equal((await r.full).nodes.length, 70);
   assert.deepEqual(logged.map(e => [e.name, e.message]), [['TypeError', 'resumo quebrado']]);
-  assert.match(logged[0].stack, /view-summary\.mjs/, 'com a pilha original');
+  assert.match(logged[0].stack, /view-summary\.ts/, 'com a pilha original');
   const large = pool.view({ baseId: 'b', version: 'v2', raw: chain(151), spec: LAND });
   await assert.rejects(large.full, code('E_VIEW_TOO_LARGE'));
   assert.equal(await large.map, null);

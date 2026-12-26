@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { normalizeModel } from '../scripts/lib/model.mjs';
-import { resolveView } from '../scripts/lib/query.mjs';
-import { layoutView, legibility, layoutQuality, AM_STYLES } from '../scripts/lib/layout.mjs';
-import { renderHtml, viewData } from '../scripts/lib/render.mjs';
-import { previewModel, annotateView } from '../scripts/lib/preview.mjs';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { resolveView } from '../scripts/lib/query.ts';
+import { layoutView, legibility, layoutQuality, AM_STYLES } from '../scripts/lib/layout.ts';
+import { renderHtml, viewData } from '../scripts/lib/render.ts';
+import { previewModel, annotateView } from '../scripts/lib/preview.ts';
 import { asBase } from './helpers.mjs';
-import { renderViews } from '../scripts/lib/build.mjs';
+import { renderViews } from '../scripts/lib/build.ts';
 
 const raw = () => JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url)));
 test('layout assigns absolute coordinates to every node and edge', async () => {
@@ -245,7 +245,7 @@ test('a relationship-only change and its open question are visible on the edge, 
   assert.match(html, /e\.pending && e\.pending\.length/, 'the drawer lists the edge questions');
 });
 
-import { seedOf } from '../scripts/lib/sketch.mjs';
+import { seedOf } from '../scripts/lib/sketch.ts';
 
 const platRaw = () => JSON.parse(readFileSync(new URL('./fixtures/platforms.json', import.meta.url)));
 const renderPlat = async (spec, raw = platRaw()) => {

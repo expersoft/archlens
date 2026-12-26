@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readYaml } from '../scripts/lib/scan/yaml.mjs';
+import { readYaml } from '../scripts/lib/scan/yaml.ts';
 
 const load = name => readYaml(readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8'))[0].data;
 const steps = wf => Object.values(wf.jobs).flatMap(j => j.steps);

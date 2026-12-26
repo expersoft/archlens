@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createViewPool } from './view-pool.mjs';
 import { asBase } from '../../../tests/helpers.mjs';
-import { initBase } from '../../../scripts/lib/store/config.mjs';
-import { openStore, resolveBase } from '../../../scripts/lib/store/index.mjs';
-import { diffRaw } from '../../../scripts/lib/store/ops.mjs';
+import { initBase } from '../../../scripts/lib/store/config.ts';
+import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
+import { diffRaw } from '../../../scripts/lib/store/ops.ts';
 
 export const PANORAMA = { key: 'panorama', title: 'Panorama', notation: 'c4', level: 'landscape' };
 export const PERTO = { key: 'perto', title: 'Perto do Sistema 0', notation: 'c4', level: 'landscape', focus: ['s0'], depth: 1 };

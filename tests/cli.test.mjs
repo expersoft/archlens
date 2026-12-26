@@ -5,9 +5,9 @@ import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { saveFolder, loadFolder } from '../scripts/lib/store/folder.mjs';
-import { hashRaw } from '../scripts/lib/merge.mjs';
-import { contentVersion } from '../scripts/lib/store/ops.mjs';
+import { saveFolder, loadFolder } from '../scripts/lib/store/folder.ts';
+import { hashRaw } from '../scripts/lib/merge.ts';
+import { contentVersion } from '../scripts/lib/store/ops.ts';
 import { asBase } from './helpers.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));
@@ -763,7 +763,7 @@ test('store convert of a split json base keeps the files the base does not own i
 
 test('merge --apply takes the plan version from the same read as the content it merges into', () => {
   // the version comes from the api's single read (plan), never from a second look at the store
-  const src = readFileSync(fileURLToPath(new URL('../scripts/lib/api.mjs', import.meta.url)), 'utf8');
+  const src = readFileSync(fileURLToPath(new URL('../scripts/lib/api.ts', import.meta.url)), 'utf8');
   assert.ok(!/storeVersion = store\.version\(\)/.test(src));
   assert.match(src, /storeVersion = contentVersion\(loaded\)/);
 });

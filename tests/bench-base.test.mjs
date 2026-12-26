@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { gerarModelo } from '../bench/gerar.mjs';
 import { gravarBase } from '../bench/base.mjs';
 import { importarNucleo } from '../bench/modulo.mjs';
-import { openStore, resolveBase } from '../scripts/lib/store/index.mjs';
+import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
 
 const CLI = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'scripts/archlens.mjs');
 
