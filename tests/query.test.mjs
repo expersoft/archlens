@@ -82,6 +82,12 @@ test('passo dinâmico que não é um objeto falha com E_VIEW_STEP e o número do
   }
 });
 
+test('visão dinâmica com "steps" que não é uma lista falha com E_VIEW_STEP', () => {
+  for (const steps of ['x', {}, 5]) {
+    assert.throws(() => resolveView(model(), { key: 'd', notation: 'c4', level: 'dynamic', scope: 'loja', steps }), e => e.code === 'E_VIEW_STEP' && /"steps"/.test(e.message));
+  }
+});
+
 test('passo dinâmico com relação que não é interação pede "from" e "to", com E_VIEW_STEP', () => {
   const raw = asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));
   raw.model.relationships.push({ id: 'contem', from: 'loja', to: 'loja.api', type: 'composition' });

@@ -106,7 +106,7 @@ export function pageOf(ref, snapshot, prefix) {
     case 'element':
     case 'doc': return elementPage(id); // the documentation is the end of the element's page
     case 'relationship': { const r = relationshipsById(raw).get(id); return r ? elementPage(r.from) : null; } // it lives on its origin's page
-    case 'view': return (raw.views ?? []).some(v => v?.key === id) ? `${prefix}/views/${id}` : null;
+    case 'view': return (raw.views || []).some(v => v?.key === id) ? `${prefix}/views/${id}` : null;
     case 'note': return snapshot.notes?.[id] != null ? `${prefix}/notes/${id}` : null;
     case 'manifest': return `${prefix}/manifest`;
     default: return null;

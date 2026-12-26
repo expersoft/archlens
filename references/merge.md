@@ -232,7 +232,7 @@ posições no delta).
 
 - `group` é um campo como os outros: preencher um vazio é `enrich`; mudar de grupo é `conflict` (`keep` | `take`).
 - `"group": null` tira o elemento do grupo (conflito quando ele tem um; o `take` apaga a chave). Sem grupo, é no-op.
-  Nos outros campos de um elemento ou relação, `null` é o mesmo que não informar (em `properties`, remove a chave).
+  Nos outros campos de um elemento, relação ou visão, `null` é o mesmo que não informar (em `properties`, remove a chave).
 - `{"op": "remove", "id": "<agrupamento>"}` remove só o agrupamento: os membros diretos perdem o `group` e ficam
   (os aninhados nele sobem para o topo), e as visões salvas tiram o id de `groups.only` (sem grupos restantes, a
   visão sai; `crossOnly` com menos de 2 vira `false`). O item lista isso em `cascade.members` e `cascade.views`.
