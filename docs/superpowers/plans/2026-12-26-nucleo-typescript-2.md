@@ -144,7 +144,7 @@ Dois terços são parâmetro sem tipo (`TS7006`, 1.984 de 3.087). O P04 pode com
 - [x] **Step 2: Tipar** na ordem `node-doc`, `doc`, `errors`, `ops`, `versions`, `atomic`, `contract`, `config`, `folder`, `legacy`, `markdown-page`, `markdown`, `gbrain-pack`, `gbrain-layout`,
   `gbrain-git`, `gbrain-mcp`, `convert`, `index`, com as mesmas três verificações.
 - [x] **Step 3: Respostas do gbrain** (`gbrain-mcp`) entram como `unknown`. Liste no PR cada `as` sobre elas e quem garante a forma.
-- [ ] **Step 4: Verificar,** com `node scripts/compat-v0.mjs` contra um worktree da `develop-v2`, revisão independente **e PR 6**.
+- [x] **Step 4: Verificar,** com `node scripts/compat-v0.mjs` contra um worktree da `develop-v2`, revisão independente **e PR 6**.
 
 ### Task 6: Plano e aplicação (PR 7)
 
