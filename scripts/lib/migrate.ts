@@ -23,8 +23,11 @@ export function migrateRaw(raw: UncheckedModel, { today = new Date().toISOString
   const { raw: v2, report, databases } = toCanonical(raw as FreeModel); // the 1.x reading checked the model, not the changelog nor the items of "views"
   const model = normalizeModel(v2);
   const { diffs, idMap } = equivalence(legacy, model, databases);
+  // The 1.x reading checks the model only: a malformed "views" or "changelog" stops here, before they are read.
+  const malformed = model.issues.filter(i => i.code === 'E_SCHEMA' && i.level === 'error').map(({ level, ...i }) => i);
+  if (malformed.length) return { raw: null, report, idMap, errors: malformed, diffs };
   for (const v of v2.views ?? []) {
-    if (Array.isArray(v.steps)) v.steps = v.steps.map(s => (s.rel && idMap.get(s.rel) && idMap.get(s.rel) !== s.rel ? { ...s, rel: idMap.get(s.rel) } : s));
+    if (Array.isArray(v.steps)) v.steps = v.steps.map(s => (s?.rel && idMap.get(s.rel) && idMap.get(s.rel) !== s.rel ? { ...s, rel: idMap.get(s.rel) } : s));
   }
   const seq = (v2.changelog ?? []).filter(e => e.date === today).length + 1;
   v2.changelog = [...(v2.changelog ?? []), {

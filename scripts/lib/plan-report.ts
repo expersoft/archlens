@@ -12,8 +12,8 @@ import type { DocItem, Plan } from './merge.ts';
 import type { DiffLine } from './node-doc.ts';
 import type { ChangeKind, FieldChange, PendingQuestion, Preview } from './preview.ts';
 
-/** `name`: missing on an element without one, in the base or in the delta. */
-export interface ReportElement { id: string; name?: string; type: ElementType; c4: C4Kind | null; parent: string | null }
+/** `name`: the id of an element without one. */
+export interface ReportElement { id: string; name: string; type: ElementType; c4: C4Kind | null; parent: string | null }
 export interface ReportChange { id: string; name: string; retired: boolean; fields: FieldChange[] }
 export interface ReportRelationship {
   id: string; from: string; to: string; type: RawRelationship['type']; description: string | null; fromName: string; toName: string;
@@ -46,7 +46,7 @@ export function reportData(baseRaw: RawModel | null | undefined, plan: Plan, pre
   const kinds = (k: ChangeKind[]) => [...preview.changes].filter(([, c]) => k.includes(c.kind));
   const describe = (id: string, kind: 'added' | 'removed'): ReportElement => {
     const el = (kind === 'added' ? after : before.get(id) ? before : after).get(id)!;
-    return { id, name: el.el.name, type: el.el.type, c4: el.el.c4?.kind ?? null, parent: el.parent ?? null };
+    return { id, name: el.el.name ?? id, type: el.el.type, c4: el.el.c4?.kind ?? null, parent: el.parent ?? null };
   };
 
   const added = kinds(['added']).map(([id]) => describe(id, 'added')).sort(byKey);

@@ -1077,3 +1077,62 @@ test('campo nulo no delta é o mesmo que ausente', () => {
   assert.equal(planMerge(shop(), d, TODAY).blocked, false);
   assert.equal(planMerge(shop(), { 'archlens-delta': '1.0', model: null }, TODAY).blocked, false);
 });
+
+test('resposta que não é um texto não vale: nem fecha o plano, nem grava lista no campo', () => {
+  const d = delta({ elements: [{ id: 'loja.api', type: 'c4:container', name: 'Outro nome' }] });
+  const key = 'el:loja.api:name';
+  assert.equal(planMerge(shop(), d, TODAY).items.find(i => i.key === key)?.class, 'conflict');
+  for (const wrong of [['keep'], ['take'], ['value:x'], true, 1, {}]) {
+    assert.equal(validResolution({ class: 'conflict' }, wrong), false, JSON.stringify(wrong));
+    const plan = planMerge(shop(), d, { ...TODAY, answers: { [key]: wrong } });
+    assert.equal(plan.items.find(i => i.key === key).resolution, null, JSON.stringify(wrong));
+    assert.deepEqual(openQuestions(answer(plan, { [key]: wrong })).map(i => i.key), [key]);
+    assert.throws(() => applyPlan(shop(), plan, TODAY), e => e.code === 'E_PLAN_RESOLUTION' && e.message.includes(JSON.stringify(wrong)));
+  }
+  assert.equal(validResolution({ class: 'op' }, ['yes']), false);
+});
+
+test('delta com apelidos, propriedades ou listas de visão no formato errado recusa com o caminho do campo', () => {
+  const refused = (d, path) => assert.throws(() => planMerge(shop(), d, TODAY), e => e.code === 'E_DELTA_SCHEMA' && e.message.includes(`"${path}"`), path);
+  for (const add of ['xyz', {}, 5, [5], [null]]) refused(delta({}, { ops: [{ op: 'alias', id: 'loja.api', add }] }), 'ops[0].add');
+  for (const properties of ['xy', ['x'], 5]) {
+    refused(delta({ elements: [{ id: 'loja.api', properties }] }), 'model.elements[0].properties');
+    refused(delta({ elements: [{ id: 'loja', children: [{ id: 'nova', properties }] }] }), 'model.elements[0].children[0].properties');
+    refused(delta({ relationships: [{ from: 'loja.web', to: 'loja.api', type: 'serving', properties }] }), 'model.relationships[0].properties');
+  }
+  for (const f of ['focus', 'expand', 'include', 'steps']) refused(delta({}, { views: [{ key: 'v', notation: 'c4', [f]: 'loja' }], ops: [{ op: 'remove', id: 'loja.api' }] }), `views[0].${f}`);
+  refused(delta({}, { views: [{ key: 'v', notation: 'archimate', nesting: { mode: 'nested', except: 'loja' } }] }), 'views[0].nesting.except');
+  refused(delta({}, { views: [{ key: 'v', notation: 'c4', groups: { only: 'loja' } }] }), 'views[0].groups.only');
+});
+
+test('campo nulo de elemento ou relação no delta é o mesmo que ausente; em "group" e em "properties" continua a remover', () => {
+  const nulls = { name: null, description: null, technology: null, status: null, owner: null, url: null };
+  const same = planMerge(shop(), delta({ elements: [{ id: 'loja.api', ...nulls }] }), TODAY);
+  assert.deepEqual(same.items.filter(i => i.class === 'conflict'), []);
+  const { raw } = applyPlan(shop(), same, TODAY);
+  const strip = e => { const { sources, ...rest } = e; return rest; };
+  assert.deepEqual(strip(find(raw, 'loja.api')), strip(find(shop(), 'loja.api')));
+
+  const news = delta({ elements: [{ id: 'nova', type: 'c4:container', parent: 'loja', name: 'Nova', description: null, technology: null }],
+    relationships: [{ from: 'loja.api', to: 'nova', type: 'uses', description: null, technology: null }] });
+  const done = applyPlan(shop(), planMerge(shop(), news, TODAY), TODAY).raw;
+  assert.deepEqual(['description', 'technology'].filter(f => f in find(done, 'nova')), []);
+  const rel = done.model.relationships.find(r => r.from === 'nova' || r.to === 'nova');
+  assert.deepEqual(['description', 'technology'].filter(f => f in rel), []);
+  assert.equal(news.model.elements[0].description, null, 'o delta de quem chama não muda');
+});
+
+test('base com "views" ou "assumptions" malformados bloqueia o plano com E_SCHEMA, sem erro de JavaScript', () => {
+  const d = delta({}, { assumptions: ['x'], views: [{ key: 'nova', notation: 'c4', level: 'landscape' }], ops: [{ op: 'remove', id: 'loja.api' }] });
+  for (const [field, wrongs] of Object.entries({ views: [{}, 'x', [null]], assumptions: [{}, 'x'] })) {
+    for (const wrong of wrongs) {
+      const plan = planMerge({ ...shop(), [field]: wrong }, d, TODAY);
+      assert.equal(plan.blocked, true);
+      assert.ok(plan.errors.some(e => e.code === 'E_SCHEMA' && e.path.startsWith(field)), `${field} = ${JSON.stringify(wrong)}`);
+    }
+  }
+  // Lists inside a saved view: what is not a list names nothing, so the removal leaves the view alone.
+  const base = { ...shop(), views: [{ key: 'v', notation: 'c4', level: 'dynamic', scope: 'loja', focus: 'loja.api', steps: [null] }, { key: 'w', notation: 'c4', level: 'landscape', steps: 'x' }] };
+  assert.ok(planMerge(base, delta({}, { ops: [{ op: 'remove', id: 'loja.api' }, { op: 'status', id: 'loja.web', status: 'retired' }] }), TODAY).items.length >= 2);
+  for (const model of [undefined, null, 'x']) assert.throws(() => planMerge({ archlens: '2.0', name: 'x', model }, delta(), TODAY), e => e.code === 'E_SCHEMA' && /"model"/.test(e.message));
+});

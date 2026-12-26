@@ -166,7 +166,7 @@ export function applyPlan(baseRaw: RawModel | null | undefined, plan: Plan, { to
   const pending = open.filter(i => i.resolution == null);
   if (pending.length) throw mergeError('E_PLAN_PENDING', `${pending.length} decisão(ões) sem resposta: item(ns) ${pending.map(i => i.n).join(', ')}`, { pending });
   const bad = open.filter(i => !validResolution(i, i.resolution));
-  if (bad.length) throw mergeError('E_PLAN_RESOLUTION', `resposta inválida no(s) item(ns) ${bad.map(i => `${i.n} ("${i.resolution}")`).join(', ')}`);
+  if (bad.length) throw mergeError('E_PLAN_RESOLUTION', `resposta inválida no(s) item(ns) ${bad.map(i => `${i.n} (${JSON.stringify(i.resolution)})`).join(', ')}`);
   const date = today ?? isoToday();
   // The text each documentation item was reviewed against: its hash in a key is not enough once the text is gone.
   const reviewed = new Map(plan.items.filter(i => i.kind === 'doc').map((i): [string, string] => [i.target, i.base]));
@@ -216,17 +216,30 @@ function checkDelta(delta: Delta): void {
     if (!isObject(x)) throw bad(`${path}[${i}]`, 'um objeto');
     return x;
   });
+  const objectAt = (v: unknown, path: string): void => {
+    if (v != null && !isObject(v)) throw bad(path, 'um objeto');
+  };
   if (delta.model != null && !isObject(delta.model)) throw bad('model', 'um objeto com "elements" e "relationships"');
   const checkElements = (list: unknown, path: string): void => listAt(list, path).forEach((e, i) => {
     listAt(e?.tags, `${path}[${i}].tags`);
+    objectAt(e?.properties, `${path}[${i}].properties`);
     checkElements(e?.children, `${path}[${i}].children`);
   });
   checkElements(delta.model?.elements, 'model.elements');
-  objectsAt(delta.model?.relationships, 'model.relationships').forEach((r, i) => listAt(r.tags, `model.relationships[${i}].tags`));
-  objectsAt(delta.views, 'views').forEach((v, i) => { if (Array.isArray(v.steps)) objectsAt(v.steps, `views[${i}].steps`); });
+  objectsAt(delta.model?.relationships, 'model.relationships').forEach((r, i) => {
+    listAt(r.tags, `model.relationships[${i}].tags`);
+    objectAt(r.properties, `model.relationships[${i}].properties`);
+  });
+  objectsAt(delta.views, 'views').forEach((v, i) => {
+    for (const f of VIEW_LISTS) listAt(v[f], `views[${i}].${f}`);
+    listAt((v.nesting as Item | null | undefined)?.except, `views[${i}].nesting.except`);
+    listAt((v.groups as Item | null | undefined)?.only, `views[${i}].groups.only`);
+    objectsAt(v.steps, `views[${i}].steps`);
+  });
   listAt(delta.assumptions, 'assumptions');
   for (const [i, op] of listAt(delta.ops, 'ops').entries()) {
     if (!op || !op.op || !op.id) throw mergeError('E_DELTA_SCHEMA', `ops[${i}] precisa de "op" e "id"`);
+    if (op.op === 'alias' && listAt(op.add, `ops[${i}].add`).some(a => typeof a !== 'string')) throw bad(`ops[${i}].add`, 'uma lista de textos');
   }
   if (delta.docs !== undefined && !Array.isArray(delta.docs)) throw mergeError('E_DELTA_SCHEMA', '"docs" precisa ser uma lista de { id, text }');
   for (const [i, d] of (delta.docs || []).entries()) {
@@ -241,12 +254,26 @@ function emptyBase(delta: Delta): RawModel {
   };
 }
 
+/** A null field of a delta says nothing, as if absent; only "group" and the items of "properties" use null, to remove. */
+function dropNulls(delta: Delta): void {
+  const drop = (item: object, fields: readonly string[]) => { for (const f of fields) if (f !== 'group' && (item as Record<string, unknown>)[f] === null) delete (item as Record<string, unknown>)[f]; };
+  const walk = (list: DeltaElement[] | null | undefined): void => { for (const e of list ?? []) if (e && typeof e === 'object') { drop(e, ELEMENT_FIELDS); walk(e.children); } };
+  walk(delta.model?.elements);
+  for (const r of delta.model?.relationships ?? []) if (r) drop(r, REL_FIELDS);
+}
+
+/** What is there of a list of the base; validation reports one that is not a list, or an item that is not an object, and blocks the plan. */
+const listOf = <T>(v: T[] | null | undefined): T[] => (Array.isArray(v) ? v : []);
+const viewsOf = (raw: RawModel): ViewSpec[] => listOf(raw.views).filter(v => v && typeof v === 'object');
+
 function runMerge(baseRaw: RawModel | null | undefined, delta: Delta, { mode, resolutions = new Map(), docs = {}, reviewed = new Map() }:
   { mode: MergeContext['mode']; resolutions?: Answers; docs?: Docs; reviewed?: Map<string, string> }): MergeContext {
   const raw = (baseRaw ? structuredClone(baseRaw) : emptyBase(delta)) as MergedModel; // the lists are filled in right below
+  if (!raw.model || typeof raw.model !== 'object') throw mergeError('E_SCHEMA', 'a base não tem a chave "model"');
   raw.model.elements ??= [];
   raw.model.relationships ??= [];
   delta = structuredClone(delta); // never mutate (or share nested objects with) the caller's delta
+  dropNulls(delta);
   // The rest of the context is filled in below, before the merge that reads it.
   const ctx = {
     raw, delta, mode, resolutions, items: [], errors: [],
@@ -255,7 +282,7 @@ function runMerge(baseRaw: RawModel | null | undefined, delta: Delta, { mode, re
     read: new Set(), candidates: new Map(), docs: new Map(Object.entries(docs)), reviewed,
   } as Partial<MergeContext> as MergeContext;
   // The base's own objects, so that only they enter the read set (not what this delta adds).
-  ctx.inBase = { elements: new Set(ctx.tree.keys()), relationships: new Set(raw.model.relationships), views: new Set((raw.views || []).map(v => v?.key)) };
+  ctx.inBase = { elements: new Set(ctx.tree.keys()), relationships: new Set(raw.model.relationships), views: new Set(viewsOf(raw).map(v => v.key)) };
   // Fuzzy pool frozen before any merge, so simulated answers in plan mode cannot change what apply sees.
   ctx.pool = [...ctx.tree].map(([, { el, parent }]) => describe(el, parent));
   for (const [id, { el }] of ctx.tree) for (const a of aliasesOf(el)) if (!ctx.aliases.has(aliasKey(a))) ctx.aliases.set(aliasKey(a), id);
@@ -281,14 +308,15 @@ function runMerge(baseRaw: RawModel | null | undefined, delta: Delta, { mode, re
   return ctx;
 }
 
-export const validResolution = (it: Pick<DraftItem, 'class' | 'kind'>, r: unknown): boolean => r != null && RESOLUTION[resolutionKind(it)].test(String(r));
+/** Whether `r` answers the question; only a text does (a list of one, ["keep"], reads the same as text but is not an answer). */
+export const validResolution = (it: Pick<DraftItem, 'class' | 'kind'>, r: unknown): boolean => typeof r === 'string' && RESOLUTION[resolutionKind(it)].test(r);
 
 /**
  * Records a question. Plan mode answers with an earlier valid answer (pre-filled in the item) or the
  * simulated default (left pending); apply mode with the user's answer.
  */
 function decide(ctx: MergeContext, item: DraftItem, simulated: string): string {
-  // Not checked: validResolution compares the text, so a list of one, ["keep"], also gets here, and a conflict then writes [].
+  // Only a text gets past here: plan mode ignores any other answer below, and applyPlan refuses it before the merge.
   const r = ctx.resolutions.get(item.key) as string | null | undefined;
   if (ctx.mode === 'plan') {
     const earlier = validResolution(item, r) ? r! : null;
@@ -651,10 +679,11 @@ function rewriteView(ctx: MergeContext, view: ViewSpec): ViewSpec {
 function mergeViews(ctx: MergeContext): void {
   if (!ctx.delta.views?.length) return;
   ctx.raw.views ??= [];
+  if (!Array.isArray(ctx.raw.views)) return;
   for (const dv of ctx.delta.views) {
     const v = rewriteView(ctx, dv);
     const key = `view:${v.key}`;
-    const i = ctx.raw.views.findIndex(x => x.key === v.key);
+    const i = ctx.raw.views.findIndex(x => x?.key === v.key);
     readView(ctx, v.key);
     if (i < 0) {
       ctx.raw.views.push(v);
@@ -675,7 +704,8 @@ function mergeViews(ctx: MergeContext): void {
 }
 
 function mergeAssumptions(ctx: MergeContext): void {
-  const current = ctx.raw.assumptions || [];
+  const current = ctx.raw.assumptions ?? [];
+  if (!Array.isArray(current)) return;
   const extra = [...new Set(ctx.delta.assumptions || [])].filter(a => !current.includes(a));
   if (!extra.length) return;
   ctx.raw.assumptions = [...current, ...extra];
@@ -797,7 +827,7 @@ function mergeDocs(ctx: MergeContext): void {
 /** Saved views that stop resolving when `id` (and what is nested in it) is retired: it is their scope, anchor, focus or a group in groups.only. */
 function viewsHiding(ctx: MergeContext, id: string): string[] {
   const hidden = new Set([id, ...descendantsOf(ctx.tree, id)]);
-  return (ctx.raw.views || [])
+  return viewsOf(ctx.raw)
     .filter(v => !(Array.isArray(v.status) && v.status.includes('retired')))
     .filter(v => [v.scope, v.anchor, ...(Array.isArray(v.focus) ? v.focus : []), ...(Array.isArray(v.groups?.only) ? v.groups.only : [])].some(x => hidden.has(x!)))
     .map(v => v.key);
@@ -810,9 +840,9 @@ function removalCascade(ctx: MergeContext, id: string): { cascade: Cascade; rels
   const ids = ctx.relIds;
   const rels = ctx.raw.model.relationships.filter(r => gone.has(r?.from) || gone.has(r?.to));
   const views: Cascade['views'] = [];
-  for (const v of ctx.raw.views || []) {
+  for (const v of viewsOf(ctx.raw)) {
     if (VIEW_REFS.some(f => gone.has(v[f]!))) views.push({ key: v.key, action: 'remove' });
-    else if (VIEW_LISTS.some(f => (v[f] || []).some(x => gone.has(x))) || ((v.nesting as NestingSpec | undefined)?.except || []).some(x => gone.has(x)) || (v.steps || []).some(s => gone.has(s.from!) || gone.has(s.to!))) {
+    else if (VIEW_LISTS.some(f => listOf(v[f]).some(x => gone.has(x))) || listOf((v.nesting as NestingSpec | undefined)?.except).some(x => gone.has(x)) || listOf(v.steps).some(s => gone.has(s?.from as string) || gone.has(s?.to as string))) {
       views.push({ key: v.key, action: 'trim' });
     }
   }
@@ -826,7 +856,7 @@ function removalCascade(ctx: MergeContext, id: string): { cascade: Cascade; rels
 function groupingCascade(ctx: MergeContext, id: string): { cascade: Cascade; rels: RawRelationship[] } {
   const members = [...ctx.tree].filter(([x, { el, parent }]) => x !== id && (el.group === id || parent === id)).map(([x]) => x);
   const views: Cascade['views'] = [];
-  for (const v of ctx.raw.views || []) {
+  for (const v of viewsOf(ctx.raw)) {
     const only = v.groups?.only;
     if (!Array.isArray(only) || !only.includes(id)) continue;
     views.push({ key: v.key, action: only.some(g => g !== id) ? 'trim' : 'remove' });
@@ -853,8 +883,8 @@ function applyRemoval(ctx: MergeContext, cascade: Cascade, rels: RawRelationship
   ctx.pool = ctx.pool.filter(p => !gone.has(p.id));
   const action = new Map(cascade.views.map(v => [v.key, v.action]));
   if (!action.size) return;
-  ctx.raw.views = ctx.raw.views!.filter(v => action.get(v.key) !== 'remove').map(v => {
-    if (action.get(v.key) !== 'trim') return v;
+  ctx.raw.views = ctx.raw.views!.filter(v => action.get(v?.key) !== 'remove').map(v => {
+    if (action.get(v?.key) !== 'trim') return v;
     const t = { ...v };
     for (const f of VIEW_LISTS) if (Array.isArray(t[f])) t[f] = t[f].filter(x => !gone.has(x));
     if (Array.isArray(t.groups?.only) && t.groups.only.some(x => gone.has(x))) {
@@ -866,7 +896,7 @@ function applyRemoval(ctx: MergeContext, cascade: Cascade, rels: RawRelationship
       const kept = except!.filter(x => !gone.has(x));
       t.nesting = kept.length ? { ...rest, except: kept } : rest;
     }
-    if (Array.isArray(t.steps)) t.steps = t.steps.filter(s => !gone.has(s.from!) && !gone.has(s.to!));
+    if (Array.isArray(t.steps)) t.steps = t.steps.filter(s => !gone.has(s?.from as string) && !gone.has(s?.to as string));
     return t;
   });
 }

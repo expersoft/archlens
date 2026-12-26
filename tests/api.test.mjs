@@ -613,3 +613,14 @@ test('a prévia de um delta com docs mostra a pergunta pendente sobre o texto da
   assert.deepEqual(p.pending.get('loja.api').map(q => [q.key, q.options]), [[docKey('A'), ['keep', 'take']]]);
   assert.match(p.pending.get('loja.api')[0].question, /documentação de loja\.api: o texto existente será trocado/);
 });
+
+test('plan sobre base com listas malformadas sai bloqueado com E_SCHEMA, sem erro de JavaScript', () => {
+  const d = { 'archlens-delta': '1.0', assumptions: ['y'], views: [{ key: 'v', notation: 'c4', level: 'landscape' }] };
+  for (const [field, wrongs] of Object.entries({ views: [{}, 'x', [null]], assumptions: [{}, 'x'], changelog: [{}, [null]] })) {
+    for (const wrong of wrongs) {
+      const { plan: p } = plan(memStore({ ...shop(), [field]: wrong }), d);
+      assert.equal(p.blocked, true, field);
+      assert.ok(p.errors.some(e => e.code === 'E_SCHEMA' && e.path.startsWith(field)), `${field} = ${JSON.stringify(wrong)}`);
+    }
+  }
+});
