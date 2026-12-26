@@ -29,11 +29,14 @@ test('a fronteira exporta exatamente o que a GUI usa', async () => {
   for (const n of NAMES) assert.notEqual(boundary[n], undefined, n);
 });
 
-test('todo nome da fronteira é usado pelo código de produção da GUI', () => {
+test('todo nome da fronteira é usado pelo código de produção da GUI, que não cita outro módulo do núcleo', () => {
   const server = join(ROOT, 'apps/gui/server');
   const used = new Set();
   for (const f of readdirSync(server, { recursive: true }).filter(x => x.endsWith('.mjs') && !x.endsWith('.test.mjs') && x !== 'test-bases.mjs')) {
-    for (const m of readFileSync(join(server, f), 'utf8').matchAll(/import \{([^}]+)\} from '(?:\.\.\/)+scripts\/lib\/index\.mjs'/g))
+    const text = readFileSync(join(server, f), 'utf8');
+    // what the lint does not see: require, new URL, a template literal
+    assert.doesNotMatch(text, /scripts\/lib\/(?!index\.mjs')/, f);
+    for (const m of text.matchAll(/import \{([^}]+)\} from '(?:\.\.\/)+scripts\/lib\/index\.mjs'/g))
       for (const n of m[1].split(',')) if (n.trim()) used.add(n.trim().split(/\s+/)[0]);
   }
   assert.deepEqual([...used].sort(), NAMES);
@@ -48,6 +51,7 @@ test('import profundo do núcleo reprova o lint da GUI', () => {
     'apps/gui/server/dinamico.mjs': `await import(${deep});\n`,
     'apps/gui/server/reexporta.mjs': `export { a } from ${deep};\n`,
     'apps/gui/server/script.mjs': "import { a } from '../../../scripts/gen-ask.mjs';\na();\n",
+    'apps/gui/server/outro-index.mjs': "import { a } from '../../../scripts/lib/store/index.mjs';\na();\n",
     'apps/gui/web/src/front.ts': "import { a } from '../../../../scripts/lib/model.mjs';\na();\n",
     'apps/gui/server/fronteira.mjs': "import { a } from '../../../scripts/lib/index.mjs';\na();\n",
     'apps/gui/server/x.test.mjs': `import { a } from ${deep};\na();\n`,
@@ -62,5 +66,15 @@ test('import profundo do núcleo reprova o lint da GUI', () => {
   assert.equal(r.status, 1, text);
   const accused = new Set(JSON.parse(r.stdout).diagnostics.filter(d => d.category === 'lint/style/noRestrictedImports')
     .map(d => String(d.location.path?.file ?? d.location.path).replace(/^\.\//, '')));
-  assert.deepEqual([...accused].sort(), Object.keys(files).slice(0, 5).sort());
+  assert.deepEqual([...accused].sort(), Object.keys(files).slice(0, 6).sort());
+});
+
+test('carregar a fronteira não carrega o ELK: quem não desenha não paga por ele', () => {
+  const code = `
+    import { createRequire } from 'node:module';
+    const { layoutView } = await import(${JSON.stringify(new URL('../scripts/lib/index.mjs', import.meta.url).href)});
+    const loaded = () => Object.keys(createRequire(import.meta.url).cache).some(f => f.endsWith('elk.bundled.js'));
+    console.log(typeof layoutView, loaded());`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: ROOT, encoding: 'utf8' });
+  assert.equal(r.stdout, 'function false\n', r.stderr);
 });
