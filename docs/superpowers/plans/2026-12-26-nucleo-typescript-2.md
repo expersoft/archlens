@@ -166,9 +166,9 @@ Dois terços são parâmetro sem tipo (`TS7006`, 1.984 de 3.087). O P04 pode com
 **Interfaces:**
 - Produces: em `scan/index.ts`, `Inventory`; `Fact`, união por `kind`, com os valores que os leitores emitem hoje; `toDelta(inv: Inventory, opts?): Delta`.
 
-- [ ] **Step 1: Tipar** na ordem `yaml`, `git`, `walk`, os leitores (`build` `compose` `asyncapi` `openapi` `terraform` `helm` `k8s` `infra` `graphify`), `summary`, `index`, `to-delta`, com as mesmas
+- [x] **Step 1: Tipar** na ordem `yaml`, `git`, `walk`, os leitores (`build` `compose` `asyncapi` `openapi` `terraform` `helm` `k8s` `infra` `graphify`), `summary`, `index`, `to-delta`, com as mesmas
   três verificações. Documento YAML lido é `unknown`: repositório de terceiros é entrada hostil.
-- [ ] **Step 2: Verificar,** revisão independente **e PR 8**.
+- [x] **Step 2: Verificar,** revisão independente **e PR 8**.
 
 ### Task 8: Desenho (PR 9)
 

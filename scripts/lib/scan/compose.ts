@@ -1,14 +1,20 @@
-// @ts-nocheck
 // docker-compose: services, infrastructure images, depends_on and hosts referenced in environment variables.
 import { readYaml } from './yaml.ts';
 import { infraOf, hostOf } from './infra.ts';
+import type { Fact } from './index.ts';
 
-const dirOf = b => String(b).replace(/^\.\/?/, '').replace(/\/$/, '');
+interface ComposeService {
+  image?: unknown; build?: string | { context?: string }; ports?: unknown[];
+  depends_on?: string[] | Record<string, unknown>; environment?: unknown[] | Record<string, unknown>;
+}
 
-export function composeFacts(path, text) {
+const dirOf = (b: string) => String(b).replace(/^\.\/?/, '').replace(/\/$/, '');
+
+export function composeFacts(path: string, text: string): Fact[] {
   const [doc] = readYaml(text);
-  const facts = [];
-  for (const [name, s] of Object.entries(doc?.data?.services ?? {})) {
+  const facts: Fact[] = [];
+  // Not checked: a file of another shape may throw here, and the scan reports it as unreadable.
+  for (const [name, s] of Object.entries((doc?.data as { services?: Record<string, ComposeService | null> } | undefined)?.services ?? {})) {
     const at = { file: path, line: doc.lineOf('services', name) };
     const image = typeof s?.image === 'string' ? s.image : undefined;
     const build = typeof s?.build === 'string' ? s.build : s?.build?.context;

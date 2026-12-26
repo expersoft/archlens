@@ -1,16 +1,29 @@
-// @ts-nocheck
 // Kubernetes manifests: workloads (or infrastructure running as a workload), services, ingress rules, env hosts.
 import { infraOf, hostOf } from './infra.ts';
+import type { Fact } from './index.ts';
+import type { SourceDoc } from './yaml.ts';
+
+interface PodSpec { containers?: { image?: string; env?: { name: string; value?: unknown }[] }[] }
+interface PodTemplate { template?: { spec?: PodSpec } }
+/** What is read of a manifest, whatever its kind. */
+interface Manifest {
+  kind?: string; apiVersion?: string; metadata?: { name?: string }; data?: Record<string, unknown>;
+  spec?: PodTemplate & {
+    jobTemplate?: { spec?: PodTemplate }; selector?: Record<string, unknown>;
+    rules?: { host?: string; http?: { paths?: { backend?: { service?: { name?: string }; serviceName?: string } }[] } }[];
+  };
+}
 
 const WORKLOADS = new Set(['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob']);
 
-const podOf = o => (o.kind === 'CronJob' ? o.spec?.jobTemplate?.spec?.template?.spec : o.spec?.template?.spec);
-const isTemplated = o => [o.metadata?.name, ...(podOf(o)?.containers ?? []).map(c => c?.image)].some(v => String(v ?? '').includes('{{'));
+const podOf = (o: Manifest) => (o.kind === 'CronJob' ? o.spec?.jobTemplate?.spec?.template?.spec : o.spec?.template?.spec);
+const isTemplated = (o: Manifest) => [o.metadata?.name, ...(podOf(o)?.containers ?? []).map(c => c?.image)].some(v => String(v ?? '').includes('{{'));
 
-export function k8sFacts(path, docs) {
-  const facts = [];
+export function k8sFacts(path: string, docs: SourceDoc[]): Fact[] {
+  const facts: Fact[] = [];
   for (const d of docs) {
-    const o = d.data;
+    // Not checked: a file of another shape may throw here, and the scan reports it as unreadable.
+    const o = d.data as Manifest | null;
     if (!o || typeof o !== 'object' || !o.kind || !o.apiVersion) continue;
     if (isTemplated(o)) continue; // an unrendered Helm/Go template: its names and images are not real
     const name = o.metadata?.name ?? '?';

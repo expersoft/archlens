@@ -1,29 +1,41 @@
-// @ts-nocheck
 // Inventory + role + base → delta (rules in references/repo-reading.md). Pure: no I/O.
 import { normalizeRepoUrl } from './git.ts';
 import { ENGINES, tagOf } from './infra.ts';
 import { aliasKey } from '../match.ts';
+import type { Delta, DeltaElement, DeltaRelationship, RawSource } from '../formats.ts';
+import type { Model, ModelElement } from '../model.ts';
+import type { Fact, Inventory, Repo } from './index.ts';
 
-export const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-export const repoKey = repo => (repo.url ? normalizeRepoUrl(repo.url) : repo.path);
+type At = Fact['at'];
+type Sourced<T> = T & { sources: RawSource[] };
+type ModuleDep = Extract<Fact, { kind: 'module-dep' }>;
+type Runtime = Extract<Fact, { kind: 'service' | 'workload' | 'chart' }>;
+interface Module { name: string; executable: boolean; at: At }
+/** Something of the repository that runs on its own; `id` is set once all are known. */
+interface Deployable { id?: string; name: string; dir: string | null; at: At; technology?: string }
+/** `system`: the id of the system the service belongs to, required with the role 'service'. */
+export interface ToDeltaOptions { role?: 'system' | 'service'; system?: string; id?: string; base?: Model | null }
+
+export const norm = (s: unknown): string => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+export const repoKey = (repo: Pick<Repo, 'url' | 'path'>): string => (repo.url ? normalizeRepoUrl(repo.url) : repo.path);
 
 /** Image name without registry, path and tag ("ghcr.io/acme/pagamentos:2.1" → "pagamentos"). */
-const imageName = image => String(image).split('@')[0].split(/:(?=[^/]*$)/)[0].split('/').at(-1);
+const imageName = (image: string) => String(image).split('@')[0].split(/:(?=[^/]*$)/)[0].split('/').at(-1);
 
 /**
  * A compose service this repository builds (build:) or whose image carries the repository's name; any other
  * service is a sibling (another repository's image) that only runs alongside, so it is a host, not a deployable.
  */
-export const ownService = (f, repo) => f.kind !== 'service' || f.build != null || f.image == null || norm(imageName(f.image)) === norm(repo.name);
+export const ownService = (f: Fact, repo: Repo): boolean => f.kind !== 'service' || f.build != null || f.image == null || norm(imageName(f.image)) === norm(repo.name);
 
 /**
  * Keys this repository may carry in a base: its identity, and the local path of this scan (bases built before a
  * clone was identified by its "origin" remote recorded the absolute path).
  */
-const repoKeys = repo => [...new Set([repoKey(repo), repo.path].filter(Boolean))];
+const repoKeys = (repo: Repo): string[] => [...new Set([repoKey(repo), repo.path].filter(Boolean))];
 
 /** The element of the base already standing for this repository (properties.repo, by either key), or null. */
-export function repoElement(base, inv) {
+export function repoElement(base: Model | null | undefined, inv: Inventory): ModelElement | null {
   if (!base) return null;
   const keys = repoKeys(inv.repo);
   const all = [...base.elements.values()];
@@ -35,20 +47,20 @@ export function repoElement(base, inv) {
 }
 
 const DEFAULT_ROOT_AT = { file: '.', line: 1 };
-const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
-const canonical = s => JSON.stringify(Object.keys(s).sort().map(k => [k, s[k]]));
+const pick = <T extends object, K extends keyof T>(o: T, keys: K[]) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]])) as Partial<Pick<T, K>>;
+const canonical = (s: RawSource) => JSON.stringify(Object.keys(s).sort().map(k => [k, s[k as keyof RawSource]]));
 
-export function toDelta(inv, { role, system, id, base = null } = {}) {
+export function toDelta(inv: Inventory, { role, system, id, base = null }: ToDeltaOptions = {}): Delta {
   const key = repoKey(inv.repo);
   const ref = `${key}@${inv.repo.commit ? inv.repo.commit.slice(0, 7) : 'sem-commit'}`;
   const facts = inv.facts;
-  const inBase = x => !!base?.elements.has(x);
-  const elements = new Map();
-  const rels = [];
-  const relSeen = new Set();
-  const src = (at, excerpt) => ({ kind: 'repo', ref, path: at.file, line: at.line, ...(excerpt ? { excerpt } : {}) });
+  const inBase = (x: string) => !!base?.elements.has(x);
+  const elements = new Map<string, Sourced<DeltaElement>>();
+  const rels: Sourced<DeltaRelationship>[] = [];
+  const relSeen = new Set<string>();
+  const src = (at: At, excerpt?: string): RawSource => ({ kind: 'repo', ref, path: at.file, line: at.line, ...(excerpt ? { excerpt } : {}) });
   // Elements already in the base: only id + enrichment (no name/type/parent, so no false conflicts).
-  const put = (el, at, excerpt) => {
+  const put = (el: DeltaElement, at: At, excerpt?: string): string => {
     const s = src(at, excerpt);
     const cur = elements.get(el.id);
     if (cur) {
@@ -56,10 +68,11 @@ export function toDelta(inv, { role, system, id, base = null } = {}) {
       return el.id;
     }
     const body = inBase(el.id) ? Object.fromEntries(Object.entries(el).filter(([k]) => !['name', 'type', 'parent'].includes(k))) : el;
-    elements.set(el.id, { ...body, sources: [s] });
+    elements.set(el.id, { ...body as DeltaElement, sources: [s] });
     return el.id;
   };
-  const link = (from, to, type, at, { excerpt, ...extra } = {}) => {
+  const link = (from: string | null | undefined, to: string | null | undefined, type: DeltaRelationship['type'], at: At,
+    { excerpt, ...extra }: { excerpt?: string; description?: string; inferred?: boolean } = {}) => {
     if (!from || !to || from === to) return;
     if (elements.get(to)?.parent === from || base?.elements.get(to)?.parent === from) return; // container → own component
     const k = `${from}|${type}|${to}`;
@@ -67,7 +80,7 @@ export function toDelta(inv, { role, system, id, base = null } = {}) {
     relSeen.add(k);
     rels.push({ from, to, type, ...extra, sources: [src(at, excerpt)] });
   };
-  const childId = (parent, name) => {
+  const childId = (parent: string, name: string) => {
     const k = aliasKey(name);
     const hit = base && [...base.elements.values()].find(e => e.parent === parent
       && (aliasKey(e.name) === k || e.aliases.some(x => aliasKey(x) === k) || e.id === `${parent}.${norm(name)}`));
@@ -76,22 +89,22 @@ export function toDelta(inv, { role, system, id, base = null } = {}) {
   const existing = repoElement(base, inv);
   // a source of this repository, under its identity or the old local-path key (see repoKeys)
   const prefixes = repoKeys(inv.repo).map(k => `${k}@`);
-  const ownSource = s => s.kind === 'repo' && prefixes.some(p => String(s.ref ?? '').startsWith(p));
+  const ownSource = (s: RawSource) => s.kind === 'repo' && prefixes.some(p => String(s.ref ?? '').startsWith(p));
 
   // sibling compose services (another repository's image): hosts for depends_on/env-ref, never deployables
-  const siblings = new Set(facts.filter(x => x.kind === 'service' && !ownService(x, inv.repo)).map(x => norm(x.name)));
-  const runtimeNames = [];
-  for (const f of facts.filter(x => ['service', 'workload', 'chart'].includes(x.kind) && ownService(x, inv.repo))) {
+  const siblings = new Set(facts.filter((x): x is Extract<Fact, { kind: 'service' }> => x.kind === 'service' && !ownService(x, inv.repo)).map(x => norm(x.name)));
+  const runtimeNames: string[] = [];
+  for (const f of facts.filter((x): x is Runtime => ['service', 'workload', 'chart'].includes(x.kind) && ownService(x, inv.repo))) {
     if (!runtimeNames.some(n => norm(n) === norm(f.name))) runtimeNames.push(f.name);
   }
 
   // the repository: a system (role system) or one container of a system (role service)
-  let sysId: string, ownId = null;
+  let sysId: string, ownId: string | null = null;
   if (role === 'system') {
     sysId = id ?? existing?.id ?? norm(inv.repo.name);
     put({ id: sysId, type: 'c4:softwareSystem', name: inv.repo.name, properties: { repo: key, repoRole: 'system' } }, DEFAULT_ROOT_AT);
   } else {
-    sysId = system;
+    sysId = system!; // the CLI asks for it
     // always part of this reading (for an existing system only the provenance goes out), so it is never "vanished"
     put({ id: sysId, type: 'c4:softwareSystem', name: sysId }, DEFAULT_ROOT_AT);
     ownId = id ?? existing?.id ?? `${sysId}.${norm(inv.repo.name)}`;
@@ -103,14 +116,14 @@ export function toDelta(inv, { role, system, id, base = null } = {}) {
 
   // modules and their dependencies (graphify and build facts merged by name): provenance from the build file when
   // there is one; for a dependency, the larger count (graphify counts code references) and its description
-  const fromGraph = at => String(at?.file ?? '').startsWith('graphify-out/');
-  const preferBuild = (cur, next) => (!cur || (fromGraph(cur) && !fromGraph(next)) ? next : cur);
-  const modules = new Map();
+  const fromGraph = (at: At | undefined) => String(at?.file ?? '').startsWith('graphify-out/');
+  const preferBuild = (cur: At | undefined, next: At): At => (!cur || (fromGraph(cur) && !fromGraph(next)) ? next : cur!);
+  const modules = new Map<string, Module>();
   for (const f of facts.filter(x => x.kind === 'module')) {
     const m = modules.get(f.name);
     modules.set(f.name, { name: f.name, executable: !!(m?.executable || f.executable), at: preferBuild(m?.at, f.at) });
   }
-  const depsBy = new Map();
+  const depsBy = new Map<string, ModuleDep>();
   for (const f of facts.filter(x => x.kind === 'module-dep')) {
     const k = `${f.from}>${f.to}`;
     const d = depsBy.get(k);
@@ -119,11 +132,11 @@ export function toDelta(inv, { role, system, id, base = null } = {}) {
   const modDeps = [...depsBy.values()];
 
   // deployables (role system): compose services, k8s/helm workloads, executable modules — merged by name
-  const deploy = new Map();
+  const deploy = new Map<string, Deployable>();
   if (role === 'system') {
-    for (const f of facts.filter(x => (x.kind === 'service' || x.kind === 'workload') && ownService(x, inv.repo))) {
+    for (const f of facts.filter((x): x is Exclude<Runtime, { kind: 'chart' }> => (x.kind === 'service' || x.kind === 'workload') && ownService(x, inv.repo))) {
       const k = norm(f.name);
-      if (!deploy.has(k)) deploy.set(k, { name: f.name, dir: f.build ?? null, at: f.at, technology: f.image });
+      if (!deploy.has(k)) deploy.set(k, { name: f.name, dir: (f as Extract<Runtime, { kind: 'service' }>).build ?? null, at: f.at, technology: f.image });
     }
     for (const m of modules.values()) {
       if (!m.executable) continue;
@@ -135,43 +148,43 @@ export function toDelta(inv, { role, system, id, base = null } = {}) {
       put({ id: d.id, type: 'c4:container', parent: sysId, name: d.name, ...(d.technology ? { technology: d.technology } : {}) }, d.at);
     }
   }
-  const deployables = [...deploy.values()];
+  const deployables = [...deploy.values()] as (Deployable & { id: string })[];
 
   // Placeholders (ext.*) that earlier readings of other repositories created for a host that is this
   // repository: this reading claims them (removed, their relationships moved to the real element).
-  const claims = new Map(); // placeholder id → real id
+  const claims = new Map<string, string>(); // placeholder id → real id
   if (base) {
-    const placeholders = [...base.elements.values()].filter(e => e.id.startsWith('ext.') && (e.c4?.external || e.external)
+    const placeholders = [...base.elements.values()].filter(e => e.id.startsWith('ext.') && (e.c4?.external || (e as { external?: boolean }).external)
       && e.inferred && e.sources.length && e.sources.every(x => x.kind === 'repo'));
-    const claim = (realId, names) => {
+    const claim = (realId: string, names: string[]) => {
       const b = base.elements.get(realId);
       const keys = new Set([...names, realId.split('.').at(-1), ...(b ? [b.name, ...b.aliases] : [])].map(norm).filter(Boolean));
       for (const p of placeholders) if (!claims.has(p.id) && p.id !== realId && keys.has(norm(p.name))) claims.set(p.id, realId);
     };
-    if (role === 'service') claim(ownId, [inv.repo.name, ...runtimeNames]);
+    if (role === 'service') claim(ownId!, [inv.repo.name, ...runtimeNames]);
     for (const d of deployables) claim(d.id, [d.name]);
     if (role === 'system') claim(sysId, [inv.repo.name]);
   }
-  const ownerOf = file => {
-    if (role === 'service') return ownId;
-    const hit = deployables.filter(d => d.dir != null && (d.dir === '' || file === d.dir || file.startsWith(`${d.dir}/`))).sort((x, y) => y.dir.length - x.dir.length)[0];
+  const ownerOf = (file: string): string => {
+    if (role === 'service') return ownId!;
+    const hit = deployables.filter(d => d.dir != null && (d.dir === '' || file === d.dir || file.startsWith(`${d.dir}/`))).sort((x, y) => y.dir!.length - x.dir!.length)[0];
     return hit?.id ?? (deployables.length === 1 ? deployables[0].id : sysId);
   };
-  const deployId = name => deploy.get(norm(name))?.id;
+  const deployId = (name: string) => deploy.get(norm(name))?.id;
 
   // modules → elements
-  const modEl = new Map();
+  const modEl = new Map<string, string>();
   for (const m of modules.values()) {
     if (role === 'service') {
       const mid = `${ownId}.${norm(m.name)}`;
-      put({ id: mid, type: 'c4:component', parent: ownId, name: m.name }, m.at);
+      put({ id: mid, type: 'c4:component', parent: ownId!, name: m.name }, m.at);
       modEl.set(m.name, mid);
     } else if (m.executable) {
-      modEl.set(m.name, deployId(m.name));
+      modEl.set(m.name, deployId(m.name)!);
     } else {
       const users = modDeps.filter(d => d.to === m.name && modules.get(d.from)?.executable).sort((x, y) => y.count - x.count);
       if (users.length) {
-        const parent = deployId(users[0].from);
+        const parent = deployId(users[0].from)!;
         const mid = `${parent}.${norm(m.name)}`;
         put({ id: mid, type: 'c4:component', parent, name: m.name, inferred: true, confidence: 'média' }, m.at, `usado sobretudo por ${users[0].from}`);
         modEl.set(m.name, mid);
@@ -185,9 +198,9 @@ export function toDelta(inv, { role, system, id, base = null } = {}) {
   for (const d of modDeps) link(modEl.get(d.from), modEl.get(d.to), 'uses', d.at, { description: `${d.count} referência(s) no código` });
 
   // infrastructure: compose/k8s/helm engines and Terraform resources
-  const infra = new Map();
-  const infraIdOf = name => (role === 'service' ? `${ownId}-${norm(name)}` : childId(sysId, name));
-  const engine = (eng, version, at) => {
+  const infra = new Map<string, string>();
+  const infraIdOf = (name: string) => (role === 'service' ? `${ownId}-${norm(name)}` : childId(sysId, name));
+  const engine = (eng: string, version: string | undefined, at: At) => {
     const label = ENGINES.find(e => e.engine === eng)?.label ?? eng;
     return put({ id: `tech.${norm(eng)}${version ? `-${norm(version)}` : ''}`, type: 'archimate:system-software', name: version ? `${label} ${version}` : label }, at);
   };
@@ -212,31 +225,31 @@ export function toDelta(inv, { role, system, id, base = null } = {}) {
   }
 
   // relations between what runs: depends_on and hosts in configuration
-  const runId = name => (siblings.has(norm(name)) ? null : deployId(name) ?? infra.get(name) ?? (role === 'service' ? ownId : null));
-  const baseHost = host => {
+  const runId = (name: string) => (siblings.has(norm(name)) ? null : deployId(name) ?? infra.get(name) ?? (role === 'service' ? ownId : null));
+  const baseHost = (host: string) => {
     if (!base) return null;
     const k = aliasKey(host);
     // Only what a host can be (a live container or software system, never a topic); rank the real
     // container first, then an internal system, and only then an external/ext.* placeholder.
-    const rank = e => (e.c4.external || e.id.startsWith('ext.') ? 2 : e.c4.kind === 'container' ? 0 : 1);
-    const hits = [...base.elements.values()].filter(e => ['container', 'softwareSystem'].includes(e.c4?.kind)
+    const rank = (e: ModelElement) => (e.c4!.external || e.id.startsWith('ext.') ? 2 : e.c4!.kind === 'container' ? 0 : 1);
+    const hits = [...base.elements.values()].filter(e => ['container', 'softwareSystem'].includes(e.c4?.kind as string)
       && e.status !== 'retired' && !e.tags.includes('topic') && !e.id.startsWith('topic.')
       && (e.id === norm(host) || e.id.endsWith(`.${norm(host)}`) || e.aliases.some(x => aliasKey(x) === k)));
     const hit = hits.sort((x, y) => rank(x) - rank(y))[0]?.id ?? null;
-    return claims.get(hit) ?? hit;
+    return claims.get(hit!) ?? hit;
   };
   // A placeholder only this repository's readings created goes out again (id + this reading's sources) so its
   // provenance follows the latest commit instead of pointing at the commit that created it.
-  const refreshed = hid => {
-    const e = hid?.startsWith('ext.') ? base.elements.get(hid) : null;
+  const refreshed = (hid: string | null): hid is string => {
+    const e = hid?.startsWith('ext.') ? base!.elements.get(hid) : null;
     return !!e?.sources.length && e.sources.every(ownSource);
   };
-  const fromBase = (host, at, excerpt) => {
+  const fromBase = (host: string, at: At, excerpt: string) => {
     const hid = baseHost(host);
     if (refreshed(hid)) put({ id: hid }, at, excerpt);
     return hid;
   };
-  const hostId = (host, at, excerpt) => deployId(host) ?? infra.get(host) ?? fromBase(host, at, excerpt)
+  const hostId = (host: string, at: At, excerpt: string) => deployId(host) ?? infra.get(host) ?? fromBase(host, at, excerpt)
     ?? put({ id: `ext.${norm(host)}`, type: 'c4:softwareSystem', name: host, external: true, inferred: true, confidence: 'baixa' }, at, excerpt);
   for (const f of facts.filter(x => x.kind === 'depends-on')) {
     // a sibling service is resolved like any host (base element or placeholder)
@@ -272,24 +285,24 @@ export function toDelta(inv, { role, system, id, base = null } = {}) {
   for (const f of facts.filter(x => x.kind === 'domain-concept')) {
     const data = /data|infra|persist/i.test(f.module ?? '');
     const oid = put({ id: `obj.${norm(f.label)}`, type: data ? 'archimate:data-object' : 'archimate:business-object', name: f.label, inferred: true, confidence: 'média' }, f.at);
-    link(modEl.get(f.module) ?? ownId ?? sysId, oid, 'archimate:access', f.at);
+    link(modEl.get(f.module!) ?? ownId ?? sysId, oid, 'archimate:access', f.at);
   }
 
   // claimed placeholders: removed, and every base relationship at either end re-emitted on the real element
   // with its ORIGINAL provenance (it is the other repository's fact, not this reading's)
-  const ops = [];
+  const ops: (NonNullable<Delta['ops']>[number] & { reason?: string })[] = [];
   for (const [pid, realId] of claims) {
     ops.push({ op: 'remove', id: pid, reason: `substituído por ${realId} (lido em ${ref})` });
-    for (const r of base.relationships) {
+    for (const r of base!.relationships) {
       // A serving between two C4 elements is re-emitted as the "uses" the readings write (consumer → provider).
-      const uses = r.type === 'serving' && !!base.elements.get(r.from)?.c4 && !!base.elements.get(r.to)?.c4;
+      const uses = r.type === 'serving' && !!base!.elements.get(r.from)?.c4 && !!base!.elements.get(r.to)?.c4;
       const ends = uses ? { from: r.to, to: r.from } : r;
       if (!claims.has(ends.from) && !claims.has(ends.to)) continue;
       if (ends.from !== pid && ends.to !== pid) continue; // moved once, by the placeholder at its "from" or "to"
       const from = claims.get(ends.from) ?? ends.from;
       const to = claims.get(ends.to) ?? ends.to;
       if (from === to) continue;
-      const type = uses ? 'uses' : `archimate:${r.type}`;
+      const type: DeltaRelationship['type'] = uses ? 'uses' : `archimate:${r.type}`;
       const k = `${from}|${type}|${to}`;
       const sources = r.sources.map(x => ({ ...x }));
       const known = rels.find(x => `${x.from}|${x.type}|${x.to}` === k);
@@ -298,7 +311,7 @@ export function toDelta(inv, { role, system, id, base = null } = {}) {
         continue;
       }
       relSeen.add(k);
-      rels.push({ from, to, type, ...pick(r, ['description', 'technology', 'inferred', 'accessType']),
+      rels.push({ from, to, type, ...pick(r, ['description', 'technology', 'inferred', 'accessType']) as Partial<DeltaRelationship>,
         ...(r.properties && Object.keys(r.properties).length ? { properties: structuredClone(r.properties) } : {}),
         ...(r.status && r.status !== 'active' ? pick(r, ['status', 'statusReason']) : {}), sources });
     }

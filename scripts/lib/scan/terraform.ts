@@ -1,14 +1,18 @@
-// @ts-nocheck
 // Terraform: a minimal HCL reader — resource blocks of known categories, literal attributes, and references.
 // Not a full HCL parser: expressions, for_each and remote modules are out of scope (references/repo-reading.md).
-const CATEGORIES = [
+import type { Fact } from './index.ts';
+
+export type CloudCategory = 'database' | 'messaging' | 'storage' | 'cache' | 'cluster';
+interface Block { type: string; name: string; line: number; attrs: Record<string, string | number | boolean>; refs: Set<string> }
+
+const CATEGORIES: [RegExp, CloudCategory][] = [
   [/^(aws_db_instance|aws_rds_cluster|google_sql_database_instance|azurerm_(postgresql|mysql|mssql|cosmosdb)\w*|aws_dynamodb_table)$/, 'database'],
   [/^(aws_msk_cluster|aws_sqs_queue|aws_sns_topic|aws_kinesis_stream|google_pubsub_topic|azurerm_(servicebus|eventhub)\w*)$/, 'messaging'],
   [/^(aws_s3_bucket|google_storage_bucket|azurerm_storage_account)$/, 'storage'],
   [/^(aws_elasticache_\w+|google_redis_instance|azurerm_redis_cache)$/, 'cache'],
   [/^(aws_eks_cluster|google_container_cluster|azurerm_kubernetes_cluster)$/, 'cluster'],
 ];
-export const categoryOf = type => CATEGORIES.find(([re]) => re.test(type))?.[1] ?? 'other';
+export const categoryOf = (type: string): CloudCategory | 'other' => CATEGORIES.find(([re]) => re.test(type))?.[1] ?? 'other';
 
 const BLOCK = /^\s*resource\s+"__STR_(\d+)__"\s+"__STR_(\d+)__"\s*\{/;
 const ATTR = /^\s*([A-Za-z0-9_]+)\s*=\s*(.+?)\s*$/;
@@ -18,8 +22,8 @@ const HEREDOC_START = /<<-?(\w+)/;
 const SECRET = /pass|secret|token|key|credential/i;
 
 // Mask quoted strings and return { masked: line with placeholders, strings: array of original strings }
-function maskStrings(raw) {
-  const strings = [];
+function maskStrings(raw: string): { masked: string; strings: string[] } {
+  const strings: string[] = [];
   let masked = '';
   let i = 0;
   while (i < raw.length) {
@@ -39,14 +43,14 @@ function maskStrings(raw) {
 }
 
 // Extract original string content (without quotes)
-function getStringContent(s) {
+function getStringContent(s: string): string {
   return s.slice(1, -1);
 }
 
-export function terraformFacts(path, text) {
-  const blocks = [];
-  let cur = null, depth = 0;
-  let inHeredoc = null;
+export function terraformFacts(path: string, text: string): Fact[] {
+  const blocks: Block[] = [];
+  let cur: Block | null = null, depth = 0;
+  let inHeredoc: string | null = null;
   const lines = text.split('\n');
 
   for (let i = 0; i < lines.length; i++) {
@@ -143,7 +147,7 @@ export function terraformFacts(path, text) {
   }
 
   const known = blocks.filter(b => categoryOf(b.type) !== 'other');
-  const facts = known.map(b => ({ kind: 'cloud-resource', type: b.type, name: b.name, category: categoryOf(b.type), attrs: b.attrs, at: { file: path, line: b.line } }));
+  const facts: Fact[] = known.map(b => ({ kind: 'cloud-resource', type: b.type, name: b.name, category: categoryOf(b.type) as CloudCategory, attrs: b.attrs, at: { file: path, line: b.line } }));
   // Add references, filtering out those to unknown resource types
   for (const b of known) {
     for (const r of b.refs) {
