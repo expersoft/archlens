@@ -148,7 +148,7 @@ export function resolveC4(model, spec) {
       }
     }
   }
-  let edges = [...edgeMap.values()];
+  const edges = [...edgeMap.values()];
 
   // Decide which nodes to show.
   let nodes: Set<string>;
@@ -208,7 +208,7 @@ export function resolveC4(model, spec) {
     nodes = new Set([...nodes].filter(n => keep.has(n)));
   }
 
-  edges = cutEdges(model, gs, edges.filter(e => nodes.has(e.from) && nodes.has(e.to))).map(e => ({
+  const outEdges = cutEdges(model, gs, edges.filter(e => nodes.has(e.from) && nodes.has(e.to))).map(e => ({
     id: e.id, from: e.from, to: e.to, type: 'uses',
     label: e.descriptions.length > 2 ? `${e.descriptions.length} interações: ${e.descriptions.join('; ')}` : e.descriptions.join('; '),
     technology: e.technologies.join(', '),
@@ -250,7 +250,7 @@ export function resolveC4(model, spec) {
     animation: spec.animation ?? (level === 'dynamic' ? 'story' : 'trace'),
     direction: spec.layout?.direction ?? spec.direction ?? 'RIGHT',
     layout: spec.layout ?? null,
-    nodes: outNodes, edges, boundaries,
+    nodes: outNodes, edges: outEdges, boundaries,
     ...(groups ? { groups } : {}),
     ...(whereCut ? { whereResults: outNodes.filter(n => whereCut.results.has(n.id)).map(n => n.id) } : {}),
     ...(where && !whereCut ? { whereIgnored: true } : {}),
