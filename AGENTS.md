@@ -41,7 +41,8 @@ Detalhes: `portable/archlens-ask/README.md` e `docs/superpowers/specs/2026-10-25
 4. **Fronteira do núcleo:** o código de `apps/gui` importa de `scripts/` só a entrada pública, `scripts/lib/index.ts`; o lint
    recusa o resto (testes e `eval/` ficam de fora). Falta um nome? Exporte-o lá, por nome, e acrescente-o à lista de
    `tests/core-boundary.test.mjs`, que também recusa nome que a GUI deixou de usar.
-5. **Prompts da GUI:** mudanças em `references/views.md` ou na skill `archlens-query` (busca em texto) e na `archlens-plan`, na
+5. **Worker que carrega o núcleo:** `execArgv: CORE_WORKER_ARGV` (de `scripts/lib/index.ts`), ou ele tira os tipos de tudo a cada abertura no Node 22.
+6. **Prompts da GUI:** mudanças em `references/views.md` ou na skill `archlens-query` (busca em texto) e na `archlens-plan`, na
    `archlens-apply` ou em `references/` (planejamento) pedem `npm --prefix apps/gui run prompt` (o `gui:test` falha com
    prompt desatualizado).
 
@@ -61,7 +62,7 @@ Detalhes: `portable/archlens-ask/README.md` e `docs/superpowers/specs/2026-10-25
 
 ## CI: o que já é verificado sozinho
 
-Todo PR passa pelo workflow `.github/workflows/ci.yml`. Ele roda o lint (`npm run lint`), `check-plugin`, `check-ask`,
+Todo PR passa pelo workflow `.github/workflows/ci.yml`. Ele roda o lint (`npm run lint`), os tipos do núcleo (`npm run typecheck`), `check-plugin`, `check-ask`,
 `check-schemas`, `check-cli-doc`, `check-docs` (links e comandos da documentação), `prompt:check`, `npm audit`, a suíte da raiz e a suíte e o build da GUI (Node 22.18, 24 e 26),
 os testes que abrem o Chromium (incluindo o e2e da GUI) e os lançadores no Windows.
 
@@ -72,5 +73,7 @@ os testes que abrem o Chromium (incluindo o e2e da GUI) e os lançadores no Wind
   que tocam a GUI, rode também `npm run gui:test`.
 - **Exemplos são documentação viva.** Testes de snapshot leem `tests/fixtures/`, nunca `examples/`. Quem edita um
   exemplo roda `npm run ask` (o gabarito do archlens-ask é gerado a partir dele).
+- **Tipos como catraca.** O núcleo é TypeScript rodado direto pelo Node. Arquivo novo nasce com tipos;
+  `tests/fixtures/sem-tipos.json` lista os que ainda têm `// @ts-nocheck` e só diminui.
 - **Lint como catraca.** As regras rebaixadas a aviso em `biome.json` são dívida conhecida; não rebaixe regra nova para
   fazer um PR passar.
