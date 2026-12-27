@@ -121,9 +121,9 @@ test('pull fills the mirror and plan reads it', () => {
   assert.equal(p.state, 'final');
   assert.equal(p.objects['element:vendas'], w.gbrain.page('archlens/application-component/vendas').revision);
   assert.equal(p.objects['element:vendas.cache'], null);
-  assert.equal(store.objectVersions(['relationship:r-vendas-rh', 'view:landscape', 'note:overview', 'manifest', 'element:nada']).get('relationship:r-vendas-rh'),
+  assert.equal(store.objectVersions(['relationship:r-vendas-rh', 'view:landscape', 'note:overview', 'manifest', 'element:nada'], store.read()).get('relationship:r-vendas-rh'),
     w.gbrain.page('archlens/application-component/vendas').revision);
-  const v = store.objectVersions(['view:landscape', 'note:overview', 'manifest', 'element:nada']);
+  const v = store.objectVersions(['view:landscape', 'note:overview', 'manifest', 'element:nada'], store.read());
   assert.equal(v.get('view:landscape'), w.gbrain.page('archlens/views/landscape').revision);
   assert.equal(v.get('note:overview'), w.gbrain.page('archlens/notes/overview').revision);
   assert.equal(v.get('manifest'), w.gbrain.page('archlens/manifest').revision);
@@ -1497,13 +1497,28 @@ function applyThrough(w, ops, opts) {
   return { request: second.request, done: w.store.remote.receipts([w.gbrain.run(second.request)]) };
 }
 
+test('objectVersions segue o retrato, e o selo muda com a revisão', () => {
+  const w = ready();
+  const before = w.store.read();
+  const old = w.store.objectVersions(['element:vendas'], before).get('element:vendas');
+  assert.equal(old, w.gbrain.page(VENDAS).revision);
+  w.gbrain.write(new Map([[`${VENDAS}.md`, pagesOf(base()).get(`${VENDAS}.md`)]])); // the same text, at another revision
+  pull(w.store, w.gbrain);
+  const now = w.store.read();
+  assert.notEqual(now.revisions[VENDAS], old);
+  assert.notEqual(now.stamp, before.stamp);
+  assert.equal(now.version, before.version);
+  assert.equal(w.store.objectVersions(['element:vendas'], before).get('element:vendas'), old, 'o retrato antigo responde pelo que leu');
+  assert.equal(w.store.objectVersions(['element:vendas'], now).get('element:vendas'), now.revisions[VENDAS]);
+});
+
 test('putDoc writes the page guarded by its revision and read().docs gives it back', () => {
   const w = ready();
   assert.equal(w.store.supportsDocs, true);
   assert.deepEqual(w.store.read().docs, {});
-  const expect = Object.fromEntries(w.store.objectVersions(['doc:vendas']));
+  const expect = Object.fromEntries(w.store.objectVersions(['doc:vendas'], w.store.read()));
   assert.equal(expect['doc:vendas'], w.gbrain.page(VENDAS).revision); // the revision of the element's page
-  assert.equal(w.store.objectVersions(['doc:nada']).get('doc:nada'), null);
+  assert.equal(w.store.objectVersions(['doc:nada'], w.store.read()).get('doc:nada'), null);
   const { request, done } = applyThrough(w, [{ op: 'putDoc', id: 'vendas', text: '## Como funciona\n\nTexto.\n' }], { expect });
   assert.equal(done.state, 'committed');
   assert.deepEqual(pagesIn(request.calls).map(p => [p.slug, p.expected_revision]), [[VENDAS, expect['doc:vendas']]]);
@@ -1519,7 +1534,7 @@ test('putDoc writes the page guarded by its revision and read().docs gives it ba
 
 test('a page changed in gbrain after the text was read refuses putDoc at the read-check', () => {
   const w = ready();
-  const expect = Object.fromEntries(w.store.objectVersions(['doc:vendas']));
+  const expect = Object.fromEntries(w.store.objectVersions(['doc:vendas'], w.store.read()));
   w.gbrain.write(new Map([[`${VENDAS}.md`, pagesOf(base(), { userText: '\nDe outra pessoa\n' }).get(`${VENDAS}.md`)]]));
   const ops = [{ op: 'putDoc', id: 'vendas', text: 'Meu' }];
   const first = w.store.apply(ops, { expect });

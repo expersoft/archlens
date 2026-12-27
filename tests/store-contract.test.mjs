@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, chmodSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
 import { checkConnector, CONNECTOR_METHODS, fileConnector } from '../scripts/lib/store/contract.ts';
 import { readVault, vaultContents } from '../scripts/lib/store/markdown.ts';
+import { readSubgraph } from '../scripts/lib/store/snapshot.ts';
 import { writeFilesAtomically } from '../scripts/lib/store/atomic.ts';
 import { diffRaw, contentVersion } from '../scripts/lib/store/ops.ts';
 import { planMerge, applyPlan } from '../scripts/lib/merge.ts';
@@ -13,6 +16,7 @@ import { plan as planOf, finalize, apply } from '../scripts/lib/api.ts';
 import { validateModel } from '../scripts/lib/validate.ts';
 import { asBase } from './helpers.mjs';
 
+const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));
 const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));
 const sample = () => ({ raw: { ...shop(), changelog: [{ id: '2026-10-01-01', date: '2026-10-01', summary: 'início', added: [], changed: [], status: {}, removed: [], decisions: [] }] },
   notes: { overview: 'Propósito.', notes: 'Riscos.' } });
@@ -119,13 +123,13 @@ for (const [kind, prepare] of KINDS) {
 
   test(`[${kind}] readSubgraph follows seeds, depth, via and parents, and the result validates`, () => {
     const c = create(fresh(prepare));
-    const ids = q => c.readSubgraph(q).raw.model.elements.map(e => e.id).sort();
+    const ids = q => readSubgraph(c, q).raw.model.elements.map(e => e.id).sort();
     assert.deepEqual(ids({ seeds: ['loja.api.checkout'], depth: 0 }), ['loja', 'loja.api', 'loja.api.checkout']);
     const one = ids({ seeds: ['loja.api.checkout'], depth: 1 });
     for (const id of ['loja.db', 'pagamentos', 'app-svc-checkout', 'loja.api']) assert.ok(one.includes(id), id);
     assert.ok(!ids({ seeds: ['loja.api.checkout'], depth: 1, via: ['realization'] }).includes('pagamentos'));
-    assert.deepEqual(validateModel(c.readSubgraph({ seeds: ['loja.api.checkout'], depth: 1 }).raw).errors, []);
-    assert.throws(() => c.readSubgraph({ seeds: ['nada'] }), e => e.code === 'E_UNKNOWN_REF');
+    assert.deepEqual(validateModel(readSubgraph(c, { seeds: ['loja.api.checkout'], depth: 1 }).raw).errors, []);
+    assert.throws(() => readSubgraph(c, { seeds: ['nada'] }), e => e.code === 'E_UNKNOWN_REF');
   });
 
   test(`[${kind}] files the base does not own survive any apply`, () => {
@@ -139,6 +143,82 @@ for (const [kind, prepare] of KINDS) {
     for (const f of ['diagrams/a.html', '.obsidian/app.json', 'solto.md']) assert.ok(existsSync(join(dir, f)), f);
   });
 }
+
+for (const [kind, prepare] of KINDS) {
+  test(`[${kind}] o retrato traz a versão e o selo da mesma leitura`, () => {
+    const c = create(fresh(prepare));
+    const s = c.read();
+    assert.equal(s.version, contentVersion(s));
+    assert.equal(c.read().stamp, s.stamp, 'reler sem mudança dá o mesmo selo');
+    assert.deepEqual(c.readIfChanged(s.stamp), { changed: false });
+    assert.equal(c.readIfChanged(null).snapshot.version, s.version);
+  });
+
+  test(`[${kind}] alterar um retrato não afeta a leitura seguinte`, () => {
+    const c = create(fresh(prepare));
+    const { version } = c.read();
+    c.read().raw.model.elements.length = 0;
+    assert.equal(c.read().version, version);
+  });
+}
+
+test('readSubgraph usa a leitura parcial do conector, sem ler a base', () => {
+  const asked = [];
+  const store = { describe: () => 'x', read: () => assert.fail('leu a base inteira'), partial: { readSubgraph: q => { asked.push(q); return { raw: { archlens: '2.0' } }; } } };
+  assert.deepEqual(readSubgraph(store, { seeds: ['a'] }), { raw: { archlens: '2.0' } });
+  assert.deepEqual(asked, [{ seeds: ['a'] }]);
+  assert.throws(() => readSubgraph({ describe: () => 'x', read: () => null }, { seeds: ['a'] }), e => e.code === 'E_STORE_NOT_FOUND');
+});
+
+test('check recebe a base lida e o resultado das ops, uma vez por tentativa', () => {
+  const { dir, c, rename } = docPlanVault();
+  const seen = [];
+  let moved = false;
+  const check = (base, next) => {
+    seen.push([base.raw.model.elements.find(e => e.id === 'b').name, next.raw.model.elements.find(e => e.id === 'a').name]);
+    if (!moved) { moved = true; parallelRename(dir, 'B2', 1); }
+    return [];
+  };
+  c.apply([rename('A2')], { expect: {}, check });
+  assert.deepEqual(seen.map(([, a]) => a), ['A2', 'A2']);
+  assert.equal(seen[1][0], 'B2', 'o recomeço confere sobre a base nova');
+});
+
+test('sem base: read é null e readIfChanged compara com nada', () => {
+  const c = connectorAt(fresh(dir => dir));
+  assert.equal(c.read(), null);
+  assert.deepEqual(c.readIfChanged(null), { changed: false });
+  assert.deepEqual(c.readIfChanged('sha256:x'), { changed: true, snapshot: null });
+});
+
+test('texto de um nó editado à mão muda o selo, não a versão', () => {
+  const { dir, c } = docPlanVault();
+  const before = c.read();
+  const page = join(dir, 'node/a.md');
+  writeFileSync(page, `${readFileSync(page, 'utf8').trimEnd()}\n\nEscrito no Obsidian\n`);
+  const now = c.readIfChanged(before.stamp);
+  assert.equal(now.changed, true);
+  assert.equal(now.snapshot.version, before.version);
+  assert.match(now.snapshot.docs.a, /Escrito no Obsidian/);
+});
+
+test('base antiga com o modelo fora de forma: é lida, e o validate a descreve', () => {
+  const file = join(fresh(() => {}), 'antiga.json');
+  writeFileSync(file, '{"archlens":"2.0","name":"x","model":{"elements":{},"relationships":[]}}');
+  const s = openStore(resolveBase(file)).read();
+  assert.match(s.version, /^sha256:/);
+  assert.match(s.stamp, /^sha256:/);
+  const r = spawnSync(process.execPath, [CLI, 'validate', file], { encoding: 'utf8' });
+  assert.match(r.stdout + r.stderr, /E_SCHEMA {2}"model\.elements" não é uma lista/);
+  assert.equal(r.status, 2);
+});
+
+test('checkConnector aceita um conector de outro tipo, não um sem nome', () => {
+  const c = openStore(resolveBase(fresh(dir => dir), { create: true }));
+  assert.doesNotThrow(() => checkConnector({ ...c, kind: 'postgres' }));
+  assert.throws(() => checkConnector({ ...c, kind: '' }), /tipo/);
+  assert.throws(() => checkConnector({ ...c, readIfChanged: undefined }), /readIfChanged/);
+});
 
 test('checkConnector requires versioning and objectVersions', () => {
   const c = openStore(resolveBase(fresh(dir => dir), { create: true }));
@@ -184,7 +264,7 @@ test('a failed atomic write removes the folders it created for its temp files, a
   assert.deepEqual(readdirSync(join(dir, 'node')), [], 'the folder that was there stays, without temp files');
 });
 
-// recheck runs first after apply read the base and before it builds the pages: an edit there comes before the file list.
+// check runs after apply read the base and before it builds the pages: an edit there comes before the file list.
 const editedBeforePages = (dir, rel, text) => {
   let done = false;
   return () => {
@@ -203,7 +283,7 @@ const docPlanVault = () => {
 
 test('edição direta entre a leitura e a troca recusa um plano só de campos e preserva o texto', () => {
   const { dir, c, rename } = docPlanVault();
-  assert.throws(() => c.apply([rename('A2')], { expect: {}, recheck: editedBeforePages(dir, 'node/a.md', 'Escrito agora') }),
+  assert.throws(() => c.apply([rename('A2')], { expect: {}, check: editedBeforePages(dir, 'node/a.md', 'Escrito agora') }),
     e => e.code === 'E_STORE_CONFLICT' && e.conflicts.some(x => x.ref === 'doc:a'));
   assert.match(readFileSync(join(dir, 'node/a.md'), 'utf8'), /Escrito agora/);
   assert.equal(c.read().raw.model.elements.find(e => e.id === 'a').name, 'A');
@@ -211,7 +291,7 @@ test('edição direta entre a leitura e a troca recusa um plano só de campos e 
 
 test('edição direta em outra página antes de montar os arquivos recusa, porque a página seria regravada com o texto velho', () => {
   const { dir, c, rename } = docPlanVault();
-  assert.throws(() => c.apply([rename('A2')], { expect: {}, recheck: editedBeforePages(dir, 'node/b.md', 'Escrito agora') }),
+  assert.throws(() => c.apply([rename('A2')], { expect: {}, check: editedBeforePages(dir, 'node/b.md', 'Escrito agora') }),
     e => e.code === 'E_STORE_CONFLICT' && e.conflicts.some(x => x.ref === 'doc:b'));
   assert.equal(c.readDoc('b'), 'Escrito agora');
 });
@@ -246,8 +326,8 @@ const afterBothApplies = c => {
 test('outro apply gravado antes de montar os arquivos não se perde: as duas edições e as duas rodadas ficam', () => {
   const { dir, c, rename } = docPlanVault();
   let done = false;
-  const recheck = () => { if (!done) { done = true; parallelRename(dir, 'B2', 1); } return []; };
-  c.apply([rename('A2'), HISTORY(2)], { expect: Object.fromEntries(c.objectVersions(['element:a'])), recheck });
+  const check = () => { if (!done) { done = true; parallelRename(dir, 'B2', 1); } return []; };
+  c.apply([rename('A2'), HISTORY(2)], { expect: Object.fromEntries(c.objectVersions(['element:a'], c.read())), check });
   assert.deepEqual(afterBothApplies(c), { names: ['A2', 'B2'], rounds: ['r1', 'r2'] });
 });
 
@@ -259,7 +339,7 @@ test('outro apply gravado com os arquivos já montados não se perde', () => {
   const { dir, c: real, rename } = docPlanVault();
   let done = false;
   const c = interrupted(dir, real, () => { if (!done) { done = true; parallelRename(dir, 'B2', 1); } });
-  const res = c.apply([rename('A2'), HISTORY(2)], { expect: Object.fromEntries(real.objectVersions(['element:a'])) });
+  const res = c.apply([rename('A2'), HISTORY(2)], { expect: Object.fromEntries(real.objectVersions(['element:a'], real.read())) });
   assert.deepEqual(afterBothApplies(real), { names: ['A2', 'B2'], rounds: ['r1', 'r2'] });
   assert.equal(res.version, real.version(), 'a versão devolvida é a do que ficou gravado');
 });
@@ -281,8 +361,8 @@ test('dois applies que não se cruzam mas juntos dariam uma base inválida: o se
   const final = finalize(c, plan, TODAY).plan;
   let done = false;
   const store = { ...c, apply: (ops, opts) => {
-    const recheck = base => { const found = opts.recheck(base); if (!done) { done = true; connectorAt(dir).apply([{ op: 'upsertRelationship', relationship: { id: 'r', from: 'b', to: 'a', type: 'association' } }], { expect: {} }); } return found; };
-    return c.apply(ops, { ...opts, recheck });
+    const check = (base, next) => { const found = opts.check(base, next); if (!done) { done = true; connectorAt(dir).apply([{ op: 'upsertRelationship', relationship: { id: 'r', from: 'b', to: 'a', type: 'association' } }], { expect: {} }); } return found; };
+    return c.apply(ops, { ...opts, check });
   } };
   assert.throws(() => apply(store, final), e => e.code === 'E_MERGE_INVALID');
   assert.deepEqual(c.read().raw.model.elements.map(e => e.id), ['a', 'b']);

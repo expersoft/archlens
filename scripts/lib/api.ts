@@ -3,7 +3,8 @@ import { basename } from 'node:path';
 import { planMerge, applyPlan, hashRaw, openQuestions, canonicalJson, mergeError, describe, PLAN_VERSION } from './merge.ts';
 import { diffRaw, contentVersion, applyOps } from './store/ops.ts';
 import { writeSetOf, objectVersionsOf, checkExpect } from './store/versions.ts';
-import { conflictError, short, appendedEntry, subgraphOf } from './store/contract.ts';
+import { conflictError, short, appendedEntry } from './store/contract.ts';
+import { subgraphOf } from './store/snapshot.ts';
 import { docOf } from './node-doc.ts';
 import { storeError, docsUnsupported } from './store/errors.ts';
 import { previewModel, diffModels, removedRelIds } from './preview.ts';
@@ -29,7 +30,9 @@ import type { Issued, RemoteRequest, RemoteResponse } from './store/gbrain-mcp.t
 import type { ExpectedVersions } from './store/versions.ts';
 import type { OpenedStore } from './store/index.ts';
 import type { MaybeEmpty, Snapshot, StoreOp } from './store/ops.ts';
+import type { StoredSnapshot } from './store/snapshot.ts';
 import type { Docs } from './node-doc.ts';
+import type { Notes } from './doc.ts';
 
 /** A plan with nothing left to answer and the ops that write it. A plan without `objects` or `knownCandidates` was made by an older version. */
 export interface FinalPlan extends Plan { state: 'final'; ops: StoreOp[]; objects?: ExpectedVersions; knownCandidates?: Record<string, string[]> }
@@ -54,7 +57,7 @@ export interface PreviewOutcome { raw: RawModel; preview: PlanPreview; warning?:
 export interface QueryBase { raw: RawModel; docs?: Docs }
 export type QueryAnswer = string | ViewAnswer | ViewAnswer[] | ElementCard;
 
-const EMPTY: MaybeEmpty = { raw: null, notes: {} };
+const EMPTY: { raw: null; notes: Notes; docs?: undefined; version: null } = { raw: null, notes: {}, version: null };
 
 /** A plan of the current format that was already finalized. */
 export const isFinal = (doc: Partial<Plan> | null | undefined): doc is FinalPlan => doc?.['archlens-plan'] === PLAN_VERSION && doc.state === 'final' && Array.isArray(doc.ops);
@@ -91,10 +94,10 @@ function finish(store: StoreInfo, loaded: MaybeEmpty, plan: Plan, today?: string
  * The plan of `delta` against `base`, a snapshot read from the store: open while it is blocked or has questions without a valid answer
  * (`answers`: key → resolution, from answersOf), final (with the ops that write it) otherwise.
  */
-export function planOn(store: StoreInfo, base: Snapshot | null, delta: Delta, { answers, today }: PlanOptions = {}): { plan: Plan } {
+export function planOn(store: StoreInfo, base: StoredSnapshot | null, delta: Delta, { answers, today }: PlanOptions = {}): { plan: Plan } {
   assertDocs(store, delta ?? {});
   const loaded = base ?? EMPTY;
-  const storeVersion = contentVersion(loaded); // same read as the content, so the plan's version matches it
+  const storeVersion = loaded.version; // same read as the content, so the plan's version matches it
   const planned = planMerge(loaded.raw, delta, { base: basename(store.locator.path), answers, storeVersion, today, docs: loaded.docs });
   if (planned.blocked || openQuestions(planned).length) return { plan: { ...planned, state: 'open' } };
   return { plan: finish(store, loaded, planned, today) };
@@ -110,11 +113,11 @@ export function plan(store: OpenedStore, delta: Delta, opts?: PlanOptions): { pl
  * Turns a plan whose questions are all answered into a final one. Refuses a plan made against another store
  * version (E_STORE_CONFLICT); without a version, applyPlan checks the base hash.
  */
-export function finalizeOn(store: StoreInfo, base: Snapshot | null, plan: Plan, { today }: { today?: string } = {}): { plan: FinalPlan } {
+export function finalizeOn(store: StoreInfo, base: StoredSnapshot | null, plan: Plan, { today }: { today?: string } = {}): { plan: FinalPlan } {
   assertPlan(plan);
   assertDocs(store, plan);
   const loaded = base ?? EMPTY;
-  const version = contentVersion(loaded);
+  const version = loaded.version;
   if ('storeVersion' in plan && plan.storeVersion !== version) throw conflictError(plan.storeVersion!, version);
   return { plan: finish(store, loaded, plan, today) };
 }
@@ -147,11 +150,11 @@ function assertPreview(store: StoreInfo, { delta, plan }: PreviewInput): void {
  * warning? }`. A final plan is shown through its ops (what apply would write), an open one with its questions pending.
  * `warning` is set when the base changed after the plan.
  */
-export function previewOn(store: StoreInfo, base: Snapshot | null, input: PreviewInput = {}): PreviewOutcome {
+export function previewOn(store: StoreInfo, base: StoredSnapshot | null, input: PreviewInput = {}): PreviewOutcome {
   assertPreview(store, input);
   const { delta, plan } = input;
   const loaded = base ?? EMPTY;
-  const stale = plan && ('storeVersion' in plan ? plan.storeVersion !== contentVersion(loaded) : plan.baseHash && plan.baseHash !== hashRaw(loaded.raw));
+  const stale = plan && ('storeVersion' in plan ? plan.storeVersion !== loaded.version : plan.baseHash && plan.baseHash !== hashRaw(loaded.raw));
   const warning = stale ? 'a base mudou depois deste plano; a prévia usa a base atual' : undefined;
   let p: PlanPreview;
   if (plan && isFinal(plan)) {
@@ -246,7 +249,7 @@ export function apply(store: OpenedStore, plan: Plan, { readCheck }: { readCheck
     const conflicts = [...checkExpect(store.objectVersions(Object.keys(expect), loaded), expect), ...parallelDuplicates(loaded, plan)];
     if (conflicts.length) throw changed(conflicts, loaded?.raw);
   } else {
-    const version = contentVersion(loaded);
+    const version = loaded?.version ?? null;
     if (version !== (plan.storeVersion ?? null)) throw stale(version);
   }
   const next = applyOps(loaded, plan.ops);
@@ -256,14 +259,14 @@ export function apply(store: OpenedStore, plan: Plan, { readCheck }: { readCheck
   };
   assertValid(next.raw);
   // On a base another apply wrote meanwhile: its conflicts first (the model errors would mislead), then the model both leave.
-  const recheck = (base: Snapshot | null) => {
+  const check = (base: Snapshot | null, made: Snapshot) => {
     const duplicates = parallelDuplicates(base, plan);
-    if (!duplicates.length && !checkExpect(store.objectVersions(Object.keys(expect ?? {}), base), expect).length) assertValid(applyOps(base, plan.ops).raw);
+    if (!duplicates.length) assertValid(made.raw);
     return duplicates;
   };
   try {
     // A connector that redoes the write over a newer base (files, gbrain git after a rejected push) checks both again there.
-    const res = store.apply(plan.ops, { ...(expect ? { expect, recheck } : { baseVersion: plan.storeVersion ?? null }),
+    const res = store.apply(plan.ops, { ...(expect ? { expect, check } : { baseVersion: plan.storeVersion ?? null }),
       plan, ...(readCheck ? { readCheck } : {}) });
     if (res.request) return { request: res.request, apply: res.apply ?? null, entry: res.entry ?? null, version: null, preserved: [] };
     return { version: res.version, entry: res.entry ?? appendedEntry(next, plan.ops) ?? plan.entry!, preserved: res.preserved, ...(res.commit ? { commit: res.commit } : {}) };
@@ -274,10 +277,10 @@ export function apply(store: OpenedStore, plan: Plan, { readCheck }: { readCheck
 }
 
 /** The report of a plan (open or final) over `base`, a snapshot read from the store: markdown, or the structured data for `json`. */
-export function showOn(store: StoreInfo, base: Snapshot | null, plan: Plan, { format = 'md' }: { format?: string } = {}): string | PlanReport {
+export function showOn(store: StoreInfo, base: StoredSnapshot | null, plan: Plan, { format = 'md' }: { format?: string } = {}): string | PlanReport {
   assertPlan(plan);
   const loaded = base ?? EMPTY;
-  const data = reportData(loaded.raw, plan, previewOn(store, base, { plan }).preview, { currentVersion: contentVersion(loaded) });
+  const data = reportData(loaded.raw, plan, previewOn(store, base, { plan }).preview, { currentVersion: loaded.version });
   return format === 'json' ? data : formatReport(data);
 }
 

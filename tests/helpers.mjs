@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { toCanonical } from '../scripts/lib/canonical.ts';
 import { applyOps, contentVersion } from '../scripts/lib/store/ops.ts';
-import { subgraphOf, conflictError } from '../scripts/lib/store/contract.ts';
+import { storedSnapshot } from '../scripts/lib/store/snapshot.ts';
+import { conflictError } from '../scripts/lib/store/contract.ts';
 
 /** A free-vocabulary fixture (c4:*, uses, children) as a 2.0 base, the way migrate writes it. */
 export const asBase = raw => toCanonical(raw).raw;
@@ -16,7 +17,7 @@ export function memStore(base) {
   return {
     calls,
     locator: { path: '/x/architecture' },
-    read: track('read', () => (cur ? structuredClone(cur) : null)),
+    read: track('read', () => (cur ? storedSnapshot(structuredClone(cur)) : null)),
     version: track('version', () => contentVersion(cur)),
     apply: track('apply', (ops, { baseVersion } = {}) => {
       const now = contentVersion(cur);
@@ -25,7 +26,6 @@ export function memStore(base) {
       return { version: contentVersion(cur), preserved: [] };
     }),
     history: track('history', () => cur?.raw.changelog ?? []),
-    readSubgraph: track('readSubgraph', opts => subgraphOf(cur.raw, opts)),
   };
 }
 

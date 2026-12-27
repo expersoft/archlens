@@ -107,8 +107,8 @@ test('read of an empty remote is null; the first apply creates the base in one c
   assert.equal(contentVersion(b.store().read()), res.version);
   assert.equal(b.store().read().raw.name, 'Empresa');
   assert.deepEqual(b.store().history().map(e => e.id), ['2026-10-01-01']);
-  assert.equal(b.store().objectVersions(['element:vendas.api']).get('element:vendas.api'),
-    a.store().objectVersions(['element:vendas.api']).get('element:vendas.api'));
+  assert.equal(b.store().objectVersions(['element:vendas.api'], b.store().read()).get('element:vendas.api'),
+    a.store().objectVersions(['element:vendas.api'], a.store().read()).get('element:vendas.api'));
 });
 
 test('criterion 1: plans on disjoint domains made on the same version both apply, one commit each', () => {
@@ -301,6 +301,20 @@ test("git errors become E_STORE_GIT with git's output", () => {
   assert.match(e2.message, /user\.email/);
   assert.match(e2.message, /Please tell me who you are|empty ident|no email/i);
   assert.equal(w.head(), null);
+});
+
+test('openStore roda o git no ambiente recebido, sem mudar o do processo', () => {
+  const w = world();
+  const a = w.user('a');
+  const mark = join(w.root, 'ssh-usado');
+  const ssh = join(w.root, 'ssh.sh');
+  writeFileSync(ssh, `#!/bin/sh\necho usado > "${mark}"\nexit 1\n`, { mode: 0o755 });
+  sh(a.clone, 'remote', 'set-url', 'origin', 'ssh://git@exemplo.invalid/repo.git');
+  const before = { ...process.env };
+  const store = openStore(resolveBase(a.dir), { env: { ...process.env, GIT_SSH_COMMAND: ssh } });
+  assert.throws(() => store.read(), e => e.code === 'E_STORE_GIT');
+  assert.ok(existsSync(mark));
+  assert.deepEqual({ ...process.env }, before);
 });
 
 test("ssh runs in batch mode unless the user chose how git runs ssh", () => {
@@ -519,7 +533,7 @@ test('a plan that writes a documentation someone else changed is refused and not
   const a = w.user('a'), b = w.user('b');
   seed(a.store());
   a.store().apply([{ op: 'putDoc', id: 'vendas', text: 'Visto' }], { baseVersion: a.store().version() });
-  const expect = Object.fromEntries(a.store().objectVersions(['doc:vendas']));
+  const expect = Object.fromEntries(a.store().objectVersions(['doc:vendas'], a.store().read()));
   b.store().apply([{ op: 'putDoc', id: 'vendas', text: 'De outra pessoa' }], { baseVersion: b.store().version() });
   const head = w.head();
   refused(() => a.store().apply([{ op: 'putDoc', id: 'vendas', text: 'Meu' }], { expect }), 'E_STORE_CONFLICT');

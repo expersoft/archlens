@@ -1,15 +1,17 @@
-// The connector contract (store v2): what every store adapter offers, the default subgraph reader, and fileConnector,
+// The connector contract (store v3): what every store adapter offers, and fileConnector,
 // which builds a connector from "how to read the base folder" and "which files the base should have".
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { applyOps, contentVersion, manifestOf } from './ops.ts';
+import { applyOps, contentVersion } from './ops.ts';
+import { changedSince, storedSnapshot } from './snapshot.ts';
 import { writeFilesAtomically } from './atomic.ts';
 import { storeError, docsUnsupported } from './errors.ts';
 import { docOf } from '../node-doc.ts';
 import { objectVersionsOf, checkExpect } from './versions.ts';
 import type { RawChangelogEntry, RawModel, RawRelationship } from '../formats.ts';
 import type { AppliedOps, MaybeEmpty, Snapshot, StoreOp } from './ops.ts';
+import type { Changed, StoredSnapshot } from './snapshot.ts';
 import type { FileChanges } from './atomic.ts';
 import type { ApplyJournal, Issued, RemoteResponse } from './gbrain-mcp.ts';
 import type { DuplicateConflict, ExpectedVersions, ObjectConflict } from './versions.ts';
@@ -25,7 +27,11 @@ export interface SubgraphQuery { seeds?: string[]; depth?: number; via?: RawRela
 export interface ApplyOptions {
   /** What the plan read: the versions of its objects, or else (`expect` missing) the version of the whole base. */
   expect?: ExpectedVersions; baseVersion?: string | null;
-  recheck?: (base: Snapshot | null) => (ObjectConflict | DuplicateConflict)[];
+  /**
+   * The caller's own conflicts (a duplicate created in parallel) over the base about to be written and what the ops make of
+   * it; it throws when `next` must not be written. Called once per attempt, with `expect` or `baseVersion` already holding.
+   */
+  check?: (base: Snapshot | null, next: AppliedOps) => (ObjectConflict | DuplicateConflict)[];
   /** Only a gbrain in MCP mode reads these: the plan its journal keeps, and the response to its read-check. */
   plan?: ApplyJournal['plan']; readCheck?: RemoteResponse[];
 }
@@ -33,15 +39,20 @@ export interface ApplyOptions {
 export interface ApplyResult { version: string | null; preserved: string[]; entry: RawChangelogEntry | null; commit?: string; request?: undefined }
 /** What every store adapter offers. Only a gbrain in MCP mode answers apply with a request for the agent instead of a result. */
 export interface Connector<Applied = ApplyResult | Issued> {
-  kind: ConnectorKind; writable: boolean; locator: Locator; versioning: Versioning; supportsDocs: boolean;
+  kind: ConnectorKind | (string & {}); writable: boolean; locator: Locator; versioning: Versioning; supportsDocs: boolean;
   describe(): string;
-  read(opts?: ReadOptions): Snapshot | null;
+  /** The whole base, never the same object twice; null when there is none. */
+  read(opts?: ReadOptions): StoredSnapshot | null;
+  /** The base only when it is not the one `stamp` came from (null: there was none). */
+  readIfChanged(stamp: string | null): Changed;
   readDoc(id: string): string | null;
-  readSubgraph(query?: SubgraphQuery): { raw: RawModel };
   version(): string | null;
-  objectVersions(refs: Iterable<string>, snapshot?: MaybeEmpty | null): Map<string, string | null>;
+  /** ref → version in `snapshot`, without going back to the store. */
+  objectVersions(refs: Iterable<string>, snapshot: MaybeEmpty | null): Map<string, string | null>;
   apply(ops: StoreOp[], opts?: ApplyOptions): Applied;
   history(): RawChangelogEntry[];
+  /** Only a store that can read part of a base without reading it all; see readSubgraph in snapshot.ts. */
+  partial?: { readSubgraph(query: SubgraphQuery): { raw: RawModel } };
 }
 /** A base read from a folder: `ctx` is what its adapter needs to write it back. */
 export type FolderBase<Ctx> = Snapshot & { ctx: Ctx };
@@ -49,21 +60,21 @@ export type FolderBase<Ctx> = Snapshot & { ctx: Ctx };
 export type VaultPages = Map<string, { rel: string; userText?: string; name?: string }>;
 interface WithPages { pages: VaultPages }
 
-export const CONNECTOR_METHODS = ['describe', 'read', 'readDoc', 'readSubgraph', 'version', 'objectVersions', 'apply', 'history'] as const;
+export const CONNECTOR_METHODS = ['describe', 'read', 'readIfChanged', 'readDoc', 'version', 'objectVersions', 'apply', 'history'] as const;
 export const CONNECTOR_KINDS: readonly ConnectorKind[] = ['json', 'markdown', 'gbrain', 'legacy'];
 // "object": each object has its own version (apply checks the plan's objects); "base": one version for the whole base.
 export const VERSIONING: readonly Versioning[] = ['object', 'base'];
 
 // Every method name of the contract is a method of Connector, and the other way round.
 type Checked<T extends true[]> = T;
-type MethodsOf<T> = { [K in keyof T]: T[K] extends (...args: never[]) => unknown ? K : never }[keyof T];
+type MethodsOf<T> = { [K in keyof T]-?: T[K] extends (...args: never[]) => unknown ? K : never }[keyof T];
 export type ConnectorMethodsMatch = Checked<[
   [(typeof CONNECTOR_METHODS)[number]] extends [MethodsOf<Connector>] ? true : false,
   [MethodsOf<Connector>] extends [(typeof CONNECTOR_METHODS)[number]] ? true : false,
 ]>;
 
 export function checkConnector<C extends Partial<Connector>>(c: C): C {
-  if (!CONNECTOR_KINDS.includes(c?.kind as ConnectorKind)) throw new Error(`conector de tipo desconhecido: ${c?.kind}`);
+  if (typeof c?.kind !== 'string' || !c.kind) throw new Error(`conector de tipo desconhecido: ${c?.kind}`);
   if (!VERSIONING.includes(c.versioning as Versioning)) throw new Error(`o conector ${c.kind} não declara versioning (${VERSIONING.join(' | ')})`);
   if (typeof c.supportsDocs !== 'boolean') throw new Error(`o conector ${c.kind} não declara supportsDocs`);
   for (const m of CONNECTOR_METHODS) if (typeof c[m] !== 'function') throw new Error(`o conector ${c.kind} não tem ${m}()`);
@@ -71,7 +82,10 @@ export function checkConnector<C extends Partial<Connector>>(c: C): C {
 }
 
 /** objectVersions for a "base" connector: the version of the whole base for every ref. */
-export const baseVersions = (refs: Iterable<string>, snapshot: MaybeEmpty | null): Map<string, string | null> => new Map([...refs].map((ref): [string, string | null] => [ref, contentVersion(snapshot)]));
+export const baseVersions = (refs: Iterable<string>, snapshot: MaybeEmpty | null): Map<string, string | null> => {
+  const version = contentVersion(snapshot);
+  return new Map([...refs].map((ref): [string, string | null] => [ref, version]));
+};
 
 export const short = (v: string | null | undefined): string => (v ? String(v).replace(/^sha256:/, '').slice(0, 12) : 'base inexistente');
 export const conflictError = (baseVersion: string | null, now: string | null) => storeError('E_STORE_CONFLICT',
@@ -81,37 +95,6 @@ export const conflictError = (baseVersion: string | null, now: string | null) =>
 export const objectConflictError = (conflicts: (ObjectConflict | DuplicateConflict)[]) => storeError('E_STORE_CONFLICT',
   `${conflicts.length} objeto(s) do plano mudaram depois que as mudanças foram calculadas (${conflicts.map(c => c.ref).join(', ')}); nada foi gravado. `
   + 'Gere o plano de novo com "archlens plan --answers"', { conflicts });
-
-/**
- * The part of `raw` reachable from `seeds` in `depth` hops over relationships (of the types in `via`, all when absent)
- * and parent links, plus the ancestors and groupings of what was reached, so the result validates.
- */
-export function subgraphOf(raw: RawModel, { seeds = [], depth = 1, via }: SubgraphQuery = {}): { raw: RawModel } {
-  const els = new Map((raw.model?.elements ?? []).filter(e => e && typeof e.id === 'string').map(e => [e.id, e]));
-  for (const s of seeds) if (!els.has(s)) throw storeError('E_UNKNOWN_REF', `"${s}" não existe na base`);
-  const allowed = via ? new Set(via) : null;
-  const next = new Map<string, Set<string>>();
-  const link = (a: string, b: string) => { if (!next.has(a)) next.set(a, new Set<string>()); next.get(a)!.add(b); };
-  for (const r of raw.model?.relationships ?? []) {
-    if (r && els.has(r.from) && els.has(r.to) && (!allowed || allowed.has(r.type))) { link(r.from, r.to); link(r.to, r.from); }
-  }
-  for (const e of els.values()) if (e.parent != null && els.has(e.parent)) { link(e.id, e.parent); link(e.parent, e.id); }
-  const keep = new Set(seeds);
-  let frontier = [...seeds];
-  for (let d = 0; d < depth; d++) {
-    const found: string[] = [];
-    for (const id of frontier) for (const x of next.get(id) ?? []) if (!keep.has(x)) { keep.add(x); found.push(x); }
-    frontier = found;
-  }
-  for (const id of [...keep]) {
-    for (let p = els.get(id)?.parent; p != null && els.has(p) && !keep.has(p); p = els.get(p)!.parent) keep.add(p);
-  }
-  for (const id of [...keep]) { const g = els.get(id)?.group; if (g != null && els.has(g)) keep.add(g); }
-  return { raw: { ...manifestOf(raw), model: {
-    elements: (raw.model?.elements ?? []).filter(e => keep.has(e?.id)),
-    relationships: (raw.model?.relationships ?? []).filter(r => keep.has(r?.from) && keep.has(r?.to)),
-  } } };
-}
 
 /** The round the ops appended, as written (its id is the one given when written), or null. */
 export const appendedEntry = (next: Snapshot, ops: StoreOp[]): RawChangelogEntry | null => (ops.some(o => o?.op === 'appendHistory') ? next.raw.changelog?.at(-1) ?? null : null);
@@ -127,8 +110,8 @@ const written = (base: FolderBase<unknown> | null) => { if (!base) return null; 
  * `contents(next, cur)` lists every file the base should have (relative path → text, null to delete); `after(next)`
  * runs once the files are in place; `preserved()` lists the files this apply wrote to keep text people wrote in what it
  * removed. apply writes only the files whose text changes, all or nothing, once the plan's versions still hold: `expect`
- * (ref → version, for "object" connectors) or `baseVersion`; checked on the base it reads and again right before the swap,
- * with `recheck(base)`, the caller's own conflicts on that base (a duplicate created in parallel), alongside `expect`.
+ * (ref → version, for "object" connectors) or `baseVersion`; checked on the base it reads and again right before the swap.
+ * `check(base, next)` runs once per attempt, before the files are built.
  * The pages are built from what was read: right before the swap, a page about to be rewritten must also still hold the
  * same documentation (`cur.ctx.pages`: id → { rel }), or a text saved in between, which no plan names, would be lost.
  * When another process wrote anything else meanwhile, the write starts over from what is there now, up to RESTARTS times.
@@ -142,23 +125,19 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
   const c: Connector<ApplyResult> = {
     kind, writable: true, locator, versioning, supportsDocs: docs,
     describe: () => describe,
-    read(opts) { const r = load(opts); return r && { raw: r.raw, notes: r.notes, ...(docs ? { docs: r.docs } : {}) }; },
+    read(opts) { const r = load(opts); return r && storedSnapshot({ raw: r.raw, notes: r.notes, ...(docs ? { docs: r.docs } : {}) }); },
+    readIfChanged(stamp) { return changedSince(stamp, c.read()); },
     readDoc(id) { return docOf(c.read()?.docs, id); },
-    readSubgraph(query) {
-      const r = c.read();
-      if (!r) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${describe}`);
-      return subgraphOf(r.raw, query);
-    },
-    version() { return contentVersion(c.read()); },
-    objectVersions(refs, snapshot = c.read()) {
+    version() { return c.read()?.version ?? null; },
+    objectVersions(refs, snapshot) {
       return versioning === 'object' ? objectVersionsOf(snapshot, refs) : baseVersions(refs, snapshot);
     },
     history() { return c.read()?.raw.changelog ?? []; },
-    apply(ops, { expect, baseVersion = null, recheck } = {}) {
+    apply(ops, { expect, baseVersion = null, check } = {}) {
       if (!docs && Array.isArray(ops) && ops.some(o => o?.op === 'putDoc')) throw docsUnsupported();
       const verify = (base: FolderBase<Ctx> | null) => {
         if (expect) {
-          const conflicts = [...checkExpect(c.objectVersions(Object.keys(expect), base), expect), ...(recheck?.(base) ?? [])];
+          const conflicts = checkExpect(c.objectVersions(Object.keys(expect), base), expect);
           if (conflicts.length) throw objectConflictError(conflicts);
           return;
         }
@@ -170,6 +149,8 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
         const cur = load();
         verify(cur);
         const next = applyOps(cur, ops);
+        const refused = check?.(cur, next) ?? [];
+        if (refused.length) throw objectConflictError(refused);
         const changes: FileChanges = new Map();
         for (const [rel, text] of contents(next, cur)) {
           const path = join(dir, rel);

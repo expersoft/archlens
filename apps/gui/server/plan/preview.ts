@@ -12,7 +12,7 @@ import { abortError, raceAbort } from '../ask/abort.ts';
 import { originOf } from './edits.ts';
 import { actionsFor, currentOf, flipSpec, titleFor } from '../navigation.ts';
 import type {
-  Change, ChangeKind, CodedError, DiffLine, ElementCard, ElementType, Model, PendingQuestion, PlanPreview, Snapshot, SpecInput, View,
+  Change, ChangeKind, CodedError, DiffLine, ElementCard, ElementType, Model, PendingQuestion, PlanPreview, StoredSnapshot, SpecInput, View,
 } from '../../../../scripts/lib/index.ts';
 import type { BaseContext } from '../bases.ts';
 import type { ElementLabels } from '../catalog.ts';
@@ -55,7 +55,7 @@ const planError = (message: string, code: string) => Object.assign(new Error(mes
 // Everything below works over `base`: the snapshot the draft was planned again on, read once by the route.
 // The draft's plan is made from the agent's delta with the screen edits on top: a draft with only screen edits has a
 // plan and no delta.
-function open(ctx: StoreContext, draft: PreviewDraft, base: Snapshot | null) {
+function open(ctx: StoreContext, draft: PreviewDraft, base: StoredSnapshot | null) {
   if (!draft.plan && !draft.delta) throw planError('o rascunho ainda não tem delta para pré-visualizar', 'E_GUI_PREVIEW');
   const { preview: p, warning } = previewOn(ctx.store, base, draft.plan ? { plan: draft.plan } : { delta: draft.delta! });
   return { p, warning, model: normalizeModel(p.raw) };
@@ -104,13 +104,13 @@ function specsOf(model: Model, p: PlanPreview, notation?: Notation): [SpecInput,
 }
 
 /** The change view, then every saved view whose result holds an element the draft adds, changes or removes, or that has a question of its own. */
-export function defaultPreviewSpecs(ctx: StoreContext, draft: PreviewDraft, base: Snapshot | null): SpecInput[] {
+export function defaultPreviewSpecs(ctx: StoreContext, draft: PreviewDraft, base: StoredSnapshot | null): SpecInput[] {
   const { p, model } = open(ctx, draft, base);
   return specsOf(model, p);
 }
 
 /** Navigation over the preview: the base as the draft leaves it, so what the draft adds can be explored too. */
-function navOf(ctx: StoreContext, draft: PreviewDraft, base: Snapshot | null): { p: PlanPreview; model: Model; nav: NavContext } {
+function navOf(ctx: StoreContext, draft: PreviewDraft, base: StoredSnapshot | null): { p: PlanPreview; model: Model; nav: NavContext } {
   const { p, model } = open(ctx, draft, base);
   return { p, model, nav: { model, ...navHelpers(model) } };
 }
@@ -120,13 +120,13 @@ const keyed = (nav: NavContext, spec: SpecInput): SpecInput => ({ key: `nav-${cr
 const keyActions = (nav: NavContext, actions: Action[]): Action[] => actions.map(a => ({ ...a, ...(a.spec ? { spec: keyed(nav, a.spec) } : {}), ...(a.sub ? { sub: keyActions(nav, a.sub) } : {}) }));
 
 /** The context-menu actions of an element, over the preview model (it may be one the draft adds). */
-export function previewActions(ctx: StoreContext, draft: PreviewDraft, id: string, base: Snapshot | null, spec?: SpecInput): Action[] {
+export function previewActions(ctx: StoreContext, draft: PreviewDraft, id: string, base: StoredSnapshot | null, spec?: SpecInput): Action[] {
   const { nav } = navOf(ctx, draft, base);
   return keyActions(nav, actionsFor(nav, id, spec ? currentOf(nav.model, spec) : undefined));
 }
 
 /** The same subject in the other notation, over the preview model; the change view gives the change view. */
-export function previewFlip(ctx: StoreContext, draft: PreviewDraft, spec: SpecInput, base: Snapshot | null): SpecInput {
+export function previewFlip(ctx: StoreContext, draft: PreviewDraft, spec: SpecInput, base: StoredSnapshot | null): SpecInput {
   const { p, model, nav } = navOf(ctx, draft, base);
   if (spec.key === 'delta') return changeSpec(model, p, spec.notation === 'c4' ? 'archimate' : 'c4');
   return keyed(nav, flipSpec(nav, spec));
@@ -136,7 +136,7 @@ export function previewFlip(ctx: StoreContext, draft: PreviewDraft, spec: SpecIn
  * A node as the draft leaves it: its card over the preview model (with the type labels), whether the draft removes it,
  * and `doc`, the text the draft writes for it (undefined when the draft does not touch its documentation).
  */
-export function previewElement(ctx: Pick<BaseContext, 'store' | 'raw' | 'model'>, draft: PreviewDraft, id: string, base: Snapshot | null): { card: LabeledCard; removed: boolean; doc: string | undefined } {
+export function previewElement(ctx: Pick<BaseContext, 'store' | 'raw' | 'model'>, draft: PreviewDraft, id: string, base: StoredSnapshot | null): { card: LabeledCard; removed: boolean; doc: string | undefined } {
   // An empty draft (nothing proposed, nothing edited) leaves the base as it is.
   const { p, model } = draft.plan || draft.delta ? open(ctx, draft, base) : { p: { raw: ctx.raw, changes: new Map<string, Change>() }, model: ctx.model };
   const el = model.elements.get(id);
@@ -242,7 +242,7 @@ async function drawView(model: Model, p: PlanPreview, spec: SpecInput, kind: Vie
  * them; an invalid one is an error, and one whose drawing broke (its map included) comes back with an `error`. A view that is too large, or was
  * stopped by time or memory, comes back as its map, with `summary`. `signal`: the client gave up.
  */
-export async function buildPreview(ctx: StoreContext, draft: PreviewDraft, specs: SpecInput[] | undefined, base: Snapshot | null, { notation, draw, signal }: PreviewOptions): Promise<PreviewResult> {
+export async function buildPreview(ctx: StoreContext, draft: PreviewDraft, specs: SpecInput[] | undefined, base: StoredSnapshot | null, { notation, draw, signal }: PreviewOptions): Promise<PreviewResult> {
   const { p, warning, model } = open(ctx, draft, base);
   const views: PreviewView[] = [], skipped: PreviewResult['skipped'] = [];
   const drawOne = (spec: SpecInput, kind: ViewKind) => {

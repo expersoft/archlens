@@ -6,7 +6,6 @@ import { generateDoc, NOTE_NAMES } from './doc.ts';
 import { apply as applyPlan, isFinal } from './api.ts';
 import { docSource, ownsDocument, readOutputs } from './outputs.ts';
 import { assertWritable, storeError } from './store/index.ts';
-import { contentVersion } from './store/ops.ts';
 import type { OutputName } from './outputs.ts';
 import type { RawChangelogEntry, RawModel } from './formats.ts';
 import type { Notes } from './doc.ts';
@@ -97,7 +96,7 @@ export function writeNotes(store: OpenedStore, notes: Partial<Record<keyof Notes
   const loaded = store.read();
   if (!loaded?.raw) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${store.describe()}`);
   const ops = NOTE_NAMES.filter(name => typeof notes?.[name] === 'string').map((name): StoreOp => ({ op: 'putNote', name, text: notes![name] as string }));
-  if (ops.length) store.apply(ops, { baseVersion: contentVersion(loaded) });
+  if (ops.length) store.apply(ops, { baseVersion: loaded.version });
   if (!keepsDoc) return { doc: null };
   try { return { doc: refreshDocument(store) }; } catch (e) { return { doc: null, docError: e }; }
 }

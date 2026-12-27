@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { planOn, answersOf, isFinal } from '../../../../scripts/lib/index.ts';
 import { checkEdits, composeDelta, screenAnswers, screenConflicts, findDeltaElement } from './edits.ts';
-import type { Answers, Delta, Plan, Snapshot, StoreOp } from '../../../../scripts/lib/index.ts';
+import type { Answers, Delta, Plan, StoredSnapshot, StoreOp } from '../../../../scripts/lib/index.ts';
 import type { BaseContext } from '../bases.ts';
 import type { Edits, Kept } from './edits.ts';
 
@@ -49,7 +49,7 @@ export function cleanRepoUrl(url: unknown): string {
 }
 
 /** Validates a draft read from a file against the open base (`base`: its snapshot, read by whoever calls); the plan is kept only for its answers (replanDraft redoes it). */
-export function checkDraft(obj: unknown, ctx: DraftContext, base: Snapshot | null): Draft & { edits: Edits; kept: Kept[] } {
+export function checkDraft(obj: unknown, ctx: DraftContext, base: StoredSnapshot | null): Draft & { edits: Edits; kept: Kept[] } {
   if (!isObject(obj)) throw draftError('o arquivo não é um rascunho do archlens');
   if (draftBytes(obj) > DRAFT_MAX_BYTES) throw draftError(TOO_BIG);
   if (obj['archlens-draft'] !== DRAFT_VERSION) throw draftError(`versão de rascunho desconhecida: ${obj['archlens-draft']}`);
@@ -86,7 +86,7 @@ export function checkDraft(obj: unknown, ctx: DraftContext, base: Snapshot | nul
  * Ids whose screen edits are dropped: nodes the agent's delta removes (from its plan, cascade included) and nodes that
  * are neither in the base nor in the agent's delta (new nodes the chat stopped proposing).
  */
-function removedIds(ctx: DraftContext, base: Snapshot | null, delta: Delta | null, edits: Edits, answers: Answers): Set<string> {
+function removedIds(ctx: DraftContext, base: StoredSnapshot | null, delta: Delta | null, edits: Edits, answers: Answers): Set<string> {
   const out = new Set<string>();
   const ids = Object.keys(edits);
   if (!ids.length) return out;
@@ -106,7 +106,7 @@ function removedIds(ctx: DraftContext, base: Snapshot | null, delta: Delta | nul
  * Plans the agent's delta with the screen edits on top again over `base`, the current one, with the answers it already has
  * plus `take` for the questions an edit answers; `warning` when the base changed.
  */
-export function replanDraft(ctx: DraftContext, draft: Draft, base: Snapshot | null): { draft: Draft; warning?: string } {
+export function replanDraft(ctx: DraftContext, draft: Draft, base: StoredSnapshot | null): { draft: Draft; warning?: string } {
   const warning = draft.base.version !== ctx.version
     ? 'a base mudou desde este rascunho; o plano foi refeito contra a base atual' : undefined;
   const from = { id: ctx.id, version: ctx.version };

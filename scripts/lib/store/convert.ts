@@ -65,7 +65,7 @@ export function convertFolder(locator: Locator, to: string, { force = false }: {
   if (source.kind === to) throw storeError('E_STORE_CONVERT', `${source.describe()} já usa o conector ${to}`);
   const cur = source.read();
   if (!cur) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${source.describe()}`);
-  const before = contentVersion(cur);
+  const before = cur.version;
   const dropped = source.kind === 'markdown' && to === 'json' ? pagesWithHumanText(locator.path) : [];
   if (dropped.length && !force) {
     const shown = dropped.slice(0, 10).join(', ') + (dropped.length > 10 ? ` e mais ${dropped.length - 10}` : '');
@@ -84,7 +84,7 @@ export function convertFolder(locator: Locator, to: string, { force = false }: {
     writeFileSync(join(tmp, MANIFEST), JSON.stringify({ ...top, ...(to === 'markdown' ? { store: { kind: 'markdown' } } : {}) }, null, 2) + '\n');
     const target = to === 'markdown' ? markdownConnector({ ...locator, path: tmp }, tmp) : jsonConnector({ ...locator, path: tmp }, tmp);
     target.apply(diffRaw(target.read(), modelOf(cur)), { baseVersion: target.version() });
-    if (contentVersion(target.read()) !== before) throw storeError('E_STORE_CONVERT', 'a base gravada pelo conector novo não reproduz a original; nada foi trocado');
+    if (target.read()?.version !== before) throw storeError('E_STORE_CONVERT', 'a base gravada pelo conector novo não reproduz a original; nada foi trocado');
     renameSync(dir, old);
     renameSync(tmp, dir);
   } catch (e) {
@@ -165,7 +165,7 @@ export function convertToGbrain(locator: Locator, store: Record<string, unknown>
     }
     throw e;
   }
-  if (contentVersion(target.read()) !== contentVersion(cur)) throw storeError('E_STORE_CONVERT', 'a base lida do gbrain não reproduz a original; a pasta local não foi alterada (confira o commit enviado)');
+  if (target.read()?.version !== cur.version) throw storeError('E_STORE_CONVERT', 'a base lida do gbrain não reproduz a original; a pasta local não foi alterada (confira o commit enviado)');
   const tip = join(dir, TIP);
   const commit = spawnSync('git', ['-C', tip, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const listed = spawnSync('git', ['-C', tip, 'ls-tree', '-r', '--name-only', 'HEAD', '--', valid.prefix], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
@@ -174,7 +174,7 @@ export function convertToGbrain(locator: Locator, store: Record<string, unknown>
   ignoreMirror(dir);
   for (const rel of own) rmSync(join(dir, rel), { force: true });
   dropEmptied(dir, own);
-  return { pages: listed.length, commit, warnings, from: source.kind, to: 'gbrain', version: contentVersion(cur), leftover: null, dropped: [] };
+  return { pages: listed.length, commit, warnings, from: source.kind, to: 'gbrain', version: cur.version, leftover: null, dropped: [] };
 }
 
 /** The journals of the applies in `dir` (oldest first). */
@@ -216,8 +216,8 @@ function convertToGbrainMcp(locator: Locator, valid: McpStore): ConvertRequested
   const connector = gbrainMcpConnector(locator, valid);
   const carry: Carry | undefined = source.kind === 'markdown' ? { base: readVault(dir), removed: removedFiles(dir) } : undefined;
   const own = [...new Set([...ownFiles(dir, source.kind), 'views.json', 'changelog.json'])];
-  const made = connector.create(cur, { carry, convert: { store: valid, from: source.kind, version: contentVersion(cur), own } });
-  return { ...made, mode: 'mcp', connector, from: source.kind, to: 'gbrain', version: contentVersion(cur), dropped: [] };
+  const made = connector.create(cur, { carry, convert: { store: valid, from: source.kind, version: cur.version, own } });
+  return { ...made, mode: 'mcp', connector, from: source.kind, to: 'gbrain', version: cur.version, dropped: [] };
 }
 
 /**
@@ -233,10 +233,10 @@ export function finishConvertToMcp(locator: Locator): Converted {
     throw storeError('E_STORE_CONVERT', `a conversão para o gbrain ainda não terminou (${j ? `apply ${j.id} "${j.state}"` : 'nenhum pedido'}); a pasta local não foi alterada`);
   }
   const there = pend!.connector.read();
-  if (!there || contentVersion(there) !== j.convert.version) throw storeError('E_STORE_CONVERT', 'a base lida do espelho não reproduz a original; a pasta local não foi alterada (confira as páginas gravadas no gbrain)');
+  if (!there || there.version !== j.convert.version) throw storeError('E_STORE_CONVERT', 'a base lida do espelho não reproduz a original; a pasta local não foi alterada (confira as páginas gravadas no gbrain)');
   const source = openStore(locator);
   const cur = source.read()!;
-  if (contentVersion(cur) !== j.convert.version) {
+  if (cur.version !== j.convert.version) {
     throw storeError('E_STORE_CONVERT', 'a base local mudou depois do pedido de conversão; a pasta local não foi alterada. Desfaça o apply com --undo e converta de novo');
   }
   writeAtomic(join(dir, MANIFEST), JSON.stringify({ archlens: cur.raw.archlens ?? FORMAT, name: cur.raw.name, ...localOutputs(dir), store: j.convert.store }, null, 2) + '\n');
@@ -298,7 +298,7 @@ export function convertFromGbrain(locator: Locator, to: string, { force = false 
   if (source.kind !== 'gbrain') throw storeError('E_STORE_CONVERT', `${source.describe()} não usa o conector gbrain`);
   const cur = source.read();
   if (!cur) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${source.describe()}`);
-  const before = contentVersion(cur);
+  const before = cur.version;
   const vault = source.vault!()!; // read again: in git mode, a base removed from the remote since the read above would be null
   // A vault keeps the text people wrote in the pages (and the text of removed elements); the json connector has nowhere to.
   const dropped = to === 'json' ? [...vault.base.ctx.pages.entries()].filter(([, p]) => (p.userText ?? '').trim()).map(([id]) => id) : [];
@@ -328,7 +328,7 @@ export function convertFromGbrain(locator: Locator, to: string, { force = false 
       target = jsonConnector({ ...locator, path: tmp }, tmp);
       target.apply(diffRaw(target.read(), modelOf(cur)), { baseVersion: target.version() });
     }
-    if (contentVersion(target.read()) !== before) throw storeError('E_STORE_CONVERT', 'a base gravada pelo conector novo não reproduz a original; nada foi trocado');
+    if (target.read()?.version !== before) throw storeError('E_STORE_CONVERT', 'a base gravada pelo conector novo não reproduz a original; nada foi trocado');
     const files = filesUnder(tmp).sort((a, b) => (a === MANIFEST ? 1 : b === MANIFEST ? -1 : 0));
     for (const rel of files) {
       mkdirSync(dirname(join(dir, rel)), { recursive: true });

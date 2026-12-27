@@ -3,7 +3,7 @@
 // resolved. Posts { version, raw } (raw only when the version is not
 // `known`), { text } (the documentation of the node `doc`, when given) or { error }.
 import { parentPort, workerData } from 'node:worker_threads';
-import { openStore, contentVersion } from '../../../scripts/lib/index.ts';
+import { openStore } from '../../../scripts/lib/index.ts';
 import type { CodedError } from '../../../scripts/lib/index.ts';
 import type { ReadBase, ReadDoc, ReadFailure, ReadJob } from './bases.ts';
 
@@ -12,7 +12,7 @@ try {
   if ((workerData as ReadJob).doc !== undefined) parentPort!.postMessage({ text: store.readDoc((workerData as ReadJob).doc!) } satisfies ReadDoc);
   else {
     const snap = store.read();
-    const version = contentVersion(snap);
+    const version = snap?.version ?? null;
     parentPort!.postMessage((version === (workerData as ReadJob).known ? { version } : { version, raw: snap?.raw ?? null }) satisfies ReadBase);
   }
 } catch (e) {

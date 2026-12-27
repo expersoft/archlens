@@ -775,7 +775,7 @@ async function main() {
         try {
           // Not writeBase: a refusal must still reach the cleanup below.
           dest.apply(diffRaw(null, { raw: res.raw!, notes }), { baseVersion: null });
-          if (contentVersion(dest.read()) !== contentVersion({ raw: res.raw!, notes })) throw new Error('E_STORE_MIGRATE: a pasta gravada não reproduz o modelo convertido; nada foi trocado');
+          if (dest.read()?.version !== contentVersion({ raw: res.raw!, notes })) throw new Error('E_STORE_MIGRATE: a pasta gravada não reproduz o modelo convertido; nada foi trocado');
         } catch (e) {
           if (existed) for (const n of readdirSync(to)) rmSync(join(to, n), { recursive: true, force: true });
           else rmSync(to, { recursive: true, force: true });

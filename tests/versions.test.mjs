@@ -91,7 +91,7 @@ test('a plan that writes what another wrote is refused, listing the object', () 
   const c = e.conflicts.find(x => x.ref === 'element:vendas.api');
   assert.ok(c, JSON.stringify(e.conflicts));
   assert.equal(c.planned, b.objects['element:vendas.api']);
-  assert.equal(c.current, store().objectVersions(['element:vendas.api']).get('element:vendas.api'));
+  assert.equal(c.current, store().objectVersions(['element:vendas.api'], store().read()).get('element:vendas.api'));
   assert.notEqual(c.planned, c.current);
   assert.match(e.message, /API de Vendas/);
   assert.match(e.message, /archlens plan <base> --answers <plano> --out <novo>/);
@@ -210,11 +210,11 @@ test('the connector checks the expected versions itself, before writing', () => 
   const { at, store } = folder('markdown');
   const s = store();
   const refs = ['element:vendas.api', 'element:rh.novo'];
-  const expect = Object.fromEntries(s.objectVersions(refs));
+  const expect = Object.fromEntries(s.objectVersions(refs, s.read()));
   assert.equal(expect['element:rh.novo'], null);
-  assert.deepEqual(checkExpect(s.objectVersions(refs), expect), []);
+  assert.deepEqual(checkExpect(s.objectVersions(refs, s.read()), expect), []);
   const stale = { ...expect, 'element:vendas.api': 'sha256:velha' };
-  assert.deepEqual(checkExpect(s.objectVersions(refs), stale), [{ ref: 'element:vendas.api', planned: 'sha256:velha', current: expect['element:vendas.api'] }]);
+  assert.deepEqual(checkExpect(s.objectVersions(refs, s.read()), stale), [{ ref: 'element:vendas.api', planned: 'sha256:velha', current: expect['element:vendas.api'] }]);
   const before = snapshot(at);
   const e = conflictOf(() => s.apply([{ op: 'putNote', name: 'notes', text: 'x' }], { expect: stale }));
   assert.deepEqual(e.conflicts.map(c => c.ref), ['element:vendas.api']);
@@ -263,7 +263,7 @@ test('a plan that writes a text changed by hand is refused, and nothing is writt
   const { at, store } = folder('markdown');
   const page = join(at, 'application-component', 'vendas.md');
   writeFileSync(page, `${readFileSync(page, 'utf8')}\nVisto\n`);
-  const expect = Object.fromEntries(store().objectVersions(['doc:vendas']));
+  const expect = Object.fromEntries(store().objectVersions(['doc:vendas'], store().read()));
   const edited = `${readFileSync(page, 'utf8')}\nEditado depois\n`;
   writeFileSync(page, edited);
   assert.throws(() => store().apply([{ op: 'putDoc', id: 'vendas', text: 'Novo' }], { expect }), e => e.code === 'E_STORE_CONFLICT');

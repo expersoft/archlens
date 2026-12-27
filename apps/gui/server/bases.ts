@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import {
-  openStore, resolveBase, MANIFEST, readJson, contentVersion, normalizeModel, c4KindOf,
+  openStore, resolveBase, MANIFEST, readJson, normalizeModel, c4KindOf,
   CORE_WORKER_ARGV,
 } from '../../../scripts/lib/index.ts';
 import { hideMachinePaths } from './redact.ts';
@@ -82,7 +82,7 @@ function readStore(store: Connector) {
   if (typeof (snap as { then?: unknown } | null)?.then === 'function') {
     throw Object.assign(new Error('conector assíncrono ainda não suportado pela GUI'), { code: 'E_GUI_BASE' });
   }
-  return { raw: snap?.raw ?? null, version: contentVersion(snap) };
+  return { raw: snap?.raw ?? null, version: snap?.version ?? null };
 }
 
 // Folders people's tools keep inside a base and change all the time: no connector reads from them.
