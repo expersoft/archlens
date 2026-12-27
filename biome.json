@@ -43,13 +43,7 @@
     {
       "includes": [
         "apps/gui/server/app.ts",
-        "apps/gui/server/ask/agent.ts",
-        "apps/gui/server/ask/providers.ts",
-        "apps/gui/server/ask/tools.ts",
         "apps/gui/server/plan/agent.ts",
-        "apps/gui/server/plan/edits.ts",
-        "apps/gui/server/plan/netguard.ts",
-        "apps/gui/server/plan/repo.ts",
         "apps/gui/server/plan/routes.ts"
       ],
       "linter": { "rules": { "suspicious": { "noImplicitAnyLet": "warn" } } }

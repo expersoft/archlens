@@ -79,15 +79,15 @@ Renomeados e com os imports trocados, os 513 testes do servidor passam sem outra
 
 **Interfaces:** Consumes: `BaseContext`, `GuiConfig`. Produces: `Provider`, `Message` e `ToolCall` em `ask/providers.ts`; `Tool` em `ask/tools.ts`; `Draft` em `plan/draft.ts`; `Edit` em `plan/edits.ts`.
 
-- [ ] **Step 1: Tipar.** Argumento de ferramenta entra como `unknown`. Do SDK da Anthropic, só `import type`: ele continua carregado apenas quando é usado.
-- [ ] **Step 2: Conferir** que o `Draft` recebido do navegador admite campos ausentes até `draft.ts` e `edits.ts` conferirem.
-- [ ] **Step 3: Verificar, revisão independente e PR 13.** `npm run same-js` sem diferença.
+- [x] **Step 1: Tipar.** Argumento de ferramenta entra como `unknown`. Do SDK da Anthropic, só `import type`: ele continua carregado apenas quando é usado.
+- [x] **Step 2: Conferir** que o `Draft` recebido do navegador admite campos ausentes até `draft.ts` e `edits.ts` conferirem.
+- [x] **Step 3: Verificar, revisão independente e PR 13.** `npm run same-js` sem diferença.
 
 ### Task 4: Planejamento, rotas e fechamento (PR 14)
 
 **Files:** os 8 do servidor na tabela; `scripts/cli.ts`; `tests/typescript.test.mjs`, `biome.json`, `CONTRIBUTING.md`, `AGENTS.md`, `docs/superpowers/roadmap.md`; Delete: `tests/fixtures/servidor-sem-tipos.json`
 
-- [ ] **Step 0: `query` do núcleo** recebe só o que lê do conector (só tipos): `BaseContext.snapshot` não é um conector inteiro.
+- [x] **Step 0 (feito no PR 13): `query` do núcleo** recebe só o que lê do conector (só tipos): `BaseContext.snapshot` não é um conector inteiro.
 - [ ] **Step 1: Tipar** `prompt`, `tools`, `preview`, `agent`, `apply-worker`, `routes`, `app` e `index`, nessa ordem.
 - [ ] **Step 2: CLI.** As interfaces `Gui*` escritas em `scripts/cli.ts` saem: a CLI usa os tipos do servidor, com `import type`. Os `import()` continuam dinâmicos.
 - [ ] **Step 3: Fechar a catraca.** As regras do núcleo (sem `@ts-nocheck`, `@ts-ignore`, `@ts-expect-error`, `biome-ignore-all` nem `.d.ts`; `any` como erro) passam a valer

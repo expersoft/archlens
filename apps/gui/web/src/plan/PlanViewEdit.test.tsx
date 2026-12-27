@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-// @ts-expect-error -- módulo JS do servidor, sem declaração de tipos: o teste usa a regra de verdade
+// @ts-expect-error -- o import diz .ts, que o tsconfig daqui não aceita: o teste usa a regra de verdade
 import { applyEdit, screenConflicts } from '../../../server/plan/edits.ts';
 
 vi.mock('../api', async (orig) => ({ ...(await orig<typeof import('../api')>()), planElement: vi.fn(), planEdit: vi.fn(), planOpen: vi.fn(), planTurn: vi.fn(), planApplyStream: vi.fn() }));
@@ -103,7 +103,7 @@ describe('PlanView com o editor do nó', () => {
     vi.mocked(api.planOpen).mockResolvedValue({ draft: chatDraft, previews: [] } as never);
     // o servidor de verdade: a camada da tela e o cálculo dos conflitos
     vi.mocked(api.planEdit).mockImplementation(async (_b, d, e) => {
-      const next = applyEdit(d, e, {});
+      const next = applyEdit(d!, e, {});
       return { draft: next, opsHash: 'h', screenConflicts: screenConflicts(next.delta, next.edits, next.kept) } as never;
     });
     await openEditor();
@@ -124,7 +124,7 @@ describe('PlanView com o editor do nó', () => {
     vi.mocked(api.planOpen).mockResolvedValue({ draft: pending, screenConflicts: screenConflicts(pending.delta, pending.edits, pending.kept) } as never);
     // o servidor de verdade: a camada da tela e o cálculo dos conflitos
     vi.mocked(api.planEdit).mockImplementation(async (_b, d, e) => {
-      const next = applyEdit(d, e, {});
+      const next = applyEdit(d!, e, {});
       return { draft: next, opsHash: 'h', screenConflicts: screenConflicts(next.delta, next.edits, next.kept) } as never;
     });
     render(<PlanView theme="light" base="b" />);

@@ -1,22 +1,10 @@
 [
   "apps/gui/server/app.ts",
-  "apps/gui/server/ask/abort.ts",
-  "apps/gui/server/ask/agent.ts",
-  "apps/gui/server/ask/context.ts",
-  "apps/gui/server/ask/providers.ts",
-  "apps/gui/server/ask/scripted.ts",
-  "apps/gui/server/ask/telemetry.ts",
-  "apps/gui/server/ask/tools.ts",
   "apps/gui/server/index.ts",
   "apps/gui/server/plan/agent.ts",
   "apps/gui/server/plan/apply-worker.ts",
-  "apps/gui/server/plan/draft.ts",
-  "apps/gui/server/plan/edits.ts",
-  "apps/gui/server/plan/netguard.ts",
   "apps/gui/server/plan/preview.ts",
   "apps/gui/server/plan/prompt.ts",
-  "apps/gui/server/plan/repo-worker.ts",
-  "apps/gui/server/plan/repo.ts",
   "apps/gui/server/plan/routes.ts",
   "apps/gui/server/plan/tools.ts"
 ]

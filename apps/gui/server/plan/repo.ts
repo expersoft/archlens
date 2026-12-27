@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The repository attached to a draft: shallow clone by an async git (size and time ceilings, two at a time), scan in
 // a worker thread, kept 30 min for read_file/grep, reads confined to the clone. The git token goes to git only through
 // GIT_ASKPASS, from the child's environment, and only to the hosts listed in plan.gitTokenHosts.
@@ -6,11 +5,35 @@ import { Worker } from 'node:worker_threads';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync, realpathSync, statSync, readFileSync } from 'node:fs';
 import { readdir, lstat } from 'node:fs/promises';
+import type { Dirent } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep, isAbsolute } from 'node:path';
 import { normalizeRepoUrl, CORE_WORKER_ARGV } from '../../../../scripts/lib/index.ts';
 import { cleanRepoUrl } from './draft.ts';
 import { assertCloneHost, httpsProxied } from './netguard.ts';
+import type { Inventory } from '../../../../scripts/lib/index.ts';
+import type { PlanConfig } from '../config.ts';
+import type { Env } from '../envfile.ts';
+import type { Lookup } from './netguard.ts';
+
+/** A repository that checkRepo let through. */
+export interface RepoTarget { url: string; ref?: string }
+/** The server's git settings: where the token comes from and the limits of the clone. */
+export interface GitSettings { env?: Env; plan?: Partial<PlanConfig> }
+export interface RepoOptions extends GitSettings { lookup?: Lookup }
+// What repo-worker.ts gets and gives.
+export interface ScanJob { job: 'scan'; dir: string; url: string }
+export interface GrepJob { job: 'grep'; dir: string; pattern: string; glob?: string; limit: number }
+export type RepoJob = ScanJob | GrepJob;
+/** `commit` is null for a repository without commits. */
+export interface ScannedRepo { commit: string | null; inv: Inventory }
+/** `lines`: `path:n: text`; `more`: there were others past the limit. */
+export interface GrepFound { lines: string[]; more: boolean }
+/** An open clone, in the folder `dir`. */
+export interface OpenedRepo extends ScannedRepo { dir: string }
+interface Clone { tmp: string; repo: OpenedRepo }
+/** `late` and `big`: the errors of the two limits. */
+interface GitRun { cwd: string; env: NodeJS.ProcessEnv; deadline: number; watch: string; maxBytes: number; late: string; big: string }
 
 export const SECRET_FILES = ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', '.npmrc', '.pypirc', '.netrc', '.git/'];
 export const READ_MAX = 200 * 1024;
@@ -23,10 +46,10 @@ const MAX_CLONES = 2;
 const SECRET_NAMES = SECRET_FILES.filter(p => !p.endsWith('/')).map(p => new RegExp(`^${p.replace(/\./g, '\\.').replace(/\*/g, '.*')}$`, 'i'));
 const SECRET_DIRS = SECRET_FILES.filter(p => p.endsWith('/')).map(p => p.slice(0, -1));
 
-const repoError = message => Object.assign(new Error(message), { code: 'E_GUI_REPO' });
+const repoError = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_REPO' });
 
 /** A path (relative, any separator) that is a secret file or lies inside a secret folder. */
-export function isSecretPath(rel) {
+export function isSecretPath(rel: string): boolean {
   const parts = String(rel).split(/[\\/]/).filter(Boolean);
   if (parts.some(p => SECRET_DIRS.includes(p.toLowerCase()))) return true;
   const name = parts.at(-1) ?? '';
@@ -38,13 +61,13 @@ export function isSecretPath(rel) {
  * authority with `?`, `#` or `\`, or `@` in https, is refused: it would name another host than git's), and the scp-like
  * `u@h:path` explicitly; null otherwise.
  */
-function partsOf(url) {
+function partsOf(url: string): { scheme: string; host: string } | null {
   const m = /^([a-z][a-z0-9+.-]*):\/\/([^/]*)/i.exec(url);
   if (m) {
     const scheme = m[1].toLowerCase();
     // node reads `\` as a separator, git and curl as a literal: the two would name different hosts
     if (/[?#\\]/.test(m[2]) || (scheme === 'https' && m[2].includes('@'))) return null;
-    let u;
+    let u: URL;
     try { u = new URL(url); } catch { return null; }
     return { scheme, host: u.hostname.toLowerCase() };
   }
@@ -57,10 +80,10 @@ function partsOf(url) {
  * `{ url, ref }` safe to hand to git: https or ssh (file:// only with `allowFileUrls`), no credentials, no host or url
  * starting with a dash, a plain ref.
  */
-export function checkRepo({ url, ref } = {}, { allowFileUrls = false } = {}) {
+export function checkRepo({ url, ref }: { url?: unknown; ref?: unknown } = {}, { allowFileUrls = false }: { allowFileUrls?: boolean } = {}): RepoTarget {
   if (typeof url !== 'string' || !url.trim()) throw repoError('informe a URL do repositório');
-  let clean;
-  try { clean = cleanRepoUrl(url); } catch (e) { throw repoError(e.message); }
+  let clean: string;
+  try { clean = cleanRepoUrl(url); } catch (e) { throw repoError((e as Error).message); }
   const p = partsOf(clean);
   if (p?.scheme === 'file' && !allowFileUrls) throw repoError('URLs file:// estão desligadas neste servidor; use uma URL https:// ou ssh');
   if (!p || !['https', 'ssh', 'file'].includes(p.scheme) || clean.startsWith('-') || /[\s\0]/.test(clean)
@@ -70,26 +93,26 @@ export function checkRepo({ url, ref } = {}, { allowFileUrls = false } = {}) {
   if (ref !== undefined && !(typeof ref === 'string' && ref.length <= 200 && /^\w[\w./-]*$/.test(ref) && !ref.includes('..'))) {
     throw repoError('ref inválida: use um branch, uma tag ou um commit');
   }
-  return { url: clean, ...(ref === undefined ? {} : { ref }) };
+  return { url: clean, ...(ref === undefined ? {} : { ref } as { ref: string }) };
 }
 
 /** Text without userinfo in urls nor the token itself. */
-export const scrub = (text, token) => {
+export const scrub = (text: unknown, token?: string | null): string => {
   const s = String(text).replace(/([a-z][a-z0-9+.-]*:\/\/)[^@/\s]+@/gi, '$1');
   return token ? s.split(token).join('***') : s;
 };
 
 /** Text without the credentials of its urls (cleanRepoUrl's rule: a bare ssh user, as in ssh://git@h, is no secret). */
-export const scrubCredentials = text => String(text).replace(/([a-z][a-z0-9+.-]*:\/\/)([^@/\s]+)@/gi,
-  (all, scheme, user) => (scheme.toLowerCase() === 'ssh://' && !user.includes(':') ? all : scheme));
+export const scrubCredentials = (text: unknown): string => String(text).replace(/([a-z][a-z0-9+.-]*:\/\/)([^@/\s]+)@/gi,
+  (all, scheme: string, user: string) => (scheme.toLowerCase() === 'ssh://' && !user.includes(':') ? all : scheme));
 
 /** Text without the server's temp folders: a path inside a clone becomes relative to it, the clone itself "o clone". */
-export const hidePaths = text => String(text)
+export const hidePaths = (text: unknown): string => String(text)
   .replace(/[^\s'"`(]*archlens-plan-[A-Za-z0-9_-]+[\\/]clone[\\/]/g, '')
   .replace(/[^\s'"`(]*archlens-plan-[A-Za-z0-9_-]+(?:[\\/]clone)?/g, 'o clone');
 
 /** The token for `url`: only https and a host on plan.gitTokenHosts (exact, any case). */
-function tokenFor(url, { env = {}, plan = {} }) {
+function tokenFor(url: string, { env = {}, plan = {} }: GitSettings): { token: string; host: string } | null {
   const token = plan.gitTokenEnv && typeof env[plan.gitTokenEnv] === 'string' ? env[plan.gitTokenEnv] : '';
   const p = partsOf(url);
   if (!token || p?.scheme !== 'https' || !(plan.gitTokenHosts ?? []).includes(p.host)) return null;
@@ -123,9 +146,9 @@ esac
  * script in `tmp` (0700) that answers the user (`plan.gitUser`) and the token for that host only, and the machine's
  * credential helpers are set aside. ssh and file urls use the machine's git.
  */
-export function gitEnv(url, { env = {}, plan = {} } = {}, tmp) {
-  const config = [['http.followRedirects', 'false']];
-  const out = { ...machineEnv(), GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: plan.allowFileUrls ? 'https:ssh:file' : 'https:ssh' };
+export function gitEnv(url: string, { env = {}, plan = {} }: GitSettings = {}, tmp: string): NodeJS.ProcessEnv {
+  const config: [string, string][] = [['http.followRedirects', 'false']];
+  const out: NodeJS.ProcessEnv = { ...machineEnv(), GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: plan.allowFileUrls ? 'https:ssh:file' : 'https:ssh' };
   const auth = tokenFor(url, { env, plan });
   if (auth) {
     const script = join(tmp, 'askpass.sh');
@@ -138,9 +161,9 @@ export function gitEnv(url, { env = {}, plan = {} } = {}, tmp) {
   return out;
 }
 
-async function sizeOf(dir) {
+async function sizeOf(dir: string): Promise<number> {
   let total = 0;
-  let list;
+  let list: Dirent[];
   try { list = await readdir(dir, { withFileTypes: true }); } catch { return 0; }
   for (const e of list) {
     const p = join(dir, e.name);
@@ -152,26 +175,26 @@ async function sizeOf(dir) {
 
 // At most MAX_CLONES clones at a time, server-wide; the others wait their turn.
 let running = 0;
-const waiting = [];
-const acquire = () => new Promise(go => { if (running < MAX_CLONES) { running++; go(); } else waiting.push(go); });
+const waiting: (() => void)[] = [];
+const acquire = () => new Promise<void>(go => { if (running < MAX_CLONES) { running++; go(); } else waiting.push(go); });
 const release = () => { const next = waiting.shift(); if (next) next(); else running--; };
 
 /**
  * One git command, async. Past the deadline or with `watch` above `maxBytes`, the whole process group is killed and the
  * promise rejects only once git has exited. Resolves { code, stderr } otherwise.
  */
-function git(args, { cwd, env, deadline, watch, maxBytes, late, big }) {
+function git(args: string[], { cwd, env, deadline, watch, maxBytes, late, big }: GitRun): Promise<{ code: number | null; stderr: string }> {
   return new Promise((done, fail) => {
     const group = process.platform !== 'win32';
     const child = spawn('git', ['-c', 'safe.directory=*', ...args], { cwd, env, stdio: ['ignore', 'ignore', 'pipe'], detached: group });
     let stderr = '';
-    let why = null;
+    let why: string | null = null;
     let closed = false;
     child.stderr.on('data', d => { stderr = (stderr + d).slice(-4000); });
-    const kill = reason => {
+    const kill = (reason: string) => {
       if (why || closed) return; // after close the pid may belong to another process
       why = reason;
-      try { if (group) process.kill(-child.pid, 'SIGKILL'); else child.kill('SIGKILL'); } catch { /* already gone */ }
+      try { if (group) process.kill(-child.pid!, 'SIGKILL'); else child.kill('SIGKILL'); } catch { /* already gone */ }
     };
     const timer = setTimeout(() => kill(late), Math.max(0, deadline - Date.now()));
     let polling = false;
@@ -186,27 +209,27 @@ function git(args, { cwd, env, deadline, watch, maxBytes, late, big }) {
   });
 }
 
-const lastLine = s => s.trim().split('\n').at(-1) ?? '';
+const lastLine = (s: string) => s.trim().split('\n').at(-1) ?? '';
 
 /** One job of repo-worker.ts; past `ms` the worker is stopped and `late` is the error. */
-function inWorker(data, ms, late) {
+function inWorker<T extends ScannedRepo | GrepFound>(data: RepoJob, ms: number, late: string): Promise<T> {
   return new Promise((done, fail) => {
     const w = new Worker(new URL('./repo-worker.ts', import.meta.url), { workerData: data, env: machineEnv(), execArgv: CORE_WORKER_ARGV });
     let settled = false;
-    const end = (fn, v) => { if (!settled) { settled = true; clearTimeout(timer); fn(v); } };
+    const end = <V>(fn: (v: V) => void, v: V) => { if (!settled) { settled = true; clearTimeout(timer); fn(v); } };
     const timer = setTimeout(() => { end(fail, repoError(late)); void w.terminate(); }, ms);
-    w.once('message', m => (m.error ? end(fail, repoError(hidePaths(m.error.message))) : end(done, m.result)));
-    w.once('error', e => end(fail, repoError(hidePaths(e.message))));
+    w.once('message', (m: { result: T; error?: undefined } | { error: { message: string } }) => (m.error ? end(fail, repoError(hidePaths(m.error.message))) : end(done, m.result)));
+    w.once('error', (e: Error) => end(fail, repoError(hidePaths(e.message))));
     w.once('exit', code => end(fail, repoError(`a leitura do repositório parou (código ${code})`)));
   });
 }
 
-const entries = new Map(); // url@commit → { tmp, timer, repo: { dir, commit, inv } }
-const latest = new Map(); // url#ref → url@commit
-const pending = new Map(); // url#ref → Promise
+const entries = new Map<string, Clone & { timer: NodeJS.Timeout }>(); // url@commit → { tmp, timer, repo: { dir, commit, inv } }
+const latest = new Map<string, string>(); // url#ref → url@commit
+const pending = new Map<string, Promise<OpenedRepo>>(); // url#ref → Promise
 let hooked = false;
 
-function forget(key) {
+function forget(key: string): void {
   const e = entries.get(key);
   if (!e) return;
   clearTimeout(e.timer);
@@ -216,18 +239,18 @@ function forget(key) {
 }
 
 /** Removes every clone kept (server close, process exit). */
-export function closeRepos() {
+export function closeRepos(): void {
   for (const key of [...entries.keys()]) forget(key);
 }
 
 /** git clone --depth 1 of `url` into `tmp`/clone (a full sha: fetched on its own and checked out); returns the folder. */
-async function cloneInto(url, ref, tmp, opts) {
+async function cloneInto(url: string, ref: string | undefined, tmp: string, opts: RepoOptions): Promise<string> {
   const { plan = {} } = opts;
   const timeoutMs = plan.cloneTimeoutMs ?? 120000;
   const maxMb = plan.cloneMaxMb ?? 200;
   const dir = join(tmp, 'clone');
   const deadline = Date.now() + timeoutMs;
-  const run = (args, cwd) => git(args, {
+  const run = (args: string[], cwd: string) => git(args, {
     cwd, env: gitEnv(url, opts, tmp), deadline, watch: dir, maxBytes: maxMb * 1024 * 1024,
     late: `o clone passou de ${Math.round(timeoutMs / 1000)} s`, big: `o repositório passou de ${maxMb} MB`,
   });
@@ -243,18 +266,18 @@ async function cloneInto(url, ref, tmp, opts) {
   return dir;
 }
 
-async function cloneAndScan(url, ref, opts) {
+async function cloneAndScan(url: string, ref: string | undefined, opts: RepoOptions): Promise<Clone> {
   const token = tokenFor(url, opts)?.token;
   const tmp = mkdtempSync(join(tmpdir(), 'archlens-plan-'));
   await acquire();
   try {
     const dir = await cloneInto(url, ref, tmp, opts);
     rmSync(join(tmp, 'askpass.sh'), { force: true });
-    const repo = await inWorker({ job: 'scan', dir, url }, SCAN_TIMEOUT, `a leitura do repositório passou de ${SCAN_TIMEOUT / 1000} s`);
+    const repo = await inWorker<ScannedRepo>({ job: 'scan', dir, url }, SCAN_TIMEOUT, `a leitura do repositório passou de ${SCAN_TIMEOUT / 1000} s`);
     return { tmp, repo: { ...repo, dir } };
   } catch (e) {
     rmSync(tmp, { recursive: true, force: true });
-    throw repoError(scrub(hidePaths(e.message), token));
+    throw repoError(scrub(hidePaths((e as Error).message), token));
   } finally { release(); }
 }
 
@@ -263,14 +286,14 @@ async function cloneAndScan(url, ref, opts) {
  * 30 min under url@commit; a second call within that time reuses it. `opts`: `{ env, plan }` of the server (and
  * `lookup`, the DNS resolver, for the tests).
  */
-export async function openRepo(target, opts = {}) {
+export async function openRepo(target: { url?: unknown; ref?: unknown }, opts: RepoOptions = {}): Promise<OpenedRepo> {
   const { url, ref } = checkRepo(target, { allowFileUrls: !!opts.plan?.allowFileUrls });
   const id = `${normalizeRepoUrl(url)}#${ref ?? ''}`;
-  const hit = entries.get(latest.get(id));
+  const hit = entries.get(latest.get(id)!);
   if (hit) return hit.repo;
-  if (pending.has(id)) return pending.get(id);
+  if (pending.has(id)) return pending.get(id)!;
   // Every clone of the GUI passes here: no clone to the server's own network (see netguard.ts).
-  const { scheme, host } = partsOf(url);
+  const { scheme, host } = partsOf(url)!; // checkRepo refuses a url without them
   if (scheme !== 'file') {
     await assertCloneHost(host, { gitHosts: opts.plan?.gitHosts, trusted: opts.plan?.gitTokenHosts, proxied: scheme === 'https' && httpsProxied(machineEnv()), lookup: opts.lookup });
   }
@@ -284,21 +307,21 @@ export async function openRepo(target, opts = {}) {
       if (!hooked) { hooked = true; process.once('exit', closeRepos); }
     }
     latest.set(id, key);
-    return entries.get(key).repo;
+    return entries.get(key)!.repo;
   }).finally(() => pending.delete(id));
   pending.set(id, p);
   return p;
 }
 
 /** The text of `path` inside the clone `dir`: relative, no `..`, no secret file, no link out of it, up to READ_MAX. */
-export function readRepoFile(dir, path) {
+export function readRepoFile(dir: string, path: unknown): string {
   if (typeof path !== 'string' || !path.trim()) throw repoError('informe "path"');
   const out = repoError('caminho fora do repositório');
   if (isAbsolute(path) || /^[a-z]:/i.test(path) || path.split(/[\\/]/).includes('..')) throw out;
   const secret = repoError('arquivo de segredo: não é lido');
   if (isSecretPath(path)) throw secret;
   const top = realpathSync(dir);
-  let real;
+  let real: string;
   try { real = realpathSync(join(top, path)); } catch { throw repoError(`arquivo não encontrado: ${path}`); }
   if (!real.startsWith(top + sep)) throw out;
   if (isSecretPath(relative(top, real))) throw secret;
@@ -311,9 +334,9 @@ export function readRepoFile(dir, path) {
 }
 
 /** Lines `path:n: text` matching `pattern` (a regex) in the clone, up to GREP_MAX; run in a worker with a time ceiling. */
-export async function grepRepo(dir, { pattern, glob }) {
+export async function grepRepo(dir: string, { pattern, glob }: { pattern?: unknown; glob?: unknown }): Promise<GrepFound> {
   if (typeof pattern !== 'string' || !pattern || pattern.length > 500) throw repoError('informe "pattern" (até 500 caracteres)');
   if (glob !== undefined && (typeof glob !== 'string' || glob.length > 200)) throw repoError('"glob" deve ser texto');
-  try { new RegExp(pattern); } catch (e) { throw repoError(`pattern inválido: ${e.message}`); }
+  try { new RegExp(pattern); } catch (e) { throw repoError(`pattern inválido: ${(e as Error).message}`); }
   return inWorker({ job: 'grep', dir, pattern, glob, limit: GREP_MAX }, GREP_TIMEOUT, `a busca passou de ${GREP_TIMEOUT / 1000} s`);
 }

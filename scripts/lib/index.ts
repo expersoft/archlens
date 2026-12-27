@@ -3,6 +3,8 @@
 
 // types: they do not exist at run time, so they are not in the list of names
 export type { CodedError } from './coded-error.ts';
+export type { Answers, Plan } from './merge.ts';
+export type { Inventory } from './scan/index.ts';
 export type { Delta, DeltaElement, DeltaRelationship, MergePlan, RawElement, RawModel, RawRelationship, RawSource, ViewSpec } from './formats.ts';
 export type { Model, ModelElement, ModelIssue, ModelRelationship } from './model.ts';
 export type { C4Kind, ElementType, Layer, RelationshipType, Status } from './registry.ts';
