@@ -14,19 +14,19 @@ import type { DrawnView } from '../view-pool.ts';
 
 /** A tool as the model gets it. */
 export interface Tool { name: string; description: string; input_schema: { type: 'object'; properties: Record<string, object>; required: string[]; additionalProperties: false } }
-/** What the model wrote as the input of a tool. A value of another type throws where it is used, and runTool answers with the error. */
+/** What the model wrote as the input of a tool. Of another type, a value finds nothing or throws, and runTool answers with the error. */
 export type ToolInput = Record<string, unknown>;
-/** The last view that try_view resolved: what is shown when the search stops at a ceiling. */
+/** The last view that try_view resolved, or that show_view refused for its size: what is shown when the search stops at a ceiling. */
 export interface BestView { spec: SpecInput; nodes?: number }
 export interface ToolFailure { ok: false; content: string; best?: undefined; result?: undefined }
 /** `content` is the text for the model. */
 export type ToolResult = { ok: true; content: string; best?: BestView; result?: undefined } | ToolFailure;
 export interface ClarifyOption extends ElementLabels { id: string; name: string }
-/** How a search ends. `title` and `question` are the model's text; `answer`: the view itself answers the question. */
+/** How a search ends. `title` and `question` are what the model wrote, not checked: they may be missing, or no text; `answer`: the view itself answers the question. */
 export type AskResult = { warning?: string } & (
-  | { kind: 'view'; spec: SpecInput; title?: string; answer?: boolean }
+  | { kind: 'view'; spec: SpecInput; title?: unknown; answer?: boolean }
   | { kind: 'element'; id: string }
-  | { kind: 'clarify'; question: string; options: ClarifyOption[] }
+  | { kind: 'clarify'; question?: unknown; options: ClarifyOption[] }
   | { kind: 'none' });
 export type FinalResult = { ok: true; result: AskResult; content?: undefined; best?: undefined } | ToolFailure;
 /** What is needed of the pool's `draw`: the alerts. */
@@ -125,8 +125,8 @@ async function alertsOf(view: View, draw: DrawAlerts, signal?: AbortSignal): Pro
   const mapInstead = (why: string) => [`${why}; o usuário veria só o mapa resumido`, ...sizeAlerts(view.key, view.nodes.length).map(a => a.text)];
   if (!fitsView(view)) return mapInstead(tooLargeNote({ nodes: view.nodes.length, edges: view.edges.length }));
   try {
-    return (await // only the alerts are used: the drawing goes without a title
-       raceAbort(draw({ view } as Parameters<DrawAlerts>[0]), signal)).alertInfo.map(a => a.text);
+    // only the alerts are used: the drawing goes without a title
+    return (await raceAbort(draw({ view } as Parameters<DrawAlerts>[0]), signal)).alertInfo.map(a => a.text);
   } catch (e) {
     logCause(e);
     if (!stopReason(e)) throw e;
@@ -191,7 +191,7 @@ function showView(ctx: BaseContext, { spec, view, title, answer, confirmLarge }:
   if (n > LARGE && !confirmLarge) {
     return fail(`a visão tem ${n} nós (mais de ${LARGE}); alerta: considere focus/depth, collapse ou layers para recortar, ou confirme com confirmLarge`);
   }
-  return { ok: true, result: { kind: 'view', spec: picked, ...(title ? { title } as { title: string } : {}), ...(answer != null ? { answer: !!answer } : {}) } };
+  return { ok: true, result: { kind: 'view', spec: picked, ...(title ? { title } : {}), ...(answer != null ? { answer: !!answer } : {}) } };
 }
 
 function showElement(ctx: BaseContext, { id }: ToolInput): FinalResult {
@@ -206,7 +206,7 @@ function clarify(ctx: BaseContext, { question, options }: ToolInput): FinalResul
     if (e && !out.some(o => o.id === id)) out.push({ id, name: e.name, ...labelsOf(ctx, e) });
   }
   if (!out.length) return fail('nenhuma das opções existe na base; use ids de find_elements');
-  return { ok: true, result: { kind: 'clarify', question, options: out } as AskResult };
+  return { ok: true, result: { kind: 'clarify', question, options: out } };
 }
 
 const FINAL: Record<string, (ctx: BaseContext, input: ToolInput) => FinalResult> = { show_view: showView, show_element: showElement, clarify };

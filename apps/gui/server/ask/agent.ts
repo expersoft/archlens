@@ -38,7 +38,7 @@ function firstJson(text: string): ToolInput {
   throw new Error('a resposta não tem um objeto JSON válido');
 }
 
-/** `draw`: see tryViewTool; required. What it throws brings `metrics`. */
+/** `draw`: see tryViewTool; required. Once the search began, what it throws brings `metrics`. */
 export async function runAsk(ctx: BaseContext, req: AskRequest,
   { provider, maxRounds = 4, maxHistory, timeoutMs = 45000, signal, emit = () => {}, draw }: AskOptions = {} as AskOptions): Promise<{ result: AskResult; metrics: AgentMetrics }> {
   if (typeof draw !== 'function') throw new TypeError('runAsk: informe draw (o do pool, ou drawHere)');

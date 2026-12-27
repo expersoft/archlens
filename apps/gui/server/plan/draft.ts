@@ -11,7 +11,7 @@ import type { Edits, Kept } from './edits.ts';
 export interface DraftRepo { url: string; ref?: string; commit: string }
 /**
  * A draft that checkDraft let through, or that the server made. `base`: where it started, or was last planned again.
- * `usage`: what the chat spent so far.
+ * The delta may still be wrong, as in a blocked plan: elements that are null or have no id. `usage`: what the chat spent so far.
  */
 export interface Draft {
   'archlens-draft': string; base: { id: string; version: string | null }; archlens: string; delta: Delta | null; plan: Plan | null;

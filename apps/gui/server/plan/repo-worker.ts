@@ -12,8 +12,8 @@ const LINE_MAX = 300;
 
 function scan({ dir, url }: ScanJob): ScannedRepo {
   const inv = scanDir(dir, { url });
-  // a clone always has a commit; the temp folder is the server's business, not the model's
-  return { commit: inv.repo.commit!, inv: { ...inv, repo: { ...inv.repo, path: normalizeRepoUrl(url) } } };
+  // the temp folder is the server's business, not the model's
+  return { commit: inv.repo.commit, inv: { ...inv, repo: { ...inv.repo, path: normalizeRepoUrl(url) } } };
 }
 
 const globRe = (glob: string) => new RegExp(`^${glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/?/g, '\0').replace(/\*/g, '[^/]*')

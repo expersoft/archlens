@@ -25,7 +25,8 @@ export interface RepoOptions extends GitSettings { lookup?: Lookup }
 export interface ScanJob { job: 'scan'; dir: string; url: string }
 export interface GrepJob { job: 'grep'; dir: string; pattern: string; glob?: string; limit: number }
 export type RepoJob = ScanJob | GrepJob;
-export interface ScannedRepo { commit: string; inv: Inventory }
+/** `commit` is null for a repository without commits. */
+export interface ScannedRepo { commit: string | null; inv: Inventory }
 /** `lines`: `path:n: text`; `more`: there were others past the limit. */
 export interface GrepFound { lines: string[]; more: boolean }
 /** An open clone, in the folder `dir`. */
