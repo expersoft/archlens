@@ -74,6 +74,7 @@ os testes que abrem o Chromium (incluindo o e2e da GUI) e os lançadores no Wind
 - **Exemplos são documentação viva.** Testes de snapshot leem `tests/fixtures/`, nunca `examples/`. Quem edita um
   exemplo roda `npm run ask` (o gabarito do archlens-ask é gerado a partir dele).
 - **Tipos em todo o núcleo.** O núcleo é TypeScript rodado direto pelo Node, e todo arquivo dele é verificado: nada de `@ts-nocheck`,
-  `@ts-ignore` ou `@ts-expect-error`, e `any` só com o motivo escrito (`biome-ignore`).
+  `@ts-ignore` ou `@ts-expect-error`, e `any` só com o motivo escrito (`biome-ignore`). O servidor da GUI (`apps/gui/server/**/*.ts`) ganha tipos aos poucos:
+  `tests/fixtures/servidor-sem-tipos.json` lista o que falta e só diminui.
 - **Lint como catraca.** As regras rebaixadas a aviso em `biome.json` são dívida conhecida; não rebaixe regra nova para
   fazer um PR passar.

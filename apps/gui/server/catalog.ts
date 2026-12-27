@@ -1,3 +1,4 @@
+// @ts-nocheck
 // What the GUI lists for a base: its views (saved and suggested) and its elements; plus search by name.
 import { suggestViews, filterByStatus, similarity, groupOf, ELEMENT_TYPES, C4_LABELS } from '../../../scripts/lib/index.ts';
 import { traversalSpec } from './navigation.ts';

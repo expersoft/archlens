@@ -1,3 +1,4 @@
+// @ts-nocheck
 // .env support without dependencies (Node 18 has no process.loadEnvFile). Never touches process.env.
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, basename, join, resolve } from 'node:path';

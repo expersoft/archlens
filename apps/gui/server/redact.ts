@@ -1,3 +1,4 @@
+// @ts-nocheck
 // What leaves the server in an error message must not describe this machine.
 
 const last = path => path.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1);

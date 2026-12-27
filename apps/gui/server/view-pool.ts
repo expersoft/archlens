@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Calculates views in worker threads: the layout engine is synchronous and may take minutes, or never end. It cannot be
 // interrupted, so a time limit or a cancellation ends the worker, and the next job that needs one creates another.
 import { Worker } from 'node:worker_threads';

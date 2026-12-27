@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Applies a confirmed plan off the GUI's main thread: applyAndDocument is synchronous (git included, with spawnSync), so
 // on the main thread its steps would arrive together, already done, and every request would wait meanwhile.
 // workerData = { path, plan }. Posts { step } at each step, then { result } or { error }.

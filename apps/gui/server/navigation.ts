@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Navigation of the GUI: context-menu actions per element, the crossing view between units, notation flip and view titles.
 // Pure functions over a BaseContext.
 import { filterByStatus, resolveView, groupOf, ELEMENT_TYPES } from '../../../scripts/lib/index.ts';

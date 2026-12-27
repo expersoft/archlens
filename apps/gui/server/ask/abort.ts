@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Time limits and cancelling for what the agents wait on.
 export const abortError = () => Object.assign(new Error('busca cancelada'), { code: 'E_LLM_ABORT' });
 

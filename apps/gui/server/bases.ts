@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Registry of the bases the GUI serves: loads each one, keeps its model, and reloads it when the store version changes.
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';

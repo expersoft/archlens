@@ -1,3 +1,4 @@
+// @ts-nocheck
 // LLM providers behind one interface: Anthropic (official SDK) and OpenAI-compatible (fetch).
 // The API key and secret header values never appear in errors (see `redact`).
 import Anthropic from '@anthropic-ai/sdk';

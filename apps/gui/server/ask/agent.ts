@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The search agent: drives a provider through the tools until a validated final answer, within round/time ceilings.
 import { compactCatalog, relationsDigest, userMessage, loadPrompt } from './context.ts';
 import { ALL_TOOLS, QUERY_TOOLS, runTool, finalize } from './tools.ts';

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // GUI configuration: a JSON file listing the bases, or a single base given on the command line.
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, extname, resolve, sep } from 'node:path';

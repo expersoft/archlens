@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The planning routes: /plan (the agent, as NDJSON), /plan/open (restore a draft), /plan/preview (draw it),
 // /plan/edit (an edit made on screen), /plan/element (a node as the draft leaves it), /plan/apply (write the confirmed
 // plan, then the document and the diagrams) and /plan/notes (the interpretation notes).

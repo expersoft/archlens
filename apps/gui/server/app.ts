@@ -1,3 +1,4 @@
+// @ts-nocheck
 // HTTP server of the GUI: JSON API over the base registry, plus optional static files.
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';

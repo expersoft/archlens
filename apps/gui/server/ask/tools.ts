@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The tools the search agent can call. Query tools return text for the model; final tools end the search.
 import {
   resolveView, whereEmptyNote, layoutView, sizeAlerts, viewAlertInfo, fitsView, tooLargeNote, query, explainEdge,

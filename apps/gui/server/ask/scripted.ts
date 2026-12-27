@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Scripted provider for tests: replays canned replies in order.
 export function scripted(turns, { tools = true } = {}) {
   const queue = [...turns];

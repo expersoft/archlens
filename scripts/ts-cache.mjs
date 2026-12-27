@@ -1,9 +1,9 @@
-// Imported for its effect, before any module of the core: turns Node's compile cache on in this thread.
+// Imported for its effect, before any module of the core or of the server of the GUI: turns Node's compile cache on in this thread.
 // Who loads it: the entry of the CLI and, through CORE_WORKER_ARGV (scripts/lib/worker-argv.ts), the workers of the GUI.
 // NODE_DISABLE_COMPILE_CACHE=1 turns all of it off. NODE_COMPILE_CACHE, read by Node itself, chooses the folder of its cache.
 //
 // TECH DEBT (docs/superpowers/specs/2026-12-26-node-24-tech-debt.md): Node 22 and 23 cache the bytecode but not the source
-// without types, and would strip all the core again in every process (~90 ms). So here, on those lines only, that source is
+// without types, and would strip all of it again in every process (~90 ms). So here, on those lines only, that source is
 // kept too. When the minimum is Node 24, keepStripped() goes, with what only it uses; ownFolder() stays.
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const CORE = new URL('./', import.meta.url).href;
+const OURS = ['./', '../apps/gui/server/'].map(p => new URL(p, import.meta.url).href);
 const END = '\n//# archlens-ts\n'; // an entry without it was cut short
 
 const dir = process.env.NODE_DISABLE_COMPILE_CACHE ? undefined : ownFolder();
@@ -25,7 +25,7 @@ if (dir) {
 function keepStripped() {
   nodeModule.registerHooks({
     load(url, context, nextLoad) {
-      if (!url.startsWith(CORE) || !url.endsWith('.ts')) return nextLoad(url, context);
+      if (!OURS.some(p => url.startsWith(p)) || !url.endsWith('.ts')) return nextLoad(url, context);
       const source = readFileSync(fileURLToPath(url), 'utf8');
       const key = createHash('sha256').update(process.version).update('\0').update(source).digest('hex');
       const file = join(dir, `${key}.js`);

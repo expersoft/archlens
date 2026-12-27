@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Spec → ViewResult, calculated in the worker pool, with a small LRU cache keyed by base version and canonical spec. A
 // drawing that is too large, too slow or too heavy comes back as its summary map.
 import { buildView, resolveFilled, sizeAlerts, fitsView, summarizeView } from '../../../scripts/lib/index.ts';

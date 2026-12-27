@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The repository attached to a draft: shallow clone by an async git (size and time ceilings, two at a time), scan in
 // a worker thread, kept 30 min for read_file/grep, reads confined to the clone. The git token goes to git only through
 // GIT_ASKPASS, from the child's environment, and only to the hosts listed in plan.gitTokenHosts.

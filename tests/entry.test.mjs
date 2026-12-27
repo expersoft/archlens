@@ -81,6 +81,23 @@ test('Node 22: guarda o código sem tipos, lê do cache na segunda vez e refaz a
   assert.deepEqual([helpIn(d).stdout, helpIn(d).stderr], [first.stdout, '']);
 }));
 
+test('Node 22: o servidor da GUI, no processo e num worker, também fica no cache', SO_NODE_22, () => withTmp(d => {
+  const url = f => JSON.stringify(new URL(`../${f}`, import.meta.url).href);
+  const code = `await import(${url('scripts/ts-cache.mjs')});
+    const { createBaseRegistry } = await import(${url('apps/gui/server/bases.ts')});
+    const reg = createBaseRegistry({ bases: [{ id: 'x', path: ${JSON.stringify(fileURLToPath(new URL('../examples/loja-online/architecture', import.meta.url)))} }] }, { pollMs: 1e6 });
+    reg.close();
+    const { Worker } = await import('node:worker_threads');
+    const { CORE_WORKER_ARGV } = await import(${url('scripts/lib/index.ts')});
+    await new Promise(ok => new Worker(new URL(${url('apps/gui/server/bases-worker.ts')}), { workerData: {}, execArgv: CORE_WORKER_ARGV }).on('exit', ok));`;
+  const env = { ...process.env, TMPDIR: d, TEMP: d, TMP: d };
+  delete env.NODE_DISABLE_COMPILE_CACHE;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env });
+  assert.deepEqual([r.status, r.stderr], [0, '']);
+  const kept = readdirSync(cacheOf(d)).filter(f => f !== 'node').map(f => readFileSync(join(cacheOf(d), f), 'utf8'));
+  for (const text of ['export function createBaseRegistry', "// Reads one base off the GUI's main thread"]) assert.ok(kept.some(k => k.includes(text)), text);
+}));
+
 test('Node 22: não lê nem grava em pasta que outros podem escrever, nem por link simbólico', POSIX_22, () => withTmp(d => {
   const plain = helpIn(d).stdout;
   const dir = cacheOf(d);

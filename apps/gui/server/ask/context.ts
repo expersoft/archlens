@@ -1,3 +1,4 @@
+// @ts-nocheck
 // What the search agent is told about a base: the system prompt, a compact catalog and the user message.
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';

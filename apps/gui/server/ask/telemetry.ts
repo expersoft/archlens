@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Per-question timings, in memory (last `keep`) and optionally one JSON line per entry in a file.
 // The question text is recorded only with `questions: true`; the API key never reaches here.
 import { appendFileSync, mkdirSync } from 'node:fs';

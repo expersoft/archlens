@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Estado do aninhamento de uma visão: quem pode guardar filhos (holders) e quem guarda de fato (open).
 import { resolveView, nestingSpec, visualParents } from '../../../scripts/lib/index.ts';
 

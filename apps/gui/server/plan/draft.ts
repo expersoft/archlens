@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The planning draft (archlens-draft): the delta, the screen edits, the plan's answers and the attached repository, saved
 // and restored by the user.
 import { readFileSync } from 'node:fs';

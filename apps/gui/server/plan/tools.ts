@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The tools the planning agent can call. Query tools reuse the search executors; none of them writes the base.
 import { readFileSync } from 'node:fs';
 import {

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Runs the repository work off the GUI's main thread: the scan of a clone (`scan`) and the text search over it
 // (`grep`, a model-given regex). Posts the result or { error: { message } }.
 import { parentPort, workerData } from 'node:worker_threads';

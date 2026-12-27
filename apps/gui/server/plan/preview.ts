@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The preview of a planning draft: the base as the plan would leave it, drawn with what changes marked.
 import { createHash } from 'node:crypto';
 import {

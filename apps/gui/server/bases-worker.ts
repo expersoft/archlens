@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Reads one base off the GUI's main thread: a large base takes seconds to parse, and a remote connector (gbrain git) fetches
 // on every read, running git synchronously; either would stall every request meanwhile. The base comes as `locator`, already
 // resolved. Posts { version, raw } (raw only when the version is not

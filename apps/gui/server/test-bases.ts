@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Bases and pools for the tests of the routes that draw views.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';

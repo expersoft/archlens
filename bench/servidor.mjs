@@ -3,9 +3,8 @@
 import { once } from 'node:events';
 import { request } from 'node:http';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { mediana, medir, orcamentoDe, picoMemoriaMb, resumir } from './medir.mjs';
-import { importarNucleo } from './modulo.mjs';
+import { importarNucleo, importarServidor } from './modulo.mjs';
 
 const BASE = 'bench';
 const JSON_HEADERS = { 'content-type': 'application/json' };
@@ -21,7 +20,6 @@ export const GESTOS = ['abrir', 'buscar', 'visao-comum', 'visao-central', 'unida
 
 export const SEM_MODE = 'a raiz medida não conhece o `mode` da visão';
 
-const importar = (raiz, caminho) => import(pathToFileURL(join(raiz, caminho)).href);
 
 /**
  * Sobe o servidor da GUI de `raiz` sobre uma base, com um LLM de mentira que nunca é chamado (editar e aplicar não
@@ -29,8 +27,8 @@ const importar = (raiz, caminho) => import(pathToFileURL(join(raiz, caminho)).hr
  * @returns {Promise<{ url: string, close: () => Promise<void> }>}
  */
 export async function iniciarServidor(caminhoBase, raiz, { staticDir } = {}) {
-  const { startServer } = await importar(raiz, 'apps/gui/server/index.mjs');
-  const { scripted } = await importar(raiz, 'apps/gui/server/ask/scripted.mjs');
+  const { startServer } = await importarServidor(raiz, 'index');
+  const { scripted } = await importarServidor(raiz, 'ask/scripted');
   const config = {
     port: 0, host: '127.0.0.1', bases: [{ id: BASE, path: caminhoBase }], llm: { provider: 'anthropic' },
     plan: { maxRounds: 8, timeoutMs: 20000, maxTokens: 100000 },
@@ -257,7 +255,7 @@ async function primeiraResposta(url, gesto, spec, opcoes, orcamento) {
  * `vigia.parcial`, para não se perder se o resto falha ou o processo é morto.
  */
 async function editarAplicar(url, raiz, faixa, alvos, opcoes) {
-  const { newDraft } = await importar(raiz, 'apps/gui/server/plan/draft.mjs');
+  const { newDraft } = await importarServidor(raiz, 'plan/draft');
   const passos = [];
   const gravacoes = []; // { i, ms }: uma por rodada que chegou a gravar
   const gravar = (erro) => {

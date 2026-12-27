@@ -1,3 +1,4 @@
+// @ts-nocheck
 // SSRF guard of the clone: the server must not be a bridge to its own network. A host is refused when any of its
 // addresses is internal, unless the administrator listed it in plan.gitHosts.
 // Known limit: git resolves the name again when it connects, so a hostile DNS can answer differently the second time.

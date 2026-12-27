@@ -24,6 +24,28 @@ test('em scripts/lib só há .ts, e nenhum erro de tipo é calado, na linha nem 
   assert.deepEqual(CORE.filter(f => /@ts-(ignore|expect-error|nocheck)/i.test(text(f))), [], 'corrija o tipo: o núcleo é todo verificado');
 });
 
+// The server of the GUI gets its types file by file; the list of those still without them only shrinks (plan 3 of P02).
+const SERVER = readdirSync(join(ROOT, 'apps/gui/server'), { recursive: true }).map(f => `apps/gui/server/${f.split(sep).join('/')}`);
+const SERVER_UNTYPED_MAX = 34;
+
+test('no servidor da GUI, só os testes são .mjs', () => {
+  const old = SERVER.filter(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs'));
+  assert.deepEqual(old, [], `o servidor é TypeScript (um forward-merge da 0.x traz .mjs novo): ${old.map(f => `git mv ${f} ${f.replace(/\.mjs$/, '.ts')}`).join('; ')}`);
+});
+
+test('no servidor da GUI, a lista de arquivos sem tipos é a real', () => {
+  const files = SERVER.filter(f => f.endsWith('.ts')).sort();
+  const unchecked = files.filter(f => /^(#!.*\r?\n)?\/\/ @ts-nocheck\r?\n/.test(text(f)));
+  assert.deepEqual(unchecked, JSON.parse(text('tests/fixtures/servidor-sem-tipos.json')),
+    'servidor-sem-tipos.json só diminui: arquivo novo nasce com tipos, e quem ganhou tipos sai da lista');
+  assert.ok(unchecked.length <= SERVER_UNTYPED_MAX, `eram ${SERVER_UNTYPED_MAX}: baixe o teto quando um ganhar tipos, nunca suba`);
+  assert.deepEqual(files.filter(f => !unchecked.includes(f) && /@ts-nocheck/i.test(text(f))), [], 'o @ts-nocheck fica na primeira linha, onde a lista o vê');
+  assert.deepEqual(files.filter(f => /@ts-(ignore|expect-error)|biome-ignore-all/i.test(text(f))), []);
+  assert.deepEqual(files.filter(f => f.endsWith('.d.ts')), [], 'o tsc não verifica .d.ts (skipLibCheck)');
+  const lenient = JSON.parse(text('biome.json')).overrides.filter(o => o.linter.rules.suspicious?.noImplicitAnyLet).flatMap(o => o.includes);
+  assert.deepEqual(lenient.filter(f => !unchecked.includes(f)), [], 'quem ganhou tipos sai também da exceção de noImplicitAnyLet no biome.json');
+});
+
 test('o núcleo só importa node:, caminhos relativos e playwright-core (e, só como tipo, elkjs)', () => {
   for (const f of CORE) {
     // "import type" some ao rodar: o elkjs é de desenvolvimento, e o que roda é o de vendor/

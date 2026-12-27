@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Calculates views off the GUI's main thread, one job at a time (view-pool.ts is the other side).
 // Receives { id, kind: 'view', baseId, version, raw?, spec, force } (`raw` only when this worker does not have that version of
 // the base yet), { id, kind: 'draw', view, title, subtitle } or { id, kind: 'layout', view }.
