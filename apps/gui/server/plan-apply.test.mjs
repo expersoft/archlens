@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, cpSync, readFileSync, readdirSync, existsSync, writeFileSync, rmSync } from 'node:fs';
+import { setOutputs } from '../../../tests/helpers.mjs';
 import { tmpdir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { join, resolve, dirname } from 'node:path';
@@ -24,11 +25,13 @@ const delta = elements => ({ 'archlens-delta': '1.0', source: { kind: 'prompt', 
 const NEW = delta([{ id: 'sistema-novo', name: 'Sistema Novo Zeta', type: 'application-component' }]);
 const ALTER = delta([{ id: 'loja.pedidos', name: 'API de Pedidos', type: 'application-component', description: 'Descrição nova para o teste de apply' }]);
 
-function lojaCopy() {
+/** A copy of the example, which keeps `outputs` up to date (none: applying writes only the base). */
+function lojaCopy({ outputs } = {}) {
   const top = mkdtempSync(join(tmpdir(), 'archlens-papply-'));
   const dir = join(top, 'architecture');
   cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
   cpSync(join(root, 'examples/loja-online/ARCHITECTURE.md'), join(top, 'ARCHITECTURE.md'));
+  setOutputs(dir, outputs);
   return { top, dir };
 }
 
@@ -87,7 +90,7 @@ test('apply com build indisponível', () => withPlan(async (url, dir) => {
   assert.ok(!out.build.reason.includes(tmpdir()) && !PATHS.test(out.build.reason));
   assert.equal(out.entry.added[0], 'sistema-novo');
   assert.equal(elementOf(dir, 'sistema-novo').name, 'Sistema Novo Zeta');
-}));
+}, { copy: lojaCopy({ outputs: ['document', 'diagrams'] }) }));
 
 // --- Apply as a stream of steps (stream: true), written in a worker. ---
 const REAL_WORKER = new URL('./plan/apply-worker.ts', import.meta.url).href;
@@ -133,10 +136,11 @@ test('stream: etapas em ordem e result no fim', () => withoutChromium(() => with
   assert.equal(result.notesDraftNeeded, true);
   assert.deepEqual(result.preserved, []);
   assert.equal(result.build.available, false);
+  assert.deepEqual(result.behind, []);
   assert.equal(elementOf(dir, 'sistema-novo').name, 'Sistema Novo Zeta');
   // the registry sees the write right away
   assert.notEqual((await opened(url, NEW)).draft.base.version, draft.base.version);
-})));
+}, { copy: lojaCopy({ outputs: ['document', 'diagrams'] }) })));
 
 test('stream: plano mudado é 409 com extra, sem fluxo', () => withPlan(async (url, dir) => {
   const { draft, opsHash } = await opened(url, NEW);
@@ -163,7 +167,7 @@ test('stream: documento falha depois de gravar: result com doc.error e write don
   assert.ok(!PATHS.test(JSON.stringify(result)));
   assert.ok(!('docError' in result));
   assert.equal(elementOf(dir, 'sistema-novo').name, 'Sistema Novo Zeta');
-}, { applyWorker: wrapWorker(`
+}, { copy: lojaCopy({ outputs: ['document', 'diagrams'] }), applyWorker: wrapWorker(`
 import { rmSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 // once the base is written, the document's place is taken by a folder: regenerating it fails
@@ -254,7 +258,8 @@ test('apply grava, roda o build e devolve o relatório', () => withPlan(async (u
   assert.notEqual(again.draft.base.version, before);
   const catalog = await (await fetch(`${url}/api/bases/loja/catalog`)).json();
   assert.ok(JSON.stringify(catalog).includes('sistema-novo'));
-}));
+  assert.deepEqual(out.behind, []);
+}, { copy: lojaCopy({ outputs: ['document', 'diagrams'] }) }));
 
 test('apply recusa quando a base mudou depois da confirmação', () => withPlan(async (url, dir) => {
   const { draft, opsHash } = await opened(url, NEW);
@@ -355,7 +360,7 @@ test('apply com documento alheio → 409 com mensagem da GUI, base intocada', ()
   const n = await post(url, 'plan/notes', { notes: 'x' });
   assert.equal(n.status, 409);
   assert.equal((await n.json()).code, 'E_STORE_DOC_FOREIGN');
-}));
+}, { copy: lojaCopy({ outputs: ['document'] }) }));
 
 // A write that lands between the replan and the store's write: the connector refuses it.
 const racing = dir => {
@@ -380,7 +385,7 @@ test('apply com conflito na gravação → 409 com mensagem da GUI, sem comando 
 }, { registry: racing }));
 
 test('corpo null → 400 em apply, notes, open e preview', () => withPlan(async url => {
-  for (const p of ['plan', 'plan/apply', 'plan/notes', 'plan/open', 'plan/preview']) {
+  for (const p of ['plan', 'plan/apply', 'plan/notes', 'plan/open', 'plan/preview', 'plan/outputs']) {
     const r = await fetch(`${url}/api/bases/loja/${p}`, { method: 'POST', headers: json, body: 'null' });
     assert.equal(r.status, 400, p);
   }
@@ -390,7 +395,7 @@ test('notes grava e regenera o documento', () => withPlan(async (url, dir, top) 
   const before = (await opened(url, NEW)).draft.base.version;
   const r = await post(url, 'plan/notes', { overview: '# Visão\n\nPropósito escrito pela GUI.\n', notes: 'Nota de interpretação da GUI.\n' });
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { doc: 'ARCHITECTURE.md' });
+  assert.deepEqual(await r.json(), { doc: 'ARCHITECTURE.md', behind: [] });
   assert.match(readFileSync(join(dir, 'notes', 'overview.md'), 'utf8'), /^# Visão\n\nPropósito escrito pela GUI\.\n/);
   assert.ok(existsSync(join(dir, 'notes', 'notes.md')));
   const doc = readFileSync(join(top, 'ARCHITECTURE.md'), 'utf8');
@@ -400,10 +405,10 @@ test('notes grava e regenera o documento', () => withPlan(async (url, dir, top) 
   for (const bad of [{}, { overview: 3 }, { notes: ['x'] }, { overview: 'x'.repeat(200_001) }]) {
     assert.equal((await post(url, 'plan/notes', bad)).status, 400, JSON.stringify(bad).slice(0, 40));
   }
-}));
+}, { copy: lojaCopy({ outputs: ['document'] }) }));
 
 test('apply e notes: sem o modo ligado → 404', () => withPlan(async url => {
-  for (const p of ['plan/apply', 'plan/notes']) assert.equal((await post(url, p, {})).status, 404);
+  for (const p of ['plan/apply', 'plan/notes', 'plan/outputs']) assert.equal((await post(url, p, {})).status, 404);
 }, { plan: false }));
 
 test('documento que falha depois da gravação: sucesso com doc.error sem caminhos e registro recarregado', () => withPlan(async (url, dir) => {
@@ -418,7 +423,8 @@ test('documento que falha depois da gravação: sucesso com doc.error sem caminh
   assert.equal(elementOf(dir, 'sistema-novo').name, 'Sistema Novo Zeta');
   const again = await opened(url, NEW);
   assert.notEqual(again.draft.base.version, before);
-}, { registry: dir => {
+  assert.deepEqual(out.behind.map(f => f.output), ['document', 'diagrams']);
+}, { copy: lojaCopy({ outputs: ['document'] }), registry: dir => {
   const reg = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000 });
   const get = reg.get.bind(reg);
   // the write lands, then the document cannot be regenerated
@@ -487,11 +493,12 @@ test('uma leitura que falha não trava a fila, e o que vem depois roda na ordem'
 const END = '<!-- archlens:end -->';
 const DOC_ID = 'loja.pedidos';
 const docDelta = text => ({ 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'teste' }, model: { elements: [], relationships: [] }, docs: [{ id: DOC_ID, text }] });
-function vaultCopy() {
+function vaultCopy({ outputs } = {}) {
   const top = mkdtempSync(join(tmpdir(), 'archlens-pdoc-'));
   const dir = join(top, 'architecture');
   cpSync(join(root, 'examples/loja-online-vault/architecture'), dir, { recursive: true });
   cpSync(join(root, 'examples/loja-online-vault/ARCHITECTURE.md'), join(top, 'ARCHITECTURE.md'));
+  setOutputs(dir, outputs);
   return { top, dir };
 }
 const pageOf = dir => join(dir, 'application-component', `${DOC_ID}.md`);
@@ -500,7 +507,7 @@ const setDoc = (dir, text) => {
   writeFileSync(pageOf(dir), `${t.slice(0, t.indexOf(END) + END.length)}\n\n${text}\n`);
 };
 const docOf = dir => readFileSync(pageOf(dir), 'utf8').split(END)[1].trim();
-const withVault = (fn, setup) => { const copy = vaultCopy(); setDoc(copy.dir, setup ?? ''); return withPlan(fn, { copy }); };
+const withVault = (fn, setup, opts) => { const copy = vaultCopy(opts); setDoc(copy.dir, setup ?? ''); return withPlan(fn, { copy }); };
 const answered = (plan, resolution) => ({ ...plan, items: plan.items.map(i => (i.kind === 'doc' && i.class === 'conflict' ? { ...i, resolution } : i)) });
 
 test('remover um nó com texto: a resposta diz para onde o texto foi', () => withVault(async (url, dir) => {
@@ -573,7 +580,7 @@ test('aplicar grava só o trecho liberado e regenera o documento',() => withVaul
   assert.equal(after.slice(0, after.indexOf(END)), before.slice(0, before.indexOf(END)), 'o bloco do archlens não muda');
   assert.equal(docOf(dir), 'Texto do agente.');
   assert.match(readFileSync(join(top, 'ARCHITECTURE.md'), 'utf8'), /Texto do agente\./);
-}));
+}, undefined, { outputs: ['document'] }));
 
 // --- Screen edits: the conflict with the chat blocks the apply; the documentation edited on screen. ---
 const edit = async (url, draft, e) => post(url, 'plan/edit', { draft, edit: e });
@@ -676,13 +683,13 @@ test('aplicar: os diagramas são calculados pelo pool e o servidor responde dura
       assert.deepEqual([out.build.error, out.build.failed, out.build.summarized], [undefined, [], []]);
       assert.deepEqual(laid, openStore(resolveBase(dir)).read().raw.views.map(v => v.key));
       assert.match(readFileSync(join(dir, 'diagrams', 'architecture.html'), 'utf8'), /Sistema Novo Zeta/);
-    }, { pool });
+    }, { pool, copy: lojaCopy({ outputs: ['diagrams'] }) });
   }
 }));
 
 test('fechar o servidor no meio da regeração: a página de antes e a pasta ficam como estavam, com a base aplicada', () => withoutChromium(async () => {
   for (const stream of [false, true]) {
-    const copy = lojaCopy();
+    const copy = lojaCopy({ outputs: ['diagrams'] });
     const folder = join(copy.dir, 'diagrams');
     const state = () => readdirSync(folder, { recursive: true }).sort().map(f => (f.endsWith('.html') ? [f, readFileSync(join(folder, f), 'utf8')] : [f]));
     const before = state();
@@ -823,3 +830,113 @@ for (const stream of [false, true]) {
     assert.deepEqual(registry.stale, []);
   })));
 }
+
+// --- What the base keeps up to date (outputs), what fell behind, and the route that updates it. ---
+const FILES = ['ARCHITECTURE.md', 'architecture/diagrams/architecture.html'];
+const filesOf = top => FILES.map(f => (existsSync(join(top, f)) ? readFileSync(join(top, f), 'utf8') : null));
+const BEHIND = [{ output: 'document', name: FILES[0] }, { output: 'diagrams', name: FILES[1] }];
+const named = behind => behind.map(({ output, name }) => ({ output, name }));
+
+for (const stream of [false, true]) {
+  test(`apply sem a opção grava só a base e diz o que ficou para trás (${stream ? 'em fluxo' : 'resposta única'})`, () => withoutChromium(() => withPlan(async (url, dir, top) => {
+    const before = filesOf(top);
+    const { draft, opsHash } = await opened(url, NEW);
+    const r = await post(url, 'plan/apply', { draft, confirm: opsHash, stream });
+    assert.equal(r.status, 200);
+    const evs = await lines(r);
+    if (stream) assert.deepEqual(evs.map(shape), ['check done', 'write start', 'write done', 'result']);
+    const out = evs.at(-1);
+    assert.deepEqual([out.doc, out.build], [null, null]);
+    assert.deepEqual(named(out.behind), BEHIND);
+    assert.equal(typeof out.behind[0].revision, 'number');
+    assert.ok(!PATHS.test(JSON.stringify(out.behind)));
+    assert.deepEqual(filesOf(top), before);
+    assert.ok(elementOf(dir, 'sistema-novo'));
+  })));
+
+  test(`apply com opção inválida → 409, base intocada (${stream ? 'em fluxo' : 'resposta única'})`, () => withPlan(async (url, dir) => {
+    const { draft, opsHash } = await opened(url, NEW);
+    const refused = await post(url, 'plan/apply', { draft, confirm: opsHash, stream });
+    const n = await post(url, 'plan/notes', { notes: 'x' });
+    for (const r of [refused, n]) {
+      assert.equal(r.status, 409);
+      const e = await r.json();
+      assert.equal(e.code, 'E_STORE_CONFIG');
+      assert.equal(e.error, 'a opção "outputs" do archlens.json desta base é inválida; corrija-a antes de gravar');
+    }
+    assert.equal(elementOf(dir, 'sistema-novo'), undefined);
+  }, { copy: lojaCopy({ outputs: ['pdf'] }) }));
+}
+
+test('stream só com os diagramas: sem os passos do documento, que fica para trás', () => withoutChromium(() => withPlan(async url => {
+  const { draft, opsHash } = await opened(url, NEW);
+  const evs = await lines(await post(url, 'plan/apply', { draft, confirm: opsHash, stream: true }));
+  assert.deepEqual(evs.filter(e => e.type !== 'check').map(shape), ['check done', 'write start', 'write done', 'views start', 'views done', 'result']);
+  assert.equal(evs.at(-1).doc, null);
+  assert.deepEqual(named(evs.at(-1).behind), [BEHIND[0]]);
+}, { copy: lojaCopy({ outputs: ['diagrams'] }) })));
+
+test('notas sem a opção: gravadas, com o documento atrasado', () => withPlan(async (url, _dir, top) => {
+  const before = filesOf(top);
+  const out = await (await post(url, 'plan/notes', { notes: 'Nota.' })).json();
+  assert.equal(out.doc, null);
+  assert.deepEqual(named(out.behind), [BEHIND[0]]);
+  assert.deepEqual(filesOf(top), before);
+}));
+
+const refresh = async (url, body = {}) => { const r = await post(url, 'plan/outputs', body); assert.equal(r.status, 200); return lines(r); };
+
+test('/plan/outputs atualiza os arquivos que existem, sem mudar a base; o corpo não escolhe nada', () => withoutChromium(() => withPlan(async (url, dir, top) => {
+  const { draft, opsHash } = await opened(url, NEW);
+  await (await post(url, 'plan/apply', { draft, confirm: opsHash })).json();
+  const store = openStore(resolveBase(dir));
+  const version = store.version();
+  let evs = await refresh(url, { outputs: ['pdf'], path: '/tmp/x' });
+  assert.deepEqual(evs.filter(e => e.type !== 'check').map(shape), ['doc start', 'doc done', 'views start', 'views done', 'result']);
+  assert.ok(evs.some(e => e.type === 'check') || !evs.at(-1).build.available);
+  assert.deepEqual([evs.at(-1).doc, evs.at(-1).build.error, evs.at(-1).behind], ['ARCHITECTURE.md', undefined, []]);
+  for (const text of filesOf(top)) assert.match(text, /Sistema Novo Zeta/);
+  assert.equal(store.version(), version);
+
+  rmSync(join(top, 'ARCHITECTURE.md'));
+  evs = await refresh(url);
+  assert.deepEqual(evs.filter(e => e.type !== 'check').map(shape), ['views start', 'views done', 'result']);
+  assert.equal(evs.at(-1).doc, null);
+  rmSync(join(top, FILES[1]));
+  evs = await refresh(url);
+  assert.deepEqual(evs, [{ type: 'result', doc: null, build: null, behind: [] }]);
+  assert.deepEqual(filesOf(top), [null, null]);
+})));
+
+test('/plan/outputs: o documento que falha não impede os diagramas; o que falha continua atrasado', () => withoutChromium(() => withPlan(async url => {
+  const { out: evs } = await withLog(() => refresh(url));
+  assert.deepEqual(evs.filter(e => e.type !== 'check').map(shape), ['doc start', 'views start', 'views done', 'result']);
+  const out = evs.at(-1);
+  assert.equal(out.doc.error, 'o ARCHITECTURE.md não foi regenerado; rode "archlens doc" na base');
+  assert.deepEqual(named(out.behind), [BEHIND[0]]);
+  assert.ok(!PATHS.test(JSON.stringify(evs)));
+}, { applyWorker: wrapWorker("throw new Error('EACCES: /tmp/x');") })));
+
+test('/plan/outputs: diagramas que não podem ser desenhados ficam atrasados, com o erro sem caminhos', () => withoutChromium(async () => {
+  const pool = poolWith(() => ({ layout: async () => { throw Object.assign(new Error('EACCES: /tmp/x'), { code: 'E_VIEW_CANCELLED' }); } }));
+  await withPlan(async url => {
+    const { out: evs } = await withLog(() => refresh(url));
+    const out = evs.at(-1);
+    assert.equal(out.doc, 'ARCHITECTURE.md');
+    assert.match(out.build.error, /^os diagramas não foram regenerados/);
+    assert.deepEqual(named(out.behind), [BEHIND[1]]);
+    assert.ok(!PATHS.test(JSON.stringify(evs)));
+  }, { pool });
+}));
+
+test('/plan/outputs: dois pedidos juntos rodam um depois do outro, e o servidor responde enquanto o documento sai', () => withoutChromium(() => withPlan(async url => {
+  const t0 = performance.now();
+  const both = [0, 1].map(async () => timedLines(await post(url, 'plan/outputs', {})));
+  await (await fetch(`${url}/api/bases/loja/catalog`)).json();
+  const answered = performance.now();
+  const [a, b] = await Promise.all(both);
+  for (const evs of [a, b]) assert.deepEqual(evs.at(-1).behind, []);
+  const [first, second] = [a, b].sort((x, y) => x.at(-1).at - y.at(-1).at);
+  assert.ok(second.find(e => e.step === 'doc' && e.state === 'done').at >= first.at(-1).at - 50, 'o segundo começa depois do primeiro');
+  assert.ok(answered < first.find(e => e.step === 'doc' && e.state === 'done').at, `catálogo em ${Math.round(answered - t0)} ms`);
+}, { applyWorker: wrapWorker('Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);') })));

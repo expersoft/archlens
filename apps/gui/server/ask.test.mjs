@@ -162,7 +162,6 @@ const PLAN = { maxRounds: 40, timeoutMs: 600000 };
 test('app: plan desligado → POST /api/bases/x/plan responde 404', () => withServer({ provider: scripted([]) }, async url => {
   const off = await planInfo(url);
   assert.deepEqual(off, { enabled: false });
-  assert.equal('build' in off, false);
   const res = await fetch(`${url}/api/bases/loja/plan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(res.status, 404);
 }));
@@ -171,9 +170,7 @@ test('app: plan ligado com provedor com ferramentas → info.plan enabled', asyn
   const srv = await startServer({ config: { ...config(), plan: { ...PLAN, maxTokens: 1 } }, provider: scripted([]) });
   try {
     assert.equal(srv.planOff, null);
-    const { build, ...rest } = await planInfo(srv.url);
-    assert.deepEqual(rest, { enabled: true, ...PLAN });
-    assert.equal(typeof build, 'boolean'); // one Chromium probe at startup; the web turns Aplicar off when false
+    assert.deepEqual(await planInfo(srv.url), { enabled: true, ...PLAN });
   } finally { await srv.close(); }
 });
 

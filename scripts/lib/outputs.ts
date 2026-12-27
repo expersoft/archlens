@@ -1,7 +1,7 @@
 // The saved outputs of a base: the document (ARCHITECTURE.md) and the diagrams (diagrams/architecture.html). The option
 // `outputs` of archlens.json names the ones each write keeps up to date; without it they come out only when asked.
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { MANIFEST, readJson } from './store/folder.ts';
 import { frontmatterSource } from './store/index.ts';
@@ -68,7 +68,7 @@ const revisionIn = (match: RegExpExecArray | null) => (match ? Number(match[1]) 
 export function savedFiles(store: Pick<Connector, 'locator'>): SavedFile[] {
   return OUTPUT_NAMES.flatMap((output): SavedFile[] => {
     const path = pathOf(store.locator, output);
-    if (!existsSync(path) || (output === 'document' && !ownsDocument(store, path))) return [];
+    if (!statSync(path, { throwIfNoEntry: false })?.isFile() || (output === 'document' && !ownsDocument(store, path))) return [];
     return [{ output, path, revision: revisionIn((output === 'document' ? /^revision: (\d+)\r?$/m : PAGE_MARK).exec(head(path))) }];
   });
 }

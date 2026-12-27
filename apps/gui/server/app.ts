@@ -1,6 +1,5 @@
 // HTTP server of the GUI: JSON API over the base registry, plus optional static files.
 import { createServer } from 'node:http';
-import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve, sep, extname } from 'node:path';
 import { query, resolveFilled, viewAnswer, formatViewAnswer, plainWikilinks } from '../../../scripts/lib/index.ts';
@@ -194,14 +193,6 @@ async function serveStatic(res: ServerResponse, staticDir: string, pathname: str
   }
 }
 
-/** Whether Chromium is installed here (what `build` needs to apply a plan): a file check, no browser launch. Never throws. */
-async function chromiumUsable(): Promise<boolean> {
-  try {
-    const { chromium } = await import('playwright-core');
-    return existsSync(chromium.executablePath());
-  } catch { return false; }
-}
-
 /** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.ts. */
 export async function startServer({ config, staticDir, registry, provider, applyWorker, pool = createViewPool(), viewWaitMs }: ServerOptions = {}): Promise<GuiServer> {
   // Throws E_GUI_CONFIG (no key) before anything listens; a test/e2e provider replaces the configured one.
@@ -223,7 +214,6 @@ export async function startServer({ config, staticDir, registry, provider, apply
     else if (!provider.tools) planOff = 'o planejamento exige um LLM com ferramentas (llm.tools)';
   }
   const planOn = !!config?.plan && !planOff;
-  const canBuild = planOn ? await chromiumUsable() : undefined; // once: applying a plan rebuilds the saved diagrams with screenshots
   const ownRegistry = !registry;
   registry ??= createBaseRegistry(config!);
   const views = createViews({ pool, waitMs: viewWaitMs });
@@ -299,7 +289,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
     ['GET', /^\/api\/info$/, async () => ({
       ask: provider ? { enabled: true, provider: provider.name, model: provider.model, mode: provider.tools ? 'tools' : 'json', maxHistory: config?.llm?.maxHistory ?? DEFAULT_MAX_HISTORY } : { enabled: false, ...(askOff ? { reason: askOff } : {}) },
       ...(config?.brand ? { brand: { ...(config.brand.name ? { name: config.brand.name } : {}), logo: '/api/brand/logo', ...(config.brand.logoDark ? { logoDark: '/api/brand/logo-dark' } : {}) } } : {}),
-      plan: planOn ? { enabled: true, maxRounds: config!.plan!.maxRounds, timeoutMs: config!.plan!.timeoutMs, build: canBuild } : { enabled: false, ...(planOff ? { reason: planOff } : {}) },
+      plan: planOn ? { enabled: true, maxRounds: config!.plan!.maxRounds, timeoutMs: config!.plan!.timeoutMs } : { enabled: false, ...(planOff ? { reason: planOff } : {}) },
     })],
     ['GET', /^\/api\/brand\/(logo|logo-dark)$/, async (_req, [which], _url, res) => {
       const data = logos[which];
