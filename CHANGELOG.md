@@ -7,6 +7,9 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **Dois applies ao mesmo tempo numa base markdown.** Se outro processo gravava objetos diferentes durante um apply, a edição e a rodada do histórico dele
+  sumiam sem aviso. Agora o apply percebe, recomeça sobre a base nova e as duas ficam. Se juntos deixariam a base inválida, o segundo é recusado
+  com `E_MERGE_INVALID`.
 - **Base com campo no formato errado.** `"tags": "x"`, `"elements": {}`, `"views": [null]` e outros campos que deviam ser listas derrubavam o
   `validate` e a leitura da base com um erro de JavaScript. Agora viram `E_SCHEMA`, com o caminho do campo e um exemplo.
 - **Tipo inexistente aceito.** Um elemento ou relacionamento com tipo `"toString"`, `"constructor"` ou outro nome que o JavaScript
