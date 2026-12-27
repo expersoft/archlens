@@ -28,6 +28,7 @@
         "noUnsafeOptionalChaining": "warn",
         "useExhaustiveDependencies": "warn"
       },
+      "nursery": { "noFloatingPromises": "error", "noMisusedPromises": "error" },
       "security": { "noDangerouslySetInnerHtml": "warn" },
       "style": { "noNonNullAssertion": "off", "useTemplate": "off" },
       "suspicious": {

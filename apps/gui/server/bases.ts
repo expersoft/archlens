@@ -202,8 +202,8 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
   const refresh = (pick: (slot: Slot) => boolean = () => true) => Promise.all([...slots.values()].filter(pick).map(refreshSlot)).then(() => {});
 
   const timers = [
-    setInterval(() => { refresh(s => !s.remote); }, pollMs),
-    setInterval(() => { refresh(s => s.remote); }, remotePollMs),
+    setInterval(() => { void refresh(s => !s.remote); }, pollMs),
+    setInterval(() => { void refresh(s => s.remote); }, remotePollMs),
   ];
   for (const t of timers) t.unref();
 
