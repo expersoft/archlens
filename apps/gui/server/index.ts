@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-nocheck
 // Entry point. Importing this module only exposes the API; the CLI runs when the file is executed directly:
 //   node apps/gui/server/index.ts [--config gui.json | --base <dir>] [--port N] [--host H]
 import { parseArgs } from 'node:util';

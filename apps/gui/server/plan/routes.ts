@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The planning routes: /plan (the agent, as NDJSON), /plan/open (restore a draft), /plan/preview (draw it),
 // /plan/edit (an edit made on screen), /plan/element (a node as the draft leaves it), /plan/apply (write the confirmed
 // plan, then the document and the diagrams) and /plan/notes (the interpretation notes).
@@ -15,6 +14,43 @@ import {
   plainWikilinks, docsUnsupported, CORE_WORKER_ARGV,
 } from '../../../../scripts/lib/index.ts';
 import { buildPreview, previewActions, previewFlip, previewElement } from './preview.ts';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type {
+  ApplyStep, BuildError, CodedError, DeliverOptions, Delivery, Documented, OpenedStore, Plan, SpecInput,
+} from '../../../../scripts/lib/index.ts';
+import type { AgentMetrics } from '../ask/agent.ts';
+import type { Provider } from '../ask/providers.ts';
+import type { Telemetry } from '../ask/telemetry.ts';
+import type { BaseContext, Registry } from '../bases.ts';
+import type { GuiConfig, PlanConfig } from '../config.ts';
+import type { ViewPool } from '../view-pool.ts';
+import type { AppliedRound, PlanAnswer, PlanRunError, Turn } from './agent.ts';
+import type { ApplyJob, ApplyMessage, WrittenRound } from './apply-worker.ts';
+import type { Draft } from './draft.ts';
+import type { Edit } from './edits.ts';
+import type { PreviewOptions } from './preview.ts';
+import type { RepoTarget } from './repo.ts';
+
+/** A body of a request: an object, nothing in it checked yet. */
+export type Body = Record<string, unknown>;
+/** An error with the HTTP status of the answer; `extra` goes in the body. */
+export type HttpError = Error & { status: number; code?: string; extra?: object };
+type MakeHttpError = (status: number, message: string, code?: string) => HttpError;
+type ReadBody = (req: IncomingMessage, limit?: number) => Promise<unknown>;
+/** `params`: the groups of the pattern. What it answers goes out as JSON, but STREAMED: it already wrote the answer. */
+export type Route = [method: string, path: RegExp, handler: (req: IncomingMessage, params: string[], url: URL, res: ServerResponse) => unknown];
+/** What the routes use of the server. */
+export interface ServerHelpers {
+  readJson: ReadBody; abortOnClose(res: ServerResponse): AbortController; httpError: MakeHttpError;
+  clientError(e: unknown): { error: string; code?: string }; STREAMED: symbol; NDJSON_HEADERS: Record<string, string>;
+}
+export interface PlanRoutesOptions {
+  registry: Registry; provider: Provider; config: GuiConfig & { plan: PlanConfig }; telemetry: Telemetry; h: ServerHelpers;
+  applyWorker?: URL; pool: Pick<ViewPool, 'draw' | 'layout'>;
+}
+/** What became of the diagrams after a write. `error`: none was rebuilt. */
+export type Rebuilt = Pick<Delivery, 'available' | 'problems' | 'summarized' | 'failed' | 'reason'>
+  & { results: Omit<Delivery['results'][number], 'shot'>[]; error?: string; code?: string };
 
 const MESSAGE_MAX = 20000;
 const HISTORY_MAX = 40;
@@ -28,23 +64,23 @@ const NOTE_FIELDS = ['overview', 'notes'];
 // The write refusals the user solves by planning again (or by moving the document away): 409, with a GUI message (the
 // core's names paths of the machine and CLI commands).
 const CHANGED_WHILE_APPLYING = 'a base mudou enquanto o plano era aplicado; nada foi gravado. Revise o plano novo';
-const REFUSALS = {
+const REFUSALS: Record<string, string> = {
   E_STORE_CONFLICT: CHANGED_WHILE_APPLYING,
   E_PLAN_STALE: CHANGED_WHILE_APPLYING,
   E_STORE_DOC_FOREIGN: 'o ARCHITECTURE.md desta base não foi gerado por ela; mova-o ou gere em outro lugar antes de gravar',
 };
 const NO_CHROMIUM = 'Chromium indisponível no servidor; rode "npx playwright install chromium" na máquina do servidor';
-const BUILD_FAILED = { E_BUILD_INVALID: 'o modelo gravado tem erros', E_BUILD_EMPTY: 'nenhuma visão com conteúdo', E_BUILD_VIEW: 'nenhuma visão salva pôde ser desenhada', E_VIEW_CANCELLED: 'o servidor foi encerrado' };
-const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const BUILD_FAILED: Record<string, string> = { E_BUILD_INVALID: 'o modelo gravado tem erros', E_BUILD_EMPTY: 'nenhuma visão com conteúdo', E_BUILD_VIEW: 'nenhuma visão salva pôde ser desenhada', E_VIEW_CANCELLED: 'o servidor foi encerrado' };
+const isObject = (v: unknown): v is Body => v !== null && typeof v === 'object' && !Array.isArray(v);
 const SCREEN_CONFLICT = 'O chat quer mudar algo que você editou; responda o aviso antes de aplicar';
 /** The core's message without its leading code ("E_X: …"). */
-const coreMessage = e => (e.code && e.message.startsWith(`${e.code}: `) ? e.message.slice(e.code.length + 2) : e.message);
+const coreMessage = (e: CodedError) => (e.code && e.message.startsWith(`${e.code}: `) ? e.message.slice(e.code.length + 2) : e.message);
 
 /** A refusal in REFUSALS as a 409 with its GUI message and code; any other error as it is. */
-const guiRefusal = e => (Object.hasOwn(REFUSALS, e?.code) ? Object.assign(new Error(REFUSALS[e.code]), { status: 409, code: e.code }) : e);
+const guiRefusal = (e: unknown) => (Object.hasOwn(REFUSALS, (e as CodedError | undefined)?.code as string) ? Object.assign(new Error(REFUSALS[(e as CodedError).code!]), { status: 409, code: (e as CodedError).code }) : e);
 
 /** Runs a write; a refusal in REFUSALS comes back as 409 with its GUI message and code. */
-function guiWrite(fn) {
+function guiWrite<T>(fn: () => T): T {
   try { return fn(); } catch (e) { throw guiRefusal(e); }
 }
 
@@ -52,14 +88,14 @@ const APPLY_WORKER = new URL('./apply-worker.ts', import.meta.url);
 const NO_VISUAL_CHECK = 'checagem visual indisponível';
 
 /**
- * applyAndDocument in a worker thread (see apply-worker.ts), `data` = { path, plan }: `onStep` gets each step it posts;
+ * applyAndDocument in a worker thread (see apply-worker.ts): `onStep` gets each step it posts;
  * resolves to its result, with `docError` as { code, message }. An exit before the result is an error.
  */
-function applyOffThread(url, data, onStep) {
+function applyOffThread(url: URL, data: ApplyJob, onStep: (step: ApplyStep) => void): Promise<WrittenRound> {
   return new Promise((done, fail) => {
     const w = new Worker(url, { workerData: data, execArgv: CORE_WORKER_ARGV });
     let settled = false;
-    w.on('message', m => {
+    w.on('message', (m: ApplyMessage) => {
       if (m.step) return void onStep(m.step);
       settled = true;
       if (m.error) fail(Object.assign(new Error(m.error.message), m.error.code ? { code: m.error.code } : {}));
@@ -70,26 +106,26 @@ function applyOffThread(url, data, onStep) {
   });
 }
 
-function assertLocal(ctx) {
+function assertLocal(ctx: Pick<BaseContext, 'store'>): void {
   if (ctx.store?.remote) {
     throw Object.assign(new Error('planejar ainda não funciona numa base gbrain no modo MCP; use a skill archlens-plan'), { status: 409, code: 'E_GUI_PLAN_MCP' });
   }
 }
 
 /** The draft from the browser: validated, then planned again over the current base (never used as sent). */
-function draftFrom(ctx, raw) {
+function draftFrom(ctx: BaseContext, raw: unknown) {
   assertLocal(ctx);
   return replanDraft(ctx, checkDraft(raw, ctx));
 }
 
 /** The document's path as the user knows it: relative to the folder that holds the base. */
-const docName = (store, doc) => relative(dirname(store.locator.path), doc).split(sep).join('/');
+const docName = (store: OpenedStore, doc: string) => relative(dirname(store.locator.path), doc).split(sep).join('/');
 
 /** The chat × screen conflicts of a draft still waiting for the user's answer. */
-const conflictsOf = draft => screenConflicts(draft.delta, draft.edits ?? {}, draft.kept ?? []);
+const conflictsOf = (draft: Draft) => screenConflicts(draft.delta, draft.edits ?? {}, draft.kept ?? []);
 
 /** `draft` with the documentation of `id` out of the screen layer (and its "keep mine" answers). */
-function dropDoc(draft, id) {
+function dropDoc<D extends Pick<Draft, 'edits' | 'kept'>>(draft: D, id: string): D {
   const entry = draft.edits?.[id];
   if (typeof entry?.doc !== 'string') return draft;
   const { doc: _doc, ...rest } = entry;
@@ -98,89 +134,89 @@ function dropDoc(draft, id) {
   return { ...draft, edits, kept: (draft.kept ?? []).filter(k => !(k.id === id && k.field === 'doc')) };
 }
 
-const questionsOf = plan => (plan ? openQuestions(plan).map(i => ({ key: i.key, class: i.class, question: describeItem(i).split('  → ')[0] })) : []);
+const questionsOf = (plan: Plan | null) => (plan ? openQuestions(plan).map(i => ({ key: i.key, class: i.class, question: describeItem(i).split('  → ')[0] })) : []);
 
 /** The views a build summarized or left out, their reasons without the machine's paths. */
-const reasonsOf = (list = []) => list.map(v => (v.reason ? { ...v, reason: hideMachinePaths(v.reason) } : v));
+const reasonsOf = <V extends { reason?: string }>(list: V[] = []): V[] => list.map(v => (v.reason ? { ...v, reason: hideMachinePaths(v.reason) } : v));
 
 /**
  * The saved diagrams rebuilt with screenshots (`draw`: see renderViews): the quality report and the views that became a map
  * (`summarized`) or were left out (`failed`), without the machine's paths; the original errors go to the log. Never throws.
  */
-export async function rebuild(store, build = buildDiagrams, { onCheck, draw } = {}) {
-  const onError = ({ key, error }) => console.error(`archlens: visão "${key}":`, error);
+export async function rebuild(store: Parameters<typeof buildDiagrams>[0], build: (...args: Parameters<typeof buildDiagrams>) => Promise<Pick<Delivery, 'available' | 'problems' | 'results' | 'summarized' | 'failed'>> = buildDiagrams, { onCheck, draw }: Pick<DeliverOptions, 'onCheck' | 'draw'> = {}): Promise<Rebuilt> {
+  const onError = ({ key, error }: { key: string; error: unknown }) => console.error(`archlens: visão "${key}":`, error);
   try {
-    const r = await build(store, store.read().raw, { shots: true, onError, ...(onCheck ? { onCheck } : {}), ...(draw ? { draw } : {}) });
+    const r = await build(store, store.read()!.raw, { shots: true, onError, ...(onCheck ? { onCheck } : {}), ...(draw ? { draw } : {}) });
     return { available: r.available, problems: r.problems, results: r.results.map(({ shot: _shot, ...rest }) => rest), summarized: reasonsOf(r.summarized), failed: reasonsOf(r.failed), ...(r.available ? {} : { reason: NO_CHROMIUM }) };
   } catch (e) {
     console.error('archlens: os diagramas não foram regenerados:', e);
-    const why = BUILD_FAILED[e.code] ?? 'erro inesperado';
-    return { available: false, problems: 0, results: [], summarized: [], failed: reasonsOf(e.failed), error: `os diagramas não foram regenerados (${why}); a base foi gravada`, ...(e.code ? { code: e.code } : {}) };
+    const why = BUILD_FAILED[(e as BuildError).code as string] ?? 'erro inesperado';
+    return { available: false, problems: 0, results: [], summarized: [], failed: reasonsOf((e as BuildError).failed), error: `os diagramas não foram regenerados (${why}); a base foi gravada`, ...((e as BuildError).code ? { code: (e as BuildError).code } : {}) };
   }
 }
 
-async function bodyOf(readJson, req, httpError, limit) {
+async function bodyOf(readJson: ReadBody, req: IncomingMessage, httpError: MakeHttpError, limit: number): Promise<Body> {
   const body = await readJson(req, limit);
   if (!isObject(body)) throw httpError(400, 'o corpo deve ser um objeto JSON');
   return body;
 }
 
-function historyOf(history, httpError) {
+function historyOf(history: unknown, httpError: MakeHttpError): Turn[] {
   if (history === undefined) return [];
   if (!Array.isArray(history) || history.length > HISTORY_MAX
     || !history.every(m => isObject(m) && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && m.text.length <= MESSAGE_MAX)) {
     throw httpError(400, 'history inválido: use uma lista de { role, text }');
   }
   // a credential typed in a url never reaches the model
-  return history.map(({ role, text }) => ({ role, text: scrubCredentials(text) }));
+  return (history as Turn[]).map(({ role, text }) => ({ role, text: scrubCredentials(text) }));
 }
 
 /** The round just applied (its changelog entry), sent with the notes request. */
-function appliedOf(applied, httpError) {
+function appliedOf(applied: unknown, httpError: MakeHttpError): AppliedRound | undefined {
   if (applied === undefined) return undefined;
-  const ids = v => Array.isArray(v) && v.length <= APPLIED_LIST_MAX && v.every(x => typeof x === 'string' && x.length <= 500);
+  const ids = (v: unknown) => Array.isArray(v) && v.length <= APPLIED_LIST_MAX && v.every(x => typeof x === 'string' && x.length <= 500);
   if (!isObject(applied) || typeof applied.summary !== 'string' || applied.summary.length > MESSAGE_MAX
     || !['added', 'changed', 'removed'].every(k => ids(applied[k]))) {
     throw httpError(400, 'applied inválido: use { summary, added, changed, removed }');
   }
-  const { summary, added, changed, removed } = applied;
+  const { summary, added, changed, removed } = applied as unknown as AppliedRound;
   return { summary, added, changed, removed };
 }
 
-const NOTATIONS = new Set(['archimate', 'c4']);
+const NOTATIONS = new Set<unknown>(['archimate', 'c4']);
 
 /**
  * Route table entries, to be mounted only when planning is on.
  * `h` brings the server's helpers (readJson, httpError, streaming headers) so this file does not import app.ts. `pool` calculates
  * the views (view-pool.ts).
  */
-export function planRoutes({ registry, provider, config, telemetry, h, applyWorker = APPLY_WORKER, pool }) {
+export function planRoutes({ registry, provider, config, telemetry, h, applyWorker = APPLY_WORKER, pool }: PlanRoutesOptions): Route[] {
   const { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS } = h;
-  const read = (req, limit = BODY_MAX) => bodyOf(readJson, req, httpError, limit);
+  const read = (req: IncomingMessage, limit = BODY_MAX) => bodyOf(readJson, req, httpError, limit);
   /**
    * `fn(ctx)` in the turn of the base. The context is taken when the turn comes: a read that was ahead in the queue may
    * have brought another one, and a context taken before the wait would plan over the base as it was.
    */
-  const inTurnOf = (b, fn) => registry.inTurn(b, () => fn(registry.get(b)));
+  const inTurnOf = <T>(b: string, fn: (ctx: BaseContext) => T | Promise<T>): Promise<T> => registry.inTurn(b, () => fn(registry.get(b)));
   /**
    * The draft planned again (`draftOf(ctx)`: the one sent, or a new one), as { ctx, out: { draft, warning } }: whoever goes on
    * uses this `ctx`. Replanning reads the connector on this thread: in its turn, it does not cross a read in a worker.
    */
-  const replan = (b, draftOf) => inTurnOf(b, ctx => ({ ctx, out: draftFrom(ctx, draftOf(ctx)) }));
+  const replan = (b: string, draftOf: (ctx: BaseContext) => unknown) => inTurnOf(b, ctx => ({ ctx, out: draftFrom(ctx, draftOf(ctx)) }));
 
-  async function plan(req, res, b) {
+  async function plan(req: IncomingMessage, res: ServerResponse, b: string) {
     const body = await read(req);
     const message = typeof body.message === 'string' ? scrubCredentials(body.message.trim()) : undefined;
     if (body.message !== undefined && message === undefined) throw httpError(400, 'message deve ser texto');
     if (message && message.length > MESSAGE_MAX) throw httpError(400, `a mensagem passa de ${MESSAGE_MAX} caracteres`);
-    const { answer } = body;
+    const { answer } = body as { answer?: PlanAnswer };
     if (answer !== undefined && !(isObject(answer) && typeof answer.key === 'string' && typeof answer.resolution === 'string')) {
       throw httpError(400, 'answer deve ser { key, resolution }');
     }
-    let attach;
+    let attach: RepoTarget | undefined;
     if (body.attach !== undefined) {
       if (!isObject(body.attach)) throw httpError(400, 'attach deve ser { url, ref? }');
-      try { attach = checkRepo(body.attach, { allowFileUrls: !!config.plan.allowFileUrls }); } catch (e) { throw httpError(400, e.message, e.code); }
+      try { attach = checkRepo(body.attach, { allowFileUrls: !!config.plan.allowFileUrls }); } catch (e) { throw httpError(400, (e as CodedError).message, (e as CodedError).code); }
     }
     if (!message && !answer && !attach) throw httpError(400, 'informe a mensagem em {message} ou a resposta em {answer}');
     // `history` holds the prior turns only; the current text goes only in `message` (the agent adds it itself).
@@ -192,10 +228,10 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
 
     const ctl = abortOnClose(res);
     res.writeHead(200, NDJSON_HEADERS);
-    const write = ev => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
+    const write = (ev: object) => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
     const t0 = Date.now();
-    let metrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: { input: 0, output: 0, cacheRead: 0 } };
-    let outcome = 'error';
+    let metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: { input: 0, output: 0, cacheRead: 0 } };
+    let outcome: string = 'error';
     try {
       const out = await runPlan(ctx, { draft: replanned.draft, message, answer, history, attach, applied }, {
         provider, draw: pool.draw, signal: ctl.signal, emit: write, git: { env: config.env ?? {}, plan: config.plan }, maxRounds: config.plan.maxRounds, timeoutMs: config.plan.timeoutMs, maxTokens: config.plan.maxTokens,
@@ -206,10 +242,10 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       outcome = reply.kind;
       write({ type: 'result', draft: out.draft, reply, previews: out.previews, opsHash: draftOpsHash(out.draft), screenConflicts: conflictsOf(out.draft) });
     } catch (e) {
-      metrics = { ...(e.metrics ?? metrics), total: Date.now() - t0 };
-      if (e.code !== 'E_LLM_ABORT' || !ctl.signal.aborted) {
+      metrics = { ...((e as PlanRunError).metrics ?? metrics), total: Date.now() - t0 };
+      if ((e as PlanRunError).code !== 'E_LLM_ABORT' || !ctl.signal.aborted) {
         // The work done so far goes back with the error.
-        write({ type: 'error', ...clientError(e), draft: e.draft ?? replanned.draft, previews: e.previews ?? [],
+        write({ type: 'error', ...clientError(e), draft: (e as PlanRunError).draft ?? replanned.draft, previews: (e as PlanRunError).previews ?? [],
           ...(replanned.warning ? { warning: replanned.warning } : {}) });
       }
     }
@@ -226,8 +262,8 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
   }
 
   /** The applied plan as the user sees it: the document by its name, its failure without the machine's paths. */
-  const appliedResult = (store, res, build) => ({
-    entry: res.entry, doc: res.docError ? { error: DOC_FAILED } : docName(store, res.doc), build, preserved: res.preserved, notesDraftNeeded: true,
+  const appliedResult = (store: OpenedStore, res: Extract<Documented | WrittenRound, { doc: unknown }>, build: Rebuilt) => ({
+    entry: res.entry, doc: res.docError ? { error: DOC_FAILED } : docName(store, res.doc!), build, preserved: res.preserved, notesDraftNeeded: true,
     ...(res.commit ? { commit: res.commit } : {}),
   });
   const NOTHING = { entry: null, doc: null, build: null, preserved: [], notesDraftNeeded: false };
@@ -237,13 +273,13 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
    * `stream: true`, answers NDJSON: the steps (check, write, doc, views, and the checks of the views) and then the result,
    * the write running in a worker. A refusal before the stream is an HTTP error, as without it.
    */
-  async function apply(req, res, b) {
+  async function apply(req: IncomingMessage, res: ServerResponse, b: string) {
     const { draft, confirm, stream } = await read(req);
     if (typeof confirm !== 'string') throw httpError(400, 'informe em {confirm} o opsHash do plano confirmado');
     assertLocal(registry.get(b));
     await registry.reload(b); // another write may have landed since the last poll
     /** The plan to write: the draft planned again, refused (409 with the new plan) unless it is the one confirmed. */
-    const confirmed = ctx => {
+    const confirmed = (ctx: BaseContext): Plan => {
       const replanned = draftFrom(ctx, draft);
       const { plan: planned } = replanned.draft;
       const opsHash = draftOpsHash(replanned.draft);
@@ -256,7 +292,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
           extra: { draft: replanned.draft, opsHash, questions: questionsOf(planned), screenConflicts: conflicts, ...(replanned.warning ? { warning: replanned.warning } : {}) },
         });
       }
-      return planned;
+      return planned!;
     };
     if (!stream) {
       // One turn from the check to the write: no read of the base gets between them.
@@ -267,12 +303,12 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       return appliedResult(store, out, await registry.inTurn(b, () => rebuild(store, undefined, { draw: pool.layout })));
     }
 
-    const send = ev => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
+    const send = (ev: object) => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
     let written = false;
     try {
       // Still one turn from the check to the write, which runs in a worker: nothing on this thread waits for it, and no
       // read of the base gets between them. The stream opens once the plan is checked; a refusal before is an HTTP error.
-      const path = config.bases.find(x => x.id === b).path;
+      const path = config.bases.find(x => x.id === b)!.path;
       const { store, out } = await inTurnOf(b, async ctx => {
         const planned = confirmed(ctx);
         res.writeHead(200, NDJSON_HEADERS);
@@ -305,19 +341,19 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
    * An edit made on screen (over a new draft when none is sent: Navegar before any planning): validated, put in the draft's screen layer and planned again. A documentation equal to the
    * base's leaves the layer (unless the chat proposes another text): it changes nothing.
    */
-  async function edit(req, b) {
-    const { draft, edit: e } = await read(req);
+  async function edit(req: IncomingMessage, b: string) {
+    const { draft, edit: e } = await read(req) as { draft?: unknown; edit?: Edit };
     assertLocal(registry.get(b));
     if (!isObject(e) || typeof e.id !== 'string' || !e.id.trim()) throw httpError(400, 'informe a edição em {edit}, com o id do nó');
     const { id } = e;
     const out = await inTurnOf(b, async ctx => {
       assertLocal(ctx);
       const inBase = ctx.model.elements.has(id);
-      let baseDoc = null;
+      let baseDoc: string | null = null;
       if (e.op === 'doc') {
         if (!ctx.store.supportsDocs) { const err = docsUnsupported(); throw httpError(400, coreMessage(err), err.code); }
         if (typeof e.text !== 'string') throw httpError(400, `a documentação editada de "${id}" precisa ser texto`, 'E_GUI_DRAFT');
-        try { checkDocText(e.text, id); } catch (err) { throw httpError(400, coreMessage(err), err.code); }
+        try { checkDocText(e.text, id); } catch (err) { throw httpError(400, coreMessage(err as CodedError), (err as CodedError).code); }
         if (inBase) baseDoc = await ctx.readDocInTurn(id);
       }
       const checked = checkDraft(draft ?? newDraft(ctx), ctx);
@@ -325,9 +361,9 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
         throw httpError(400, `"${id}" não existe na base nem no rascunho`, 'E_UNKNOWN_REF');
       }
       let next = applyEdit(checked, e, ctx.model.elements.get(id)?.properties ?? {});
-      if (e.op === 'doc' && e.text.trim() === (baseDoc ?? '').trim()) {
+      if (e.op === 'doc' && (e.text as string).trim() === (baseDoc ?? '').trim()) {
         const chat = checked.delta?.docs?.find(d => d?.id === id);
-        if (!chat || chat.text.trim() === e.text.trim()) next = dropDoc(next, id);
+        if (!chat || chat.text.trim() === (e.text as string).trim()) next = dropDoc(next, id);
       }
       // the cap the draft is opened with: an edit never leaves a draft that would not open again
       if (draftBytes(next) > DRAFT_MAX_BYTES) throw httpError(400, TOO_BIG, 'E_GUI_DRAFT');
@@ -338,7 +374,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
   }
 
   /** A node as the draft (a new one when none is sent) leaves it: its card over the preview, its documentation and whether the draft removes it. */
-  async function element(req, b) {
+  async function element(req: IncomingMessage, b: string) {
     const { draft, id } = await read(req);
     if (typeof id !== 'string' || !id) throw httpError(400, 'informe o id do elemento');
     const { ctx, out: { draft: replanned } } = await replan(b, c => draft ?? newDraft(c));
@@ -351,13 +387,13 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
     return { card, doc: docRaw ? plainWikilinks(docRaw) : null, docRaw, docs: !!ctx.store.supportsDocs, removed };
   }
 
-  async function notes(req, b) {
+  async function notes(req: IncomingMessage, b: string) {
     const body = await read(req);
     const given = NOTE_FIELDS.filter(k => body[k] !== undefined);
     if (!given.length) throw httpError(400, 'informe as notas em {overview} e/ou {notes}');
     for (const k of given) {
       if (typeof body[k] !== 'string') throw httpError(400, `${k} deve ser texto`);
-      if (body[k].length > NOTE_MAX) throw httpError(400, `${k} passa de ${NOTE_MAX} caracteres`);
+      if ((body[k] as string).length > NOTE_MAX) throw httpError(400, `${k} passa de ${NOTE_MAX} caracteres`);
     }
     const doc = await inTurnOf(b, ctx => {
       assertLocal(ctx);
@@ -381,7 +417,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       if (specs && specs.length > SPECS_MAX) throw httpError(400, `no máximo ${SPECS_MAX} visões por pedido`);
       if (notation !== undefined && !NOTATIONS.has(notation)) throw httpError(400, 'notation deve ser archimate ou c4');
       const { ctx, out: { draft: replanned } } = await replan(b, () => draft);
-      return { ...(await buildPreview(ctx, replanned, specs, { notation, draw: pool.draw, signal })), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
+      return { ...(await buildPreview(ctx, replanned, specs as SpecInput[] | undefined, { notation, draw: pool.draw, signal } as PreviewOptions)), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
     }],
     // Navigation over the preview: the context menu and the notation flip see what the draft adds.
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/actions$/, async (req, [b]) => {
@@ -389,13 +425,13 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       if (typeof id !== 'string' || !id) throw httpError(400, 'informe o id do elemento');
       if (spec !== undefined && !isObject(spec)) throw httpError(400, 'spec deve ser uma visão');
       const { ctx, out } = await replan(b, () => draft);
-      return { actions: previewActions(ctx, out.draft, id, spec) };
+      return { actions: previewActions(ctx, out.draft, id, spec as SpecInput | undefined) };
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/flip$/, async (req, [b]) => {
       const { draft, spec } = await read(req);
       if (!isObject(spec)) throw httpError(400, 'informe a visão em {spec}');
       const { ctx, out } = await replan(b, () => draft);
-      return { spec: previewFlip(ctx, out.draft, spec) };
+      return { spec: previewFlip(ctx, out.draft, spec as SpecInput) };
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/edit$/, async (req, [b]) => edit(req, b)],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/element$/, async (req, [b]) => element(req, b)],

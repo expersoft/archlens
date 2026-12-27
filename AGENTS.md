@@ -62,7 +62,7 @@ Detalhes: `portable/archlens-ask/README.md` e `docs/superpowers/specs/2026-10-25
 
 ## CI: o que já é verificado sozinho
 
-Todo PR passa pelo workflow `.github/workflows/ci.yml`. Ele roda o lint (`npm run lint`), os tipos do núcleo (`npm run typecheck`), `check-plugin`, `check-ask`,
+Todo PR passa pelo workflow `.github/workflows/ci.yml`. Ele roda o lint (`npm run lint`), os tipos do núcleo e do servidor da GUI (`npm run typecheck`), `check-plugin`, `check-ask`,
 `check-schemas`, `check-cli-doc`, `check-docs` (links e comandos da documentação), `prompt:check`, `npm audit`, a suíte da raiz e a suíte e o build da GUI (Node 22.18, 24 e 26),
 os testes que abrem o Chromium (incluindo o e2e da GUI) e os lançadores no Windows.
 
@@ -73,8 +73,7 @@ os testes que abrem o Chromium (incluindo o e2e da GUI) e os lançadores no Wind
   que tocam a GUI, rode também `npm run gui:test`.
 - **Exemplos são documentação viva.** Testes de snapshot leem `tests/fixtures/`, nunca `examples/`. Quem edita um
   exemplo roda `npm run ask` (o gabarito do archlens-ask é gerado a partir dele).
-- **Tipos em todo o núcleo.** O núcleo é TypeScript rodado direto pelo Node, e todo arquivo dele é verificado: nada de `@ts-nocheck`,
-  `@ts-ignore` ou `@ts-expect-error`, e `any` só com o motivo escrito (`biome-ignore`). O servidor da GUI (`apps/gui/server/**/*.ts`) ganha tipos aos poucos:
-  `tests/fixtures/servidor-sem-tipos.json` lista o que falta e só diminui.
+- **Tipos no núcleo e no servidor da GUI.** Os dois são TypeScript rodado direto pelo Node, e todo arquivo deles é verificado: nada de `@ts-nocheck`,
+  `@ts-ignore` ou `@ts-expect-error`, e `any` só com o motivo escrito (`biome-ignore`).
 - **Lint como catraca.** As regras rebaixadas a aviso em `biome.json` são dívida conhecida; não rebaixe regra nova para
   fazer um PR passar.

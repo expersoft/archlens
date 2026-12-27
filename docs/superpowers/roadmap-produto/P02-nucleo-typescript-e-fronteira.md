@@ -1,6 +1,6 @@
 # P02 — Núcleo em TypeScript com fronteira pública
 
-**Linha:** v1 · **Tamanho:** G · **Depende de:** P00 · **Desbloqueia:** P03, P04, P13, P17
+**Linha:** v1 · **Tamanho:** G · **Depende de:** P00 · **Desbloqueia:** P03, P04, P13, P17 · **Situação:** feito (2026-12-27)
 
 **Spec:** [2026-12-26](../specs/2026-12-26-nucleo-typescript-design.md), que fecha as decisões abaixo e prevalece sobre este brief.
 

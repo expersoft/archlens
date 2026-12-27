@@ -46,6 +46,9 @@ import type { OpenedStore } from './lib/store/index.ts';
 import type { MaybeEmpty, Snapshot } from './lib/store/ops.ts';
 import type { Finding } from './lib/validate.ts';
 import type { SpecInput } from './lib/view-ir.ts';
+// Only the types: "serve" loads the server of the GUI when it runs, by import().
+import type { GuiServer } from '../apps/gui/server/app.ts';
+import type { GuiConfig } from '../apps/gui/server/config.ts';
 
 /** The options some command reads. parseArgs keeps the others too, and nothing looks at them. */
 type Option = 'answers' | 'apply' | 'as' | 'base' | 'branch' | 'config' | 'delta' | 'depth' | 'doc' | 'element' | 'endpoint' | 'env-file' | 'force'
@@ -57,17 +60,6 @@ type Args = { _: string[] } & { [K in Option]?: string | true };
 /** How the messages name the base and the plan of the command line. */
 interface Names { base: string; plan: string }
 type BuildPreview = PlanPreview & { label: string; name: string };
-/** What "serve" uses of the server of the GUI (apps/gui/server/index.ts and bases.ts), which has no types yet. */
-interface GuiConfig {
-  bases: unknown[]; host?: string; plan?: unknown; envFile?: string | null; llm?: { provider: string; apiKeyEnv?: string; auth?: string | { header: string } };
-}
-interface GuiRegistry { list(): { ok: boolean; error?: string }[]; close(): void }
-interface GuiServer { url: string; askOff?: string | null; planOff?: string | null; provider?: { name: string; model: string } | null; close(): Promise<void> }
-interface Gui {
-  DIST_DIR: string; envFileWarning(path: string): string | null | undefined;
-  loadConfig(options: { file?: string; base?: string; port?: number; host?: string; llm?: LlmArgs; envFile?: string; plan?: boolean }): GuiConfig;
-  startServer(options: { config: GuiConfig; staticDir: string; registry: GuiRegistry }): Promise<GuiServer>;
-}
 interface LlmArgs { provider?: string; model?: string; endpoint?: string }
 
 const HELP = `archlens — arquitetura como modelo, diagramas como consultas
@@ -496,8 +488,8 @@ async function main() {
   switch (cmd) {
     case 'serve': {
       // import() takes a URL; its type only takes a string
-      const gui = await import(new URL('../apps/gui/server/index.ts', import.meta.url) as unknown as string) as Gui;
-      const { createBaseRegistry } = await import(new URL('../apps/gui/server/bases.ts', import.meta.url) as unknown as string) as { createBaseRegistry(config: GuiConfig): GuiRegistry };
+      const gui = await import(new URL('../apps/gui/server/index.ts', import.meta.url) as unknown as string) as typeof import('../apps/gui/server/index.ts');
+      const { createBaseRegistry } = await import(new URL('../apps/gui/server/bases.ts', import.meta.url) as unknown as string) as typeof import('../apps/gui/server/bases.ts');
       const dist = process.env.ARCHLENS_GUI_DIST ?? gui.DIST_DIR;
       if (!existsSync(join(dist, 'index.html'))) fail('a GUI não está construída; rode "npm run gui:build" na raiz do archlens');
       const str = (v: string | true | undefined) => (v && v !== true ? v : undefined);
