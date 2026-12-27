@@ -124,9 +124,9 @@ export interface GbrainRemote {
 }
 export interface GbrainMcpConnector extends Connector<ApplyResult | Issued> {
   kind: 'gbrain'; mode: 'mcp'; remote: GbrainRemote;
-  vault(): VaultView | null;
+  vault(): Promise<VaultView | null>;
   assertWrite(): void;
-  apply(ops: StoreOp[], opts?: ApplyOptions): ApplyResult | Issued;
+  apply(ops: StoreOp[], opts?: ApplyOptions): Promise<ApplyResult | Issued>;
   create(cur: Snapshot, opts?: { carry?: Carry; convert?: ConvertInfo }): Issued & { apply: string; pages: number };
 }
 
@@ -1029,20 +1029,20 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
   const c: GbrainMcpConnector = {
     kind: 'gbrain', mode: 'mcp', writable: true, locator, versioning: 'object', supportsDocs: true, remote,
     describe: () => describe,
-    read,
-    readIfChanged: stamp => changedSince(stamp, read()),
-    readDoc: id => docOf(read()?.docs, id),
-    version: () => read()?.version ?? null,
+    read: async () => read(),
+    readIfChanged: async stamp => changedSince(stamp, read()),
+    readDoc: async id => docOf(read()?.docs, id),
+    version: async () => read()?.version ?? null,
     /** The gbrain revision of each object's page as read with `snapshot` (null when the object is not in the base). */
     objectVersions(refs, snapshot) {
       const revs = (snapshot as Partial<StoredSnapshot> | null)?.revisions ?? {};
       return new Map([...refs].map(ref => { const slug = pageOf(ref, snapshot, prefix); return [ref, slug ? revs[slug] ?? null : null]; }));
     },
-    history: () => read()?.raw.changelog ?? [],
+    history: async () => read()?.raw.changelog ?? [],
     /** The mirror's base as the vault reads it ({ base: { raw, notes, ctx }, files }), with the text people wrote; null when none. */
-    vault() { const { base, flat } = load(); return base && { base, files: flat }; },
+    async vault() { const { base, flat } = load(); return base && { base, files: flat }; },
     assertWrite: () => assertWrite(),
-    apply,
+    apply: async (ops, opts) => apply(ops, opts),
     create,
   };
   return c;

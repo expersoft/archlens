@@ -46,13 +46,13 @@ function modelo() {
 async function criarBase(dir, { elementos, relacoes, visoes }, textos) {
   execFileSync(process.execPath, [CLI, 'init', dir, '--store', 'markdown', '--name', 'Medição'], { encoding: 'utf8' });
   const store = openStore(resolveBase(dir));
-  store.apply([
+  await store.apply([
     ...elementos.map((element) => ({ op: 'upsertElement', element })),
     ...relacoes.map((relationship) => ({ op: 'upsertRelationship', relationship })),
     ...visoes.map((view) => ({ op: 'putView', view })),
     ...Object.entries(textos).map(([id, text]) => ({ op: 'putDoc', id, text })),
-  ], { baseVersion: store.version() });
-  const { raw, docs } = store.read();
+  ], { baseVersion: await store.version() });
+  const { raw, docs } = await store.read();
   const { html } = await renderViews(raw, raw.views, { title: 'Medição', docs });
   return html;
 }

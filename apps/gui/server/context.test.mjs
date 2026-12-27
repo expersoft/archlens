@@ -9,13 +9,14 @@ import { compactCatalog, relationsDigest, userMessage, loadPrompt } from './ask/
 import { runTool } from './ask/tools.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const open = () => {
+const open = async () => {
   const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] }, { pollMs: 1e6 });
+  await registry.ready;
   return { registry, ctx: registry.get('loja') };
 };
 
-test('compact catalog lists every element and the saved views', () => {
-  const { registry, ctx } = open();
+test('compact catalog lists every element and the saved views', async () => {
+  const { registry, ctx } = await open();
   try {
     const c = compactCatalog(ctx);
     assert.equal(c.summarized, false);
@@ -27,7 +28,7 @@ test('compact catalog lists every element and the saved views', () => {
 });
 
 test('catálogo resumido acima do limite', async () => {
-  const { registry, ctx } = open();
+  const { registry, ctx } = await open();
   try {
     const c = compactCatalog(ctx, { limit: 2000 });
     assert.equal(c.summarized, true);
@@ -38,16 +39,16 @@ test('catálogo resumido acima do limite', async () => {
   } finally { registry.close(); }
 });
 
-test('relations digest is capped', () => {
-  const { registry, ctx } = open();
+test('relations digest is capped', async () => {
+  const { registry, ctx } = await open();
   try {
     assert.match(relationsDigest(ctx), /-\w+-> /);
     assert.match(relationsDigest(ctx, { limit: 100 }), /… \d+ relações omitidas$/);
   } finally { registry.close(); }
 });
 
-test('user message carries view, selection, choice and history', () => {
-  const { registry, ctx } = open();
+test('user message carries view, selection, choice and history', async () => {
+  const { registry, ctx } = await open();
   try {
     const history = Array.from({ length: 6 }, (_, i) => ({ question: `p${i}`, title: `t${i}` }));
     const m = userMessage({ question: 'o que sustenta?', context: { spec: { notation: 'c4', level: 'landscape' }, nodes: ['loja'], selected: 'loja' }, history, chosen: 'loja.pedidos' }, ctx);
@@ -67,15 +68,16 @@ test('loadPrompt appends the json protocol only in json mode', () => {
   assert.ok(j.startsWith(t) && j.length > t.length);
 });
 
-test('o contexto inicial não contém a documentação', () => {
+test('o contexto inicial não contém a documentação', async () => {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-context-')), 'arch');
   cpSync(join(root, 'examples/loja-online-vault/architecture'), dir, { recursive: true });
   const page = join(dir, 'application-component/loja.pedidos.md');
   writeFileSync(page, `${readFileSync(page, 'utf8').trimEnd()}\n\nMARCADOR-DA-DOCUMENTACAO\n`);
   const registry = createBaseRegistry({ port: 0, bases: [{ id: 'v', path: dir }] }, { pollMs: 1e6 });
+  await registry.ready;
   try {
     const ctx = registry.get('v');
-    assert.ok(ctx.store.readDoc('loja.pedidos').includes('MARCADOR-DA-DOCUMENTACAO'));
+    assert.ok((await ctx.store.readDoc('loja.pedidos')).includes('MARCADOR-DA-DOCUMENTACAO'));
     const first = [loadPrompt({ mode: 'tools' }), compactCatalog(ctx).text, relationsDigest(ctx), userMessage({ question: 'o que é?', chosen: 'loja.pedidos' }, ctx)];
     assert.ok(!JSON.stringify(first).includes('MARCADOR-DA-DOCUMENTACAO'));
   } finally { registry.close(); }

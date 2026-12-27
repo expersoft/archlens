@@ -39,7 +39,7 @@ async function withPlan(fn, { provider = scripted([]), plan = true, registry, co
   const { top, dir } = copy;
   const cfg = { port: 0, bases: [{ id: 'loja', path: dir }], llm: { provider: 'anthropic' },
     ...(plan ? { plan: { maxRounds: 8, timeoutMs: 20000, maxTokens: 100000 } } : {}) };
-  const srv = await startServer({ config: cfg, provider, registry: registry?.(dir), applyWorker, pool });
+  const srv = await startServer({ config: cfg, provider, registry: await registry?.(dir), applyWorker, pool });
   try { await fn(srv.url, dir, top); } finally { await srv.close(); }
 }
 const post = (url, path, body) => fetch(`${url}/api/bases/loja/${path}`, { method: 'POST', headers: json, body: JSON.stringify(body) });
@@ -201,7 +201,7 @@ import { plan } from ${JSON.stringify(`${LIB}api.ts`)};
 import { applyAndDocument } from ${JSON.stringify(`${LIB}apply-flow.ts`)};
 const store = openStore(resolveBase(workerData.path));
 const d = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'teste' }, model: { elements: [{ id: 'sistema-outro', name: 'Gravado no meio', type: 'application-component' }], relationships: [] } };
-applyAndDocument(store, plan(store, d).plan);`) }));
+await applyAndDocument(store, (await plan(store, d)).plan);`) }));
 
 test('a gravação roda fora da thread principal', () => withoutChromium(() => withPlan(async url => {
   const { draft, opsHash } = await opened(url, NEW);
@@ -265,7 +265,7 @@ test('apply recusa quando a base mudou depois da confirmação', () => withPlan(
   const { draft, opsHash } = await opened(url, NEW);
   // Another write between the confirmation and the apply: the same id, another name.
   const store = openStore(resolveBase(dir));
-  applyAndDocument(store, planDelta(store, delta([{ id: 'sistema-novo', name: 'Outro Nome', type: 'application-component' }])).plan);
+  await applyAndDocument(store, (await planDelta(store, delta([{ id: 'sistema-novo', name: 'Outro Nome', type: 'application-component' }]))).plan);
   const r = await post(url, 'plan/apply', { draft, confirm: opsHash });
   assert.equal(r.status, 409);
   const e = await r.json();
@@ -325,7 +325,7 @@ test('rebuild: devolve summarized e failed sem caminho da máquina, e registra o
   const store = openStore(resolveBase(dir));
   const error = Object.assign(new Error(`E_VIEW_CRASH: ${dir}/worker.mjs parou`), { code: 'E_VIEW_CRASH' });
   const late = Object.assign(new Error('E_VIEW_TIMEOUT: 30 s'), { code: 'E_VIEW_TIMEOUT' });
-  const views = store.read().raw.views;
+  const views = (await store.read()).raw.views;
   const [first, second] = views;
   const drawn = [];
   const { layoutView } = await import('../../../scripts/lib/layout.ts');
@@ -363,11 +363,12 @@ test('apply com documento alheio → 409 com mensagem da GUI, base intocada', ()
 }, { copy: lojaCopy({ outputs: ['document'] }) }));
 
 // A write that lands between the replan and the store's write: the connector refuses it.
-const racing = dir => {
+const racing = async dir => {
   const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000 });
+  await real.ready;
   const wrap = ctx => {
     const store = Object.create(ctx.store);
-    store.apply = () => { throw storeError('E_STORE_CONFLICT', 'a base mudou'); };
+    store.apply = async () => { throw storeError('E_STORE_CONFLICT', 'a base mudou'); };
     return { ...ctx, store };
   };
   return { list: () => real.list(), close: () => real.close(), reload: id => real.reload(id), inTurn: (id, fn) => real.inTurn(id, fn), get: id => wrap(real.get(id)) };
@@ -424,8 +425,9 @@ test('documento que falha depois da gravação: sucesso com doc.error sem caminh
   const again = await opened(url, NEW);
   assert.notEqual(again.draft.base.version, before);
   assert.deepEqual(out.behind.map(f => f.output), ['document', 'diagrams']);
-}, { copy: lojaCopy({ outputs: ['document'] }), registry: dir => {
+}, { copy: lojaCopy({ outputs: ['document'] }), registry: async dir => {
   const reg = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000 });
+  await reg.ready;
   const get = reg.get.bind(reg);
   // the write lands, then the document cannot be regenerated
   reg.get = id => {
@@ -435,7 +437,7 @@ test('documento que falha depois da gravação: sucesso com doc.error sem caminh
       const apply = store.apply.bind(store);
       const read = store.read;
       // only the read that regenerates the document fails
-      store.apply = (...a) => { const res = apply(...a); store.read = () => { store.read = read; throw new Error(`EACCES: ${dir}/x`); }; return res; };
+      store.apply = async (...a) => { const res = await apply(...a); store.read = () => { store.read = read; throw new Error(`EACCES: ${dir}/x`); }; return res; };
       store.__broken = true;
     }
     return ctx;
@@ -462,15 +464,15 @@ test('a gravação do plano espera a leitura na fila: nada do apply entra na wor
 test('a gravação das notas espera a leitura na fila', async () => {
   let registry;
   await withPlan(async (url, dir) => {
-    const notes = () => openStore(resolveBase(dir)).read().notes.notes ?? '';
+    const notes = async () => (await openStore(resolveBase(dir)).read()).notes.notes ?? '';
     const { held, release } = holdTurn(registry);
     const pending = post(url, 'plan/notes', { notes: 'Nota escrita na vez dela.\n' });
     await settle();
-    assert.ok(!notes().includes('Nota escrita na vez dela.'));
+    assert.ok(!(await notes()).includes('Nota escrita na vez dela.'));
     release();
     await held;
     assert.equal((await pending).status, 200);
-    assert.ok(notes().includes('Nota escrita na vez dela.'));
+    assert.ok((await notes()).includes('Nota escrita na vez dela.'));
   }, { registry: dir => (registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6 })) });
   registry.close();
 });
@@ -478,6 +480,7 @@ test('a gravação das notas espera a leitura na fila', async () => {
 test('uma leitura que falha não trava a fila, e o que vem depois roda na ordem', async () => {
   const dir = lojaCopy().dir;
   const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6 });
+  await registry.ready;
   try {
     const order = [];
     const failed = registry.inTurn('loja', async () => { order.push('leitura'); throw new Error('falhou'); });
@@ -681,7 +684,7 @@ test('aplicar: os diagramas são calculados pelo pool e o servidor responde dura
       go();
       const out = JSON.parse((await applying).trim().split('\n').at(-1));
       assert.deepEqual([out.build.error, out.build.failed, out.build.summarized], [undefined, [], []]);
-      assert.deepEqual(laid, openStore(resolveBase(dir)).read().raw.views.map(v => v.key));
+      assert.deepEqual(laid, (await openStore(resolveBase(dir)).read()).raw.views.map(v => v.key));
       assert.match(readFileSync(join(dir, 'diagrams', 'architecture.html'), 'utf8'), /Sistema Novo Zeta/);
     }, { pool, copy: lojaCopy({ outputs: ['diagrams'] }) });
   }
@@ -726,8 +729,9 @@ test('rebuild cancelado: o resultado diz que os diagramas não foram refeitos', 
  * Registro da cópia em `dir` em que, depois de `arm(change)`, a primeira rota a pedir a vez espera uma releitura que traz
  * `change()`. `stale` junta o que foi lido de um contexto que já não era o da base.
  */
-function rereadRegistry(dir) {
+async function rereadRegistry(dir) {
   const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6 });
+  await real.ready;
   const stale = [];
   let change;
   return {
@@ -751,7 +755,7 @@ function rereadRegistry(dir) {
 /** `fn(url, dir, registry, draft)` numa cópia do vault, com um rascunho aberto antes de a base mudar. */
 async function whileRereading(fn, options = {}) {
   const copy = vaultCopy();
-  const registry = rereadRegistry(copy.dir);
+  const registry = await rereadRegistry(copy.dir);
   try {
     await withPlan(async url => {
       const { draft, opsHash } = await opened(url, NEW);
@@ -890,13 +894,13 @@ test('/plan/outputs atualiza os arquivos que existem, sem mudar a base; o corpo 
   const { draft, opsHash } = await opened(url, NEW);
   await (await post(url, 'plan/apply', { draft, confirm: opsHash })).json();
   const store = openStore(resolveBase(dir));
-  const version = store.version();
+  const version = await store.version();
   let evs = await refresh(url, { outputs: ['pdf'], path: '/tmp/x' });
   assert.deepEqual(evs.filter(e => e.type !== 'check').map(shape), ['doc start', 'doc done', 'views start', 'views done', 'result']);
   assert.ok(evs.some(e => e.type === 'check') || !evs.at(-1).build.available);
   assert.deepEqual([evs.at(-1).doc, evs.at(-1).build.error, evs.at(-1).behind], ['ARCHITECTURE.md', undefined, []]);
   for (const text of filesOf(top)) assert.match(text, /Sistema Novo Zeta/);
-  assert.equal(store.version(), version);
+  assert.equal(await store.version(), version);
 
   rmSync(join(top, 'ARCHITECTURE.md'));
   evs = await refresh(url);

@@ -110,11 +110,11 @@ function userText(req: PlanRequest, draft: Draft): string {
   return parts.join('\n\n');
 }
 
-function applyAnswer(ctx: BaseContext, draft: Draft, { key, resolution }: PlanAnswer) {
+async function applyAnswer(ctx: BaseContext, draft: Draft, { key, resolution }: PlanAnswer) {
   const items = draft.plan?.items ?? [];
   if (!items.some(i => i.key === key)) throw Object.assign(new Error(`a decisão "${key}" não está no plano do rascunho`), { code: 'E_GUI_DRAFT' });
   const plan = { ...draft.plan!, items: items.map(i => (i.key === key ? { ...i, resolution } : i)) };
-  return replanDraft(ctx, { ...draft, plan }, ctx.store.read());
+  return replanDraft(ctx, { ...draft, plan }, await ctx.store.read());
 }
 
 /**
@@ -131,7 +131,7 @@ export async function runPlan(ctx: BaseContext, req: PlanRequest,
   let warning: string | undefined;
   emit({ type: 'stage', stage: 'lendo o pedido' });
   if (req.answer) {
-    const r = applyAnswer(ctx, session.draft, req.answer);
+    const r = await applyAnswer(ctx, session.draft, req.answer);
     session.draft = r.draft;
     warning = r.warning;
   }

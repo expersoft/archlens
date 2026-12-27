@@ -22,10 +22,11 @@ const NEW = {
   model: { elements: [{ id: 'sistema-novo', name: 'Sistema Novo Zeta', type: 'application-component' }], relationships: [] },
 };
 
-function withBase(fn) {
+async function withBase(fn) {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-pagent-')), 'arch');
   cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
   const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja-online', path: dir }] }, { pollMs: 100000 });
+  await reg.ready;
   const ctx = reg.get('loja-online');
   return Promise.resolve(fn(ctx)).finally(() => reg.close());
 }
@@ -35,7 +36,7 @@ const call = (name, input = {}) => ({ name, input });
 const opts = (provider, extra = {}) => ({ provider, draw: drawHere, maxRounds: 8, timeoutMs: 5000, maxTokens: 100000, ...extra });
 const req = (ctx, extra = {}) => ({ draft: newDraft(ctx), message: 'adicione o cliente', history: [], ...extra });
 
-const dupKey = ctx => openQuestions(planDelta(ctx.store, DUP).plan)[0].key;
+const dupKey = async ctx => openQuestions((await planDelta(ctx.store, DUP)).plan)[0].key;
 const abortErr = () => Object.assign(new Error('x'), { code: 'E_LLM_ABORT' });
 
 test('uma falha leva o que já foi gasto', () => withBase(async ctx => {
@@ -52,7 +53,7 @@ test('texto, set_delta, plan_draft e ask_decision terminam em decisão', () => w
   const p = scripted([
     turn([call('set_delta', { delta: DUP })]),
     turn([call('plan_draft')]),
-    turn([call('ask_decision', { key: dupKey(ctx), recommendation: 'same', reason: 'mesmo nome' })]),
+    turn([call('ask_decision', { key: await dupKey(ctx), recommendation: 'same', reason: 'mesmo nome' })]),
   ]);
   const r = await runPlan(ctx, req(ctx), opts(p, { emit: e => events.push(e) }));
   assert.equal(r.reply.kind, 'decision');
@@ -69,10 +70,10 @@ test('texto, set_delta, plan_draft e ask_decision terminam em decisão', () => w
 }));
 
 test('answer replaneja antes do modelo', () => withBase(async ctx => {
-  const first = planDelta(ctx.store, DUP).plan;
+  const first = (await planDelta(ctx.store, DUP)).plan;
   const draft = { ...newDraft(ctx), delta: DUP, plan: first };
   const p = scripted([turn([call('reply', { text: 'pronto' })])]);
-  const r = await runPlan(ctx, { draft, history: [], answer: { key: dupKey(ctx), resolution: 'different' } }, opts(p));
+  const r = await runPlan(ctx, { draft, history: [], answer: { key: await dupKey(ctx), resolution: 'different' } }, opts(p));
   assert.equal(r.reply.kind, 'text');
   assert.equal(r.draft.plan.state, 'final');
   assert.match(p.seen[0].input.text, /plano final|final/);
@@ -160,11 +161,11 @@ test('teto de tokens é por mensagem; o rascunho só acumula o total', () => wit
 }));
 
 test('o estado do rascunho traz contagens e respostas dadas; avisos se juntam', () => withBase(async ctx => {
-  const draft = { ...newDraft(ctx), base: { id: ctx.id, version: 'antiga' }, delta: DUP, plan: planDelta(ctx.store, DUP).plan };
+  const draft = { ...newDraft(ctx), base: { id: ctx.id, version: 'antiga' }, delta: DUP, plan: (await planDelta(ctx.store, DUP)).plan };
   const p = scripted([turn([call('set_delta', { delta: DUP })])]);
-  const r = await runPlan(ctx, { draft, history: [], answer: { key: dupKey(ctx), resolution: 'different' } }, opts(p, { maxRounds: 1 }));
+  const r = await runPlan(ctx, { draft, history: [], answer: { key: await dupKey(ctx), resolution: 'different' } }, opts(p, { maxRounds: 1 }));
   const t = p.seen[0].input.text;
-  assert.match(t, new RegExp(`respostas já dadas: ${dupKey(ctx)} = different`));
+  assert.match(t, new RegExp(`respostas já dadas: ${await dupKey(ctx)} = different`));
   assert.match(t, /itens do plano:/);
   assert.match(r.reply.warning, /a base mudou.*; teto de 1 rodadas/);
 }));

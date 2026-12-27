@@ -169,7 +169,7 @@ test('the question lands on each removed parallel', () => {
   assert.deepEqual(removed, [['um', ['op:0']], ['dois', ['op:1']]]);
 });
 
-test('one relationship traded for two shows one removed and two added, for the delta and for the final plan', () => {
+test('one relationship traded for two shows one removed and two added, for the delta and for the final plan', async () => {
   const base = shop();
   base.model.relationships.push({ from: 'pagamentos', to: 'cliente', type: 'serving', description: 'usa' });
   const d = delta({ relationships: ['lê', 'grava'].map(description => ({ from: 'pagamentos', to: 'cliente', type: 'archimate:serving', description })) },
@@ -178,11 +178,11 @@ test('one relationship traded for two shows one removed and two added, for the d
   const expected = { usa: 'removed', lê: 'added', grava: 'added' };
   assert.deepEqual(kinds(previewModel(base, { delta: d })), expected);
   const store = memStore(base);
-  const { plan } = planOf(store, d, TODAY);
+  const { plan } = await planOf(store, d, TODAY);
   for (const it of plan.items) if ('resolution' in it) it.resolution = 'yes';
-  const { plan: final } = finalize(store, plan, TODAY);
+  const { plan: final } = await finalize(store, plan, TODAY);
   assert.equal(final.state, 'final');
-  assert.deepEqual(kinds(previewOf(store, { plan: final }).preview), expected);
+  assert.deepEqual(kinds((await previewOf(store, { plan: final })).preview), expected);
 });
 
 test('views: base views stay resolvable in their base form; the delta views come in; dropped or trimmed ones are listed', () => {

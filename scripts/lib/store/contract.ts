@@ -37,22 +37,26 @@ export interface ApplyOptions {
 }
 /** `preserved`: files written to keep text people wrote in what was removed; `entry`: the round as written. */
 export interface ApplyResult { version: string | null; preserved: string[]; entry: RawChangelogEntry | null; commit?: string; request?: undefined }
-/** What every store adapter offers. Only a gbrain in MCP mode answers apply with a request for the agent instead of a result. */
+/**
+ * What every store adapter offers. Whatever goes to the store answers with a promise, and every failure rejects it (the
+ * methods are `async`: none throws on the call). Only a gbrain in MCP mode answers apply with a request for the agent
+ * instead of a result.
+ */
 export interface Connector<Applied = ApplyResult | Issued> {
   kind: ConnectorKind | (string & {}); writable: boolean; locator: Locator; versioning: Versioning; supportsDocs: boolean;
   describe(): string;
   /** The whole base, never the same object twice; null when there is none. */
-  read(opts?: ReadOptions): StoredSnapshot | null;
+  read(opts?: ReadOptions): Promise<StoredSnapshot | null>;
   /** The base only when it is not the one `stamp` came from (null: there was none). */
-  readIfChanged(stamp: string | null): Changed;
-  readDoc(id: string): string | null;
-  version(): string | null;
+  readIfChanged(stamp: string | null): Promise<Changed>;
+  readDoc(id: string): Promise<string | null>;
+  version(): Promise<string | null>;
   /** ref → version in `snapshot`, without going back to the store. */
   objectVersions(refs: Iterable<string>, snapshot: MaybeEmpty | null): Map<string, string | null>;
-  apply(ops: StoreOp[], opts?: ApplyOptions): Applied;
-  history(): RawChangelogEntry[];
+  apply(ops: StoreOp[], opts?: ApplyOptions): Promise<Applied>;
+  history(): Promise<RawChangelogEntry[]>;
   /** Only a store that can read part of a base without reading it all; see readSubgraph in snapshot.ts. */
-  partial?: { readSubgraph(query: SubgraphQuery): { raw: RawModel } };
+  partial?: { readSubgraph(query: SubgraphQuery): Promise<{ raw: RawModel }> };
 }
 /** A base read from a folder: `ctx` is what its adapter needs to write it back. */
 export type FolderBase<Ctx> = Snapshot & { ctx: Ctx };
@@ -105,7 +109,8 @@ class BaseMoved extends Error {}
 const written = (base: FolderBase<unknown> | null) => { if (!base) return null; const { pages: _pages, ...ctx } = (base.ctx ?? {}) as Partial<WithPages>; return { raw: base.raw, notes: base.notes, ctx }; };
 
 /**
- * A connector over a base folder. `load(opts)` reads it ({ raw, notes, ctx, docs? } or null when there is no base); `docs`:
+ * A connector over a base folder. Its methods never wait in the middle: each read and each write is one step of this process,
+ * and no other request gets between its parts. `load(opts)` reads it ({ raw, notes, ctx, docs? } or null when there is no base); `docs`:
  * the base keeps the documentation of its nodes, in read().docs, and accepts putDoc;
  * `contents(next, cur)` lists every file the base should have (relative path → text, null to delete); `after(next)`
  * runs once the files are in place; `preserved()` lists the files this apply wrote to keep text people wrote in what it
@@ -122,18 +127,19 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
   contents: (next: AppliedOps, cur: FolderBase<Ctx> | null) => FileChanges;
   after?: (next: AppliedOps) => void; preserved?: () => string[]; versioning?: Versioning; docs?: boolean;
 }): Connector<ApplyResult> {
+  const read = (opts?: ReadOptions) => { const r = load(opts); return r && storedSnapshot({ raw: r.raw, notes: r.notes, ...(docs ? { docs: r.docs } : {}) }); };
   const c: Connector<ApplyResult> = {
     kind, writable: true, locator, versioning, supportsDocs: docs,
     describe: () => describe,
-    read(opts) { const r = load(opts); return r && storedSnapshot({ raw: r.raw, notes: r.notes, ...(docs ? { docs: r.docs } : {}) }); },
-    readIfChanged(stamp) { return changedSince(stamp, c.read()); },
-    readDoc(id) { return docOf(c.read()?.docs, id); },
-    version() { return c.read()?.version ?? null; },
+    async read(opts) { return read(opts); },
+    async readIfChanged(stamp) { return changedSince(stamp, read()); },
+    async readDoc(id) { return docOf(read()?.docs, id); },
+    async version() { return read()?.version ?? null; },
     objectVersions(refs, snapshot) {
       return versioning === 'object' ? objectVersionsOf(snapshot, refs) : baseVersions(refs, snapshot);
     },
-    history() { return c.read()?.raw.changelog ?? []; },
-    apply(ops, { expect, baseVersion = null, check } = {}) {
+    async history() { return read()?.raw.changelog ?? []; },
+    async apply(ops, { expect, baseVersion = null, check } = {}) {
       if (!docs && Array.isArray(ops) && ops.some(o => o?.op === 'putDoc')) throw docsUnsupported();
       const verify = (base: FolderBase<Ctx> | null) => {
         if (expect) {

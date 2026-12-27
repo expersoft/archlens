@@ -44,7 +44,7 @@ async function pedir(url, caminho, corpo, limiteMs) {
  */
 export async function medirConcorrencia({ caminhoBase, raiz, alvos, visaoAmpla = 'paisagem', limiteMs = DEZ_MINUTOS, vigia }) {
   const { openStore, resolveBase } = await importarNucleo(raiz, 'store/index');
-  const salvas = new Map(openStore(resolveBase(caminhoBase)).read().raw.views.map(({ key, ...spec }) => [key, spec]));
+  const salvas = new Map((await openStore(resolveBase(caminhoBase)).read()).raw.views.map(({ key, ...spec }) => [key, spec]));
   const salva = (key) => {
     const spec = salvas.get(key);
     if (!spec) throw new Error(`a base não tem a visão salva "${key}"`);

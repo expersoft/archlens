@@ -31,8 +31,8 @@ const putPage = (dir, revision, version) => {
   mkdirSync(join(dir, 'diagrams'), { recursive: true });
   writeFileSync(htmlAt(dir), `<!doctype html>\n<head>${version ? `<meta name="archlens-source" content="revision=${revision} version=${version}">` : ''}</head>`);
 };
-const finalPlan = store => {
-  const { plan } = planOf(store, delta, { today: '2026-12-27' });
+const finalPlan = async store => {
+  const { plan } = await planOf(store, delta, { today: '2026-12-27' });
   assert.equal(plan.state, 'final');
   return plan;
 };
@@ -47,53 +47,53 @@ test('readOutputs: ausente, vazio, repetido e fora de ordem', () => {
   assert.deepEqual(readOutputs(join(dir, 'nao-existe')), []);
 });
 
-test('readOutputs: valor inválido é recusado, e a base continua legível', () => {
+test('readOutputs: valor inválido é recusado, e a base continua legível', async () => {
   const dir = copy();
   for (const bad of ['document', ['pdf'], [1], {}, null]) {
     setOutputs(dir, bad);
     assert.throws(() => readOutputs(dir), { code: 'E_STORE_CONFIG' }, JSON.stringify(bad));
-    assert.ok(storeAt(dir).read().raw.model.elements.length);
+    assert.ok((await storeAt(dir).read()).raw.model.elements.length);
   }
   setOutputs(dir, ['pdf']);
   assert.throws(() => readOutputs(dir), /pdf/);
 });
 
 for (const ex of ['loja-online', 'loja-online-vault']) {
-  test(`${ex}: a opção não faz parte do conteúdo, e gravar a preserva`, () => {
+  test(`${ex}: a opção não faz parte do conteúdo, e gravar a preserva`, async () => {
     const dir = copy(ex);
     const store = storeAt(dir);
-    const version = store.version();
-    const plan = finalPlan(store);
+    const version = await store.version();
+    const plan = await finalPlan(store);
     setOutputs(dir, ['document']);
-    assert.equal(store.version(), version);
-    assert.equal(store.read().raw.outputs, undefined);
-    assert.ok(apply(store, plan).entry);
+    assert.equal(await store.version(), version);
+    assert.equal((await store.read()).raw.outputs, undefined);
+    assert.ok((await apply(store, plan)).entry);
     assert.deepEqual(manifest(dir).outputs, ['document']);
-    assert.ok(store.read().raw.model.elements.some(e => e.id === 'zz-xisto'));
+    assert.ok((await store.read()).raw.model.elements.some(e => e.id === 'zz-xisto'));
   });
 }
 
-test('gravar preserva a opção numa base json com layout, mesmo inválida', () => {
+test('gravar preserva a opção numa base json com layout, mesmo inválida', async () => {
   const dir = copy('loja-online', ['pdf']);
   const m = manifest(dir);
   writeFileSync(join(dir, 'archlens.json'), JSON.stringify({ ...m, layout: { model: 'model.json' } }));
   const store = storeAt(dir);
-  apply(store, finalPlan(store));
+  await apply(store, await finalPlan(store));
   assert.deepEqual(manifest(dir).outputs, ['pdf']);
   assert.deepEqual(manifest(dir).layout, { model: 'model.json' });
 });
 
-test('convert json → markdown → json preserva a opção', () => {
+test('convert json → markdown → json preserva a opção', async () => {
   const dir = copy('loja-online', ['diagrams']);
   for (const to of ['markdown', 'json']) {
-    convertFolder(resolveBase(dir), to, { force: true });
+    await convertFolder(resolveBase(dir), to, { force: true });
     assert.equal(storeAt(dir).kind, to);
     assert.deepEqual(manifest(dir).outputs, ['diagrams']);
   }
 });
 
-test('pageVersion: muda com o que o diagrama mostra, não com notas nem com a ordem', () => {
-  const { raw } = storeAt(copy()).read();
+test('pageVersion: muda com o que o diagrama mostra, não com notas nem com a ordem', async () => {
+  const { raw } = await storeAt(copy()).read();
   const v = pageVersion({ raw });
   assert.match(v, /^sha256:[0-9a-f]{64}$/);
   const changed = fn => { const r = structuredClone(raw); fn(r); return pageVersion({ raw: r }); };
@@ -126,42 +126,42 @@ test('savedFiles lê só o começo de um arquivo grande', () => {
   assert.equal(head(docAt(dir), 3), '---');
 });
 
-test('outputStates: o documento pelo texto, os diagramas pela marca', () => {
+test('outputStates: o documento pelo texto, os diagramas pela marca', async () => {
   const dir = copy('loja-online-vault', ['diagrams']);
   const store = storeAt(dir);
-  const state = output => outputStates(store, store.read()).find(s => s.output === output);
-  putPage(dir, 1, pageVersion(store.read()));
-  assert.deepEqual(state('diagrams'), { output: 'diagrams', path: htmlAt(dir), revision: 1, kept: true, missing: false, current: true });
-  assert.deepEqual(state('document'), { output: 'document', path: store.locator.docPath, revision: 1, kept: false, missing: false, current: true });
+  const state = async output => outputStates(store, await store.read()).find(s => s.output === output);
+  putPage(dir, 1, pageVersion(await store.read()));
+  assert.deepEqual(await state('diagrams'), { output: 'diagrams', path: htmlAt(dir), revision: 1, kept: true, missing: false, current: true });
+  assert.deepEqual(await state('document'), { output: 'document', path: store.locator.docPath, revision: 1, kept: false, missing: false, current: true });
   // a note: only the document shows it
   mkdirSync(join(dir, 'notes'), { recursive: true });
   writeFileSync(join(dir, 'notes', 'overview.md'), 'Outro texto.\n');
-  assert.equal(state('diagrams').current, true);
-  assert.equal(state('document').current, false);
+  assert.equal((await state('diagrams')).current, true);
+  assert.equal((await state('document')).current, false);
   // the documentation of a node, edited in its page: the revision stays, the mark does not
   appendFileSync(join(dir, 'application-component', 'loja.pedidos.md'), '\nTexto à mão.\n');
-  assert.equal(state('diagrams').current, false);
+  assert.equal((await state('diagrams')).current, false);
   putPage(dir);
-  assert.equal(state('diagrams').current, false);
+  assert.equal((await state('diagrams')).current, false);
   rmSync(htmlAt(dir));
-  assert.deepEqual(state('diagrams'), { output: 'diagrams', path: htmlAt(dir), revision: null, kept: true, missing: true, current: false });
+  assert.deepEqual(await state('diagrams'), { output: 'diagrams', path: htmlAt(dir), revision: null, kept: true, missing: true, current: false });
   setOutputs(dir, []);
   rmSync(docAt(dir));
-  assert.deepEqual(outputStates(store, store.read()), []);
+  assert.deepEqual(outputStates(store, await store.read()), []);
 });
 
-test('savedFiles: um arquivo que não dá para ler não derruba quem pergunta', { skip: process.platform !== 'linux' }, () => {
+test('savedFiles: um arquivo que não dá para ler não derruba quem pergunta', { skip: process.platform !== 'linux' }, async () => {
   const dir = copy();
   const unreadable = '/proc/self/mem'; // a regular file whose read fails, for root too
   assert.throws(() => readFileSync(unreadable));
   for (const path of [docAt(dir), htmlAt(dir)]) { rmSync(path); symlinkSync(unreadable, path); }
   assert.deepEqual(savedFiles(storeAt(dir)).map(f => [f.output, f.revision]), [['diagrams', null]]); // the document cannot be told as ours
-  assert.deepEqual(outputStates(storeAt(dir), storeAt(dir).read()).map(s => s.current), [false]);
+  assert.deepEqual(outputStates(storeAt(dir), await storeAt(dir).read()).map(s => s.current), [false]);
 });
 
 test('outputStates: a página com só parte das visões salvas não está em dia', async () => {
   const dir = copy();
-  const base = storeAt(dir).read();
+  const base = await storeAt(dir).read();
   const current = async specs => {
     writeFileSync(htmlAt(dir), (await renderViews(base.raw, specs, { docs: base.docs })).html);
     return outputStates(storeAt(dir), base).find(s => s.output === 'diagrams');

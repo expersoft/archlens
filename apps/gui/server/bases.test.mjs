@@ -17,9 +17,10 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const ex = n => join(root, 'examples', n, 'architecture');
 const tmp = () => mkdtempSync(join(tmpdir(), 'archlens-gui-'));
 
-test('lista as duas bases de exemplo', () => {
+test('lista as duas bases de exemplo', async () => {
   const reg = createBaseRegistry({ port: 1, bases: [
     { id: 'loja-online', path: ex('loja-online') }, { id: 'telemedicina', path: ex('telemedicina') }] }, { pollMs: 100000 });
+  await reg.ready;
   try {
     const l = reg.list();
     assert.equal(l.length, 2);
@@ -29,11 +30,12 @@ test('lista as duas bases de exemplo', () => {
   } finally { reg.close(); }
 });
 
-test('base 1.x aparece com erro e as outras seguem', () => {
+test('base 1.x aparece com erro e as outras seguem', async () => {
   const old = tmp();
   writeFileSync(join(old, 'archlens.json'), '{"name":"x","elements":[]}');
   const reg = createBaseRegistry({ port: 1, bases: [
     { id: 'loja-online', path: ex('loja-online') }, { id: 'velha', path: old }, { id: 'sumiu', path: join(old, 'nao-existe') }] }, { pollMs: 100000 });
+  await reg.ready;
   try {
     const l = reg.list();
     const velha = l.find(b => b.id === 'velha');
@@ -51,6 +53,7 @@ test('refresh recarrega quando a base muda; systemOf e kind', async () => {
   const dir = join(tmp(), 'arch');
   cpSync(ex('loja-online'), dir, { recursive: true });
   const reg = createBaseRegistry({ port: 1, bases: [{ id: 'l', name: 'Minha', path: dir }] }, { pollMs: 100000 });
+  await reg.ready;
   try {
     const before = reg.get('l');
     assert.equal(reg.list()[0].name, 'Minha');
@@ -119,7 +122,7 @@ function gitSandbox() {
     initBase(at, { name: 'Empresa', store: { kind: 'gbrain', mode: 'git', repo: relative(at, clone), branch: 'main' } });
     return { dir: at, store: () => openStore(resolveBase(at)) };
   };
-  const write = (s, raw) => s.apply(diffRaw(s.read(), { raw, notes: {} }), { baseVersion: s.version() });
+  const write = async (s, raw) => s.apply(diffRaw(await s.read(), { raw, notes: {} }), { baseVersion: await s.version() });
   const raw = name => ({
     archlens: '2.0', name: 'Empresa',
     model: { elements: [{ id: 'vendas', type: 'application-component', name, c4: { kind: 'softwareSystem' } }], relationships: [] },
@@ -131,15 +134,16 @@ function gitSandbox() {
 test('base gbrain git: a conferência roda numa worker thread e recarrega quando o remoto muda', async () => {
   const { user, write, raw } = gitSandbox();
   const ana = user('ana'), bia = user('bia');
-  write(ana.store(), raw('Vendas'));
+  await write(ana.store(), raw('Vendas'));
   const reg = createBaseRegistry({ port: 1, bases: [{ id: 'g', path: bia.dir }] }, { pollMs: 100000, remotePollMs: 100000 });
+  await reg.ready;
   try {
     const before = reg.get('g');
     assert.equal(before.model.elements.get('vendas').name, 'Vendas');
     assert.equal(queryOn({ raw: before.raw }, { element: 'vendas', format: 'json' }).element.name, 'Vendas');
     await reg.refresh(); // sem mudança no remoto: o mesmo contexto
     assert.equal(reg.get('g'), before);
-    write(ana.store(), raw('Vendas Online'));
+    await write(ana.store(), raw('Vendas Online'));
     await reg.refresh();
     const after = reg.get('g');
     assert.notEqual(after.version, before.version);
@@ -148,12 +152,12 @@ test('base gbrain git: a conferência roda numa worker thread e recarrega quando
 });
 
 /** Base pequena numa pasta temporária, gravada pelo conector `kind`. */
-function smallBase(kind) {
+async function smallBase(kind) {
   const dir = join(tmp(), 'arch');
   initBase(dir, { name: 'Empresa', store: { kind } });
   const store = openStore(resolveBase(dir));
   const element = (id, name) => ({ op: 'upsertElement', element: { id, type: 'application-component', name, c4: { kind: 'softwareSystem' } } });
-  store.apply([element('vendas', 'Vendas'), element('estoque', 'Estoque')], { baseVersion: store.version() });
+  await store.apply([element('vendas', 'Vendas'), element('estoque', 'Estoque')], { baseVersion: await store.version() });
   return dir;
 }
 
@@ -187,8 +191,9 @@ const SALES = 'application-component/vendas.md';
 
 for (const kind of ['markdown', 'json']) {
   test(`nada mudou no disco: a base não é relida (${kind})`, async () => {
-    const dir = smallBase(kind);
+    const dir = await smallBase(kind);
     const reg = registryOf(dir);
+    await reg.ready;
     try {
       const before = reg.get('b');
       await reg.refresh(); // a primeira conferência ainda não tem com o que comparar
@@ -199,8 +204,9 @@ for (const kind of ['markdown', 'json']) {
   });
 
   test(`a releitura local roda fora da thread principal (${kind})`, async () => {
-    const dir = smallBase(kind);
+    const dir = await smallBase(kind);
     const reg = registryOf(dir);
+    await reg.ready;
     try {
       await reg.refresh();
       edit(join(dir, kind === 'json' ? 'model.json' : SALES), 'Vendas', 'Vendas Online');
@@ -212,8 +218,9 @@ for (const kind of ['markdown', 'json']) {
 }
 
 test('arquivo editado, criado ou removido: a base é recarregada em até um ciclo', async () => {
-  const dir = smallBase('markdown');
+  const dir = await smallBase('markdown');
   const reg = registryOf(dir);
+  await reg.ready;
   try {
     await reg.refresh();
     edit(join(dir, SALES), 'Vendas', 'Compra'); // o mesmo tamanho
@@ -234,12 +241,13 @@ test('arquivo editado, criado ou removido: a base é recarregada em até um cicl
 });
 
 test('modelo dividido em pastas aninhadas: a edição é vista', async () => {
-  const dir = smallBase('json');
+  const dir = await smallBase('json');
   mkdirSync(join(dir, 'partes/modelo'), { recursive: true });
   fs.renameSync(join(dir, 'model.json'), join(dir, 'partes/modelo/geral.json'));
   const manifest = JSON.parse(readFileSync(join(dir, 'archlens.json'), 'utf8'));
   writeFileSync(join(dir, 'archlens.json'), JSON.stringify({ ...manifest, layout: { model: 'partes/modelo/' } }));
   const reg = registryOf(dir);
+  await reg.ready;
   try {
     await reg.refresh();
     edit(join(dir, 'partes/modelo/geral.json'), 'Vendas', 'Compra');
@@ -249,10 +257,11 @@ test('modelo dividido em pastas aninhadas: a edição é vista', async () => {
 });
 
 test('atalho que volta para a própria base não impede a conferência', { skip: process.platform === 'win32' }, async () => {
-  const dir = smallBase('markdown');
+  const dir = await smallBase('markdown');
   symlinkSync(dir, join(dir, 'volta'));
   symlinkSync(join(dir, 'nao-existe'), join(dir, 'quebrado'));
   const reg = registryOf(dir);
+  await reg.ready;
   try {
     await reg.refresh();
     assert.equal((await watching(dir, () => reg.refresh())).workers, 0);
@@ -263,8 +272,9 @@ test('atalho que volta para a própria base não impede a conferência', { skip:
 });
 
 test('o ciclo periódico recarrega a base editada sem ninguém pedir', async () => {
-  const dir = smallBase('markdown');
+  const dir = await smallBase('markdown');
   const reg = registryOf(dir, { pollMs: 50 });
+  await reg.ready;
   try {
     edit(join(dir, SALES), 'Vendas', 'Compra');
     const limit = Date.now() + 10000;
@@ -274,8 +284,9 @@ test('o ciclo periódico recarrega a base editada sem ninguém pedir', async () 
 });
 
 test('edição feita durante a leitura entra no ciclo seguinte', async () => {
-  const dir = smallBase('markdown');
+  const dir = await smallBase('markdown');
   const reg = registryOf(dir);
+  await reg.ready;
   // a thread já leu quando a mensagem chega; a edição é feita antes de a leitura ser aceita
   const onWorker = w => w.prependOnceListener('message', () => edit(join(dir, SALES), 'Compra', 'Varejo'));
   try {
@@ -290,12 +301,13 @@ test('edição feita durante a leitura entra no ciclo seguinte', async () => {
 });
 
 test('reload depois de gravar continua lendo a versão nova', async () => {
-  const dir = smallBase('markdown');
+  const dir = await smallBase('markdown');
   const reg = registryOf(dir);
+  await reg.ready;
   try {
     await reg.refresh();
     const { store, version } = reg.get('b');
-    store.apply([{ op: 'upsertElement', element: { id: 'vendas', type: 'application-component', name: 'Compra', c4: { kind: 'softwareSystem' } } }], { baseVersion: version });
+    await store.apply([{ op: 'upsertElement', element: { id: 'vendas', type: 'application-component', name: 'Compra', c4: { kind: 'softwareSystem' } } }], { baseVersion: version });
     await reg.reload('b');
     assert.equal(nameOf(reg, 'vendas'), 'Compra');
     const seen = await watching(dir, () => reg.reload('b'));
@@ -304,8 +316,9 @@ test('reload depois de gravar continua lendo a versão nova', async () => {
 });
 
 test('a leitura local espera a gravação da GUI, e o modelo antigo segue servindo', async () => {
-  const dir = smallBase('markdown'), other = smallBase('markdown');
+  const dir = await smallBase('markdown'), other = await smallBase('markdown');
   const reg = createBaseRegistry({ port: 1, bases: [{ id: 'b', path: dir }, { id: 'outra', path: other }] }, { pollMs: 100000 });
+  await reg.ready;
   try {
     await reg.refresh();
     let release;
@@ -328,8 +341,9 @@ test('a leitura local espera a gravação da GUI, e o modelo antigo segue servin
 });
 
 test('percorrer os arquivos não segura a fila da base', async () => {
-  const dir = smallBase('markdown');
+  const dir = await smallBase('markdown');
   const reg = registryOf(dir);
+  await reg.ready;
   const { statSync: original } = fs;
   const order = [];
   try {
@@ -359,8 +373,9 @@ test('percorrer os arquivos não segura a fila da base', async () => {
 });
 
 test('base que deixa de ser lida aparece com erro e volta sozinha', async () => {
-  const dir = smallBase('markdown');
+  const dir = await smallBase('markdown');
   const reg = registryOf(dir);
+  await reg.ready;
   const manifest = readFileSync(join(dir, 'archlens.json'), 'utf8');
   try {
     await reg.refresh();
@@ -376,9 +391,10 @@ test('base que deixa de ser lida aparece com erro e volta sozinha', async () => 
 });
 
 test('base trocada de conector: o contexto passa a usar o conector novo', async () => {
-  const dir = smallBase('json');
-  const other = smallBase('markdown');
+  const dir = await smallBase('json');
+  const other = await smallBase('markdown');
   const reg = registryOf(dir);
+  await reg.ready;
   try {
     await reg.refresh();
     assert.equal(reg.get('b').store.kind, 'json');
@@ -394,8 +410,9 @@ const manifestOf = dir => join(dir, 'archlens.json');
 const pointTo = (dir, store) => writeFileSync(manifestOf(dir), JSON.stringify({ ...JSON.parse(readFileSync(manifestOf(dir), 'utf8')), store }));
 
 test('base local que vai para o gbrain (mcp) e volta usa de novo o conector local', async () => {
-  const dir = smallBase('json');
+  const dir = await smallBase('json');
   const reg = registryOf(dir, { pollMs: 100000, remotePollMs: 100000 });
+  await reg.ready;
   try {
     await reg.refresh();
     pointTo(dir, { kind: 'gbrain', mode: 'mcp', server: 'x' });
@@ -415,12 +432,13 @@ test('base local que vai para o gbrain (mcp) e volta usa de novo o conector loca
 test('base local que vai para o gbrain (git) e volta, com o mesmo conteúdo, troca de conector nas duas', async () => {
   const { user, write, raw } = gitSandbox();
   const ana = user('ana'), bia = user('bia');
-  write(ana.store(), raw('Vendas'));
+  await write(ana.store(), raw('Vendas'));
   const { dir } = bia;
   const gbrain = JSON.parse(readFileSync(manifestOf(dir), 'utf8')).store;
   pointTo(dir, { kind: 'json' });
-  write(openStore(resolveBase(dir)), raw('Vendas'));
+  await write(openStore(resolveBase(dir)), raw('Vendas'));
   const reg = registryOf(dir, { pollMs: 100000, remotePollMs: 100000 });
+  await reg.ready;
   try {
     await reg.refresh();
     const local = reg.get('b');
@@ -441,17 +459,66 @@ test('base gbrain que muda de branch com o mesmo conteúdo passa a gravar na bra
   const { user, write, raw } = gitSandbox();
   const ana = user('ana'), bia = user('bia');
   const { store: main } = JSON.parse(readFileSync(manifestOf(ana.dir), 'utf8'));
-  write(ana.store(), raw('Vendas'));
+  await write(ana.store(), raw('Vendas'));
   pointTo(ana.dir, { ...main, branch: 'outra' });
-  write(ana.store(), raw('Vendas'));
+  await write(ana.store(), raw('Vendas'));
   const reg = registryOf(bia.dir, { pollMs: 100000, remotePollMs: 100000 });
+  await reg.ready;
   try {
     const before = reg.get('b');
     pointTo(bia.dir, { ...JSON.parse(readFileSync(manifestOf(bia.dir), 'utf8')).store, branch: 'outra' });
     await reg.refresh();
     const { store, version } = reg.get('b');
     assert.equal(version, before.version);
-    write(store, raw('Compra'));
-    assert.equal(ana.store().read().raw.model.elements[0].name, 'Compra');
+    await write(store, raw('Compra'));
+    assert.equal((await ana.store().read()).raw.model.elements[0].name, 'Compra');
   } finally { reg.close(); }
+});
+
+test('primeira carga: ready espera todas; a base que falha não impede as outras nem rejeita', async () => {
+  const good = await smallBase('json'), bad = join(tmp(), 'nada');
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'ruim', path: bad }, { id: 'boa', path: good }] }, { pollMs: 100000 });
+  try {
+    assert.match(reg.list()[1].error, /ainda carregando/);
+    assert.throws(() => reg.get('boa'), /ainda carregando/);
+    await reg.ready;
+    const [ruim, boa] = reg.list();
+    assert.equal(ruim.ok, false);
+    assert.ok(ruim.error);
+    assert.deepEqual(boa, { id: 'boa', name: 'Empresa', ok: true });
+  } finally { reg.close(); }
+});
+
+test('arquivo que se quebra entre duas conferências: a base sai do ar com o erro, sem rejeição solta, e volta quando consertado', async () => {
+  const dir = await smallBase('markdown');
+  const reg = registryOf(dir, { pollMs: 20 });
+  const loose = [];
+  const onLoose = e => loose.push(e);
+  process.on('unhandledRejection', onLoose);
+  const until = async ok => { const limit = Date.now() + 10000; while (reg.list()[0].ok !== ok && Date.now() < limit) await new Promise(done => setTimeout(done, 20)); };
+  try {
+    await reg.ready;
+    const manifest = readFileSync(manifestOf(dir), 'utf8');
+    writeFileSync(manifestOf(dir), '{');
+    await until(false);
+    assert.equal(reg.list()[0].ok, false);
+    assert.match(reg.list()[0].error, /archlens\.json/);
+    writeFileSync(manifestOf(dir), manifest);
+    await until(true);
+    assert.equal(nameOf(reg, 'vendas'), 'Vendas');
+    assert.deepEqual(loose, []);
+  } finally { process.off('unhandledRejection', onLoose); reg.close(); }
+});
+
+test('conferência pedida durante a primeira carga espera por ela em vez de ler outra vez', async () => {
+  const dir = await smallBase('markdown');
+  const seen = await watching(dir, async () => {
+    const reg = registryOf(dir);
+    try {
+      await reg.refresh();
+      assert.equal(nameOf(reg, 'vendas'), 'Vendas');
+    } finally { reg.close(); }
+  });
+  assert.equal(seen.workers, 0);
+  assert.equal(seen.mainReads.filter(f => f.endsWith('vendas.md')).length, 1);
 });

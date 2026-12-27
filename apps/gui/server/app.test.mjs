@@ -31,7 +31,7 @@ const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-typ
 const LAND = { notation: 'c4', level: 'landscape' };
 
 /** Two people over one gbrain git remote, base already written; git is hermetic, and the workers inherit process.env. */
-function gbrainUsers() {
+async function gbrainUsers() {
   const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' };
   Object.assign(process.env, env);
   const sh = (cwd, ...args) => {
@@ -52,11 +52,11 @@ function gbrainUsers() {
   };
   const ana = user('ana'), bia = user('bia');
   const s = ana.store();
-  s.apply(diffRaw(s.read(), { notes: {}, raw: {
+  await s.apply(diffRaw(await s.read(), { notes: {}, raw: {
     archlens: '2.0', name: 'Empresa',
     model: { elements: [{ id: 'vendas', type: 'application-component', name: 'Vendas', c4: { kind: 'softwareSystem' } }], relationships: [] },
     changelog: [{ id: '2026-10-01-01', date: '2026-10-01', summary: 'início', added: [], changed: [], status: {}, removed: [], decisions: [] }],
-  } }), { baseVersion: s.version() });
+  } }), { baseVersion: await s.version() });
   return { ana, bia, remote };
 }
 
@@ -81,11 +81,11 @@ test('POST crossing: recusas em 400, com mensagem em português', async () => {
   initBase(dir, { name: 'Unidades', store: { kind: 'json' } });
   const s = openStore(resolveBase(dir));
   const unit = (id, extra) => ({ id, type: 'grouping', name: id, ...extra });
-  s.apply(diffRaw(s.read(), { notes: {}, raw: {
+  await s.apply(diffRaw(await s.read(), { notes: {}, raw: {
     archlens: '2.0', name: 'Unidades',
     model: { elements: [unit('pg'), unit('lg'), unit('velha', { status: 'retired' }), { id: 'f', type: 'business-function', name: 'F' }], relationships: [] },
     changelog: [{ id: '2026-10-01-01', date: '2026-10-01', summary: 'início', added: [], changed: [], status: {}, removed: [], decisions: [] }],
-  } }), { baseVersion: s.version() });
+  } }), { baseVersion: await s.version() });
   await withServer(async url => {
     const recusa = async (body, message) => {
       const r = await post(`${url}/api/bases/u/crossing`, body);
@@ -190,6 +190,7 @@ test('o cartão sai do snapshot em memória, sem reler o conector', async () => 
   cpSync(ex('loja-online'), dir, { recursive: true });
   const cfg = { port: 0, bases: [{ id: 'l', path: dir }] };
   const registry = createBaseRegistry(cfg, { pollMs: 100000 });
+  await registry.ready;
   const srv = await startServer({ config: cfg, registry });
   try {
     const id = registry.get('l').model.elements.keys().next().value;
@@ -215,6 +216,7 @@ async function withVault(fn) {
   editPage(dir, `${MARK} com [[loja/pagamentos|Pagamentos]].`);
   const cfg = { port: 0, bases: [{ id: 'v', path: dir }] };
   const registry = createBaseRegistry(cfg, { pollMs: 100000 });
+  await registry.ready;
   const srv = await startServer({ config: cfg, registry });
   try { await fn(srv.url, dir); } finally { await srv.close(); registry.close(); }
 }
@@ -248,18 +250,19 @@ test('`docs` é false em base JSON', () => withServer(async url => {
 }));
 
 test('base gbrain git: a rota lê fora da thread principal e devolve o texto atual do remoto', async () => {
-  const { ana, bia } = gbrainUsers();
-  const put = text => { const s = ana.store(); s.apply([{ op: 'putDoc', id: 'vendas', text }], { baseVersion: s.version() }); };
-  put('Primeiro texto');
+  const { ana, bia } = await gbrainUsers();
+  const put = async text => { const s = ana.store(); await s.apply([{ op: 'putDoc', id: 'vendas', text }], { baseVersion: await s.version() }); };
+  await put('Primeiro texto');
   const cfg = { port: 0, bases: [{ id: 'g', path: bia.dir }] };
   const registry = createBaseRegistry(cfg, { pollMs: 100000, remotePollMs: 100000 });
+  await registry.ready;
   const srv = await startServer({ config: cfg, registry });
   try {
     const { store } = registry.get('g');
     store.readDoc = store.read = () => assert.fail('leu o remoto na thread principal');
     const route = async () => (await fetch(docUrl(srv.url, 'vendas', 'g'))).json();
     assert.deepEqual(await route(), { text: 'Primeiro texto' });
-    put('Texto mudou no remoto');
+    await put('Texto mudou no remoto');
     // The reads of one base share the worktree of the tip: alongside the check, none trips over another.
     const [a, b] = await Promise.all([route(), route(), registry.refresh()]);
     assert.deepEqual([a, b], [{ text: 'Texto mudou no remoto' }, { text: 'Texto mudou no remoto' }]);
@@ -270,8 +273,9 @@ test('base gbrain git: a rota lê fora da thread principal e devolve o texto atu
 });
 
 test('base gbrain git: sem o remoto, element_card traz o cartão e avisa que o texto não foi lido', async () => {
-  const { bia, remote } = gbrainUsers();
+  const { bia, remote } = await gbrainUsers();
   const registry = createBaseRegistry({ port: 0, bases: [{ id: 'g', path: bia.dir }] }, { pollMs: 100000, remotePollMs: 100000 });
+  await registry.ready;
   try {
     rmSync(remote, { recursive: true });
     const r = await runTool(registry.get('g'), 'element_card', { id: 'vendas' });
@@ -303,6 +307,7 @@ test('refresh invalida o cache', async () => {
   cpSync(ex('loja-online'), dir, { recursive: true });
   const cfg = { port: 0, bases: [{ id: 'l', path: dir }] };
   const registry = createBaseRegistry(cfg, { pollMs: 100000 });
+  await registry.ready;
   const srv = await startServer({ config: cfg, registry });
   try {
     const u = `${srv.url}/api/bases/l/view`;
@@ -431,6 +436,7 @@ test('arquivos estáticos (a página da GUI) também trazem a CSP do host', asyn
 
 test('erro inesperado responde texto genérico: o detalhe (caminhos da máquina) fica só no log', async (t) => {
   const registry = createBaseRegistry(config());
+  await registry.ready;
   registry.list = () => { throw new Error('ENOENT: /home/alguem/segredo.txt não existe'); };
   const logged = t.mock.method(console, 'error', () => {});
   const srv = await startServer({ config: config(), registry });
@@ -450,6 +456,7 @@ test('nenhuma resposta de erro leva caminho da máquina: base inválida, erro do
   cpSync(ex('telemedicina'), bad, { recursive: true });
   writeFileSync(join(bad, 'model.json'), '{ isto não é json');
   const registry = createBaseRegistry({ port: 0, bases: [{ id: 'ruim', path: bad }, { id: 'telemedicina', path: ex('telemedicina') }] });
+  await registry.ready;
   const srv = await startServer({ config: { port: 0, bases: [] }, registry });
   const clean = (text, what) => {
     assert.doesNotMatch(text, new RegExp(d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), what);
@@ -542,12 +549,12 @@ test('logo é lido uma vez: trocar o arquivo depois não muda a resposta', async
 });
 
 // --- Views through the pool. ---
-const chained = opts => ({ port: 0, bases: [{ id: 'c', path: chainBase(opts) }] });
+const chained = async opts => ({ port: 0, bases: [{ id: 'c', path: await chainBase(opts) }] });
 const viewOf = async (url, body, base = 'c') => { const r = await post(`${url}/api/bases/${base}/view`, body); return { status: r.status, body: await r.json() }; };
 
 test('view: a que não cabe volta como mapa, ou como lista sem unidades; force desenha tudo', async () => {
-  const cfg = chained();
-  cfg.bases.push({ id: 'sem', path: chainBase({ units: false }) });
+  const cfg = await chained();
+  cfg.bases.push({ id: 'sem', path: await chainBase({ units: false }) });
   await withServer(async url => {
     const { status, body: map } = await viewOf(url, { spec: PANORAMA });
     assert.equal(status, 200);
@@ -582,7 +589,7 @@ test('view: a demora responde o mapa com pending, e full devolve o mapa com o mo
     const { status, body: late } = await viewOf(url, { spec: PANORAMA, mode: 'full' });
     assert.equal(status, 200);
     assert.deepEqual([late.pending, late.summary.reason, late.html === early.html], [undefined, 'tempo', true]);
-  }, { config: chained({ n: 70 }), pool, viewWaitMs: 0 });
+  }, { config: await chained({ n: 70 }), pool, viewWaitMs: 0 });
 });
 
 /** Um pool cujos workers avisam que começaram e nunca terminam. */

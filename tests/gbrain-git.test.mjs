@@ -62,7 +62,7 @@ const base = () => ({
   },
   notes: {},
 });
-const seed = s => s.apply(diffRaw(s.read(), base()), { baseVersion: s.version() });
+const seed = async s => s.apply(diffRaw(await s.read(), base()), { baseVersion: await s.version() });
 
 const delta = (model, extra = {}) => ({ 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'r' }, summary: 's',
   model: { elements: [], relationships: [], ...model }, ...extra });
@@ -71,29 +71,33 @@ const addVendas = () => delta({ elements: [container('vendas.cache', 'Cache de P
 const addRh = () => delta({ elements: [container('rh.portal', 'Portal do Colaborador', 'rh')] });
 
 /** The final plan of `d`, answering its questions with `answers` (key → resolution; ops default to yes). */
-function finalPlan(store, d, answers = {}) {
-  const { plan: p } = plan(store, d, TODAY);
+async function finalPlan(store, d, answers = {}) {
+  const { plan: p } = await plan(store, d, TODAY);
   if (p.state === 'final') return p;
   const given = new Map(p.items.filter(i => 'resolution' in i).map(i => [i.key, answers[i.key] ?? i.resolution ?? (i.class === 'op' ? 'yes' : null)]));
-  const { plan: f } = plan(store, d, { ...TODAY, answers: given });
+  const { plan: f } = await plan(store, d, { ...TODAY, answers: given });
   assert.equal(f.state, 'final', JSON.stringify(f.items.filter(i => 'resolution' in i && i.resolution == null)));
   return f;
 }
-const refused = (fn, code) => {
-  try { fn(); } catch (e) { assert.equal(e.code, code, e.message); return e; }
+/** An apply ready to write: calling the result writes at once, as another machine would, even from inside another apply. */
+const armed = (store, plan) => new Promise(done => {
+  void apply({ ...store, apply: (...args) => { done(() => void store.apply(...args)); return new Promise(() => {}); } }, plan);
+});
+const refused = async (fn, code) => {
+  try { await fn(); } catch (e) { assert.equal(e.code, code, e.message); return e; }
   assert.fail(`deveria falhar com ${code}`);
 };
-const ids = s => s.read().raw.model.elements.map(e => e.id);
+const ids = async s => (await s.read()).raw.model.elements.map(e => e.id);
 
-test('read of an empty remote is null; the first apply creates the base in one commit', () => {
+test('read of an empty remote is null; the first apply creates the base in one commit', async () => {
   const w = world();
   const a = w.user('a');
   assert.equal(a.store().kind, 'gbrain');
   assert.equal(a.store().versioning, 'object');
-  assert.equal(a.store().read(), null);
-  assert.equal(a.store().version(), null);
-  assert.deepEqual(a.store().history(), []);
-  const res = seed(a.store());
+  assert.equal(await a.store().read(), null);
+  assert.equal(await a.store().version(), null);
+  assert.deepEqual(await a.store().history(), []);
+  const res = await seed(a.store());
   assert.equal(w.head() !== null, true);
   assert.equal(sh(w.remote, 'rev-list', '--count', 'main'), '1');
   assert.match(sh(w.remote, 'log', '-1', '--format=%s', 'main'), /^docs\(arquitetura\): /);
@@ -104,54 +108,54 @@ test('read of an empty remote is null; the first apply creates the base in one c
   assert.doesNotMatch(w.show('archlens/manifest.md'), /"store"/);
   // Another person reads the same base from the remote.
   const b = w.user('b');
-  assert.equal(contentVersion(b.store().read()), res.version);
-  assert.equal(b.store().read().raw.name, 'Empresa');
-  assert.deepEqual(b.store().history().map(e => e.id), ['2026-10-01-01']);
-  assert.equal(b.store().objectVersions(['element:vendas.api'], b.store().read()).get('element:vendas.api'),
-    a.store().objectVersions(['element:vendas.api'], a.store().read()).get('element:vendas.api'));
+  assert.equal(contentVersion(await b.store().read()), res.version);
+  assert.equal((await b.store().read()).raw.name, 'Empresa');
+  assert.deepEqual((await b.store().history()).map(e => e.id), ['2026-10-01-01']);
+  assert.equal(b.store().objectVersions(['element:vendas.api'], await b.store().read()).get('element:vendas.api'),
+    a.store().objectVersions(['element:vendas.api'], await a.store().read()).get('element:vendas.api'));
 });
 
-test('criterion 1: plans on disjoint domains made on the same version both apply, one commit each', () => {
+test('criterion 1: plans on disjoint domains made on the same version both apply, one commit each', async () => {
   const w = world();
   const a = w.user('a');
   const b = w.user('b');
-  seed(a.store());
-  const pa = finalPlan(a.store(), addVendas());
-  const pb = finalPlan(b.store(), addRh());
-  apply(a.store(), pa);
-  apply(b.store(), pb);
+  await seed(a.store());
+  const pa = await finalPlan(a.store(), addVendas());
+  const pb = await finalPlan(b.store(), addRh());
+  await apply(a.store(), pa);
+  await apply(b.store(), pb);
   assert.equal(sh(w.remote, 'rev-list', '--count', 'main'), '3');
   assert.equal(sh(w.remote, 'log', '-1', '--format=%s', 'main~1'), 'docs(arquitetura): cache de pedidos');
-  assert.ok(ids(a.store()).includes('vendas.cache') && ids(a.store()).includes('rh.portal'));
-  assert.deepEqual(a.store().history().map(e => e.id), ['2026-10-01-01', '2026-10-17-01', '2026-10-17-02']);
+  assert.ok((await ids(a.store())).includes('vendas.cache') && (await ids(a.store())).includes('rh.portal'));
+  assert.deepEqual((await a.store().history()).map(e => e.id), ['2026-10-01-01', '2026-10-17-01', '2026-10-17-02']);
 });
 
-test('criterion 2: a plan that writes what another wrote is refused and nothing reaches the remote', () => {
+test('criterion 2: a plan that writes what another wrote is refused and nothing reaches the remote', async () => {
   const w = world();
   const a = w.user('a');
   const b = w.user('b');
-  seed(a.store());
-  const pa = finalPlan(a.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh.folha', type: 'serving' }] }));
-  const pb = finalPlan(b.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh', type: 'flow' }] }));
-  apply(a.store(), pa);
+  await seed(a.store());
+  const pa = await finalPlan(a.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh.folha', type: 'serving' }] }));
+  const pb = await finalPlan(b.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh', type: 'flow' }] }));
+  await apply(a.store(), pa);
   const head = w.head();
-  const e = refused(() => apply(b.store(), pb), 'E_STORE_CONFLICT');
+  const e = await refused(() => apply(b.store(), pb), 'E_STORE_CONFLICT');
   assert.ok(e.conflicts.some(c => c.ref === 'element:vendas.api'), JSON.stringify(e.conflicts));
   assert.match(e.message, /API de Vendas/);
   assert.match(e.message, /--answers/);
   assert.equal(w.head(), head);
 });
 
-test('criterion 2: a plan that relies on an element another removed is refused', () => {
+test('criterion 2: a plan that relies on an element another removed is refused', async () => {
   const w = world();
   const a = w.user('a');
   const b = w.user('b');
-  seed(a.store());
-  const pb = finalPlan(b.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh.folha', type: 'serving' }] }));
-  const pa = finalPlan(a.store(), delta({}, { ops: [{ op: 'remove', id: 'rh.folha' }] }));
-  apply(a.store(), pa);
+  await seed(a.store());
+  const pb = await finalPlan(b.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh.folha', type: 'serving' }] }));
+  const pa = await finalPlan(a.store(), delta({}, { ops: [{ op: 'remove', id: 'rh.folha' }] }));
+  await apply(a.store(), pa);
   const head = w.head();
-  const e = refused(() => apply(b.store(), pb), 'E_STORE_CONFLICT');
+  const e = await refused(() => apply(b.store(), pb), 'E_STORE_CONFLICT');
   const c = e.conflicts.find(x => x.ref === 'element:rh.folha');
   assert.ok(c, JSON.stringify(e.conflicts));
   assert.equal(c.current, null);
@@ -159,79 +163,82 @@ test('criterion 2: a plan that relies on an element another removed is refused',
   assert.equal(w.head(), head);
 });
 
-test('a rejected push is retried over the new tip when the objects did not cross', () => {
+test('a rejected push is retried over the new tip when the objects did not cross', async () => {
   const w = world();
   const a = w.user('a');
   const b = w.user('b');
-  seed(a.store());
+  await seed(a.store());
   const start = w.head();
-  const pa = finalPlan(a.store(), addVendas());
-  const pb = finalPlan(b.store(), addRh());
+  const pa = await finalPlan(a.store(), addVendas());
+  const pb = await finalPlan(b.store(), addRh());
+  const push = await armed(b.store(), pb);
   let pushes = 0;
   // B pushes between A's fetch and A's push.
-  const racing = a.store({ beforePush: () => { if (!pushes++) apply(b.store(), pb); } });
-  const res = apply(racing, pa);
+  const racing = a.store({ beforePush: () => { if (!pushes++) push(); } });
+  const res = await apply(racing, pa);
   assert.equal(pushes, 2);
   assert.equal(sh(w.remote, 'rev-list', '--count', `${start}..main`), '2');
   assert.equal(sh(w.remote, 'log', '-1', '--format=%s', 'main'), 'docs(arquitetura): cache de pedidos');
-  assert.ok(ids(a.store()).includes('vendas.cache') && ids(a.store()).includes('rh.portal'));
+  assert.ok((await ids(a.store())).includes('vendas.cache') && (await ids(a.store())).includes('rh.portal'));
   assert.equal(res.entry.id, '2026-10-17-02'); // numbered over the history B wrote first
-  assert.deepEqual(a.store().history().map(e => e.id), ['2026-10-01-01', '2026-10-17-01', '2026-10-17-02']);
+  assert.deepEqual((await a.store().history()).map(e => e.id), ['2026-10-01-01', '2026-10-17-01', '2026-10-17-02']);
 });
 
-test('a retried push checks the plan again: crossing objects and parallel duplicates are refused', () => {
+test('a retried push checks the plan again: crossing objects and parallel duplicates are refused', async () => {
   const w = world();
   const a = w.user('a');
   const b = w.user('b');
-  seed(a.store());
-  const crossA = finalPlan(a.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh.folha', type: 'serving' }] }));
-  const crossB = finalPlan(b.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh', type: 'flow' }] }));
+  await seed(a.store());
+  const crossA = await finalPlan(a.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh.folha', type: 'serving' }] }));
+  const crossB = await finalPlan(b.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh', type: 'flow' }] }));
+  let push = await armed(b.store(), crossB);
   let head;
-  let racing = a.store({ beforePush: () => { if (!head) { apply(b.store(), crossB); head = w.head(); } } });
-  let e = refused(() => apply(racing, crossA), 'E_STORE_CONFLICT');
+  let racing = a.store({ beforePush: () => { if (!head) { push(); head = w.head(); } } });
+  let e = await refused(() => apply(racing, crossA), 'E_STORE_CONFLICT');
   assert.ok(e.conflicts.some(c => c.ref === 'element:vendas.api'), JSON.stringify(e.conflicts));
   assert.equal(w.head(), head);
 
-  const dupA = finalPlan(a.store(), delta({ elements: [container('vendas.crm', 'CRM de Clientes', 'vendas')] }));
-  const dupB = finalPlan(b.store(), delta({ elements: [container('rh.crm', 'CRM de Clientes', 'rh')] }));
+  const dupA = await finalPlan(a.store(), delta({ elements: [container('vendas.crm', 'CRM de Clientes', 'vendas')] }));
+  const dupB = await finalPlan(b.store(), delta({ elements: [container('rh.crm', 'CRM de Clientes', 'rh')] }));
+  push = await armed(b.store(), dupB);
   head = null;
-  racing = a.store({ beforePush: () => { if (!head) { apply(b.store(), dupB); head = w.head(); } } });
-  e = refused(() => apply(racing, dupA), 'E_STORE_CONFLICT');
+  racing = a.store({ beforePush: () => { if (!head) { push(); head = w.head(); } } });
+  e = await refused(() => apply(racing, dupA), 'E_STORE_CONFLICT');
   assert.deepEqual(e.conflicts, [{ ref: 'element:vendas.crm', reason: 'possible-duplicate', candidate: 'rh.crm' }]);
   assert.equal(w.head(), head);
-  assert.ok(!ids(a.store()).includes('vendas.crm'));
+  assert.ok(!(await ids(a.store())).includes('vendas.crm'));
 });
 
-test('a failure before the push leaves the remote unchanged', () => {
+test('a failure before the push leaves the remote unchanged', async () => {
   const w = world();
   const a = w.user('a');
-  seed(a.store());
+  await seed(a.store());
   const head = w.head();
   // An id the gbrain would file under another name: refused before anything is committed.
   const s = a.store();
-  refused(() => s.apply([{ op: 'upsertElement', element: { id: 'Loja', type: 'application-component', name: 'Loja' } }], { baseVersion: s.version() }), 'E_STORE_GBRAIN_SLUG');
+  await refused(async () => s.apply([{ op: 'upsertElement', element: { id: 'Loja', type: 'application-component', name: 'Loja' } }], { baseVersion: await s.version() }), 'E_STORE_GBRAIN_SLUG');
   assert.equal(w.head(), head);
   assert.equal(sh(a.tip, 'status', '--porcelain'), '');
   // A remote that refuses writes (no permission): git's answer comes back, nothing is there.
   const hook = join(w.remote, 'hooks', 'pre-receive');
   writeFileSync(hook, '#!/bin/sh\necho "sem permissao de escrita" >&2\nexit 1\n');
   chmodSync(hook, 0o755);
-  const pa = finalPlan(a.store(), addVendas());
-  const e = refused(() => apply(a.store(), pa), 'E_STORE_GIT');
+  const pa = await finalPlan(a.store(), addVendas());
+  const e = await refused(() => apply(a.store(), pa), 'E_STORE_GIT');
   assert.match(e.message, /sem permissao de escrita/);
   assert.equal(w.head(), head);
   assert.equal(sh(a.tip, 'status', '--porcelain'), '');
-  assert.ok(!ids(a.store()).includes('vendas.cache'));
+  assert.ok(!(await ids(a.store())).includes('vendas.cache'));
   // Once the remote accepts writes again, the same plan applies, alone in its commit.
   rmSync(hook);
-  apply(a.store(), pa);
+  await apply(a.store(), pa);
   assert.equal(sh(w.remote, 'rev-list', '--count', `${head}..main`), '1');
-  assert.ok(ids(a.store()).includes('vendas.cache'));
+  assert.ok((await ids(a.store())).includes('vendas.cache'));
 });
 
-test("the user's clone keeps its branch, working tree and index", () => {
+test("the user's clone keeps its branch, working tree and index", async () => {
   const w = world();
-  seed(w.user('a').store());
+  await seed(w.user('a').store());
   // The base folder lives inside the clone, on another branch, with work in progress.
   const u = w.user('u', { dir: clone => {
     sh(clone, 'checkout', '-q', '-b', 'feature');
@@ -255,14 +262,14 @@ test("the user's clone keeps its branch, working tree and index", () => {
     fetchHead: existsSync(join(u.clone, '.git', 'FETCH_HEAD')) ? readFileSync(join(u.clone, '.git', 'FETCH_HEAD'), 'utf8') : null,
   });
   const before = state();
-  apply(u.store(), finalPlan(u.store(), addVendas()));
-  assert.ok(ids(u.store()).includes('vendas.cache'));
+  await apply(u.store(), await finalPlan(u.store(), addVendas()));
+  assert.ok((await ids(u.store())).includes('vendas.cache'));
   assert.deepEqual(state(), before);
   const worktrees = sh(u.clone, 'worktree', 'list', '--porcelain').split('\n').filter(l => l.startsWith('worktree '));
   assert.deepEqual(worktrees.map(l => l.slice(9)), [u.clone, u.tip]);
 });
 
-test('pages outside the prefix are never touched', () => {
+test('pages outside the prefix are never touched', async () => {
   const w = world();
   const s = w.user('seed');
   mkdirSync(join(s.clone, 'people'));
@@ -275,35 +282,35 @@ test('pages outside the prefix are never touched', () => {
   sh(s.clone, 'push', '-q', 'origin', 'HEAD:main');
   const start = w.head();
   const a = w.user('a');
-  assert.equal(a.store().read(), null); // no base under the prefix yet
-  seed(a.store());
-  apply(a.store(), finalPlan(a.store(), delta({}, { ops: [{ op: 'remove', id: 'rh.folha' }] })));
+  assert.equal(await a.store().read(), null); // no base under the prefix yet
+  await seed(a.store());
+  await apply(a.store(), await finalPlan(a.store(), delta({}, { ops: [{ op: 'remove', id: 'rh.folha' }] })));
   const changed = sh(w.remote, 'diff', '--name-only', start, 'main').split('\n');
   assert.ok(changed.every(f => f.startsWith('archlens/') && f !== 'archlens/rascunho.md'), changed.join(', '));
   assert.equal(w.show('README.md'), '# Cérebro da empresa');
   assert.equal(w.show('people/alice.md'), '---\ntype: person\n---\n# Alice');
   assert.equal(w.show('archlens/rascunho.md'), 'página de alguém dentro do prefixo');
-  assert.ok(!ids(a.store()).includes('rh.folha'));
+  assert.ok(!(await ids(a.store())).includes('rh.folha'));
 });
 
-test("git errors become E_STORE_GIT with git's output", () => {
+test("git errors become E_STORE_GIT with git's output", async () => {
   const w = world();
   const a = w.user('a');
   const gone = join(w.root, 'sumiu.git');
   sh(a.clone, 'remote', 'set-url', 'origin', gone);
-  const e = refused(() => a.store().read(), 'E_STORE_GIT');
+  const e = await refused(() => a.store().read(), 'E_STORE_GIT');
   assert.ok(e.message.includes(gone), e.message);
   assert.match(e.message, /fatal: /);
   // Without an identity in git, nothing is committed with an invented one.
   const n = w.user('n', { identity: false });
-  const e2 = refused(() => seed(n.store()), 'E_STORE_GIT');
+  const e2 = await refused(() => seed(n.store()), 'E_STORE_GIT');
   assert.match(e2.message, /user\.name/);
   assert.match(e2.message, /user\.email/);
   assert.match(e2.message, /Please tell me who you are|empty ident|no email/i);
   assert.equal(w.head(), null);
 });
 
-test('openStore roda o git no ambiente recebido, sem mudar o do processo', () => {
+test('openStore roda o git no ambiente recebido, sem mudar o do processo', async () => {
   const w = world();
   const a = w.user('a');
   const mark = join(w.root, 'ssh-usado');
@@ -312,7 +319,7 @@ test('openStore roda o git no ambiente recebido, sem mudar o do processo', () =>
   sh(a.clone, 'remote', 'set-url', 'origin', 'ssh://git@exemplo.invalid/repo.git');
   const before = { ...process.env };
   const store = openStore(resolveBase(a.dir), { env: { ...process.env, GIT_SSH_COMMAND: ssh } });
-  assert.throws(() => store.read(), e => e.code === 'E_STORE_GIT');
+  await assert.rejects(() => store.read(), e => e.code === 'E_STORE_GIT');
   assert.ok(existsSync(mark));
   assert.deepEqual({ ...process.env }, before);
 });
@@ -362,12 +369,12 @@ function localBase(w, ex, who = 'conv') {
 }
 
 for (const [ex, back] of [['loja-online', 'json'], ['telemedicina', 'json'], ['repos', 'markdown'], ['loja-online-vault', 'markdown']]) {
-  test(`${ex} goes to the gbrain and back unchanged`, () => {
+  test(`${ex} goes to the gbrain and back unchanged`, async () => {
     const w = world();
     const { dir, loc, gbrain } = localBase(w, ex);
     setOutputs(dir, ['document']);
-    const before = openStore(loc).read();
-    const res = convertToGbrain(loc, gbrain);
+    const before = await openStore(loc).read();
+    const res = await convertToGbrain(loc, gbrain);
     assert.ok(res.pages > 0);
     assert.ok(w.head());
     const manifest = JSON.parse(readFileSync(join(dir, 'archlens.json'), 'utf8'));
@@ -376,15 +383,15 @@ for (const [ex, back] of [['loja-online', 'json'], ['telemedicina', 'json'], ['r
     for (const f of ['model.json', 'views.json', 'changelog.json', 'gbrain-pack.yaml', 'business-actor']) assert.equal(existsSync(join(dir, f)), false, f);
     assert.ok(existsSync(join(dir, 'diagrams')) || ex === 'repos');
     assert.equal(readFileSync(join(dir, 'minha-nota.txt'), 'utf8'), 'meu\n');
-    const there = openStore(resolveBase(dir)).read();
+    const there = await openStore(resolveBase(dir)).read();
     assert.equal(norm(there), norm(before));
     assert.equal(contentVersion(there), contentVersion(before));
     assert.deepEqual(there.notes, before.notes);
 
-    const out = convertFromGbrain(resolveBase(dir), back);
+    const out = await convertFromGbrain(resolveBase(dir), back);
     assert.equal(out.to, back);
     assert.equal(existsSync(join(dir, '.archlens', 'tip')), false);
-    const after = openStore(resolveBase(dir)).read();
+    const after = await openStore(resolveBase(dir)).read();
     assert.equal(openStore(resolveBase(dir)).kind, back);
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 'archlens.json'), 'utf8')).outputs, ['document']);
     assert.equal(norm(after), norm(before));
@@ -394,28 +401,28 @@ for (const [ex, back] of [['loja-online', 'json'], ['telemedicina', 'json'], ['r
   });
 }
 
-test('converting onto a prefix that already holds a base is refused', () => {
+test('converting onto a prefix that already holds a base is refused', async () => {
   const w = world();
   const a = localBase(w, 'loja-online');
-  convertToGbrain(a.loc, a.gbrain);
+  await convertToGbrain(a.loc, a.gbrain);
   const head = w.head();
   const b = localBase(w, 'telemedicina', 'outra');
   const before = readFileSync(join(b.dir, 'archlens.json'), 'utf8');
-  const e = refused(() => convertToGbrain(b.loc, b.gbrain), 'E_STORE_EXISTS');
+  const e = await refused(() => convertToGbrain(b.loc, b.gbrain), 'E_STORE_EXISTS');
   assert.match(e.message, /archlens/);
   assert.equal(w.head(), head);
   assert.equal(readFileSync(join(b.dir, 'archlens.json'), 'utf8'), before);
   assert.ok(existsSync(join(b.dir, 'model.json')));
 });
 
-test('ids that are not gbrain slugs are refused before writing', () => {
+test('ids that are not gbrain slugs are refused before writing', async () => {
   const w = world();
   const { dir, loc, gbrain } = localBase(w, 'loja-online');
   const model = JSON.parse(readFileSync(join(dir, 'model.json'), 'utf8'));
   model.elements[0].id = 'Loja Online';
   writeFileSync(join(dir, 'model.json'), JSON.stringify(model, null, 2));
   const before = readFileSync(join(dir, 'archlens.json'), 'utf8');
-  refused(() => convertToGbrain(loc, gbrain), 'E_STORE_GBRAIN_SLUG');
+  await refused(() => convertToGbrain(loc, gbrain), 'E_STORE_GBRAIN_SLUG');
   assert.equal(w.head(), null);
   assert.equal(readFileSync(join(dir, 'archlens.json'), 'utf8'), before);
   assert.ok(existsSync(join(dir, 'model.json')));
@@ -437,7 +444,7 @@ test('the CLI converts to the gbrain and back', () => {
   cli('validate', dir);
 });
 
-test('text people wrote in vault pages and notes/removidos survive markdown -> gbrain -> markdown byte for byte', () => {
+test('text people wrote in vault pages and notes/removidos survive markdown -> gbrain -> markdown byte for byte', async () => {
   const w = world();
   const { dir, loc, gbrain } = localBase(w, 'loja-online-vault');
   const page = 'business-actor/cliente.md';
@@ -448,22 +455,22 @@ test('text people wrote in vault pages and notes/removidos survive markdown -> g
   writeFileSync(join(dir, 'notes', 'removidos', 'business-actor', 'antigo.md'), kept);
   const pageBefore = readFileSync(join(dir, page), 'utf8');
 
-  const res = convertToGbrain(loc, gbrain);
+  const res = await convertToGbrain(loc, gbrain);
   assert.deepEqual(res.dropped, []);
   assert.match(w.show('archlens/business-actor/cliente.md'), /O cliente ligou ontem\./);
   assert.match(w.show('archlens/notes/removidos/business-actor/antigo.md'), /Texto de quem removeu\./);
 
-  convertFromGbrain(resolveBase(dir), 'markdown');
+  await convertFromGbrain(resolveBase(dir), 'markdown');
   assert.equal(readFileSync(join(dir, page), 'utf8'), pageBefore);
   assert.equal(readFileSync(join(dir, 'notes', 'removidos', 'business-actor', 'antigo.md'), 'utf8'), kept);
 
   // The json connector has nowhere to keep that text: refused without --force.
-  convertToGbrain(resolveBase(dir), { ...gbrain, prefix: 'outro' });
-  refused(() => convertFromGbrain(resolveBase(dir), 'json'), 'E_STORE_CONVERT');
+  await convertToGbrain(resolveBase(dir), { ...gbrain, prefix: 'outro' });
+  await refused(() => convertFromGbrain(resolveBase(dir), 'json'), 'E_STORE_CONVERT');
   assert.equal(JSON.parse(readFileSync(join(dir, 'archlens.json'), 'utf8')).store.kind, 'gbrain');
 });
 
-test('converting onto a prefix with archlens pages but no manifest is refused, and nothing is written', () => {
+test('converting onto a prefix with archlens pages but no manifest is refused, and nothing is written', async () => {
   for (const page of ['application-component/velho.md', 'views/panorama.md', 'notes/overview.md', 'changelog.md']) {
     const w = world();
     const { clone } = w.user('outro');
@@ -476,7 +483,7 @@ test('converting onto a prefix with archlens pages but no manifest is refused, a
     const head = w.head();
     const b = localBase(w, 'loja-online');
     const before = readFileSync(join(b.dir, 'archlens.json'), 'utf8');
-    const e = refused(() => convertToGbrain(b.loc, b.gbrain), 'E_STORE_EXISTS');
+    const e = await refused(() => convertToGbrain(b.loc, b.gbrain), 'E_STORE_EXISTS');
     assert.ok(e.message.includes(`archlens/${page}`), e.message);
     assert.equal(w.head(), head, page);
     assert.match(w.show(`archlens/${page}`), /Antiga/);
@@ -485,7 +492,7 @@ test('converting onto a prefix with archlens pages but no manifest is refused, a
   }
 });
 
-test("converting back to local takes out the tip's worktree only, never the clone's other registrations", () => {
+test("converting back to local takes out the tip's worktree only, never the clone's other registrations", async () => {
   const w = world();
   const { dir, loc, gbrain } = localBase(w, 'loja-online');
   const clone = join(dir, gbrain.repo);
@@ -494,68 +501,68 @@ test("converting back to local takes out the tip's worktree only, never the clon
   sh(clone, 'commit', '-q', '--allow-empty', '-m', 'local');
   sh(clone, 'worktree', 'add', '-q', '--detach', theirs);
   rmSync(theirs, { recursive: true, force: true });
-  convertToGbrain(loc, gbrain);
-  convertFromGbrain(resolveBase(dir), 'json');
+  await convertToGbrain(loc, gbrain);
+  await convertFromGbrain(resolveBase(dir), 'json');
   const listed = sh(clone, 'worktree', 'list', '--porcelain').split('\n').filter(l => l.startsWith('worktree ')).map(l => l.slice(9));
   assert.deepEqual(listed, [clone, theirs]);
 });
 
-test('putDoc writes the page in one commit and read().docs gives it back; a field change keeps it', () => {
+test('putDoc writes the page in one commit and read().docs gives it back; a field change keeps it', async () => {
   const w = world();
   const a = w.user('a');
-  seed(a.store());
+  await seed(a.store());
   const s = a.store();
   assert.equal(s.supportsDocs, true);
-  assert.deepEqual(s.read().docs, {});
-  const version = s.version();
-  const res = s.apply([{ op: 'putDoc', id: 'vendas', text: '## Como funciona\n\nTexto.\n' }], { baseVersion: version });
+  assert.deepEqual((await s.read()).docs, {});
+  const version = await s.version();
+  const res = await s.apply([{ op: 'putDoc', id: 'vendas', text: '## Como funciona\n\nTexto.\n' }], { baseVersion: version });
   assert.equal(res.version, version);
   assert.equal(sh(w.remote, 'rev-list', '--count', 'main'), '2');
   assert.match(w.show('archlens/application-component/vendas.md'), /<!-- archlens:end -->\n\n## Como funciona\n\nTexto\.\n/);
-  assert.equal(a.store().read().docs.vendas, '## Como funciona\n\nTexto.');
-  assert.equal(a.store().readDoc('vendas'), '## Como funciona\n\nTexto.');
-  assert.equal(a.store().readDoc('rh'), null);
-  assert.ok(!JSON.stringify(a.store().read().raw).includes('Como funciona'));
+  assert.equal((await a.store().read()).docs.vendas, '## Como funciona\n\nTexto.');
+  assert.equal(await a.store().readDoc('vendas'), '## Como funciona\n\nTexto.');
+  assert.equal(await a.store().readDoc('rh'), null);
+  assert.ok(!JSON.stringify((await a.store().read()).raw).includes('Como funciona'));
 
-  const cur = a.store().read();
+  const cur = await a.store().read();
   const next = structuredClone(cur);
   next.raw.model.elements.find(e => e.id === 'vendas').name = 'Comercial';
-  a.store().apply(diffRaw(cur, next), { baseVersion: a.store().version() });
-  assert.equal(a.store().readDoc('vendas'), '## Como funciona\n\nTexto.');
+  await a.store().apply(diffRaw(cur, next), { baseVersion: await a.store().version() });
+  assert.equal(await a.store().readDoc('vendas'), '## Como funciona\n\nTexto.');
 
-  a.store().apply([{ op: 'putDoc', id: 'vendas', text: '' }], { baseVersion: a.store().version() });
-  assert.equal(a.store().readDoc('vendas'), null);
+  await a.store().apply([{ op: 'putDoc', id: 'vendas', text: '' }], { baseVersion: await a.store().version() });
+  assert.equal(await a.store().readDoc('vendas'), null);
   assert.ok(!w.show('archlens/application-component/vendas.md').includes('Como funciona'));
 });
 
-test('a plan that writes a documentation someone else changed is refused and nothing is pushed', () => {
+test('a plan that writes a documentation someone else changed is refused and nothing is pushed', async () => {
   const w = world();
   const a = w.user('a'), b = w.user('b');
-  seed(a.store());
-  a.store().apply([{ op: 'putDoc', id: 'vendas', text: 'Visto' }], { baseVersion: a.store().version() });
-  const expect = Object.fromEntries(a.store().objectVersions(['doc:vendas'], a.store().read()));
-  b.store().apply([{ op: 'putDoc', id: 'vendas', text: 'De outra pessoa' }], { baseVersion: b.store().version() });
+  await seed(a.store());
+  await a.store().apply([{ op: 'putDoc', id: 'vendas', text: 'Visto' }], { baseVersion: await a.store().version() });
+  const expect = Object.fromEntries(a.store().objectVersions(['doc:vendas'], await a.store().read()));
+  await b.store().apply([{ op: 'putDoc', id: 'vendas', text: 'De outra pessoa' }], { baseVersion: await b.store().version() });
   const head = w.head();
-  refused(() => a.store().apply([{ op: 'putDoc', id: 'vendas', text: 'Meu' }], { expect }), 'E_STORE_CONFLICT');
+  await refused(() => a.store().apply([{ op: 'putDoc', id: 'vendas', text: 'Meu' }], { expect }), 'E_STORE_CONFLICT');
   assert.equal(w.head(), head);
-  assert.equal(a.store().readDoc('vendas'), 'De outra pessoa');
+  assert.equal(await a.store().readDoc('vendas'), 'De outra pessoa');
 });
 
-test('store convert to and from gbrain carries the text as it was, and to json drops it only with force', () => {
+test('store convert to and from gbrain carries the text as it was, and to json drops it only with force', async () => {
   const w = world();
   const { dir, loc, gbrain } = localBase(w, 'loja-online');
-  convertFolder(loc, 'markdown');
+  await convertFolder(loc, 'markdown');
   const page = 'business-actor/cliente.md';
   const human = '\n  Texto com recuo e espaços no fim.  \n\n';
   writeFileSync(join(dir, page), readFileSync(join(dir, page), 'utf8').replace(/\n*$/, '\n') + human);
   const before = readFileSync(join(dir, page), 'utf8');
-  convertToGbrain(resolveBase(dir), gbrain);
-  assert.equal(openStore(resolveBase(dir)).readDoc('cliente'), human.trim());
-  assert.deepEqual(Object.keys(openStore(resolveBase(dir)).read().docs), ['cliente']);
-  convertFromGbrain(resolveBase(dir), 'markdown');
+  await convertToGbrain(resolveBase(dir), gbrain);
+  assert.equal(await openStore(resolveBase(dir)).readDoc('cliente'), human.trim());
+  assert.deepEqual(Object.keys((await openStore(resolveBase(dir)).read()).docs), ['cliente']);
+  await convertFromGbrain(resolveBase(dir), 'markdown');
   assert.equal(readFileSync(join(dir, page), 'utf8'), before);
-  convertToGbrain(resolveBase(dir), { ...gbrain, prefix: 'outro' });
-  assert.equal(convertFromGbrain(resolveBase(dir), 'json', { force: true }).dropped.length, 1);
+  await convertToGbrain(resolveBase(dir), { ...gbrain, prefix: 'outro' });
+  assert.equal((await convertFromGbrain(resolveBase(dir), 'json', { force: true })).dropped.length, 1);
   assert.equal(openStore(resolveBase(dir)).supportsDocs, false);
 });
 
@@ -576,11 +583,11 @@ test('the CLI converts a vault with text to the gbrain: ARCHITECTURE.md keeps th
   assert.match(cli('check', dir), /em dia/);
 });
 
-test('apply devolve o commit gravado', () => {
+test('apply devolve o commit gravado', async () => {
   const w = world();
   const a = w.user('a');
-  seed(a.store());
-  const res = apply(a.store(), finalPlan(a.store(), addVendas()));
+  await seed(a.store());
+  const res = await apply(a.store(), await finalPlan(a.store(), addVendas()));
   assert.match(res.commit, /^[0-9a-f]{40}$/);
   assert.equal(res.commit, sh(w.remote, 'rev-parse', 'main'));
 });

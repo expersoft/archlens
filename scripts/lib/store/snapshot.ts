@@ -30,9 +30,9 @@ export const changedSince = (stamp: string | null, snapshot: StoredSnapshot | nu
   ((snapshot?.stamp ?? null) === stamp ? { changed: false } : { changed: true, snapshot });
 
 /** The part of the base around `query.seeds` (see subgraphOf): the connector's own partial read when it has one. */
-export function readSubgraph(store: Pick<Connector, 'read' | 'describe' | 'partial'>, query: SubgraphQuery = {}): { raw: RawModel } {
+export async function readSubgraph(store: Pick<Connector, 'read' | 'describe' | 'partial'>, query: SubgraphQuery = {}): Promise<{ raw: RawModel }> {
   if (store.partial) return store.partial.readSubgraph(query);
-  const base = store.read();
+  const base = await store.read();
   if (!base) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${store.describe()}`);
   return subgraphOf(base.raw, query);
 }

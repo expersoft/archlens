@@ -77,11 +77,8 @@ function contextOf(slot: OpenSlot, raw: RawModel | null | undefined, version: st
 }
 
 /** One read of the store: the version is that of the same snapshot. */
-function readStore(store: Connector) {
-  const snap = store.read();
-  if (typeof (snap as { then?: unknown } | null)?.then === 'function') {
-    throw Object.assign(new Error('conector assíncrono ainda não suportado pela GUI'), { code: 'E_GUI_BASE' });
-  }
+async function readStore(store: Connector) {
+  const snap = await store.read();
   return { raw: snap?.raw ?? null, version: snap?.version ?? null };
 }
 
@@ -159,22 +156,22 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
   const slots = new Map<string, Slot>(); // by id
   const workers = new Set<Worker>();
   let closed = false;
-  for (const entry of config.bases) slots.set(entry.id, { entry, remote: false });
+  for (const entry of config.bases) slots.set(entry.id, { entry, remote: false, error: 'ainda carregando' });
 
   const remoteDoc = (slot: Slot) => async (id: string) => (await readOffThread<ReadDoc>({ locator: slot.store!.locator, doc: id }, workers)).text;
 
-  const load = (slot: Slot) => {
+  const load = async (slot: Slot) => {
     try {
       Object.assign(slot, connectorOf(resolveBase(slot.entry.path)));
       slot.remote = isRemote(slot.store!);
-      const { raw, version } = readStore(slot.store!);
+      const { raw, version } = await readStore(slot.store!);
       slot.ctx = contextOf(slot as OpenSlot, raw, version, remoteDoc(slot));
       slot.error = undefined;
     } catch (e) { slot.ctx = undefined; slot.error = describe(e as CodedError); }
   };
 
-  // The first load is synchronous (a remote one included), so list()/get() work right after creation.
-  for (const slot of slots.values()) load(slot);
+  // The first load reads on this thread, a remote base included. Meanwhile the slot is busy: a check in between waits for it.
+  const ready = Promise.all([...slots.values()].map(slot => (slot.busy = load(slot).finally(() => { slot.busy = null; })))).then(() => {});
 
   const check = async (slot: Slot) => {
     if (!slot.store) return load(slot);
@@ -208,6 +205,8 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
   for (const t of timers) t.unref();
 
   return {
+    /** Every base loaded, or with its error; never rejects. Until then `list` and `get` answer that the base is still loading. */
+    ready,
     refresh: () => refresh(),
     /** Runs `fn` in the turn of the base (see inTurn): the GUI's writes, and its reads on this thread that a plan depends on. */
     async inTurn<T>(id: string, fn: () => T | Promise<T>): Promise<T> {

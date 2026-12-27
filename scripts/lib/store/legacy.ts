@@ -67,12 +67,12 @@ export function legacyConnector(locator: Locator, { describe, error }: { describ
   return {
     kind: 'legacy', writable: false, locator, versioning: 'base', supportsDocs: false,
     describe: () => describe,
-    read,
-    readIfChanged: stamp => changedSince(stamp, read()),
-    readDoc: () => null,
-    version: () => read().version,
+    read: async opts => read(opts),
+    readIfChanged: async stamp => changedSince(stamp, read()),
+    readDoc: async () => null,
+    version: async () => read().version,
     objectVersions: baseVersions,
-    history: () => read().raw.changelog ?? [],
-    apply() { throw error(); },
+    history: async () => read().raw.changelog ?? [],
+    async apply() { throw error(); },
   };
 }

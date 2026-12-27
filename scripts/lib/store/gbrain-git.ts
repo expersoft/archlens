@@ -32,8 +32,8 @@ export interface Carry { base: VaultBase; removed: FileMap }
 export interface VaultView { base: VaultBase; files: FileMap }
 export interface GbrainGitConnector extends Connector<ApplyResult> {
   kind: 'gbrain';
-  vault(): VaultView | null;
-  apply(ops: StoreOp[], opts?: ApplyOptions & { carry?: Carry; fresh?: boolean }): ApplyResult;
+  vault(): Promise<VaultView | null>;
+  apply(ops: StoreOp[], opts?: ApplyOptions & { carry?: Carry; fresh?: boolean }): Promise<ApplyResult>;
 }
 /** The tip as loaded; without `files` when the branch does not exist and nothing will be written. */
 type Tip = { sha: string | null; files: FileMap; flat: FileMap; base: VaultBase | null } | { sha: null; files?: undefined; flat?: undefined; base: null };
@@ -255,20 +255,20 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
   const c: GbrainGitConnector = {
     kind: 'gbrain', writable: true, locator, versioning: 'object', supportsDocs: true,
     describe: () => describe,
-    read,
-    readIfChanged: stamp => changedSince(stamp, read()),
-    readDoc: (id: string) => docOf(read()?.docs, id),
-    version: () => read()?.version ?? null,
+    read: async () => read(),
+    readIfChanged: async stamp => changedSince(stamp, read()),
+    readDoc: async (id: string) => docOf(read()?.docs, id),
+    version: async () => read()?.version ?? null,
     objectVersions: (refs, snapshot) => objectVersionsOf(snapshot, refs),
-    history: () => read()?.raw.changelog ?? [],
+    history: async () => read()?.raw.changelog ?? [],
     /** The tip's base as the vault reads it ({ base: { raw, notes, ctx }, files }), with the text people wrote in the pages; null when none. */
-    vault() { const { base, flat } = load(); return base && { base, files: flat }; },
+    async vault() { const { base, flat } = load(); return base && { base, files: flat }; },
     /**
      * fetch → check (`expect`, or `baseVersion`) → the ops over the tip → the caller's `check` → one commit → push; a rejected push starts over from the fetch (up to RETRIES times). Anything that fails
      * before the push leaves the remote as it was and the worktree back at the tip. `fresh` (store convert): the prefix
      * must hold no page of the layout at all, base or not (E_STORE_EXISTS, `pages` listed).
      */
-    apply(ops, { expect, baseVersion = null, check, carry, fresh = false } = {}) {
+    async apply(ops, { expect, baseVersion = null, check, carry, fresh = false } = {}) {
       const verify = (base: VaultBase | null, files: FileMap | undefined) => {
         if (fresh) {
           const found = [...(files?.keys() ?? [])].filter(layoutPage).sort();

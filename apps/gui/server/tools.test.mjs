@@ -11,8 +11,9 @@ import { runPlanTool } from './plan/tools.ts';
 import { chainBase, PANORAMA, PERTO, viewError } from './test-bases.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const open = () => {
+const open = async () => {
   const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] }, { pollMs: 1e6 });
+  await registry.ready;
   return { registry, ctx: registry.get('loja') };
 };
 const SUPORTE = { notation: 'archimate', viewpoint: 'layered', anchor: 'bp-checkout', traverse: { mode: 'supporters' }, granularity: 'container' };
@@ -23,7 +24,7 @@ test('tool order is stable', () => {
 });
 
 test('try_view summarises without JSON', async () => {
-  const { registry, ctx } = open();
+  const { registry, ctx } = await open();
   try {
     const r = await runTool(ctx, 'try_view', { spec: SUPORTE }, { draw: drawHere });
     assert.ok(r.ok, r.content);
@@ -34,7 +35,7 @@ test('try_view summarises without JSON', async () => {
 });
 
 test('try_view answers an empty where without failing', async () => {
-  const { registry, ctx } = open();
+  const { registry, ctx } = await open();
   try {
     const r = await runTool(ctx, 'try_view', { spec: { notation: 'c4', level: 'landscape', where: { owner: 'ninguém' } } }, { draw: drawHere });
     assert.ok(r.ok, r.content);
@@ -44,7 +45,7 @@ test('try_view answers an empty where without failing', async () => {
 });
 
 test('where sem resultado na visão diz o que há fora dela', async () => {
-  const { registry, ctx } = vaultWith('');
+  const { registry, ctx } = await vaultWith('');
   try {
     const spec = { notation: 'c4', level: 'landscape', where: { squad: 'Checkout' } };
     const tried = await runTool(ctx, 'try_view', { spec }, { draw: drawHere });
@@ -57,7 +58,7 @@ test('where sem resultado na visão diz o que há fora dela', async () => {
 });
 
 test('try_view counts where results apart from their frames', async () => {
-  const { registry, ctx } = open();
+  const { registry, ctx } = await open();
   try {
     const spec = { notation: 'archimate', viewpoint: 'application', include: ['loja.pedidos'], where: { owner: 'ninguém' } };
     const r = await runTool(ctx, 'try_view', { spec }, { draw: drawHere });
@@ -69,8 +70,8 @@ test('try_view counts where results apart from their frames', async () => {
   } finally { registry.close(); }
 });
 
-test('show_view ends an empty where with the answer', () => {
-  const { registry, ctx } = open();
+test('show_view ends an empty where with the answer', async () => {
+  const { registry, ctx } = await open();
   try {
     const out = finalize(ctx, 'show_view', { spec: { notation: 'c4', level: 'landscape', where: { owner: 'ninguém' } } });
     assert.deepEqual(out, { ok: true, result: { kind: 'none', warning: 'Nenhum nó desta visão tem esse valor em "where".' } });
@@ -78,7 +79,7 @@ test('show_view ends an empty where with the answer', () => {
 });
 
 test('try_view warns that a dynamic view ignores where', async () => {
-  const { registry, ctx } = open();
+  const { registry, ctx } = await open();
   try {
     const steps = [{ from: 'loja.pedidos', to: 'loja.web', description: 'x' }];
     const r = await runTool(ctx, 'try_view', { spec: { notation: 'c4', level: 'dynamic', scope: 'loja', steps, where: { owner: 'x' } } }, { draw: drawHere });
@@ -88,7 +89,7 @@ test('try_view warns that a dynamic view ignores where', async () => {
 });
 
 test('try_view reports core errors', async () => {
-  const { registry, ctx } = open();
+  const { registry, ctx } = await open();
   try {
     const r = await runTool(ctx, 'try_view', { spec: { notation: 'archimate', viewpoint: 'layered', anchor: 'nao-existe' } }, { draw: drawHere });
     assert.equal(r.ok, false);
@@ -97,7 +98,7 @@ test('try_view reports core errors', async () => {
 });
 
 test('element_card and find_elements', async () => {
-  const { registry, ctx } = open();
+  const { registry, ctx } = await open();
   try {
     const c = await runTool(ctx, 'element_card', { id: 'loja.pedidos' });
     assert.ok(c.ok && c.content.includes('API de Pedidos'));
@@ -107,8 +108,8 @@ test('element_card and find_elements', async () => {
   } finally { registry.close(); }
 });
 
-test('show_view accepts a saved view key', () => {
-  const { registry, ctx } = open();
+test('show_view accepts a saved view key', async () => {
+  const { registry, ctx } = await open();
   try {
     const r = finalize(ctx, 'show_view', { view: 'suporte-checkout' });
     assert.ok(r.ok);
@@ -117,8 +118,8 @@ test('show_view accepts a saved view key', () => {
   } finally { registry.close(); }
 });
 
-test('show_view asks for a cut above 40 nodes', () => {
-  const { registry, ctx } = open();
+test('show_view asks for a cut above 40 nodes', async () => {
+  const { registry, ctx } = await open();
   try {
     // 'application' has only 29 nodes in this example; 'layered' has 60
     const spec = { notation: 'archimate', viewpoint: 'layered' };
@@ -131,8 +132,8 @@ test('show_view asks for a cut above 40 nodes', () => {
   } finally { registry.close(); }
 });
 
-test('show_view rejects bad specs, show_element suggests', () => {
-  const { registry, ctx } = open();
+test('show_view rejects bad specs, show_element suggests', async () => {
+  const { registry, ctx } = await open();
   try {
     assert.equal(finalize(ctx, 'show_view', { spec: { notation: 'c4', level: 'context', scope: 'nao-existe' } }).ok, false);
     assert.equal(finalize(ctx, 'show_view', {}).ok, false);
@@ -141,8 +142,8 @@ test('show_view rejects bad specs, show_element suggests', () => {
   } finally { registry.close(); }
 });
 
-test('clarify drops unknown ids', () => {
-  const { registry, ctx } = open();
+test('clarify drops unknown ids', async () => {
+  const { registry, ctx } = await open();
   try {
     const r = finalize(ctx, 'clarify', { question: 'qual?', options: ['loja.pedidos', 'x'] });
     assert.ok(r.ok);
@@ -154,7 +155,7 @@ test('clarify drops unknown ids', () => {
 });
 
 test('relations caps the list', async () => {
-  const { registry, ctx } = open();
+  const { registry, ctx } = await open();
   try {
     const ids = [...ctx.model.elements.keys()];
     const r = await runTool(ctx, 'relations', { ids });
@@ -166,7 +167,7 @@ test('relations caps the list', async () => {
 });
 
 // --- Documentation of a node, over a copy of the vault example. ---
-const vaultWith = text => {
+const vaultWith = async text => {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-tools-')), 'arch');
   cpSync(join(root, 'examples/loja-online-vault/architecture'), dir, { recursive: true });
   const page = join(dir, 'application-component/loja.pedidos.md');
@@ -174,11 +175,12 @@ const vaultWith = text => {
   const end = '<!-- archlens:end -->';
   writeFileSync(page, `${t.slice(0, t.indexOf(end) + end.length)}\n\n${text}\n`);
   const registry = createBaseRegistry({ port: 0, bases: [{ id: 'v', path: dir }] }, { pollMs: 1e6 });
+  await registry.ready;
   return { registry, ctx: registry.get('v') };
 };
 
 test('element_card traz a documentação do nó', async () => {
-  const { registry, ctx } = vaultWith('Texto da API de Pedidos.');
+  const { registry, ctx } = await vaultWith('Texto da API de Pedidos.');
   try {
     const r = await runTool(ctx, 'element_card', { id: 'loja.pedidos' });
     assert.ok(r.ok, r.content);
@@ -188,7 +190,7 @@ test('element_card traz a documentação do nó', async () => {
 });
 
 test('element_card respeita DOC_LLM_MAX', async () => {
-  const { registry, ctx } = vaultWith('x'.repeat(DOC_LLM_MAX + 500));
+  const { registry, ctx } = await vaultWith('x'.repeat(DOC_LLM_MAX + 500));
   try {
     assert.equal(DOC_LLM_MAX, 8000);
     const { content } = await runTool(ctx, 'element_card', { id: 'loja.pedidos' });
@@ -198,7 +200,7 @@ test('element_card respeita DOC_LLM_MAX', async () => {
 });
 
 test('element_card de um id desconhecido segue dizendo o que há de parecido', async () => {
-  const { registry, ctx } = vaultWith('Texto.');
+  const { registry, ctx } = await vaultWith('Texto.');
   try {
     const r = await runTool(ctx, 'element_card', { id: 'loja.pedido' });
     assert.equal(r.ok, false);
@@ -210,7 +212,7 @@ const CARD = { id: 'loja.pedidos' };
 const hung = () => new Promise(() => {});
 
 test('falha ao ler a documentação custa só o texto: o cartão vem com o aviso, sem credencial', async () => {
-  const { registry, ctx } = open();
+  const { registry, ctx } = await open();
   try {
     const broken = { ...ctx, readDoc: async () => { throw new Error('git falhou em https://eu:segredo@host/repo\nsegunda linha'); } };
     const r = await runTool(broken, 'element_card', CARD);
@@ -223,7 +225,7 @@ test('falha ao ler a documentação custa só o texto: o cartão vem com o aviso
 });
 
 test('leitura presa da documentação: o cartão não espera além do limite', async () => {
-  const { registry, ctx } = open();
+  const { registry, ctx } = await open();
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     const pending = runTool({ ...ctx, readDoc: hung }, 'element_card', CARD);
@@ -236,7 +238,7 @@ test('leitura presa da documentação: o cartão não espera além do limite', a
 });
 
 test('cancelar a busca solta o cartão que espera a documentação', async () => {
-  const { registry, ctx } = open();
+  const { registry, ctx } = await open();
   try {
     const stop = new AbortController();
     for (const run of [
@@ -250,13 +252,14 @@ test('cancelar a busca solta o cartão que espera a documentação', async () =>
   } finally { registry.close(); }
 });
 
-const chained = () => {
-  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'c', path: chainBase() }] }, { pollMs: 1e6 });
+const chained = async () => {
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'c', path: await chainBase() }] }, { pollMs: 1e6 });
+  await registry.ready;
   return { registry, ctx: registry.get('c') };
 };
 
 test('try_view não calcula layout do que não cabe; devolve o alerta de tamanho', async () => {
-  const { registry, ctx } = chained();
+  const { registry, ctx } = await chained();
   try {
     const draw = async () => assert.fail('calculou o layout');
     for (const run of [() => runTool(ctx, 'try_view', { spec: PANORAMA }, { draw }),
@@ -272,7 +275,7 @@ test('try_view não calcula layout do que não cabe; devolve o alerta de tamanho
 });
 
 test('try_view: o que cabe é desenhado por draw; tempo esgotado vira alerta, outra falha é erro', async () => {
-  const { registry, ctx } = chained();
+  const { registry, ctx } = await chained();
   try {
     const seen = [];
     const ok = await runTool(ctx, 'try_view', { spec: PERTO }, { draw: async ({ view }) => { seen.push(view.key); return { alertInfo: [{ kind: 'layout', text: 'um aviso' }] }; } });

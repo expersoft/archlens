@@ -13,7 +13,7 @@ export const asBase = raw => toCanonical(raw).raw;
 export function memStore(base) {
   let cur = base ? { raw: structuredClone(base), notes: {} } : null;
   const calls = [];
-  const track = (name, fn) => (...a) => { calls.push(name); return fn(...a); };
+  const track = (name, fn) => async (...a) => { calls.push(name); return fn(...a); };
   return {
     calls,
     locator: { path: '/x/architecture' },

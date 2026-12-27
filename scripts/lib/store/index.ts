@@ -104,7 +104,7 @@ export function openStore(locator: Locator, { env }: StoreContext = {}): OpenedS
   return jsonConnector(locator, `${rel(locator.path)}/`);
 }
 
-/** Throws the connector's own refusal when it cannot write (the old .md base). */
-export function assertWritable(store: Connector): void {
-  if (!store.writable) store.apply([]);
+/** Rejects with the connector's own refusal when it cannot write (the old .md base). */
+export async function assertWritable(store: Connector): Promise<void> {
+  if (!store.writable) await store.apply([]);
 }

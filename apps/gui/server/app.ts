@@ -216,6 +216,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
   const planOn = !!config?.plan && !planOff;
   const ownRegistry = !registry;
   registry ??= createBaseRegistry(config!);
+  await registry.ready; // nobody is answered before the bases are loaded
   const views = createViews({ pool, waitMs: viewWaitMs });
   // The logos are read once (size and place were checked at config load): later changes to the files do not matter.
   const logos: Record<string, Buffer> = {};

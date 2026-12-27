@@ -115,7 +115,7 @@ const legacyMd = (raw, keeps = {}) => [
   '## Modelo canônico', '', '```archlens-json', JSON.stringify(raw, null, 2), '```', '',
 ].join('\n');
 
-test('legacy: reads the block and the hand-written keep blocks (guide texts dropped); writing is refused', () => {
+test('legacy: reads the block and the hand-written keep blocks (guide texts dropped); writing is refused', async () => {
   const dir = tmp();
   writeFileSync(join(dir, 'ARCHITECTURE.md'), legacyMd(shop(), {
     overview: 'Visão à mão.', assumptions: '- p1', notes: '_Decisões, riscos e pendências._',
@@ -124,24 +124,32 @@ test('legacy: reads the block and the hand-written keep blocks (guide texts drop
   assert.equal(loc.kind, 'legacy');
   assert.equal(loc.docPath, join(dir, 'ARCHITECTURE.md'));
   const store = openStore(loc);
-  const { raw, notes } = store.read();
+  const { raw, notes } = await store.read();
   assert.deepEqual(raw, shop());
   assert.deepEqual(notes, { overview: 'Visão à mão.', assumptions: '- p1' });
   assert.equal(store.writable, false);
-  assert.throws(() => store.apply(diffRaw(store.read(), { raw, notes }), { baseVersion: store.version() }), e => e.code === 'E_STORE_LEGACY' && /archlens migrate/.test(e.message));
-  assert.throws(() => assertWritable(store), e => e.code === 'E_STORE_LEGACY');
+  await assert.rejects(async () => store.apply(diffRaw(await store.read(), { raw, notes }), { baseVersion: await store.version() }), e => e.code === 'E_STORE_LEGACY' && /archlens migrate/.test(e.message));
+  await assert.rejects(() => assertWritable(store), e => e.code === 'E_STORE_LEGACY');
 });
 
-test('legacy: a raw model .json is read-only too', () => {
+test('base antiga: gravar rejeita a promise, sem lançar na chamada', async () => {
+  const dir = tmp();
+  writeFileSync(join(dir, 'ARCHITECTURE.md'), legacyMd(shop()));
+  const refused = openStore(resolveBase(join(dir, 'ARCHITECTURE.md'))).apply([]);
+  assert.ok(refused instanceof Promise);
+  await assert.rejects(refused, { code: 'E_STORE_LEGACY' });
+});
+
+test('legacy: a raw model .json is read-only too', async () => {
   const dir = tmp();
   writeFileSync(join(dir, 'm.json'), JSON.stringify(shop()));
   const store = openStore(resolveBase('m.json', { cwd: dir }));
   assert.equal(store.kind, 'legacy');
-  assert.deepEqual(store.read().raw, shop());
-  assert.deepEqual(store.read().notes, {});
+  assert.deepEqual((await store.read()).raw, shop());
+  assert.deepEqual((await store.read()).notes, {});
 });
 
-test('resolveBase: folder, manifest, generated .md (source:), and the folder found from a subdirectory', () => {
+test('resolveBase: folder, manifest, generated .md (source:), and the folder found from a subdirectory', async () => {
   const dir = tmp();
   saveFolder(join(dir, 'architecture'), shop());
   writeFileSync(join(dir, 'ARCHITECTURE.md'), '---\nname: "Loja"\nsource: architecture/\n---\n# Loja\n');
@@ -154,7 +162,7 @@ test('resolveBase: folder, manifest, generated .md (source:), and the folder fou
     assert.equal(loc.docPath, join(dir, 'ARCHITECTURE.md'), String(arg));
     assert.equal(loc.exists, true);
   }
-  assert.deepEqual(openStore(resolveBase('architecture', { cwd: dir })).read().raw, shop());
+  assert.deepEqual((await openStore(resolveBase('architecture', { cwd: dir })).read()).raw, shop());
 });
 
 test('resolveBase: a hand-written .md is not a base, and the message says what to do', () => {
@@ -164,13 +172,13 @@ test('resolveBase: a hand-written .md is not a base, and the message says what t
     e => e.code === 'E_STORE_NOT_BASE' && /texto livre/.test(e.message) && /archlens plan architecture\/ delta\.json --out plano\.json/.test(e.message));
 });
 
-test('resolveBase: missing bases are created only when asked', () => {
+test('resolveBase: missing bases are created only when asked', async () => {
   const dir = tmp();
   assert.throws(() => resolveBase(undefined, { cwd: dir }), e => e.code === 'E_STORE_NOT_FOUND');
   assert.throws(() => resolveBase('architecture', { cwd: dir }), e => e.code === 'E_STORE_NOT_FOUND');
   const viaMd = resolveBase('ARCHITECTURE.md', { cwd: dir, create: true });
   assert.deepEqual([viaMd.kind, viaMd.path, viaMd.exists, viaMd.docPath], ['folder', join(dir, 'architecture'), false, join(dir, 'ARCHITECTURE.md')]);
-  assert.equal(openStore(viaMd).read(), null);
+  assert.equal(await openStore(viaMd).read(), null);
   assert.equal(resolveBase(undefined, { cwd: dir, create: true }).path, join(dir, 'architecture'));
   writeFileSync(join(dir, 'ARCHITECTURE.md'), '---\nsource: architecture/\n---\n');
   assert.throws(() => resolveBase('ARCHITECTURE.md', { cwd: dir }), e => e.code === 'E_STORE_NOT_FOUND');
@@ -217,17 +225,17 @@ test('a note file without a trailing newline is left untouched by save', () => {
   assert.equal(read(dir, 'notes/notes.md'), 'Sem quebra no fim.');
 });
 
-test('a 1.x folder is refused with E_STORE_FORMAT unless the caller asks for any format', () => {
+test('a 1.x folder is refused with E_STORE_FORMAT unless the caller asks for any format', async () => {
   const dir = tmp();
   saveFolder(dir, shopRaw()); // 1.x, free vocabulary
   assert.throws(() => loadFolder(dir), e => e.code === 'E_STORE_FORMAT' && /archlens migrate/.test(e.message));
   assert.equal(loadFolder(dir, { anyFormat: true }).raw.archlens, '1.0');
   const store = openStore(resolveBase(dir));
-  assert.throws(() => store.read(), e => e.code === 'E_STORE_FORMAT');
-  assert.equal(store.read({ anyFormat: true }).raw.archlens, '1.0');
+  await assert.rejects(() => store.read(), e => e.code === 'E_STORE_FORMAT');
+  assert.equal((await store.read({ anyFormat: true })).raw.archlens, '1.0');
 });
 
-test('an odd "store" value is refused the same way by openStore and loadFolder, with a clear message', () => {
+test('an odd "store" value is refused the same way by openStore and loadFolder, with a clear message', async () => {
   for (const store of [null, 'json', ['json'], { kind: 3 }, { kind: 'neo4j' }]) {
     const dir = tmp();
     saveFolder(dir, shop());
@@ -240,30 +248,30 @@ test('an odd "store" value is refused the same way by openStore and loadFolder, 
     const dir = tmp();
     saveFolder(dir, shop());
     writeFileSync(join(dir, 'archlens.json'), JSON.stringify({ ...JSON.parse(read(dir, 'archlens.json')), store }));
-    assert.equal(openStore(resolveBase(dir)).read().raw.name, shop().name, JSON.stringify(store));
+    assert.equal((await openStore(resolveBase(dir)).read()).raw.name, shop().name, JSON.stringify(store));
   }
 });
 
-test('arquivo da base com null ou outra forma no lugar do objeto recusa dizendo o arquivo', () => {
+test('arquivo da base com null ou outra forma no lugar do objeto recusa dizendo o arquivo', async () => {
   const broken = (files) => {
     const dir = tmp();
     saveFolder(dir, shop());
     for (const [f, v] of Object.entries(files)) writeFileSync(join(dir, f), JSON.stringify(v));
     return dir;
   };
-  const refused = (dir, code, text) => {
-    for (const read of [() => loadFolder(dir), () => openStore(resolveBase(dir)).read()]) {
-      assert.throws(read, e => e.code === code && e.message.includes(text), text);
+  const refused = async (dir, code, text) => {
+    for (const read of [async () => loadFolder(dir), () => openStore(resolveBase(dir)).read()]) {
+      await assert.rejects(read, e => e.code === code && e.message.includes(text), text);
     }
   };
   for (const v of [null, [], 'x', 5]) {
-    refused(broken({ 'archlens.json': v }), 'E_STORE_JSON', 'archlens.json');
-    refused(broken({ 'model.json': v }), 'E_STORE_JSON', 'model.json');
-    refused(broken({ 'archlens.json': { archlens: '2.0', layout: v } }), 'E_STORE_LAYOUT', 'layout');
+    await refused(broken({ 'archlens.json': v }), 'E_STORE_JSON', 'archlens.json');
+    await refused(broken({ 'model.json': v }), 'E_STORE_JSON', 'model.json');
+    await refused(broken({ 'archlens.json': { archlens: '2.0', layout: v } }), 'E_STORE_LAYOUT', 'layout');
   }
   for (const v of [{}, 'x', 5]) {
-    refused(broken({ 'model.json': { elements: v } }), 'E_STORE_JSON', '"elements"');
-    refused(broken({ 'model.json': { relationships: v } }), 'E_STORE_JSON', '"relationships"');
+    await refused(broken({ 'model.json': { elements: v } }), 'E_STORE_JSON', '"elements"');
+    await refused(broken({ 'model.json': { relationships: v } }), 'E_STORE_JSON', '"relationships"');
   }
   assert.deepEqual(loadFolder(broken({ 'model.json': { elements: null } })).raw.model, { elements: [], relationships: [] });
 });

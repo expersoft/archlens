@@ -9,9 +9,9 @@ import type { ReadBase, ReadDoc, ReadFailure, ReadJob } from './bases.ts';
 
 try {
   const store = openStore((workerData as ReadJob).locator);
-  if ((workerData as ReadJob).doc !== undefined) parentPort!.postMessage({ text: store.readDoc((workerData as ReadJob).doc!) } satisfies ReadDoc);
+  if ((workerData as ReadJob).doc !== undefined) parentPort!.postMessage({ text: await store.readDoc((workerData as ReadJob).doc!) } satisfies ReadDoc);
   else {
-    const snap = store.read();
+    const snap = await store.read();
     const version = snap?.version ?? null;
     parentPort!.postMessage((version === (workerData as ReadJob).known ? { version } : { version, raw: snap?.raw ?? null }) satisfies ReadBase);
   }

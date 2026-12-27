@@ -83,7 +83,7 @@ async function referencias(caminhoBase, raiz, specs) {
   const { openStore, resolveBase } = await importarNucleo(raiz, 'store/index');
   const { normalizeModel } = await importarNucleo(raiz, 'model');
   const { resolveView } = await importarNucleo(raiz, 'query');
-  const model = normalizeModel(openStore(resolveBase(caminhoBase)).read().raw);
+  const model = normalizeModel((await openStore(resolveBase(caminhoBase)).read()).raw);
   return Object.fromEntries(Object.entries(specs).map(([k, spec]) => [k, resolveView(model, spec).nodes.length]));
 }
 
@@ -171,7 +171,7 @@ export async function gestosServidor({ caminhoBase, raiz, faixa, alvos, repetico
   }
 
   const { openStore, resolveBase } = await importarNucleo(raiz, 'store/index');
-  const salvas = new Map(openStore(resolveBase(caminhoBase)).read().raw.views.map(({ key, ...spec }) => [key, spec]));
+  const salvas = new Map((await openStore(resolveBase(caminhoBase)).read()).raw.views.map(({ key, ...spec }) => [key, spec]));
   const salva = (key) => {
     const spec = salvas.get(key);
     if (!spec) throw new Error(`a base não tem a visão salva "${key}"`);

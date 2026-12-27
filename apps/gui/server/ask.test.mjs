@@ -198,8 +198,8 @@ test('app: llm do arquivo sem chave com --plan na linha de comando → startServ
     e => e.code === 'E_GUI_CONFIG' && /ANTHROPIC_API_KEY/.test(e.message));
 });
 
-test('ask: visão que não cabe responde com o mapa', () => withServer({
-  config: { port: 0, bases: [{ id: 'loja', path: chainBase() }] }, provider: scripted([turn([['show_view', { spec: PANORAMA, confirmLarge: true }]])]),
+test('ask: visão que não cabe responde com o mapa', async () => withServer({
+  config: { port: 0, bases: [{ id: 'loja', path: await chainBase() }] }, provider: scripted([turn([['show_view', { spec: PANORAMA, confirmLarge: true }]])]),
 }, async url => {
   const { view } = (await lines(await ask(url, Q))).find(e => e.type === 'result');
   assert.equal(view.summary.kind, 'map');

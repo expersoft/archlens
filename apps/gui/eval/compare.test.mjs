@@ -13,6 +13,7 @@ const perguntas = JSON.parse(readFileSync(join(ask, 'perguntas.json'), 'utf8'));
 const q = id => perguntas.find(p => p.id === id);
 const gab = id => JSON.parse(readFileSync(join(ask, 'gabarito', `${id}.json`), 'utf8'));
 const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] }, { pollMs: 1e6 });
+await registry.ready;
 const ctx = registry.get('loja');
 test.after(() => registry.close());
 

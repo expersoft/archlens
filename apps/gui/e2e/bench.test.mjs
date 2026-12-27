@@ -48,7 +48,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
 export async function startServer({ config }) {
-  const { views } = openStore(resolveBase(config.bases[0].path)).read().raw;
+  const { views } = (await openStore(resolveBase(config.bases[0].path)).read()).raw;
   appendFileSync(join(import.meta.dirname, 'bases.txt'), views.some((v) => v.key === 'paisagem') ? 'completa\\n' : 'leve\\n');
   const http = createServer((req, res) => {
     res.setHeader('content-type', 'text/html; charset=utf-8');

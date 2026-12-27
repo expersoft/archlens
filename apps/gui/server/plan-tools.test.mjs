@@ -22,10 +22,11 @@ const NEW = {
   model: { elements: [{ id: 'sistema-novo', name: 'Sistema Novo Zeta', type: 'application-component' }], relationships: [] },
 };
 
-function withBase(fn) {
+async function withBase(fn) {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-ptools-')), 'arch');
   cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
   const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja-online', path: dir }] }, { pollMs: 100000 });
+  await reg.ready;
   const ctx = reg.get('loja-online');
   return Promise.resolve(fn(ctx, dir)).finally(() => reg.close());
 }
@@ -256,13 +257,14 @@ test('set_delta recusa delta que estoura o teto do rascunho', () => withBase(asy
 
 // --- Documentation of a node, over a copy of the vault example. ---
 const END = '<!-- archlens:end -->';
-function withVault(text, fn) {
+async function withVault(text, fn) {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-pdocs-')), 'arch');
   cpSync(join(root, 'examples/loja-online-vault/architecture'), dir, { recursive: true });
   const page = join(dir, 'application-component/loja.pedidos.md');
   const t = readFileSync(page, 'utf8');
   writeFileSync(page, `${t.slice(0, t.indexOf(END) + END.length)}\n\n${text}\n`);
   const reg = createBaseRegistry({ port: 1, bases: [{ id: 'v', path: dir }] }, { pollMs: 100000 });
+  await reg.ready;
   return Promise.resolve(fn(reg.get('v'))).finally(() => reg.close());
 }
 const docDelta = text => ({ 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'teste' }, model: { elements: [], relationships: [] }, docs: [{ id: 'loja.pedidos', text }] });

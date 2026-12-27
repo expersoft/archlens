@@ -85,8 +85,8 @@ const coreMessage = (e: CodedError) => (e.code && e.message.startsWith(`${e.code
 const guiRefusal = (e: unknown) => (Object.hasOwn(REFUSALS, (e as CodedError | undefined)?.code as string) ? Object.assign(new Error(REFUSALS[(e as CodedError).code!]), { status: 409, code: (e as CodedError).code }) : e);
 
 /** Runs a write; a refusal in REFUSALS comes back as 409 with its GUI message and code. */
-function guiWrite<T>(fn: () => T): T {
-  try { return fn(); } catch (e) { throw guiRefusal(e); }
+async function guiWrite<T>(fn: () => T | Promise<T>): Promise<T> {
+  try { return await fn(); } catch (e) { throw guiRefusal(e); }
 }
 
 const APPLY_WORKER = new URL('./apply-worker.ts', import.meta.url);
@@ -120,9 +120,9 @@ function assertLocal(ctx: Pick<BaseContext, 'store'>): void {
 }
 
 /** The draft from the browser: validated, then planned again over the current base, read once and returned (never used as sent). */
-function draftFrom(ctx: BaseContext, raw: unknown) {
+async function draftFrom(ctx: BaseContext, raw: unknown) {
   assertLocal(ctx);
-  const base = ctx.store.read();
+  const base = await ctx.store.read();
   return { ...replanDraft(ctx, checkDraft(raw, ctx, base), base), base };
 }
 
@@ -160,7 +160,7 @@ const reasonsOf = <V extends { reason?: string }>(list: V[] = []): V[] => list.m
 export async function rebuild(store: Pick<OpenedStore, 'locator' | 'read'>, build: (...args: Parameters<typeof buildDiagrams>) => Promise<Pick<Delivery, 'available' | 'problems' | 'results' | 'summarized' | 'failed'>> = buildDiagrams, { onCheck, draw }: Pick<DeliverOptions, 'onCheck' | 'draw'> = {}): Promise<Rebuilt> {
   const onError = ({ key, error }: { key: string; error: unknown }) => console.error(`archlens: visão "${key}":`, error);
   try {
-    const r = await build(store, store.read()!, { shots: true, onError, ...(onCheck ? { onCheck } : {}), ...(draw ? { draw } : {}) });
+    const r = await build(store, (await store.read())!, { shots: true, onError, ...(onCheck ? { onCheck } : {}), ...(draw ? { draw } : {}) });
     return { available: r.available, problems: r.problems, results: r.results.map(({ shot: _shot, ...rest }) => rest), summarized: reasonsOf(r.summarized), failed: reasonsOf(r.failed), ...(r.available ? {} : { reason: NO_CHROMIUM }) };
   } catch (e) {
     console.error('archlens: os diagramas não foram regenerados:', e);
@@ -216,7 +216,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
    * The draft planned again (`draftOf(ctx)`: the one sent, or a new one), as { ctx, base, out: { draft, warning } }: whoever goes
    * on uses this `ctx` and this `base`. Replanning reads the connector on this thread: in its turn, it does not cross a read in a worker.
    */
-  const replan = (b: string, draftOf: (ctx: BaseContext) => unknown) => inTurnOf(b, ctx => { const { base, ...out } = draftFrom(ctx, draftOf(ctx)); return { ctx, base, out }; });
+  const replan = (b: string, draftOf: (ctx: BaseContext) => unknown) => inTurnOf(b, async ctx => { const { base, ...out } = await draftFrom(ctx, draftOf(ctx)); return { ctx, base, out }; });
 
   /** Sends events as NDJSON lines, while the browser is there. */
   const sender = (res: ServerResponse) => (ev: object): void => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
@@ -305,8 +305,8 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
     assertLocal(registry.get(b));
     await registry.reload(b); // another write may have landed since the last poll
     /** The plan to write: the draft planned again, refused (409 with the new plan) unless it is the one confirmed. */
-    const confirmed = (ctx: BaseContext): Plan => {
-      const replanned = draftFrom(ctx, draft);
+    const confirmed = async (ctx: BaseContext): Promise<Plan> => {
+      const replanned = await draftFrom(ctx, draft);
       const { plan: planned } = replanned.draft;
       const opsHash = draftOpsHash(replanned.draft);
       const conflicts = conflictsOf(replanned.draft);
@@ -318,12 +318,12 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
           extra: { draft: replanned.draft, opsHash, questions: questionsOf(planned), screenConflicts: conflicts, ...(replanned.warning ? { warning: replanned.warning } : {}) },
         });
       }
-      if (planned!.ops?.length) guiWrite(() => readOutputs(ctx.store.locator.path)); // an invalid option is refused before the stream opens
+      if (planned!.ops?.length) await guiWrite(() => readOutputs(ctx.store.locator.path)); // an invalid option is refused before the stream opens
       return planned!;
     };
     if (!stream) {
       // One turn from the check to the write: no read of the base gets between them.
-      const { store, out } = await inTurnOf(b, ctx => ({ store: ctx.store, out: guiWrite(() => applyAndDocument(ctx.store, confirmed(ctx))) }));
+      const { store, out } = await inTurnOf(b, async ctx => ({ store: ctx.store, out: await guiWrite(async () => applyAndDocument(ctx.store, await confirmed(ctx))) }));
       if (!out.entry) return NOTHING;
       await registry.reload(b);
       // the base is written: a document that failed is reported, not thrown (the core's error names the machine's paths)
@@ -337,7 +337,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       // read of the base gets between them. The stream opens once the plan is checked; a refusal before is an HTTP error.
       const path = config.bases.find(x => x.id === b)!.path;
       const { store, out } = await inTurnOf(b, async ctx => {
-        const planned = confirmed(ctx);
+        const planned = await confirmed(ctx);
         res.writeHead(200, NDJSON_HEADERS);
         send({ type: 'step', step: 'check', state: 'done' });
         const result = await offThread(applyWorker, { path, plan: planned }, step => {
@@ -380,7 +380,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
         try { checkDocText(e.text, id); } catch (err) { throw httpError(400, coreMessage(err as CodedError), (err as CodedError).code); }
         if (inBase) baseDoc = await ctx.readDocInTurn(id);
       }
-      const base = ctx.store.read();
+      const base = await ctx.store.read();
       const checked = checkDraft(draft ?? newDraft(ctx), ctx, base);
       if ((e.op === 'properties' || e.op === 'doc') && !inBase && !findDeltaElement(checked.delta, id)) {
         throw httpError(400, `"${id}" não existe na base nem no rascunho`, 'E_UNKNOWN_REF');
@@ -420,9 +420,9 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       if (typeof body[k] !== 'string') throw httpError(400, `${k} deve ser texto`);
       if ((body[k] as string).length > NOTE_MAX) throw httpError(400, `${k} passa de ${NOTE_MAX} caracteres`);
     }
-    const out = await inTurnOf(b, ctx => {
+    const out = await inTurnOf(b, async ctx => {
       assertLocal(ctx);
-      const { doc, docError } = guiWrite(() => writeNotes(ctx.store, Object.fromEntries(given.map(k => [k, body[k]]))));
+      const { doc, docError } = await guiWrite(() => writeNotes(ctx.store, Object.fromEntries(given.map(k => [k, body[k]]))));
       return { doc: docError ? { error: DOC_FAILED_AFTER_WRITE } : doc && docName(ctx.store, doc), behind: behindOf(ctx.store, freshOf(doc, null), 'notes') };
     });
     await registry.reload(b);

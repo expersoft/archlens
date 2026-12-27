@@ -104,9 +104,9 @@ export function planOn(store: StoreInfo, base: StoredSnapshot | null, delta: Del
 }
 
 /** planOn over the base as it is now. */
-export function plan(store: OpenedStore, delta: Delta, opts?: PlanOptions): { plan: Plan } {
+export async function plan(store: OpenedStore, delta: Delta, opts?: PlanOptions): Promise<{ plan: Plan }> {
   assertDocs(store, delta ?? {}); // refused before reading
-  return planOn(store, store.read(), delta, opts);
+  return planOn(store, await store.read(), delta, opts);
 }
 
 /**
@@ -123,10 +123,10 @@ export function finalizeOn(store: StoreInfo, base: StoredSnapshot | null, plan: 
 }
 
 /** finalizeOn over the base as it is now. */
-export function finalize(store: OpenedStore, plan: Plan, opts?: { today?: string }): { plan: FinalPlan } {
+export async function finalize(store: OpenedStore, plan: Plan, opts?: { today?: string }): Promise<{ plan: FinalPlan }> {
   assertPlan(plan);
   assertDocs(store, plan);
-  return finalizeOn(store, store.read(), plan, opts);
+  return finalizeOn(store, await store.read(), plan, opts);
 }
 
 /** key → resolution of the answered items of a plan (open or final) and the delta they were given for. */
@@ -166,9 +166,9 @@ export function previewOn(store: StoreInfo, base: StoredSnapshot | null, input: 
 }
 
 /** previewOn over the base as it is now. */
-export function preview(store: OpenedStore, input: PreviewInput = {}): PreviewOutcome {
+export async function preview(store: OpenedStore, input: PreviewInput = {}): Promise<PreviewOutcome> {
   assertPreview(store, input);
-  return previewOn(store, store.read(), input);
+  return previewOn(store, await store.read(), input);
 }
 
 /**
@@ -217,7 +217,7 @@ function conflictLabel(c: PlanConflict, element: (id: string) => string): string
  * request to hand to the agent instead (`{ request, apply }`): first the read-check, then, given its response
  * (`readCheck`), the writes; the receipts go to the connector (archlens apply <base> --receipts).
  */
-export function apply(store: OpenedStore, plan: Plan, { readCheck }: { readCheck?: RemoteResponse[] } = {}): Applied {
+export async function apply(store: OpenedStore, plan: Plan, { readCheck }: { readCheck?: RemoteResponse[] } = {}): Promise<Applied> {
   if (plan?.['archlens-plan'] !== PLAN_VERSION) {
     throw mergeError('E_PLAN_SCHEMA', 'o arquivo não é um plano do archlens (gere com "archlens plan")');
   }
@@ -238,7 +238,7 @@ export function apply(store: OpenedStore, plan: Plan, { readCheck }: { readCheck
   const changed = (conflicts: PlanConflict[], raw: RawModel | null | undefined) => storeError('E_STORE_CONFLICT', `a base mudou depois do plano em ${conflicts.length} objeto(s) `
     + `que ele lê ou grava: ${conflictLabels(conflicts, raw, plan)}; nada foi gravado. `
     + `Refaça o plano reaproveitando as respostas: ${redo}`, { conflicts });
-  const loaded = store.read();
+  const loaded = await store.read();
   // Checked here too: against another base the model errors below would mislead.
   const expect = store.versioning === 'object' && plan.objects ? plan.objects : null;
   // The version of the whole base ignores the documentation: without `objects`, a text edited since would go unnoticed.
@@ -266,13 +266,13 @@ export function apply(store: OpenedStore, plan: Plan, { readCheck }: { readCheck
   };
   try {
     // A connector that redoes the write over a newer base (files, gbrain git after a rejected push) checks both again there.
-    const res = store.apply(plan.ops, { ...(expect ? { expect, check } : { baseVersion: plan.storeVersion ?? null }),
+    const res = await store.apply(plan.ops, { ...(expect ? { expect, check } : { baseVersion: plan.storeVersion ?? null }),
       plan, ...(readCheck ? { readCheck } : {}) });
     if (res.request) return { request: res.request, apply: res.apply ?? null, entry: res.entry ?? null, version: null, preserved: [] };
     return { version: res.version, entry: res.entry ?? appendedEntry(next, plan.ops) ?? plan.entry!, preserved: res.preserved, ...(res.commit ? { commit: res.commit } : {}) };
   } catch (e) {
     if ((e as Conflict).code !== 'E_STORE_CONFLICT') throw e;
-    throw (e as Conflict).conflicts ? changed((e as Conflict).conflicts!, store.read()?.raw) : stale(store.version()); // changed between the read and the write
+    throw (e as Conflict).conflicts ? changed((e as Conflict).conflicts!, (await store.read())?.raw) : stale(await store.version()); // changed between the read and the write
   }
 }
 
@@ -285,9 +285,9 @@ export function showOn(store: StoreInfo, base: StoredSnapshot | null, plan: Plan
 }
 
 /** showOn over the base as it is now. Never writes. */
-export function show(store: OpenedStore, plan: Plan, opts?: { format?: string }): string | PlanReport {
+export async function show(store: OpenedStore, plan: Plan, opts?: { format?: string }): Promise<string | PlanReport> {
   assertPlan(plan);
-  return showOn(store, store.read(), plan, opts);
+  return showOn(store, await store.read(), plan, opts);
 }
 
 /** Refuses, before the base is read, a question that no base could answer. */
@@ -328,9 +328,9 @@ export function queryOn(base: QueryBase | null, opts: QueryOptions = {}): QueryA
 }
 
 /** queryOn over the base as it is now. */
-export function query(store: OpenedStore, opts: QueryOptions = {}): QueryAnswer {
+export async function query(store: OpenedStore, opts: QueryOptions = {}): Promise<QueryAnswer> {
   assertQuery(opts, store.supportsDocs);
-  const base = store.read();
+  const base = await store.read();
   if (opts.element && !base) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${store.describe()}`);
   return queryOn(base, opts);
 }

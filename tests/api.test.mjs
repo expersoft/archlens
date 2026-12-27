@@ -40,10 +40,10 @@ const dupDelta = () => delta({
   relationships: [{ from: 'api-agenda', to: 'sys.db', type: 'uses', description: 'grava' }],
 });
 
-test('an unanswered plan is open and equals merge --plan', () => {
+test('an unanswered plan is open and equals merge --plan', async () => {
   const store = memStore(shop());
   const d = renameApi();
-  const { plan: p } = plan(store, d, TODAY);
+  const { plan: p } = await plan(store, d, TODAY);
   const storeVersion = contentVersion({ raw: shop(), notes: {} });
   assert.deepEqual(p, { ...planMerge(shop(), d, { base: 'architecture', storeVersion, today: '2026-10-01' }), state: 'open' });
   assert.equal(p.state, 'open');
@@ -51,11 +51,11 @@ test('an unanswered plan is open and equals merge --plan', () => {
   assert.equal(isFinal(p), false);
 });
 
-test('a plan with every question answered is final, with store ops ending in appendHistory', () => {
+test('a plan with every question answered is final, with store ops ending in appendHistory', async () => {
   const d = renameApi();
-  const open = plan(memStore(shop()), d, TODAY).plan;
+  const open = (await plan(memStore(shop()), d, TODAY)).plan;
   const key = open.items.find(i => i.class === 'conflict').key;
-  const { plan: p } = plan(memStore(shop()), d, { ...TODAY, answers: answersMap(answer(open, { [key]: 'keep' })) });
+  const { plan: p } = await plan(memStore(shop()), d, { ...TODAY, answers: answersMap(answer(open, { [key]: 'keep' })) });
   assert.equal(p.state, 'final');
   assert.equal(isFinal(p), true);
   assert.equal(p.ops.at(-1).op, 'appendHistory');
@@ -63,52 +63,52 @@ test('a plan with every question answered is final, with store ops ending in app
   assert.deepEqual(p.entry, applyPlan(shop(), p, TODAY).entry);
 });
 
-test('a delta without questions is final on the first plan', () => {
-  const { plan: p } = plan(memStore(shop()), addCache(), TODAY);
+test('a delta without questions is final on the first plan', async () => {
+  const { plan: p } = await plan(memStore(shop()), addCache(), TODAY);
   assert.equal(p.state, 'final');
   assert.ok(p.ops.some(o => o.op === 'upsertElement' && o.element.id === 'loja.cache'));
   assert.equal(p.ops.at(-1).op, 'appendHistory');
 });
 
-test('a blocked plan stays open', () => {
+test('a blocked plan stays open', async () => {
   const d = delta({ relationships: [{ from: 'loja', to: 'nao-existe', type: 'uses' }] });
-  const { plan: p } = plan(memStore(shop()), d, TODAY);
+  const { plan: p } = await plan(memStore(shop()), d, TODAY);
   assert.equal(p.blocked, true);
   assert.equal(p.state, 'open');
   assert.ok(!('ops' in p));
 });
 
-test('a duplicate answered same can reopen the plan with follow-up questions', () => {
-  const open = plan(memStore(agendaBase()), dupDelta(), TODAY).plan;
+test('a duplicate answered same can reopen the plan with follow-up questions', async () => {
+  const open = (await plan(memStore(agendaBase()), dupDelta(), TODAY)).plan;
   assert.equal(open.state, 'open');
   answer(open, { 'dup:api-agenda': 'same', 'el:api-agenda:name': 'keep' });
-  const { plan: p } = plan(memStore(agendaBase()), dupDelta(), { ...TODAY, answers: answersMap(open) });
+  const { plan: p } = await plan(memStore(agendaBase()), dupDelta(), { ...TODAY, answers: answersMap(open) });
   assert.equal(p.state, 'open');
   const rel = p.items.find(i => i.key === 'rel:0:description');
   assert.equal(rel.resolution, null);
 });
 
-test('a plan that changes nothing is final with no ops and no entry', () => {
-  const { plan: p } = plan(memStore(shop()), delta(), TODAY);
+test('a plan that changes nothing is final with no ops and no entry', async () => {
+  const { plan: p } = await plan(memStore(shop()), delta(), TODAY);
   assert.equal(p.state, 'final');
   assert.deepEqual(p.ops, []);
   assert.equal(p.entry, null);
 });
 
-test('a plan on a missing base has storeVersion null and starts with setManifest', () => {
+test('a plan on a missing base has storeVersion null and starts with setManifest', async () => {
   const store = memStore(null);
-  const { plan: p } = plan(store, delta({ elements: [{ id: 'novo', type: 'c4:softwareSystem', name: 'Novo' }] }), TODAY);
+  const { plan: p } = await plan(store, delta({ elements: [{ id: 'novo', type: 'c4:softwareSystem', name: 'Novo' }] }), TODAY);
   assert.equal(p.storeVersion, null);
   assert.equal(p.state, 'final');
   assert.equal(p.ops[0].op, 'setManifest');
 });
 
-test('answersOf reads open and final plans alike; without a delta it uses the plan\'s', () => {
+test('answersOf reads open and final plans alike; without a delta it uses the plan\'s', async () => {
   const d = renameApi();
-  const open = plan(memStore(shop()), d, TODAY).plan;
+  const open = (await plan(memStore(shop()), d, TODAY)).plan;
   const key = open.items.find(i => i.class === 'conflict').key;
   answer(open, { [key]: 'keep' });
-  const { plan: fin } = plan(memStore(shop()), d, { ...TODAY, answers: answersMap(open) });
+  const { plan: fin } = await plan(memStore(shop()), d, { ...TODAY, answers: answersMap(open) });
   const a = answersOf(open), b = answersOf(fin);
   assert.deepEqual(a.answers, b.answers);
   assert.equal(a.answers.get(key), 'keep');
@@ -120,8 +120,8 @@ test('answersOf reads open and final plans alike; without a delta it uses the pl
   assert.deepEqual(other.delta, addCache());
 });
 
-test('answers that no longer match are ignored and leave the plan open', () => {
-  const { plan: p } = plan(memStore(agendaBase()), dupDelta(), { ...TODAY, answers: new Map([['nao:existe', 'x'], ['dup:api-agenda', 'talvez']]) });
+test('answers that no longer match are ignored and leave the plan open', async () => {
+  const { plan: p } = await plan(memStore(agendaBase()), dupDelta(), { ...TODAY, answers: new Map([['nao:existe', 'x'], ['dup:api-agenda', 'talvez']]) });
   assert.equal(p.items.find(i => i.key === 'dup:api-agenda').resolution, null);
   assert.equal(p.state, 'open');
 });
@@ -131,23 +131,23 @@ test('answersOf refuses what is not a plan', () => {
   assert.throws(() => answersOf(null), e => e.code === 'E_PLAN_SCHEMA');
 });
 
-test('finalize keeps applyPlan errors for pending answers and stale plans', () => {
+test('finalize keeps applyPlan errors for pending answers and stale plans', async () => {
   const d = renameApi();
-  const open = plan(memStore(shop()), d, TODAY).plan;
-  assert.throws(() => finalize(memStore(shop()), open, TODAY), e => e.code === 'E_PLAN_PENDING');
+  const open = (await plan(memStore(shop()), d, TODAY)).plan;
+  await assert.rejects(() => finalize(memStore(shop()), open, TODAY), e => e.code === 'E_PLAN_PENDING');
   const key = open.items.find(i => i.class === 'conflict').key;
   answer(open, { [key]: 'keep' });
-  const { plan: fin } = finalize(memStore(shop()), open, TODAY);
+  const { plan: fin } = await finalize(memStore(shop()), open, TODAY);
   assert.equal(fin.state, 'final');
   assert.equal(fin.ops.at(-1).op, 'appendHistory');
   // store changed since the plan: version mismatch
   const moved = shop();
   moved.model.elements.push({ id: 'x', type: 'c4:softwareSystem', name: 'X' });
-  assert.throws(() => finalize(memStore(moved), open, TODAY), e => e.code === 'E_STORE_CONFLICT');
+  await assert.rejects(() => finalize(memStore(moved), open, TODAY), e => e.code === 'E_STORE_CONFLICT');
   // plan without storeVersion: applyPlan checks the base hash
   const legacy = structuredClone(open);
   delete legacy.storeVersion;
-  assert.throws(() => finalize(memStore(moved), legacy, TODAY), e => e.code === 'E_PLAN_STALE');
+  await assert.rejects(() => finalize(memStore(moved), legacy, TODAY), e => e.code === 'E_PLAN_STALE');
 });
 
 // --- apply ---
@@ -173,18 +173,18 @@ const sameBase = raw => {
   for (const r of out.model.relationships) if (r.id === ids.get(r)) delete r.id;
   return canonicalJson(out);
 };
-const finalPlan = (store, d, answers) => plan(store, d, { ...TODAY, answers: new Map(Object.entries(answers ?? {})) }).plan;
+const finalPlan = async (store, d, answers) => (await plan(store, d, { ...TODAY, answers: new Map(Object.entries(answers ?? {})) })).plan;
 
-test('apply writes only through the connector and never replays the merge', () => {
+test('apply writes only through the connector and never replays the merge', async () => {
   const store = memStore(shop());
-  const { plan: p } = plan(store, addCache(), TODAY);
+  const { plan: p } = await plan(store, addCache(), TODAY);
   const hollow = { ...p, delta: {}, items: [] };
   store.calls.length = 0;
-  const res = apply(store, hollow);
+  const res = await apply(store, hollow);
   assert.ok(store.calls.every(c => ['read', 'version', 'apply'].includes(c)), store.calls.join());
   assert.ok(store.calls.includes('apply'));
   assert.deepEqual(res.entry, p.entry);
-  assert.ok(find(store.read().raw, 'loja.cache'));
+  assert.ok(find((await store.read()).raw, 'loja.cache'));
 });
 
 // base, delta and answers of the merge-test scenarios; each one must end up with the same base through the api as
@@ -226,22 +226,22 @@ const SCENARIOS = {
 };
 
 for (const [name, [base, d, answers]] of Object.entries(SCENARIOS)) {
-  test(`apply reproduces merge --apply: ${name}`, () => {
+  test(`apply reproduces merge --apply: ${name}`, async () => {
     const store = memStore(base());
     const given = new Map(Object.entries(answers));
-    let p = plan(store, d, { ...TODAY, answers: given }).plan;
-    if (p.state === 'open') p = plan(store, d, { ...TODAY, answers: answersOf(p).answers }).plan;
+    let p = (await plan(store, d, { ...TODAY, answers: given })).plan;
+    if (p.state === 'open') p = (await plan(store, d, { ...TODAY, answers: answersOf(p).answers })).plan;
     assert.equal(p.state, 'final', JSON.stringify(p.items.filter(i => 'resolution' in i && i.resolution == null)));
     let ref = planMerge(base(), d, { ...TODAY, answers: given });
     if (Object.keys(answers).some(k => k.startsWith('dup:'))) ref = planMerge(base(), d, { ...TODAY, answers: answersMap(ref) });
-    apply(store, p);
-    assert.equal(sameBase(store.read().raw), sameBase(applyPlan(base(), ref, TODAY).raw));
+    await apply(store, p);
+    assert.equal(sameBase((await store.read()).raw), sameBase(applyPlan(base(), ref, TODAY).raw));
   });
 }
 
-test('apply reproduces merge --apply for telemedicina delta-02', () => {
+test('apply reproduces merge --apply for telemedicina delta-02', async () => {
   const dir = fileURLToPath(new URL('../examples/telemedicina/', import.meta.url));
-  const loaded = openStore(resolveBase('ARCHITECTURE.md', { cwd: dir })).read();
+  const loaded = await openStore(resolveBase('ARCHITECTURE.md', { cwd: dir })).read();
   const base = () => structuredClone(loaded.raw);
   const d = JSON.parse(readFileSync(new URL('../examples/telemedicina/delta-02.json', import.meta.url)));
   const open = planMerge(base(), d, TODAY);
@@ -251,124 +251,124 @@ test('apply reproduces merge --apply for telemedicina delta-02', () => {
   const refPlan = planMerge(base(), d, { ...TODAY, answers: answersMap(fill(second)) });
   const mem = memStore(loaded.raw);
   const answers = new Map(answersMap(fill(second)));
-  let p = plan(mem, d, { ...TODAY, answers }).plan;
-  if (p.state === 'open') p = plan(mem, d, { ...TODAY, answers: new Map([...answers, ...answersOf(fill(p)).answers]) }).plan;
+  let p = (await plan(mem, d, { ...TODAY, answers })).plan;
+  if (p.state === 'open') p = (await plan(mem, d, { ...TODAY, answers: new Map([...answers, ...answersOf(fill(p)).answers]) })).plan;
   assert.equal(p.state, 'final', JSON.stringify(p.items.filter(i => i.resolution === null)));
-  apply(mem, p);
-  assert.equal(sameBase(mem.read().raw), sameBase(applyPlan(base(), refPlan, TODAY).raw));
+  await apply(mem, p);
+  assert.equal(sameBase((await mem.read()).raw), sameBase(applyPlan(base(), refPlan, TODAY).raw));
 });
 
-test('apply refuses a stale plan and writes nothing', () => {
+test('apply refuses a stale plan and writes nothing', async () => {
   const store = memStore(shop());
-  const { plan: p } = plan(store, addCache(), TODAY);
-  apply(memStore(shop()), p); // sanity: the plan is good on the base it was made for
+  const { plan: p } = await plan(store, addCache(), TODAY);
+  await apply(memStore(shop()), p); // sanity: the plan is good on the base it was made for
   const moved = shop();
   moved.model.elements.push({ id: 'x', type: 'c4:softwareSystem', name: 'X' });
   const other = memStore(moved);
-  const before = contentVersion(other.read());
-  assert.throws(() => apply(other, p), e => e.code === 'E_STORE_CONFLICT' && /nada foi gravado/.test(e.message)
+  const before = contentVersion(await other.read());
+  await assert.rejects(() => apply(other, p), e => e.code === 'E_STORE_CONFLICT' && /nada foi gravado/.test(e.message)
     && /archlens plan <base> --answers <plano> --out <novo>/.test(e.message));
-  assert.equal(contentVersion(other.read()), before);
+  assert.equal(contentVersion(await other.read()), before);
 });
 
-test('apply refuses a plan made for another base', () => {
-  const { plan: p } = plan(memStore(shop()), addCache(), TODAY);
-  assert.throws(() => apply(memStore(agendaBase()), p), e => e.code === 'E_STORE_CONFLICT');
-  assert.throws(() => apply(memStore(null), p), e => e.code === 'E_STORE_CONFLICT');
+test('apply refuses a plan made for another base', async () => {
+  const { plan: p } = await plan(memStore(shop()), addCache(), TODAY);
+  await assert.rejects(() => apply(memStore(agendaBase()), p), e => e.code === 'E_STORE_CONFLICT');
+  await assert.rejects(() => apply(memStore(null), p), e => e.code === 'E_STORE_CONFLICT');
 });
 
-test('apply creates a missing base', () => {
+test('apply creates a missing base', async () => {
   const d = delta({ elements: [{ id: 'novo', type: 'c4:softwareSystem', name: 'Novo' }] }, { name: 'Nova base' });
   const store = memStore(null);
-  const { plan: p } = plan(store, d, TODAY);
-  const res = apply(store, p);
-  assert.equal(store.read().raw.name, 'Nova base');
-  assert.ok(find(store.read().raw, 'novo'));
+  const { plan: p } = await plan(store, d, TODAY);
+  const res = await apply(store, p);
+  assert.equal((await store.read()).raw.name, 'Nova base');
+  assert.ok(find((await store.read()).raw, 'novo'));
   assert.deepEqual(res.entry, p.entry);
 });
 
-test('apply refuses an open plan', () => {
+test('apply refuses an open plan', async () => {
   const store = memStore(shop());
-  const { plan: p } = plan(store, renameApi(), TODAY);
-  assert.throws(() => apply(store, p), e => e.code === 'E_PLAN_OPEN' && /1 pergunta\(s\) sem resposta: item\(ns\) 1;/.test(e.message)
+  const { plan: p } = await plan(store, renameApi(), TODAY);
+  await assert.rejects(() => apply(store, p), e => e.code === 'E_PLAN_OPEN' && /1 pergunta\(s\) sem resposta: item\(ns\) 1;/.test(e.message)
     && /archlens plan <base> --answers <plano> --out <novo>/.test(e.message));
   assert.ok(!store.calls.includes('apply'));
 });
 
-test('apply names the real reason for an open plan: blocked by the delta, or answered but not closed', () => {
+test('apply names the real reason for an open plan: blocked by the delta, or answered but not closed', async () => {
   const store = memStore(shop());
-  const blocked = plan(store, delta({ relationships: [{ from: 'loja', to: 'nao-existe', type: 'uses' }] }), TODAY).plan;
-  assert.throws(() => apply(store, blocked), e => e.code === 'E_PLAN_OPEN' && /bloqueado por erros do delta/.test(e.message));
-  const open = plan(store, renameApi(), TODAY).plan;
+  const blocked = (await plan(store, delta({ relationships: [{ from: 'loja', to: 'nao-existe', type: 'uses' }] }), TODAY)).plan;
+  await assert.rejects(() => apply(store, blocked), e => e.code === 'E_PLAN_OPEN' && /bloqueado por erros do delta/.test(e.message));
+  const open = (await plan(store, renameApi(), TODAY)).plan;
   const answered = answer(structuredClone(open), { [open.items.find(i => i.class === 'conflict').key]: 'keep' });
   for (const p of [answered, (({ state, ...rest }) => rest)(answered)]) { // the second is a plan from before e.3 (no state)
-    assert.throws(() => apply(store, p), e => e.code === 'E_PLAN_OPEN' && /todas as perguntas já têm resposta/.test(e.message)
+    await assert.rejects(() => apply(store, p), e => e.code === 'E_PLAN_OPEN' && /todas as perguntas já têm resposta/.test(e.message)
       && !/bloqueado/.test(e.message) && /archlens plan <base> --answers <plano> --out <novo>/.test(e.message));
   }
   assert.ok(!store.calls.includes('apply'));
 });
 
-test('a final plan without ops is not final', () => {
+test('a final plan without ops is not final', async () => {
   const store = memStore(shop());
-  const { plan: p } = plan(store, addCache(), TODAY);
+  const { plan: p } = await plan(store, addCache(), TODAY);
   const { ops, ...noOps } = p;
   assert.equal(isFinal(noOps), false);
-  assert.throws(() => apply(store, noOps), e => e.code === 'E_PLAN_OPEN');
-  assert.doesNotThrow(() => preview(store, { plan: noOps })); // read as an open plan, not as a TypeError on ops
+  await assert.rejects(() => apply(store, noOps), e => e.code === 'E_PLAN_OPEN');
+  await assert.doesNotReject(() => preview(store, { plan: noOps })); // read as an open plan, not as a TypeError on ops
 });
 
-test('apply refuses what is not a plan', () => {
+test('apply refuses what is not a plan', async () => {
   const store = memStore(shop());
-  assert.throws(() => apply(store, renameApi()), e => e.code === 'E_PLAN_SCHEMA');
-  assert.throws(() => apply(store, {}), e => e.code === 'E_PLAN_SCHEMA');
+  await assert.rejects(() => apply(store, renameApi()), e => e.code === 'E_PLAN_SCHEMA');
+  await assert.rejects(() => apply(store, {}), e => e.code === 'E_PLAN_SCHEMA');
 });
 
-test('apply with no ops returns without touching the connector', () => {
+test('apply with no ops returns without touching the connector', async () => {
   const store = memStore(shop());
-  const { plan: p } = plan(store, delta(), TODAY);
+  const { plan: p } = await plan(store, delta(), TODAY);
   store.calls.length = 0;
-  assert.deepEqual(apply(store, p), { version: null, entry: null, preserved: [] });
+  assert.deepEqual(await apply(store, p), { version: null, entry: null, preserved: [] });
   assert.ok(!store.calls.includes('apply'));
 });
 
-test('apply refuses a hand-edited plan that breaks the model', () => {
+test('apply refuses a hand-edited plan that breaks the model', async () => {
   const store = memStore(shop());
-  const { plan: p } = plan(store, addCache(), TODAY);
+  const { plan: p } = await plan(store, addCache(), TODAY);
   const bad = { ...p, ops: [{ op: 'upsertRelationship', relationship: { id: 'x-serving-loja', from: 'nao-existe', to: 'loja', type: 'serving' } }, ...p.ops] };
-  const before = contentVersion(store.read());
-  assert.throws(() => apply(store, bad), e => e.code === 'E_MERGE_INVALID' && e.errors.length > 0);
-  assert.equal(contentVersion(store.read()), before);
+  const before = contentVersion(await store.read());
+  await assert.rejects(() => apply(store, bad), e => e.code === 'E_MERGE_INVALID' && e.errors.length > 0);
+  assert.equal(contentVersion(await store.read()), before);
 });
 
-test('apply words a conflict raised by the connector itself like a stale plan', () => {
+test('apply words a conflict raised by the connector itself like a stale plan', async () => {
   const store = memStore(shop());
-  const { plan: p } = plan(store, addCache(), TODAY);
+  const { plan: p } = await plan(store, addCache(), TODAY);
   const racing = { ...store, apply: () => { throw conflictError(p.storeVersion, 'sha256:abc'); } };
-  assert.throws(() => apply(racing, p), e => e.code === 'E_STORE_CONFLICT' && /a base mudou depois do plano \(/.test(e.message));
+  await assert.rejects(() => apply(racing, p), e => e.code === 'E_STORE_CONFLICT' && /a base mudou depois do plano \(/.test(e.message));
 });
 
-test('the preview of a final plan has its changes and no pending questions', () => {
+test('the preview of a final plan has its changes and no pending questions', async () => {
   const store = memStore(shop());
-  const p = finalPlan(store, addCache());
+  const p = await finalPlan(store, addCache());
   assert.ok(isFinal(p));
   store.calls.length = 0;
-  const res = preview(store, { plan: p });
+  const res = await preview(store, { plan: p });
   assert.equal(res.preview.pending.size, 0);
   assert.ok(p.entry.added.length);
   for (const id of p.entry.added) assert.equal(res.preview.changes.get(id)?.kind, 'added', id);
   assert.ok(!store.calls.includes('apply'));
   assert.equal(res.warning, undefined);
-  store.apply(p.ops);
-  assert.match(preview(store, { plan: p }).warning, /base mudou/);
+  await store.apply(p.ops);
+  assert.match((await preview(store, { plan: p })).warning, /base mudou/);
 });
 
 // --- Documentation of a node: over a real vault, the only connector family that keeps it. ---
 const API_PAGE = 'application-component/loja.api.md';
-const docVault = (docs = {}) => {
+const docVault = async (docs = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'archlens-doc-'));
   writeFileSync(join(dir, 'archlens.json'), JSON.stringify({ archlens: '2.0', name: 'x', store: { kind: 'markdown' } }));
   const c = openStore(resolveBase(dir));
-  c.apply(diffRaw(c.read(), { raw: shop(), notes: {}, docs }), { baseVersion: c.version() });
+  await c.apply(diffRaw(await c.read(), { raw: shop(), notes: {}, docs }), { baseVersion: await c.version() });
   return { dir, store: () => openStore(resolveBase(dir)) };
 };
 const docOfPage = (dir, rel = API_PAGE) => { const t = readFileSync(join(dir, rel), 'utf8'); return t.slice(t.indexOf(END) + END.length).trim(); };
@@ -379,25 +379,25 @@ const editPage = (dir, text, rel = API_PAGE) => {
 };
 const docDelta = (text, id = 'loja.api', extra = {}, model = {}) => delta(model, { docs: [{ id, text }], ...extra });
 const docKey = (text, id = 'loja.api') => `doc:${id}:${docHash(text).slice(7, 19)}`;
-const replan = (store, d, p, map) => plan(store, d, { ...TODAY, answers: answersOf(answer(structuredClone(p), map)).answers }).plan;
+const replan = async (store, d, p, map) => (await plan(store, d, { ...TODAY, answers: answersOf(answer(structuredClone(p), map)).answers })).plan;
 
-test('nó sem texto: plano final direto, grava e registra na rodada', () => {
-  const { dir, store } = docVault();
-  const { plan: p } = plan(store(), docDelta('Texto novo'), TODAY);
+test('nó sem texto: plano final direto, grava e registra na rodada', async () => {
+  const { dir, store } = await docVault();
+  const { plan: p } = await plan(store(), docDelta('Texto novo'), TODAY);
   assert.equal(p.state, 'final');
   assert.equal(openQuestions(p).length, 0);
   assert.deepEqual(p.ops.map(o => o.op), ['putDoc', 'appendHistory']);
   assert.ok('doc:loja.api' in p.objects && p.objects['doc:loja.api'] === null);
-  const res = apply(store(), p);
+  const res = await apply(store(), p);
   assert.deepEqual(res.entry.docs, ['loja.api']);
   assert.ok(!JSON.stringify(res.entry).includes('Texto novo'), 'a rodada não copia o texto');
   assert.equal(docOfPage(dir), 'Texto novo');
-  assert.deepEqual(store().read().raw.changelog.at(-1).docs, ['loja.api']);
+  assert.deepEqual((await store().read()).raw.changelog.at(-1).docs, ['loja.api']);
 });
 
-test('trocar texto existente abre pergunta com a diferença', () => {
-  const { store } = docVault({ 'loja.api': 'A' });
-  const { plan: p } = plan(store(), docDelta('B'), TODAY);
+test('trocar texto existente abre pergunta com a diferença', async () => {
+  const { store } = await docVault({ 'loja.api': 'A' });
+  const { plan: p } = await plan(store(), docDelta('B'), TODAY);
   assert.equal(p.state, 'open');
   const [q] = openQuestions(p);
   assert.equal(q.key, `doc:loja.api:${docHash('A').slice(7, 19)}`);
@@ -405,102 +405,102 @@ test('trocar texto existente abre pergunta com a diferença', () => {
   assert.equal(q.delta, 'B');
 });
 
-test('keep não grava; take grava', () => {
-  const { dir, store } = docVault({ 'loja.api': 'A' });
+test('keep não grava; take grava', async () => {
+  const { dir, store } = await docVault({ 'loja.api': 'A' });
   const d = docDelta('B');
-  const open = plan(store(), d, TODAY).plan;
-  const kept = replan(store(), d, open, { [docKey('A')]: 'keep' });
+  const open = (await plan(store(), d, TODAY)).plan;
+  const kept = await replan(store(), d, open, { [docKey('A')]: 'keep' });
   assert.equal(kept.state, 'final');
   assert.deepEqual(kept.ops, []);
   assert.equal(kept.entry, null);
-  assert.equal(apply(store(), kept).entry, null);
+  assert.equal((await apply(store(), kept)).entry, null);
   assert.equal(docOfPage(dir), 'A');
-  const taken = replan(store(), d, open, { [docKey('A')]: 'take' });
+  const taken = await replan(store(), d, open, { [docKey('A')]: 'take' });
   assert.deepEqual(taken.ops.map(o => o.op), ['putDoc', 'appendHistory']);
-  apply(store(), taken);
+  await apply(store(), taken);
   assert.equal(docOfPage(dir), 'B');
 });
 
-test('um plano que toca a documentação de um nó não emite putDoc para os outros', () => {
-  const { dir, store } = docVault({ 'loja.api': 'A', 'loja.web': 'Texto da web' });
+test('um plano que toca a documentação de um nó não emite putDoc para os outros', async () => {
+  const { dir, store } = await docVault({ 'loja.api': 'A', 'loja.web': 'Texto da web' });
   const d = docDelta('B');
-  const p = replan(store(), d, plan(store(), d, TODAY).plan, { [docKey('A')]: 'take' });
+  const p = await replan(store(), d, (await plan(store(), d, TODAY)).plan, { [docKey('A')]: 'take' });
   assert.deepEqual(p.ops.filter(o => o.op === 'putDoc').map(o => o.id), ['loja.api']);
-  apply(store(), p);
+  await apply(store(), p);
   assert.equal(docOfPage(dir, 'application-component/loja.web.md'), 'Texto da web');
-  const fields = plan(store(), renameApi(), { ...TODAY, answers: new Map([['el:loja.api:name', 'take']]) }).plan;
+  const fields = (await plan(store(), renameApi(), { ...TODAY, answers: new Map([['el:loja.api:name', 'take']]) })).plan;
   assert.ok(!fields.ops.some(o => o.op === 'putDoc'), 'um plano sem docs no delta não mexe em documentação nenhuma');
 });
 
-test('limpar é explícito e conta como troca', () => {
-  const { dir, store } = docVault({ 'loja.api': 'A' });
+test('limpar é explícito e conta como troca', async () => {
+  const { dir, store } = await docVault({ 'loja.api': 'A' });
   const d = docDelta('');
-  const open = plan(store(), d, TODAY).plan;
+  const open = (await plan(store(), d, TODAY)).plan;
   assert.equal(open.state, 'open');
   assert.equal(openQuestions(open)[0].key, docKey('A'));
-  const res = apply(store(), replan(store(), d, open, { [docKey('A')]: 'take' }));
+  const res = await apply(store(), await replan(store(), d, open, { [docKey('A')]: 'take' }));
   assert.deepEqual(res.entry.docs, ['loja.api']);
   assert.equal(docOfPage(dir), '');
-  assert.equal(store().readDoc('loja.api'), null);
+  assert.equal(await store().readDoc('loja.api'), null);
 });
 
-test('edição depois do plano final recusa com E_STORE_CONFLICT e preserva o texto', () => {
-  const { dir, store } = docVault({ 'loja.api': 'A' });
+test('edição depois do plano final recusa com E_STORE_CONFLICT e preserva o texto', async () => {
+  const { dir, store } = await docVault({ 'loja.api': 'A' });
   const d = docDelta('B');
-  const p = replan(store(), d, plan(store(), d, TODAY).plan, { [docKey('A')]: 'take' });
+  const p = await replan(store(), d, (await plan(store(), d, TODAY)).plan, { [docKey('A')]: 'take' });
   editPage(dir, 'Editado à mão');
-  assert.throws(() => apply(store(), p), e => e.code === 'E_STORE_CONFLICT' && /documentação de "API" \(loja\.api\)/.test(e.message) && !e.message.includes('doc:loja.api'));
+  await assert.rejects(() => apply(store(), p), e => e.code === 'E_STORE_CONFLICT' && /documentação de "API" \(loja\.api\)/.test(e.message) && !e.message.includes('doc:loja.api'));
   assert.equal(docOfPage(dir), 'Editado à mão');
 });
 
-test('nó vazio ao planejar e preenchido depois também recusa', () => {
-  const { dir, store } = docVault();
-  const { plan: p } = plan(store(), docDelta('Novo'), TODAY);
+test('nó vazio ao planejar e preenchido depois também recusa', async () => {
+  const { dir, store } = await docVault();
+  const { plan: p } = await plan(store(), docDelta('Novo'), TODAY);
   editPage(dir, 'Escrito à mão');
-  assert.throws(() => apply(store(), p), e => e.code === 'E_STORE_CONFLICT');
+  await assert.rejects(() => apply(store(), p), e => e.code === 'E_STORE_CONFLICT');
   assert.equal(docOfPage(dir), 'Escrito à mão');
 });
 
-test('resposta antiga não vale para texto que mudou: replanejar reabre a pergunta', () => {
-  const { dir, store } = docVault({ 'loja.api': 'A' });
+test('resposta antiga não vale para texto que mudou: replanejar reabre a pergunta', async () => {
+  const { dir, store } = await docVault({ 'loja.api': 'A' });
   const d = docDelta('B');
-  const open = plan(store(), d, TODAY).plan;
+  const open = (await plan(store(), d, TODAY)).plan;
   const answered = answer(structuredClone(open), { [docKey('A')]: 'take' });
   editPage(dir, 'A2');
-  const again = plan(store(), d, { ...TODAY, answers: answersOf(answered).answers }).plan;
+  const again = (await plan(store(), d, { ...TODAY, answers: answersOf(answered).answers })).plan;
   assert.equal(again.state, 'open');
   assert.equal(openQuestions(again)[0].key, docKey('A2'));
-  assert.throws(() => finalize(store(), answered, TODAY), e => e.code === 'E_PLAN_REPLAN', 'fechar o plano antigo sobre o texto novo também recusa');
+  await assert.rejects(() => finalize(store(), answered, TODAY), e => e.code === 'E_PLAN_REPLAN', 'fechar o plano antigo sobre o texto novo também recusa');
 });
 
-test('plano aberto com nó vazio e preenchido antes de fechar não sobrescreve', () => {
-  const { dir, store } = docVault();
+test('plano aberto com nó vazio e preenchido antes de fechar não sobrescreve', async () => {
+  const { dir, store } = await docVault();
   const d = docDelta('Novo', 'loja.api', {}, { elements: [{ id: 'loja.api', type: 'c4:container', name: 'API Nova' }] });
-  const open = plan(store(), d, TODAY).plan;
+  const open = (await plan(store(), d, TODAY)).plan;
   assert.equal(open.state, 'open');
   const answered = answer(structuredClone(open), { 'el:loja.api:name': 'take' });
   editPage(dir, 'Escrito à mão');
-  assert.throws(() => finalize(store(), answered, TODAY), e => e.code === 'E_PLAN_REPLAN');
-  assert.equal(plan(store(), d, { ...TODAY, answers: answersOf(answered).answers }).plan.state, 'open');
+  await assert.rejects(() => finalize(store(), answered, TODAY), e => e.code === 'E_PLAN_REPLAN');
+  assert.equal((await plan(store(), d, { ...TODAY, answers: answersOf(answered).answers })).plan.state, 'open');
   assert.equal(docOfPage(dir), 'Escrito à mão');
 });
 
 for (const answerGiven of ['keep', 'take']) {
-  test(`texto esvaziado à mão depois de responder ${answerGiven}: fechar o plano recusa e nada é gravado`, () => {
-    const { dir, store } = docVault({ 'loja.api': 'A' });
+  test(`texto esvaziado à mão depois de responder ${answerGiven}: fechar o plano recusa e nada é gravado`, async () => {
+    const { dir, store } = await docVault({ 'loja.api': 'A' });
     const d = docDelta('B');
-    const answered = answer(structuredClone(plan(store(), d, TODAY).plan), { [docKey('A')]: answerGiven });
+    const answered = answer(structuredClone((await plan(store(), d, TODAY)).plan), { [docKey('A')]: answerGiven });
     editPage(dir, '');
-    assert.throws(() => finalize(store(), answered, TODAY), e => e.code === 'E_PLAN_REPLAN' && /documentação de "loja\.api" mudou/.test(e.message) && !e.message.includes('same'));
+    await assert.rejects(() => finalize(store(), answered, TODAY), e => e.code === 'E_PLAN_REPLAN' && /documentação de "loja\.api" mudou/.test(e.message) && !e.message.includes('same'));
     assert.equal(docOfPage(dir), '');
   });
 
-  test(`texto esvaziado à mão depois de responder ${answerGiven}: replanejar reabre a decisão`, () => {
-    const { dir, store } = docVault({ 'loja.api': 'A' });
+  test(`texto esvaziado à mão depois de responder ${answerGiven}: replanejar reabre a decisão`, async () => {
+    const { dir, store } = await docVault({ 'loja.api': 'A' });
     const d = docDelta('B');
-    const answered = answer(structuredClone(plan(store(), d, TODAY).plan), { [docKey('A')]: answerGiven });
+    const answered = answer(structuredClone((await plan(store(), d, TODAY)).plan), { [docKey('A')]: answerGiven });
     editPage(dir, '');
-    const again = plan(store(), d, { ...TODAY, answers: answersOf(answered).answers }).plan;
+    const again = (await plan(store(), d, { ...TODAY, answers: answersOf(answered).answers })).plan;
     assert.equal(again.state, 'open');
     const [q] = openQuestions(again);
     assert.equal(q.key, docKey(''));
@@ -509,158 +509,158 @@ for (const answerGiven of ['keep', 'take']) {
   });
 }
 
-test('a decisão reaberta sobre o texto esvaziado vale: keep não grava, take grava', () => {
-  const { dir, store } = docVault({ 'loja.api': 'A' });
+test('a decisão reaberta sobre o texto esvaziado vale: keep não grava, take grava', async () => {
+  const { dir, store } = await docVault({ 'loja.api': 'A' });
   const d = docDelta('B');
-  const answered = answer(structuredClone(plan(store(), d, TODAY).plan), { [docKey('A')]: 'keep' });
+  const answered = answer(structuredClone((await plan(store(), d, TODAY)).plan), { [docKey('A')]: 'keep' });
   editPage(dir, '');
-  const again = plan(store(), d, { ...TODAY, answers: answersOf(answered).answers }).plan;
-  const kept = replan(store(), d, again, { [docKey('')]: 'keep' });
+  const again = (await plan(store(), d, { ...TODAY, answers: answersOf(answered).answers })).plan;
+  const kept = await replan(store(), d, again, { [docKey('')]: 'keep' });
   assert.equal(kept.state, 'final');
   assert.deepEqual(kept.ops, []);
-  const taken = replan(store(), d, again, { [docKey('')]: 'take' });
+  const taken = await replan(store(), d, again, { [docKey('')]: 'take' });
   assert.deepEqual(taken.ops.map(o => o.op), ['putDoc', 'appendHistory']);
   assert.equal(taken.objects['doc:loja.api'], null);
-  apply(store(), taken);
+  await apply(store(), taken);
   assert.equal(docOfPage(dir), 'B');
 });
 
-test('texto igual ao do delta na revisão e esvaziado à mão depois: fechar o plano recusa', () => {
-  const { dir, store } = docVault({ 'loja.api': 'A' });
+test('texto igual ao do delta na revisão e esvaziado à mão depois: fechar o plano recusa', async () => {
+  const { dir, store } = await docVault({ 'loja.api': 'A' });
   const d = docDelta('A', 'loja.api', {}, { elements: [{ id: 'loja.api', type: 'c4:container', name: 'API Nova' }] });
-  const answered = answer(structuredClone(plan(store(), d, TODAY).plan), { 'el:loja.api:name': 'take' });
+  const answered = answer(structuredClone((await plan(store(), d, TODAY)).plan), { 'el:loja.api:name': 'take' });
   editPage(dir, '');
-  assert.throws(() => finalize(store(), answered, TODAY), e => e.code === 'E_PLAN_REPLAN');
+  await assert.rejects(() => finalize(store(), answered, TODAY), e => e.code === 'E_PLAN_REPLAN');
   assert.equal(docOfPage(dir), '');
 });
 
-test('plano que só muda campo do nó aplica depois de edição direta e mantém o texto', () => {
-  const { dir, store } = docVault({ 'loja.api': 'A' });
-  const p = plan(store(), renameApi(), { ...TODAY, answers: new Map([['el:loja.api:name', 'take']]) }).plan;
+test('plano que só muda campo do nó aplica depois de edição direta e mantém o texto', async () => {
+  const { dir, store } = await docVault({ 'loja.api': 'A' });
+  const p = (await plan(store(), renameApi(), { ...TODAY, answers: new Map([['el:loja.api:name', 'take']]) })).plan;
   assert.equal(p.state, 'final');
   assert.ok(!Object.keys(p.objects).some(r => r.startsWith('doc:')));
   editPage(dir, 'Editado à mão');
-  apply(store(), p);
-  assert.equal(store().read().raw.model.elements.find(e => e.id === 'loja.api').name, 'API Nova');
+  await apply(store(), p);
+  assert.equal((await store().read()).raw.model.elements.find(e => e.id === 'loja.api').name, 'API Nova');
   assert.equal(docOfPage(dir), 'Editado à mão');
 });
 
-test('base JSON recusa delta com docs com E_STORE_DOC', () => {
+test('base JSON recusa delta com docs com E_STORE_DOC', async () => {
   const store = openStore(resolveBase(fileURLToPath(new URL('../examples/loja-online/architecture', import.meta.url))));
   assert.equal(store.supportsDocs, false);
   const refused = e => e.code === 'E_STORE_DOC' && e.message.includes('store convert');
   const d = docDelta('Texto');
-  assert.throws(() => plan(store, d, TODAY), refused);
-  assert.throws(() => preview(store, { delta: d }), refused);
+  await assert.rejects(() => plan(store, d, TODAY), refused);
+  await assert.rejects(() => preview(store, { delta: d }), refused);
   // A plan made elsewhere (a vault that was converted): neither its delta nor its ops get past the JSON base.
-  const { plan: p } = plan(docVault().store(), d, TODAY);
-  assert.throws(() => preview(store, { plan: p }), refused);
-  assert.throws(() => preview(store, { plan: { ...p, delta: delta() } }), refused);
-  assert.throws(() => finalize(store, { ...p, storeVersion: store.version() }, TODAY), refused);
+  const { plan: p } = await plan((await docVault()).store(), d, TODAY);
+  await assert.rejects(() => preview(store, { plan: p }), refused);
+  await assert.rejects(() => preview(store, { plan: { ...p, delta: delta() } }), refused);
+  await assert.rejects(async () => finalize(store, { ...p, storeVersion: await store.version() }, TODAY), refused);
 });
 
-test('id desconhecido, elemento sendo removido e marcador recusam com E_DELTA_DOC', () => {
-  const { dir, store } = docVault();
-  const blocked = (d, re) => {
-    const { plan: p } = plan(store(), d, TODAY);
+test('id desconhecido, elemento sendo removido e marcador recusam com E_DELTA_DOC', async () => {
+  const { dir, store } = await docVault();
+  const blocked = async (d, re) => {
+    const { plan: p } = await plan(store(), d, TODAY);
     assert.equal(p.blocked, true);
     assert.equal(p.state, 'open');
     const err = p.errors.find(e => e.code === 'E_DELTA_DOC');
     assert.match(err.message, re);
     assert.ok(!err.message.startsWith('E_DELTA_DOC'));
   };
-  blocked(docDelta('x', 'nao.existe'), /"nao\.existe" não existe/);
-  blocked(docDelta('x', 'loja.api', { ops: [{ op: 'remove', id: 'loja.api' }] }), /removido/);
-  blocked(docDelta('x', 'loja.api.checkout', { ops: [{ op: 'remove', id: 'loja.api' }] }), /removido/);
-  blocked(docDelta('antes <!-- archlens:end --> depois'), /marcador/);
-  blocked(docDelta('<!-- archlens:begin -->'), /marcador/);
-  blocked(delta({}, { docs: [{ id: 'loja.api', text: 'a' }, { id: 'loja.api', text: 'b' }] }), /mais de uma vez/);
+  await blocked(docDelta('x', 'nao.existe'), /"nao\.existe" não existe/);
+  await blocked(docDelta('x', 'loja.api', { ops: [{ op: 'remove', id: 'loja.api' }] }), /removido/);
+  await blocked(docDelta('x', 'loja.api.checkout', { ops: [{ op: 'remove', id: 'loja.api' }] }), /removido/);
+  await blocked(docDelta('antes <!-- archlens:end --> depois'), /marcador/);
+  await blocked(docDelta('<!-- archlens:begin -->'), /marcador/);
+  await blocked(delta({}, { docs: [{ id: 'loja.api', text: 'a' }, { id: 'loja.api', text: 'b' }] }), /mais de uma vez/);
   assert.equal(docOfPage(dir), '');
 });
 
-test('documentação de elemento novo do mesmo delta', () => {
-  const { dir, store } = docVault();
+test('documentação de elemento novo do mesmo delta', async () => {
+  const { dir, store } = await docVault();
   const d = docDelta('Texto do cache', 'loja.cache', {}, { elements: [{ id: 'loja.cache', type: 'c4:container', name: 'Cache', parent: 'loja' }] });
-  const { plan: p } = plan(store(), d, TODAY);
+  const { plan: p } = await plan(store(), d, TODAY);
   assert.equal(p.state, 'final');
   assert.deepEqual(p.items.filter(i => i.kind === 'doc').map(i => [i.key, i.class]), [['doc:loja.cache', 'enrich']]);
-  const res = apply(store(), p);
+  const res = await apply(store(), p);
   assert.deepEqual(res.entry.added, ['loja.cache']);
   assert.deepEqual(res.entry.docs, ['loja.cache']);
-  const [{ type }] = store().read().raw.model.elements.filter(e => e.id === 'loja.cache');
+  const [{ type }] = (await store().read()).raw.model.elements.filter(e => e.id === 'loja.cache');
   assert.equal(docOfPage(dir, `${type}/loja.cache.md`), 'Texto do cache');
 });
 
-test('a documentação segue o id final: alias do delta chega ao elemento da base', () => {
-  const { dir, store } = docVault();
+test('a documentação segue o id final: alias do delta chega ao elemento da base', async () => {
+  const { dir, store } = await docVault();
   const d = delta({}, { docs: [{ id: 'API de vendas', text: 'Texto' }], ops: [{ op: 'alias', id: 'loja.api', add: ['API de vendas'] }] });
-  const { plan: p } = plan(store(), d, TODAY);
+  const { plan: p } = await plan(store(), d, TODAY);
   assert.deepEqual(p.items.filter(i => i.kind === 'doc').map(i => i.target), ['loja.api']);
-  apply(store(), p);
+  await apply(store(), p);
   assert.equal(docOfPage(dir), 'Texto');
 });
 
-test('um plano que grava documentação sem "objects" recusa: a versão da base não vê o texto', () => {
-  const { dir, store } = docVault();
-  const { objects, ...p } = plan(store(), docDelta('Novo'), TODAY).plan;
+test('um plano que grava documentação sem "objects" recusa: a versão da base não vê o texto', async () => {
+  const { dir, store } = await docVault();
+  const { objects, ...p } = (await plan(store(), docDelta('Novo'), TODAY)).plan;
   assert.ok(objects);
-  assert.throws(() => apply(store(), p), e => e.code === 'E_PLAN_SCHEMA' && e.message.includes('objects'));
+  await assert.rejects(() => apply(store(), p), e => e.code === 'E_PLAN_SCHEMA' && e.message.includes('objects'));
   assert.equal(docOfPage(dir), '');
 });
 
-test('a prévia de um delta com docs mostra a pergunta pendente sobre o texto da base', () => {
-  const { store } = docVault({ 'loja.api': 'A' });
-  const { preview: p } = preview(store(), { delta: docDelta('B') });
+test('a prévia de um delta com docs mostra a pergunta pendente sobre o texto da base', async () => {
+  const { store } = await docVault({ 'loja.api': 'A' });
+  const { preview: p } = await preview(store(), { delta: docDelta('B') });
   assert.deepEqual(p.pending.get('loja.api').map(q => [q.key, q.options]), [[docKey('A'), ['keep', 'take']]]);
   assert.match(p.pending.get('loja.api')[0].question, /documentação de loja\.api: o texto existente será trocado/);
 });
 
-test('plan sobre base com listas malformadas sai bloqueado com E_SCHEMA, sem erro de JavaScript', () => {
+test('plan sobre base com listas malformadas sai bloqueado com E_SCHEMA, sem erro de JavaScript', async () => {
   const d = { 'archlens-delta': '1.0', assumptions: ['y'], views: [{ key: 'v', notation: 'c4', level: 'landscape' }] };
   for (const [field, wrongs] of Object.entries({ views: [{}, 'x', [null]], assumptions: [{}, 'x'], changelog: [{}, [null]] })) {
     for (const wrong of wrongs) {
-      const { plan: p } = plan(memStore({ ...shop(), [field]: wrong }), d);
+      const { plan: p } = await plan(memStore({ ...shop(), [field]: wrong }), d);
       assert.equal(p.blocked, true, field);
       assert.ok(p.errors.some(e => e.code === 'E_SCHEMA' && e.path.startsWith(field)), `${field} = ${JSON.stringify(wrong)}`);
     }
   }
 });
 
-test('base com lista vazia escrita como "", false ou 0 recebe o que o delta traz', () => {
+test('base com lista vazia escrita como "", false ou 0 recebe o que o delta traz', async () => {
   const d = { 'archlens-delta': '1.0', assumptions: ['y'], views: [{ key: 'v', notation: 'c4', level: 'landscape' }] };
   for (const empty of ['', false, 0, null]) {
     const mem = memStore({ ...shop(), views: empty, assumptions: empty });
-    const { plan: p } = plan(mem, d);
+    const { plan: p } = await plan(mem, d);
     assert.equal(p.blocked, false);
-    apply(mem, p);
-    const { raw } = mem.read();
+    await apply(mem, p);
+    const { raw } = await mem.read();
     assert.deepEqual(raw.assumptions, ['y'], JSON.stringify(empty));
     assert.deepEqual(raw.views.map(v => v.key), ['v'], JSON.stringify(empty));
   }
 });
 
-test('as formas puras dão o mesmo que as que leem, sem tocar no conector', () => {
+test('as formas puras dão o mesmo que as que leem, sem tocar no conector', async () => {
   const s = memStore(shop());
-  const base = s.read();
+  const base = await s.read();
   const { plan: final } = planOn(s, base, addCache(), TODAY);
   assert.equal(final.state, 'final');
-  assert.deepEqual(final, plan(s, addCache(), TODAY).plan);
-  assert.deepEqual(finalizeOn(s, base, final, TODAY), finalize(s, final, TODAY));
-  assert.deepEqual(previewOn(s, base, { plan: final }).raw, preview(s, { plan: final }).raw);
-  assert.equal(showOn(s, base, final), show(s, final));
-  assert.equal(queryOn(base, { element: 'loja.api' }), query(s, { element: 'loja.api' }));
+  assert.deepEqual(final, (await plan(s, addCache(), TODAY)).plan);
+  assert.deepEqual(finalizeOn(s, base, final, TODAY), await finalize(s, final, TODAY));
+  assert.deepEqual(previewOn(s, base, { plan: final }).raw, (await preview(s, { plan: final })).raw);
+  assert.equal(showOn(s, base, final), await show(s, final));
+  assert.equal(queryOn(base, { element: 'loja.api' }), await query(s, { element: 'loja.api' }));
   s.calls.length = 0;
   planOn(s, base, addCache(), TODAY); finalizeOn(s, base, final, TODAY); previewOn(s, base, { plan: final }); showOn(s, base, final); queryOn(base, { element: 'loja.api' });
   assert.deepEqual(s.calls, []);
 });
 
-test('cada operação lê a base uma vez', () => {
-  const { plan: final } = plan(memStore(shop()), addCache(), TODAY);
+test('cada operação lê a base uma vez', async () => {
+  const { plan: final } = await plan(memStore(shop()), addCache(), TODAY);
   const spec = { notation: 'c4', level: 'container', scope: 'loja' };
   for (const run of [s => plan(s, addCache(), TODAY), s => finalize(s, final, TODAY), s => preview(s, { plan: final }), s => show(s, final),
-    s => query(s, { element: 'loja.api' }), s => query(s, { spec }), s => assert.throws(() => query(s, { element: 'loja.apis' }), { code: 'E_UNKNOWN_REF' })]) {
+    s => query(s, { element: 'loja.api' }), s => query(s, { spec }), s => assert.rejects(() => query(s, { element: 'loja.apis' }), { code: 'E_UNKNOWN_REF' })]) {
     const s = memStore(shop());
-    run(s);
+    await run(s);
     assert.deepEqual(s.calls, ['read'], String(run));
   }
 });

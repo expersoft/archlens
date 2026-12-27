@@ -158,18 +158,18 @@ function openBase(arg: string | undefined, { create = false }: { create?: boolea
   try { return openStore(resolveBase(arg, { create })); } catch (e) { fail((e as Error).message); }
 }
 
-function loadBase(store: Pick<Connector, 'read'>, opts?: ReadOptions): MaybeEmpty {
-  try { return store.read(opts) ?? { raw: null, notes: {} }; } catch (e) { fail((e as Error).message); }
+async function loadBase(store: Pick<Connector, 'read'>, opts?: ReadOptions): Promise<MaybeEmpty> {
+  try { return await store.read(opts) ?? { raw: null, notes: {} }; } catch (e) { fail((e as Error).message); }
 }
 
-function requireRaw(store: OpenedStore): Snapshot {
-  const res = loadBase(store);
+async function requireRaw(store: OpenedStore): Promise<Snapshot> {
+  const res = await loadBase(store);
   if (!res.raw) fail(`base não encontrada: ${store.describe()} (crie-a com "archlens plan <base> delta.json --out plano.json" e "archlens apply")`);
   return res as Snapshot;
 }
 
-function assertWritable(store: Connector): void {
-  try { storeWritable(store); } catch (e) { fail((e as Error).message); }
+async function assertWritable(store: Connector): Promise<void> {
+  try { await storeWritable(store); } catch (e) { fail((e as Error).message); }
 }
 
 /** Exits with E_STORE_DOC_FOREIGN when `out` is a document this base does not own (see apply-flow). */
@@ -310,15 +310,15 @@ function reportDelivery(res: Delivery): void {
 }
 
 /** Preview mode (--delta / --plan): the model with the delta applied, never written; exits on bad input. */
-function loadPreview(store: OpenedStore, args: Args): BuildPreview {
+async function loadPreview(store: OpenedStore, args: Args): Promise<BuildPreview> {
   if (args.delta && args.plan) fail('use --delta ou --plan, não os dois');
   const input = (args.delta ?? args.plan)!; // main only gets here with one of the two
   if (input === true) fail('informe o arquivo: --delta <delta.json> ou --plan <plano.json>');
-  loadBase(store);
+  await loadBase(store);
   const doc = readJson(input);
   let p: BuildPreview;
   try {
-    const res = previewOf(store, args.delta ? { delta: doc as Delta } : { plan: doc as Plan });
+    const res = await previewOf(store, args.delta ? { delta: doc as Delta } : { plan: doc as Plan });
     if (res.warning) console.warn(`  aviso: ${res.warning}`);
     p = res.preview as BuildPreview; // label and name come below
   } catch (e) {
@@ -359,15 +359,15 @@ function failApi(e: unknown, names: Names): never {
  * plan / merge --plan: the plan of a delta (or, with --answers and no delta, of the delta of the earlier plan) against the
  * base, written to `out`. Returns the plan; exits 2 when it is blocked.
  */
-function planCommand(store: OpenedStore, deltaPath: string | undefined, args: Args, out: string, names?: Names): Plan | null {
-  loadBase(store); // a base that cannot be read is reported before the arguments
+async function planCommand(store: OpenedStore, deltaPath: string | undefined, args: Args, out: string, names?: Names): Promise<Plan | null> {
+  await loadBase(store); // a base that cannot be read is reported before the arguments
   let planned: Plan;
   try {
     const old = args.answers && args.answers !== true ? readJson(args.answers) as Plan : null;
     const delta = deltaPath ? readJson(deltaPath) as Delta : undefined;
     const given = old ? answersFrom(old, delta) : null;
     if (!given && !delta) return null;
-    planned = planOf(store, given?.delta ?? delta!, { answers: given?.answers }).plan;
+    planned = (await planOf(store, given?.delta ?? delta!, { answers: given?.answers })).plan;
   } catch (e) { fail((e as Error).message, 2); }
   atomicWrite(out, JSON.stringify(planned, null, 2) + '\n');
   if (args.json) console.log(JSON.stringify(planned, null, 2));
@@ -395,7 +395,7 @@ function outputsToKeep(store: Connector): OutputName[] {
  * The outputs a base just written keeps up to date, generated again: which were (`fresh`), and what to say of the ones that
  * failed, since the write stands. `doc`/`docError`: what the write already made of the document.
  */
-async function refreshKept(store: OpenedStore, saved: ReturnType<typeof loadBase>, res: { outputs?: OutputName[]; doc?: string | null; docError?: unknown } = {}): Promise<{ fresh: OutputName[]; failed: string[] }> {
+async function refreshKept(store: OpenedStore, saved: MaybeEmpty, res: { outputs?: OutputName[]; doc?: string | null; docError?: unknown } = {}): Promise<{ fresh: OutputName[]; failed: string[] }> {
   const fresh: OutputName[] = [];
   const failed: string[] = [];
   const attempt = async (output: OutputName, what: string, make: () => unknown) => {
@@ -427,7 +427,7 @@ async function refreshKept(store: OpenedStore, saved: ReturnType<typeof loadBase
  * saved files left behind and the suggested commit. An output that fails is told apart from the write, which stands (exit 1).
  */
 async function afterApply(store: OpenedStore, res: { entry: RawChangelogEntry; preserved: string[]; outputs?: OutputName[]; doc?: string | null; docError?: unknown }): Promise<void> {
-  const saved = loadBase(store); // what is on disk (a split model regroups items by file)
+  const saved = await loadBase(store); // what is on disk (a split model regroups items by file)
   const e = res.entry;
   const st = Object.keys(e.status ?? {}).length; // a plan edited by hand may have lost its lists
   const count = (list?: string[]) => list?.length ?? 0;
@@ -443,10 +443,10 @@ async function afterApply(store: OpenedStore, res: { entry: RawChangelogEntry; p
 /** Writes a final plan through the connector and reports it; the kept outputs are only touched when something changed. */
 async function applyCommand(store: OpenedStore, plan: Plan, names: Names): Promise<void> {
   if (store.remote) fail(`E_STORE_UNSUPPORTED: ${store.describe()} é uma base gbrain no modo mcp; grave com "archlens apply ${names.base} ${names.plan}"`, 2); // the writes go by requests
-  loadBase(store);
-  assertWritable(store);
+  await loadBase(store);
+  await assertWritable(store);
   if (isFinal(plan) && plan.ops?.length) outputsToKeep(store); // before anything is written
-  let res: ReturnType<typeof applyAndDocument>;
+  let res: Awaited<ReturnType<typeof applyAndDocument>>;
   // the lines come out when a step finishes; the core's check against the base runs inside applyPlan, before the write
   const onStep = ({ step, state, detail }: ApplyStep) => {
     if (state !== 'done') return;
@@ -455,7 +455,7 @@ async function applyCommand(store: OpenedStore, plan: Plan, names: Names): Promi
       console.log(`✓ Gravando a base${detail ? ` (${detail})` : ''}`);
     } else if (step === 'doc') console.log('✓ Gerando o ARCHITECTURE.md');
   };
-  try { res = applyAndDocument(store, plan, { onStep }); } catch (e) { if ((e as CodedError).code === 'E_STORE_DOC_FOREIGN') fail((e as Error).message); failApi(e, names); }
+  try { res = await applyAndDocument(store, plan, { onStep }); } catch (e) { if ((e as CodedError).code === 'E_STORE_DOC_FOREIGN') fail((e as Error).message); failApi(e, names); }
   if (!res.entry) { console.log('= nada mudou; a base não foi regravada'); return; }
   await afterApply(store, res);
 }
@@ -471,7 +471,7 @@ function handOver(store: OpenedStore, request: RemoteRequest, args: Args, next: 
 
 type RemoteFlow = 'receipts' | 'resume' | 'undo';
 /** apply --receipts | --resume | --undo on a gbrain MCP base: the receipts into the mirror, or the next request. */
-async function remoteApply(store: OpenedStore, flow: RemoteFlow, args: Args, names: Names, { committed, convert }: { committed?: (res: ApplyProgress) => void; convert?: boolean } = {}): Promise<void> {
+async function remoteApply(store: OpenedStore, flow: RemoteFlow, args: Args, names: Names, { committed, convert }: { committed?: (res: ApplyProgress) => Promise<void>; convert?: boolean } = {}): Promise<void> {
   if (flow === 'resume' && !convert) outputsToKeep(store);
   const receiptsNext = `archlens apply ${names.base} --receipts <resposta.json>`;
   const id = typeof args[flow] === 'string' && flow !== 'receipts' ? args[flow] : undefined;
@@ -488,7 +488,7 @@ async function remoteApply(store: OpenedStore, flow: RemoteFlow, args: Args, nam
   }
   const list = (slugs: string[]) => slugs.join(', ');
   if (res.state === 'committed') {
-    if (committed) committed(res); else await afterApply(store, { entry: res.entry!, preserved: [] });
+    if (committed) await committed(res); else await afterApply(store, { entry: res.entry!, preserved: [] });
     return;
   }
   if (res.state === 'undone') {
@@ -496,7 +496,7 @@ async function remoteApply(store: OpenedStore, flow: RemoteFlow, args: Args, nam
       console.log(`✓ conversão ${res.id} desfeita: ${res.committed.length} página(s) do gbrain de volta ao que eram; a pasta local continua como estava`);
       return;
     }
-    const saved = loadBase(store);
+    const saved = await loadBase(store);
     console.log(`✓ apply ${res.id} desfeito: ${res.committed.length} página(s) do gbrain de volta ao que eram`);
     if (!saved.raw) return;
     const { fresh, failed } = await refreshKept(store, saved);
@@ -526,9 +526,9 @@ async function remoteApply(store: OpenedStore, flow: RemoteFlow, args: Args, nam
 }
 
 /** After a convert changed the folder's connector: the result, with the document rewritten when the base keeps it (a vault's element order differs from model.json). */
-function afterConvert(loc: Locator, res: Converted): void {
+async function afterConvert(loc: Locator, res: Converted): Promise<void> {
   const converted = openStore(resolveBase(loc.path));
-  const back = loadBase(converted);
+  const back = await loadBase(converted);
   const doc = readOutputs(loc.path).includes('document') ? writeDoc(converted, back, loc.docPath) : null;
   console.log(`✓ ${relPath(loc.path)}/ agora usa o conector ${res.to} (era ${res.from}); a versão da base não mudou${doc ? `; ${relPath(doc)} regenerado` : ''}`);
   if (res.to === 'gbrain' && res.commit) console.log(`  ${res.pages} página(s) gravadas no commit ${res.commit.slice(0, 12)} (push feito); rode o sync do gbrain para indexá-las`);
@@ -550,14 +550,14 @@ async function main() {
   const create = (['merge', 'plan', 'apply', 'show'].includes(cmd) || (previewing && file != null)) as boolean | undefined;
   const BASE_CMDS = ['validate', 'doc', 'extract', 'views', 'resolve', 'query', 'render', 'deliver', 'build', 'merge', 'plan', 'apply', 'show', 'check'];
   const store = BASE_CMDS.includes(cmd) ? openBase(file, { create }) : null; // migrate opens its own; unknown → default
-  const preview = previewing ? loadPreview(store!, args) : null;
+  const preview = previewing ? await loadPreview(store!, args) : null;
   if (preview && cmd !== 'resolve' && !args.json) console.log(`prévia de ${preview.label}`);
   if (preview?.droppedViews.length) {
     const say = cmd === 'resolve' || args.json ? console.warn : console.log;
     say(`  visões afetadas pelo delta (somem ou mudam no apply): ${preview.droppedViews.join(', ')}`);
   }
   const specsOf = (model: Model) => selectSpecs(model, args, preview ? preview.views : model.views);
-  const base = store && !preview && !['merge', 'plan', 'apply', 'show'].includes(cmd) ? requireRaw(store) : null;
+  const base = store && !preview && !['merge', 'plan', 'apply', 'show'].includes(cmd) ? await requireRaw(store) : null;
   // store and base are null only for the commands that open their own, or do not read the base here
   const load = () => (preview ? preview.raw : base!.raw);
 
@@ -584,6 +584,7 @@ async function main() {
       try { config = gui.loadConfig({ file: str(args.config), base: str(file), port, host: str(args.host), llm, envFile: str(args['env-file']), plan: args.plan === true || args.plan === 'true' }); } catch (e) { fail((e as Error).message); }
       if (!config.bases.length) fail('uso: archlens serve <base> [--port N] [--host H] [--open] [--llm anthropic|openai [--model M] [--endpoint URL] [--env-file PATH] [--plan]]\n      archlens serve --config archlens-gui.json [--port N]');
       const registry = createBaseRegistry(config);
+      await registry.ready;
       const bases = registry.list();
       const bad = args.config ? (bases.some(b => b.ok) ? null : bases[0]) : bases.find(b => !b.ok);
       if (bad || !bases.length) { registry.close(); fail(bad?.error ?? 'nenhuma base válida'); }
@@ -620,7 +621,7 @@ async function main() {
       break;
     }
     case 'doc': {
-      assertWritable(store!);
+      await assertWritable(store!);
       const { errors } = validateModel(base!.raw);
       if (errors.length) { printIssues(errors, 'ERRO'); fail('corrija os erros antes de gerar o documento', 2); }
       const out = writeDoc(store!, base!, args.out && args.out !== true ? args.out : undefined);
@@ -664,7 +665,7 @@ async function main() {
         const depth = args.depth === undefined ? 1 : Number(args.depth);
         if (!Number.isInteger(depth) || depth < 1) fail('--depth aceita um número inteiro (1 ou mais)');
         const via = typeof args.via === 'string' ? args.via.split(',').map(t => t.trim()).filter(Boolean) as RawRelationship['type'][] : undefined; // not checked: an unknown type matches no relationship
-        const res = queryBase(store!, { view: args.view === true ? undefined : args.view, spec: spec.length ? spec : undefined,
+        const res = await queryBase(store!, { view: args.view === true ? undefined : args.view, spec: spec.length ? spec : undefined,
           element: typeof args.element === 'string' ? args.element : undefined, depth, via, format, doc: !!args.doc });
         text = format === 'json' ? JSON.stringify(res, null, 2) + '\n' : args.doc && res ? `${res}\n` : res as string;
       } catch (e) { fail((e as Error).message, 1); }
@@ -694,7 +695,7 @@ async function main() {
       const raw = load();
       const model = normalizeModel(raw);
       if (!preview) {
-        assertWritable(store!);
+        await assertWritable(store!);
         const { errors } = validateModel(raw);
         if (errors.length) { printIssues(errors, 'ERRO'); fail('corrija os erros do modelo', 2); }
         console.log(`✓ ${relPath(writeDoc(store!, { ...base, raw }))}`);
@@ -714,7 +715,7 @@ async function main() {
         // In place a json folder is converted below the contract (origins and layout travel to the copy); a vault is
         // read by its connector, only to say it needs no migration.
         kind = loc.kind === 'folder' ? storeKind(readJson(join(loc.path, MANIFEST)) as { store?: unknown }, join(loc.path, MANIFEST)) : null;
-        loaded = kind === 'json' ? loadFolder(loc.path, { anyFormat: true }) : openStore(loc).read({ anyFormat: true })!;
+        loaded = kind === 'json' ? loadFolder(loc.path, { anyFormat: true }) : (await openStore(loc).read({ anyFormat: true }))!;
       } catch (e) { fail((e as Error).message); }
       const { raw, notes } = loaded;
       // A 2.0 base still in the old single-file container only changes container.
@@ -774,15 +775,15 @@ async function main() {
         const existed = existsSync(to); // resolveBase only lets an empty folder through, so everything inside is ours
         try {
           // Not writeBase: a refusal must still reach the cleanup below.
-          dest.apply(diffRaw(null, { raw: res.raw!, notes }), { baseVersion: null });
-          if (dest.read()?.version !== contentVersion({ raw: res.raw!, notes })) throw new Error('E_STORE_MIGRATE: a pasta gravada não reproduz o modelo convertido; nada foi trocado');
+          await dest.apply(diffRaw(null, { raw: res.raw!, notes }), { baseVersion: null });
+          if ((await dest.read())?.version !== contentVersion({ raw: res.raw!, notes })) throw new Error('E_STORE_MIGRATE: a pasta gravada não reproduz o modelo convertido; nada foi trocado');
         } catch (e) {
           if (existed) for (const n of readdirSync(to)) rmSync(join(to, n), { recursive: true, force: true });
           else rmSync(to, { recursive: true, force: true });
           fail((e as Error).message);
         }
       }
-      const back = loadBase(dest);
+      const back = await loadBase(dest);
       if (back.notes!.assumptions != null && res.raw!.assumptions?.length) {
         console.warn(`  aviso: notes/assumptions.md substitui a lista de premissas do manifesto no documento`);
       }
@@ -807,7 +808,7 @@ async function main() {
       try {
         // --base may name a base the first merge will create (missing or empty folder); scan only reads it
         const st = openStore(resolveBase(val('base'), { create: !!val('base') }));
-        const loaded = st.read() ?? { raw: null };
+        const loaded = await st.read() ?? { raw: null };
         base = loaded.raw ? normalizeModel(loaded.raw) : null;
         if (!base) newBase(val('base') ? st.locator.path : null);
       } catch (e) {
@@ -841,7 +842,7 @@ async function main() {
       break;
     }
     case 'check': {
-      assertWritable(store!);
+      await assertWritable(store!);
       const { errors } = validateModel(base!.raw);
       let states: OutputState[] = [];
       try { if (!errors.length) states = outputStates(store!, base as Snapshot); } catch (e) {
@@ -871,7 +872,7 @@ async function main() {
         + '  sem <delta.json>, --answers reaproveita o delta do plano anterior';
       if (!args.out || args.out === true) fail(usage);
       const names = { base: file ?? relPath(store!.locator.path), plan: args.out };
-      const planned = planCommand(store!, args._[2], args, args.out, names);
+      const planned = await planCommand(store!, args._[2], args, args.out, names);
       if (!planned) fail(usage);
       if (args.json || planned.blocked) break;
       const next = planned.state === 'final'
@@ -891,15 +892,15 @@ async function main() {
         if (!store!.remote && !pend) fail(`E_STORE_UNSUPPORTED: ${store!.describe()} não é uma base gbrain no modo mcp; --read-check, --receipts, --resume e --undo só valem para ela`);
         if (args.out === true || ((flow === 'receipts' || !flow) && args[flow ?? 'read-check'] === true)) fail(usage);
       }
-      loadBase(store!);
+      await loadBase(store!);
       if (pend) {
         // Not a whole store, only what the requests use; with `convert`, remoteApply never reads the base.
         await remoteApply({ remote: pend.connector.remote, describe: pend.connector.describe, locator: store!.locator } as OpenedStore, flow!, args, names, {
           convert: true,
-          committed: () => {
+          committed: async () => {
             let done: Converted;
-            try { done = finishConvertToMcp(store!.locator); } catch (e) { fail((e as Error).message, 2); }
-            afterConvert(store!.locator, done);
+            try { done = await finishConvertToMcp(store!.locator); } catch (e) { fail((e as Error).message, 2); }
+            await afterConvert(store!.locator, done);
           },
         });
         break;
@@ -908,12 +909,12 @@ async function main() {
       if (!args._[2]) fail(usage);
       const plan = readJson(args._[2]) as Plan;
       if (!store!.remote) { await applyCommand(store!, plan, names); break; }
-      assertWritable(store!);
+      await assertWritable(store!);
       if (isFinal(plan) && plan.ops?.length) outputsToKeep(store!);
       // an option without a value was refused above
       const readCheck = args['read-check'] ? [args['read-check'] as string, ...args._.slice(3)].map(readJson) as RemoteResponse[] : undefined;
-      let res: ReturnType<typeof applyPlanTo>;
-      try { res = applyPlanTo(store!, plan, { readCheck }); } catch (e) { failApi(e, names); }
+      let res: Awaited<ReturnType<typeof applyPlanTo>>;
+      try { res = await applyPlanTo(store!, plan, { readCheck }); } catch (e) { failApi(e, names); }
       if (!res.request) { if (!res.entry) console.log('= nada mudou; a base não foi regravada'); else await afterApply(store!, res as typeof res & { entry: RawChangelogEntry }); break; }
       handOver(store!, res.request, args, res.request.step === 'read-check'
         ? `archlens apply ${names.base} ${names.plan} --read-check <resposta.json>` : `archlens apply ${names.base} --receipts <resposta.json>`);
@@ -922,10 +923,10 @@ async function main() {
     }
     case 'show': {
       if (!args._[2]) fail('uso: archlens show <base> <plano.json> [--out f.md] [--json]');
-      loadBase(store!);
+      await loadBase(store!);
       let text: string;
       try {
-        const data = showPlan(store!, readJson(args._[2]) as Plan, { format: args.json ? 'json' : 'md' });
+        const data = await showPlan(store!, readJson(args._[2]) as Plan, { format: args.json ? 'json' : 'md' });
         text = args.json ? JSON.stringify(data, null, 2) + '\n' : data as string;
       } catch (e) { fail((e as Error).message, 2); }
       if (args.out && args.out !== true) { atomicWrite(args.out, text); console.log(`✓ ${args.out}`); } else process.stdout.write(text);
@@ -935,7 +936,7 @@ async function main() {
       const usage = 'uso: archlens merge <base> <delta.json> --plan <plano.json> [--answers <plano-anterior.json>]  |  archlens merge <base> --apply <plano.json>\n'
         + '  <base>: a pasta architecture/ ou o ARCHITECTURE.md (se não existir, a base é criada em architecture/)';
       if (args.plan && args.plan !== true) {
-        if (!args._[2] || !planCommand(store!, args._[2], args, args.plan)) fail(usage);
+        if (!args._[2] || !await planCommand(store!, args._[2], args, args.plan)) fail(usage);
       } else if (args.apply && args.apply !== true) {
         const names = { base: file ?? relPath(store!.locator.path), plan: args.apply };
         // On the MCP gbrain the agent makes the writes, request by request: only "archlens apply" carries them.
@@ -944,13 +945,13 @@ async function main() {
             + `Rode "archlens remote ${names.base} pull", feche o plano com "archlens plan ${names.base} --answers ${names.plan} --out ${withArgs('<novo>', names)}" se ele estiver aberto, `
             + `e grave com "archlens apply ${names.base} ${names.plan}" (ou o plano novo)`, 2);
         }
-        loadBase(store!);
-        assertWritable(store!);
+        await loadBase(store!);
+        await assertWritable(store!);
         const plan = readJson(args.apply) as Plan;
         let final: FinalPlan;
         try {
-          const before = store!.version(); // a plan without storeVersion is pinned to the version it was closed against
-          ({ plan: final } = finalize(store!, plan));
+          const before = await store!.version(); // a plan without storeVersion is pinned to the version it was closed against
+          ({ plan: final } = await finalize(store!, plan));
           if (!('storeVersion' in final)) final = { ...final, storeVersion: before };
         } catch (e) { failApi(e, names); }
         await applyCommand(store!, final, names);
@@ -1021,7 +1022,7 @@ async function main() {
           // The manifest keeps `repo` relative to the base folder, so the base and the clone move together.
           const repo = opt('repo') && relative(loc.path, resolve(opt('repo')!));
           const store = Object.fromEntries(Object.entries({ kind: 'gbrain', mode: opt('mode'), remote: opt('remote'), branch: opt('branch'), prefix: opt('prefix'), repo, server: opt('server'), sourceId: opt('source-id') }).filter(([, v]) => v !== undefined));
-          res = convertToGbrain(loc, store) as typeof res; // with `request` there is nothing of Converted beyond the pages
+          res = await convertToGbrain(loc, store) as typeof res; // with `request` there is nothing of Converted beyond the pages
           if (res.request) {
             // MCP mode: the agent makes the writes; the folder changes with the last receipt.
             const out = typeof args.out === 'string' ? args.out : res.connector!.remote.requestPath(res.request);
@@ -1033,9 +1034,9 @@ async function main() {
             break;
           }
           for (const w of res.warnings!) console.warn(`  aviso: ${w}`);
-        } else res = convertFolder(loc, String(args.to), { force: args.force === true });
+        } else res = await convertFolder(loc, String(args.to), { force: args.force === true });
       } catch (e) { fail((e as Error).message); }
-      afterConvert(loc, res);
+      await afterConvert(loc, res);
       break;
     }
     default:
