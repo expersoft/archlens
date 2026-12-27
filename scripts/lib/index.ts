@@ -7,6 +7,7 @@ export type { Delta, DeltaElement, DeltaRelationship, MergePlan, RawElement, Raw
 export type { Model, ModelElement, ModelIssue, ModelRelationship } from './model.ts';
 export type { C4Kind, ElementType, Layer, RelationshipType, Status } from './registry.ts';
 export type { SpecInput } from './view-ir.ts';
+export type { OpenedStore } from './store/index.ts';
 export type { Connector, Locator, ObjectConflict } from './store/contract.ts';
 export type { Snapshot, StoreOp } from './store/ops.ts';
 export type { View } from './query.ts';
@@ -14,7 +15,8 @@ export type { ArchimateView, MatrixRow } from './query-archimate.ts';
 export type { C4View } from './query-c4.ts';
 export type { ElementCard, ViewAnswer } from './query-md.ts';
 export type { MapView, ViewSummary } from './view-summary.ts';
-export type { BuiltView, ViewAlert } from './view-build.ts';
+export type { BuiltView, DrawnSummary, ViewAlert } from './view-build.ts';
+export type { LaidView } from './layout.ts';
 
 // base and store
 export { MANIFEST, openStore, resolveBase } from './store/index.ts';

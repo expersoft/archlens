@@ -1,9 +1,41 @@
-// @ts-nocheck
 // Calculates views in worker threads: the layout engine is synchronous and may take minutes, or never end. It cannot be
 // interrupted, so a time limit or a cancellation ends the worker, and the next job that needs one creates another.
 import { Worker } from 'node:worker_threads';
 import { CORE_WORKER_ARGV } from '../../../scripts/lib/index.ts';
 import { canonical } from './views.ts';
+import type { BuiltView, CodedError, LaidView, MapView, RawModel, SpecInput, View } from '../../../scripts/lib/index.ts';
+
+/** An already resolved view, or the map of one. */
+export type DrawableView = View | MapView;
+/** What `draw` gives: less than a BuiltView, which knows its model. */
+export type DrawnView = Pick<BuiltView, 'data' | 'alertInfo'> & { html: string };
+// What crosses to view-worker.ts and back.
+export interface ViewRequest { kind: 'view'; baseId: string; version: string | null; raw?: RawModel; spec: SpecInput; force: boolean }
+export interface DrawRequest { kind: 'draw'; view: DrawableView; title: string; subtitle?: string }
+export interface LayoutRequest { kind: 'layout'; view: DrawableView }
+export type JobRequest = ViewRequest | DrawRequest | LayoutRequest;
+/** An error as plain data. */
+export interface PlainError { name?: string; message: string; code?: string; hint?: string; stack?: string }
+export interface MapMessage { map: BuiltView | null; mapError?: PlainError }
+export type JobMessage = { id: number } & (MapMessage | { result?: JobResult; error?: PlainError });
+
+/** A request of `view`. */
+export interface ViewJob { map: Promise<BuiltView | null>; full: Promise<BuiltView>; release(): void }
+export type ViewPool = ReturnType<typeof createViewPool>;
+export interface PoolOptions {
+  interactive?: number; heavy?: number; timeoutMs?: number; fullTimeoutMs?: number; graceMs?: number; memoryMb?: number;
+  workerUrl?: URL; onMapError?: (e: Error) => void;
+}
+interface Deferred<T> { promise: Promise<T>; resolve: (value: T) => void; reject: (e: unknown) => void }
+/** `key`: only a 'view' has one, by which equal requests find it. `waiting`: how many requests still want it. */
+interface Job {
+  id: number; key?: string; lane: Lane; limitMs: number; data: JobRequest; waiting: number;
+  map: Deferred<BuiltView | null>; full: Deferred<JobResult>;
+  slot?: Slot; done?: boolean; limit?: NodeJS.Timeout; grace?: NodeJS.Timeout;
+}
+export type JobResult = BuiltView | DrawnView | LaidView | undefined;
+interface Slot { worker: Worker; job: Job | null; versions: Map<string, string | null> }
+interface Lane { size: number; slots: Set<Slot>; queue: Job[] }
 
 // The sentences the user reads. The original error, which may name paths of this machine, goes in `cause`, for the log.
 const MESSAGES = {
@@ -12,25 +44,25 @@ const MESSAGES = {
   E_VIEW_CANCELLED: 'o desenho foi cancelado',
   E_VIEW_CRASH: 'o desenho parou por um erro inesperado; tente de novo',
 };
-const poolError = (code, cause) => Object.assign(new Error(MESSAGES[code], cause ? { cause } : undefined), { code });
+const poolError = (code: keyof typeof MESSAGES, cause?: unknown): CodedError => Object.assign(new Error(MESSAGES[code], cause ? { cause } : undefined), { code });
 
 /** The calculation ran out of stack or memory: the worker that caught this error must not go on. */
-export const ranOut = message => /call stack|allocation failed/i.test(message);
+export const ranOut = (message: string) => /call stack|allocation failed/i.test(message);
 
-const originalError = ({ name, message, code, stack }) => Object.assign(new Error(message), { name, code, stack });
+const originalError = ({ name, message, code, stack }: PlainError): CodedError => Object.assign(new Error(message), { name, code, stack });
 
-/** The error of a job as its caller gets it, from what the worker posted: the refusals of the core pass as they are. */
-function jobError(e) {
-  if (/^E_/.test(e.code)) return Object.assign(new Error(e.message), { code: e.code, hint: e.hint });
+/** The error of a job as its caller gets it, from what the worker posted: the refusals of the core pass as they are (no code does not match). */
+function jobError(e: PlainError): CodedError {
+  if (/^E_/.test(e.code!)) return Object.assign(new Error(e.message), { code: e.code, hint: e.hint });
   return poolError(ranOut(e.message) ? 'E_VIEW_MEMORY' : 'E_VIEW_CRASH', originalError(e));
 }
 
-const downError = cause => poolError(cause.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'E_VIEW_MEMORY' : 'E_VIEW_CRASH', cause);
+const downError = (cause: CodedError) => poolError(cause.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'E_VIEW_MEMORY' : 'E_VIEW_CRASH', cause);
 
 /** Who asked may look at only one of the promises: the rejection of the other is not an unhandled one. */
-function deferred() {
-  const d = {};
-  d.promise = new Promise((resolve, reject) => { Object.assign(d, { resolve, reject }); });
+function deferred<T>(): Deferred<T> {
+  const d = {} as Deferred<T>;
+  d.promise = new Promise<T>((resolve, reject) => { Object.assign(d, { resolve, reject }); });
   d.promise.catch(() => {});
   return d;
 }
@@ -43,26 +75,26 @@ function deferred() {
  */
 export function createViewPool({
   interactive = 2, heavy = 1, timeoutMs = 30_000, fullTimeoutMs = 300_000, graceMs = 10_000, memoryMb = 2048,
-  workerUrl = new URL('./view-worker.ts', import.meta.url), onMapError = e => console.error('archlens: o mapa resumido falhou:', e),
-} = {}) {
-  const lane = size => ({ size, slots: new Set(), queue: [] });
+  workerUrl = new URL('./view-worker.ts', import.meta.url), onMapError = (e: Error) => console.error('archlens: o mapa resumido falhou:', e),
+}: PoolOptions = {}) {
+  const lane = (size: number): Lane => ({ size, slots: new Set(), queue: [] });
   const lanes = { interactive: lane(interactive), heavy: lane(heavy), layout: lane(1) };
-  const shared = new Map(); // key → the 'view' job queued or running
-  const workers = new Set(); // every thread still alive, the ones being terminated included
+  const shared = new Map<string, Job>(); // key → the 'view' job queued or running
+  const workers = new Set<Worker>(); // every thread still alive, the ones being terminated included
   let lastId = 0, closed = false;
 
   /** Ends a job once: from here on nothing about it arrives, and its slot is free. */
-  function finish(job, error, result) {
+  function finish(job: Job, error?: Error, result?: JobResult) {
     job.done = true;
     clearTimeout(job.limit);
     clearTimeout(job.grace);
-    if (shared.get(job.key) === job) shared.delete(job.key);
+    if (shared.get(job.key!) === job) shared.delete(job.key!);
     if (job.slot) job.slot.job = null;
     if (error) { job.map.reject(error); job.full.reject(error); } else { job.map.resolve(null); job.full.resolve(result); }
   }
 
   /** Ends a job that did not end by itself, together with its worker if it has already started. */
-  function stop(job, error) {
+  function stop(job: Job, error: Error) {
     const { slot, lane: { slots, queue } } = job;
     finish(job, error);
     if (slot) {
@@ -72,7 +104,7 @@ export function createViewPool({
     pump(job.lane);
   }
 
-  function onMessage(slot, m) {
+  function onMessage(slot: Slot, m: JobMessage) {
     const { job } = slot;
     if (job?.id !== m.id) return; // it was stopped with this message on the way
     if ('map' in m) {
@@ -88,15 +120,15 @@ export function createViewPool({
   }
 
   /** The thread ended on its own, working or idle. */
-  function onDown(into, slot, cause) {
+  function onDown(into: Lane, slot: Slot, cause: Error) {
     if (!into.slots.delete(slot)) return;
     if (slot.job) finish(slot.job, downError(cause));
     pump(into);
   }
 
-  function spawn(into) {
+  function spawn(into: Lane) {
     const worker = new Worker(workerUrl, { execArgv: CORE_WORKER_ARGV, resourceLimits: { maxOldGenerationSizeMb: memoryMb } });
-    const slot = { worker, job: null, versions: new Map() }; // versions: baseId → the one this worker has
+    const slot: Slot = { worker, job: null, versions: new Map() }; // versions: baseId → the one this worker has
     workers.add(worker);
     into.slots.add(slot);
     worker.on('message', m => onMessage(slot, m));
@@ -105,13 +137,13 @@ export function createViewPool({
     return slot;
   }
 
-  const hasBase = (slot, { baseId, version }) => slot.versions.has(baseId) && slot.versions.get(baseId) === version;
+  const hasBase = (slot: Slot, { baseId, version }: ViewRequest) => slot.versions.has(baseId) && slot.versions.get(baseId) === version;
 
-  function start(slot, job) {
-    const { baseId, version, raw, ...rest } = job.data;
+  function start(slot: Slot, job: Job) {
+    const { baseId, version, raw, ...rest } = job.data as ViewRequest; // in the others these three are undefined, and `rest` is all
     if (job.key === undefined) slot.worker.postMessage({ id: job.id, ...rest });
     else {
-      const known = hasBase(slot, job.data);
+      const known = hasBase(slot, job.data as ViewRequest);
       if (!known && !raw) throw new Error(`pedido sem "raw": o worker não tem esta versão da base "${baseId}"`);
       slot.worker.postMessage({ id: job.id, baseId, version, ...(known ? {} : { raw }), ...rest });
       slot.versions.set(baseId, version);
@@ -121,18 +153,18 @@ export function createViewPool({
     job.limit = setTimeout(() => stop(job, poolError('E_VIEW_TIMEOUT')), job.limitMs);
   }
 
-  function pump(on) {
+  function pump(on: Lane) {
     while (on.queue.length) {
       const idle = [...on.slots].filter(s => !s.job);
       if (!idle.length && on.slots.size >= on.size) return;
-      const job = on.queue.shift();
+      const job = on.queue.shift()!;
       // creating the thread or sending it the job may throw: that is a failure of this job only
-      try { start(idle.find(s => hasBase(s, job.data)) ?? idle[0] ?? spawn(on), job); } catch (e) { finish(job, poolError('E_VIEW_CRASH', e)); }
+      try { start(idle.find(s => hasBase(s, job.data as ViewRequest)) ?? idle[0] ?? spawn(on), job); } catch (e) { finish(job, poolError('E_VIEW_CRASH', e)); }
     }
   }
 
-  function add(on, limitMs, data, key) {
-    const job = { id: ++lastId, key, lane: on, limitMs, data, waiting: 0, map: deferred(), full: deferred() };
+  function add(on: Lane, limitMs: number, data: JobRequest, key?: string): Job {
+    const job: Job = { id: ++lastId, key, lane: on, limitMs, data, waiting: 0, map: deferred(), full: deferred() };
     if (closed) { finish(job, poolError('E_VIEW_CANCELLED')); return job; }
     if (key !== undefined) shared.set(key, job);
     on.queue.push(job);
@@ -148,17 +180,17 @@ export function createViewPool({
      * calculation is cancelled and a running one gets `graceMs` for somebody to come back. The promises follow the
      * calculation, not the request: one that ends within the grace period still delivers its result.
      */
-    view({ baseId, version, raw, spec, force = false }) {
+    view({ baseId, version, raw, spec, force = false }: Omit<ViewRequest, 'kind' | 'force'> & { force?: boolean }): ViewJob {
       const key = JSON.stringify([baseId, version, !!force, canonical(spec)]);
       const job = shared.get(key)
         ?? add(force ? lanes.heavy : lanes.interactive, force ? fullTimeoutMs : timeoutMs, { kind: 'view', baseId, version, raw, spec, force }, key);
-      job.data.raw ??= raw;
+      (job.data as ViewRequest).raw ??= raw;
       clearTimeout(job.grace);
       job.waiting++;
       let held = true;
       return {
         map: job.map.promise,
-        full: job.full.promise,
+        full: job.full.promise as Promise<BuiltView>,
         release() {
           if (!held) return;
           held = false;
@@ -170,14 +202,14 @@ export function createViewPool({
       };
     },
     /** An already resolved view (the preview's), drawn: { html, data, alertInfo }. */
-    draw: ({ view, title, subtitle }) => add(lanes.interactive, timeoutMs, { kind: 'draw', view, title, subtitle }).full.promise,
+    draw: ({ view, title, subtitle }: Omit<DrawRequest, 'kind'>) => add(lanes.interactive, timeoutMs, { kind: 'draw', view, title, subtitle }).full.promise as Promise<DrawnView>,
     /** An already resolved view, laid out: the `draw` of renderViews. */
-    layout: view => add(lanes.layout, timeoutMs, { kind: 'layout', view }).full.promise,
+    layout: (view: DrawableView) => add(lanes.layout, timeoutMs, { kind: 'layout', view }).full.promise as Promise<LaidView>,
     /** Rejects whoever waits with E_VIEW_CANCELLED; resolves when every thread has ended. */
-    async close() {
+    async close(): Promise<void> {
       closed = true;
       for (const { slots, queue } of Object.values(lanes)) {
-        const jobs = [...[...slots].map(s => s.job).filter(Boolean), ...queue.splice(0)];
+        const jobs = [...[...slots].map(s => s.job).filter(Boolean) as Job[], ...queue.splice(0)];
         slots.clear();
         for (const job of jobs) finish(job, poolError('E_VIEW_CANCELLED'));
       }

@@ -66,12 +66,12 @@ Renomeados e com os imports trocados, os 513 testes do servidor passam sem outra
 
 **Files:** os 14 da tabela; `scripts/lib/index.ts` (tipos)
 
-**Interfaces:** Produces: `GuiConfig` e `loadConfig` em `config.ts`; `Registry` e `BaseContext` (o que `registry.get` devolve) em `bases.ts`; `httpError` e a resposta das visões em `views.ts`;
+**Interfaces:** Produces: `GuiConfig` e `loadConfig` em `config.ts`; `Registry` e `BaseContext` (o que `registry.get` devolve) em `bases.ts`; a resposta das visões em `views.ts`;
 `ViewPool` em `view-pool.ts`; as mensagens de cada worker, num tipo que os dois lados usam.
 
-- [ ] **Step 1: Tipar** na ordem da tabela, tirando cada arquivo da lista. O JSON de configuração é `unknown` até `config.ts` conferir.
-- [ ] **Step 2: Conferir as formas** contra respostas reais: todas as rotas de leitura sobre as bases de `examples/`.
-- [ ] **Step 3: Verificar, revisão independente e PR 12.** `npm run same-js` sem diferença.
+- [x] **Step 1: Tipar** na ordem da tabela, tirando cada arquivo da lista. O JSON de configuração é `unknown` até `config.ts` conferir.
+- [x] **Step 2: Conferir as formas** contra respostas reais: todas as rotas de leitura sobre as bases de `examples/`.
+- [x] **Step 3: Verificar, revisão independente e PR 12.** `npm run same-js` sem diferença.
 
 ### Task 3: Busca e leitura de repositório (PR 13)
 
@@ -87,6 +87,7 @@ Renomeados e com os imports trocados, os 513 testes do servidor passam sem outra
 
 **Files:** os 8 do servidor na tabela; `scripts/cli.ts`; `tests/typescript.test.mjs`, `biome.json`, `CONTRIBUTING.md`, `AGENTS.md`, `docs/superpowers/roadmap.md`; Delete: `tests/fixtures/servidor-sem-tipos.json`
 
+- [ ] **Step 0: `query` do núcleo** recebe só o que lê do conector (só tipos): `BaseContext.snapshot` não é um conector inteiro.
 - [ ] **Step 1: Tipar** `prompt`, `tools`, `preview`, `agent`, `apply-worker`, `routes`, `app` e `index`, nessa ordem.
 - [ ] **Step 2: CLI.** As interfaces `Gui*` escritas em `scripts/cli.ts` saem: a CLI usa os tipos do servidor, com `import type`. Os `import()` continuam dinâmicos.
 - [ ] **Step 3: Fechar a catraca.** As regras do núcleo (sem `@ts-nocheck`, `@ts-ignore`, `@ts-expect-error`, `biome-ignore-all` nem `.d.ts`; `any` como erro) passam a valer
