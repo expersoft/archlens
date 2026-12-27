@@ -53,6 +53,21 @@ function hostAllowed(header, configured) {
   return !!c && (h === c || h === `[${c}]`);
 }
 
+const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isText = v => typeof v === 'string';
+
+/** What goes with a question: all of it optional, null included, but each of its type, or it never reaches the model. */
+function checkAsked({ context, history, chosen }) {
+  const ok = (v, test) => v == null || test(v);
+  if (!ok(context, c => isObject(c) && ok(c.spec, isObject) && ok(c.nodes, n => Array.isArray(n) && n.every(isText)) && ok(c.selected, isText))) {
+    throw httpError(400, 'context deve ser { spec?, nodes?, selected? }');
+  }
+  if (!ok(history, h => Array.isArray(h) && h.every(x => isObject(x) && isText(x.question) && ok(x.title, isText)))) {
+    throw httpError(400, 'history deve ser uma lista de { question, title? }');
+  }
+  if (!ok(chosen, isText)) throw httpError(400, 'chosen deve ser o id de um elemento');
+}
+
 /**
  * What an error says to the client: `{ error, code? }`. An archlens error (code E_*) or an http one carries a message
  * written for people; absolute paths in it are cut to the file name. Anything else, system errors (ENOENT, EACCES…)
@@ -203,6 +218,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
     const question = typeof body.question === 'string' ? body.question.trim() : '';
     if (!question) throw httpError(400, 'informe a pergunta em {question}');
     if (question.length > QUESTION_MAX) throw httpError(400, `a pergunta passa de ${QUESTION_MAX} caracteres`);
+    checkAsked(body);
     const ctx = registry.get(b);
     const ctl = abortOnClose(res);
     res.writeHead(200, NDJSON_HEADERS);
