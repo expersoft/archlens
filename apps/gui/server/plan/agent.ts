@@ -114,7 +114,7 @@ function applyAnswer(ctx: BaseContext, draft: Draft, { key, resolution }: PlanAn
   const items = draft.plan?.items ?? [];
   if (!items.some(i => i.key === key)) throw Object.assign(new Error(`a decisão "${key}" não está no plano do rascunho`), { code: 'E_GUI_DRAFT' });
   const plan = { ...draft.plan!, items: items.map(i => (i.key === key ? { ...i, resolution } : i)) };
-  return replanDraft(ctx, { ...draft, plan });
+  return replanDraft(ctx, { ...draft, plan }, ctx.store.read());
 }
 
 /**

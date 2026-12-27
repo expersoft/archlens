@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createBaseRegistry } from './bases.ts';
 import { loadConfig } from './config.ts';
+import { queryOn } from '../../../scripts/lib/index.ts';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
 import { initBase } from '../../../scripts/lib/store/config.ts';
 import { diffRaw } from '../../../scripts/lib/store/ops.ts';
@@ -135,7 +136,7 @@ test('base gbrain git: a conferência roda numa worker thread e recarrega quando
   try {
     const before = reg.get('g');
     assert.equal(before.model.elements.get('vendas').name, 'Vendas');
-    assert.equal(before.snapshot.readSubgraph({ seeds: ['vendas'] }).raw.model.elements.length, 1);
+    assert.equal(queryOn({ raw: before.raw }, { element: 'vendas', format: 'json' }).element.name, 'Vendas');
     await reg.refresh(); // sem mudança no remoto: o mesmo contexto
     assert.equal(reg.get('g'), before);
     write(ana.store(), raw('Vendas Online'));

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import {
-  openStore, resolveBase, MANIFEST, readJson, contentVersion, subgraphOf, normalizeModel, c4KindOf,
+  openStore, resolveBase, MANIFEST, readJson, contentVersion, normalizeModel, c4KindOf,
   CORE_WORKER_ARGV,
 } from '../../../scripts/lib/index.ts';
 import { hideMachinePaths } from './redact.ts';
@@ -17,7 +17,6 @@ interface NavHelpers { kind(el: ModelElement | null | undefined): C4Kind | null;
 /** One snapshot of a base, as the routes use it (see contextOf). */
 export interface BaseContext extends NavHelpers {
   id: string; name: string; store: OpenedStore; raw: RawModel; model: Model; version: string | null;
-  snapshot: Pick<Connector, 'read' | 'readSubgraph' | 'history' | 'readDoc'>;
   readDoc(id: string): Promise<string | null>;
   readDocInTurn(id: string): Promise<string | null>;
 }
@@ -72,13 +71,9 @@ function contextOf(slot: OpenSlot, raw: RawModel | null | undefined, version: st
   const fmt = (model.issues ?? []).find(i => i.code === 'E_STORE_FORMAT');
   if (fmt) throw Object.assign(new Error(fmt.message), { code: 'E_STORE_FORMAT' });
   const { kind, systemOf } = navHelpers(model);
-  // The reads of `query --element` over this snapshot: the card matches the views and never goes back to the connector.
-  // The documentation is the exception: it is not in `raw`, so `readDoc` asks the connector for the current text, and on a
-  // remote one that runs git on this thread (`ctx.readDoc` does not).
-  const snapshot: BaseContext['snapshot'] = { read: () => ({ raw }), readSubgraph: q => subgraphOf(raw, q), history: () => raw.changelog ?? [], readDoc: id => store.readDoc(id) };
-  const readDocInTurn = async (id: string) => (isRemote(store) ? readRemoteDoc(id) : snapshot.readDoc(id));
+  const readDocInTurn = async (id: string) => (isRemote(store) ? readRemoteDoc(id) : store.readDoc(id));
   const readDoc = (id: string) => (isRemote(store) ? inTurn(slot, () => readDocInTurn(id)) : readDocInTurn(id));
-  return { id: entry.id, name: entry.name ?? model.name ?? entry.id, store, raw, model, version, kind, systemOf, snapshot, readDoc, readDocInTurn };
+  return { id: entry.id, name: entry.name ?? model.name ?? entry.id, store, raw, model, version, kind, systemOf, readDoc, readDocInTurn };
 }
 
 /** One read of the store: the version is that of the same snapshot. */

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { plan, finalize, answersOf, isFinal, apply, preview } from '../scripts/lib/api.ts';
+import { plan, planOn, finalize, finalizeOn, answersOf, isFinal, apply, preview, previewOn, show, showOn, query, queryOn } from '../scripts/lib/api.ts';
 import { planMerge, applyPlan, canonicalJson, relationshipIds, openQuestions } from '../scripts/lib/merge.ts';
 import { applyOps, contentVersion, diffRaw } from '../scripts/lib/store/ops.ts';
 import { describeItem } from '../scripts/lib/merge-report.ts';
@@ -635,5 +635,31 @@ test('base com lista vazia escrita como "", false ou 0 recebe o que o delta traz
     const { raw } = mem.read();
     assert.deepEqual(raw.assumptions, ['y'], JSON.stringify(empty));
     assert.deepEqual(raw.views.map(v => v.key), ['v'], JSON.stringify(empty));
+  }
+});
+
+test('as formas puras dão o mesmo que as que leem, sem tocar no conector', () => {
+  const s = memStore(shop());
+  const base = s.read();
+  const { plan: final } = planOn(s, base, addCache(), TODAY);
+  assert.equal(final.state, 'final');
+  assert.deepEqual(final, plan(s, addCache(), TODAY).plan);
+  assert.deepEqual(finalizeOn(s, base, final, TODAY), finalize(s, final, TODAY));
+  assert.deepEqual(previewOn(s, base, { plan: final }).raw, preview(s, { plan: final }).raw);
+  assert.equal(showOn(s, base, final), show(s, final));
+  assert.equal(queryOn(base, { element: 'loja.api' }), query(s, { element: 'loja.api' }));
+  s.calls.length = 0;
+  planOn(s, base, addCache(), TODAY); finalizeOn(s, base, final, TODAY); previewOn(s, base, { plan: final }); showOn(s, base, final); queryOn(base, { element: 'loja.api' });
+  assert.deepEqual(s.calls, []);
+});
+
+test('cada operação lê a base uma vez', () => {
+  const { plan: final } = plan(memStore(shop()), addCache(), TODAY);
+  const spec = { notation: 'c4', level: 'container', scope: 'loja' };
+  for (const run of [s => plan(s, addCache(), TODAY), s => finalize(s, final, TODAY), s => preview(s, { plan: final }), s => show(s, final),
+    s => query(s, { element: 'loja.api' }), s => query(s, { spec }), s => assert.throws(() => query(s, { element: 'loja.apis' }), { code: 'E_UNKNOWN_REF' })]) {
+    const s = memStore(shop());
+    run(s);
+    assert.deepEqual(s.calls, ['read'], String(run));
   }
 });

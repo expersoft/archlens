@@ -1,6 +1,6 @@
 // The tools the search agent can call. Query tools return text for the model; final tools end the search.
 import {
-  resolveView, whereEmptyNote, layoutView, sizeAlerts, viewAlertInfo, fitsView, tooLargeNote, query, explainEdge,
+  resolveView, whereEmptyNote, layoutView, sizeAlerts, viewAlertInfo, fitsView, tooLargeNote, queryOn, explainEdge,
   suggestViews, LAYER_LABELS,
 } from '../../../../scripts/lib/index.ts';
 import { findElements, labelsOf } from '../catalog.ts';
@@ -92,7 +92,7 @@ export async function docForCard(ctx: Pick<BaseContext, 'readDoc'>, id: string, 
 export async function cardTool(ctx: BaseContext, { id }: ToolInput, { signal }: Pick<ToolOptions, 'signal'> = {}): Promise<ToolResult> {
   try {
     const { doc, why }: { doc?: string | null; why?: string } = ctx.model.elements.has(id as string) ? await docForCard(ctx, id as string, signal) : {};
-    const card = query({ ...ctx.snapshot, readDoc: () => doc }, { element: id as string, format: 'md', docMax: DOC_LLM_MAX }) as string;
+    const card = queryOn({ raw: ctx.raw, ...(doc ? { docs: { [id as string]: doc } } : {}) }, { element: id as string, format: 'md', docMax: DOC_LLM_MAX }) as string;
     return { ok: true, content: why ? `${card}\n## Documentação\n\n[documentação indisponível: ${why}]\n` : card };
   } catch (e) { return fail((e as Error).message); }
 }

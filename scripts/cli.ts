@@ -416,7 +416,7 @@ async function refreshKept(store: OpenedStore, saved: ReturnType<typeof loadBase
   if (kept.includes('diagrams')) {
     await attempt('diagrams', 'os diagramas não foram gerados', async () => {
       console.log('… Regerando as visões salvas');
-      reportDelivery(await buildDiagrams(store, saved.raw!, { onCheck: printCheck }));
+      reportDelivery(await buildDiagrams(store, { raw: saved.raw!, docs: saved.docs }, { onCheck: printCheck }));
     });
   }
   return { fresh, failed };
@@ -700,7 +700,7 @@ async function main() {
         console.log(`✓ ${relPath(writeDoc(store!, { ...base, raw }))}`);
       }
       if (!preview) console.log('… Regerando as visões salvas');
-      process.exitCode = await deliver(buildDiagrams(store!, raw, { onCheck: printCheck, dir: args['out-dir'] && args['out-dir'] !== true ? args['out-dir'] : undefined,
+      process.exitCode = await deliver(buildDiagrams(store!, { raw, docs: base?.docs }, { onCheck: printCheck, dir: args['out-dir'] && args['out-dir'] !== true ? args['out-dir'] : undefined,
         name: args.name && args.name !== true ? args.name : undefined, specs: specsOf(model), ...deliverOpts(args, preview) }), args);
       break;
     }

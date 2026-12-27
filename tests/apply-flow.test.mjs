@@ -161,7 +161,7 @@ test('buildDiagrams de um vault com texto grava a página com o bloco da documen
   const saved = process.env.PLAYWRIGHT_BROWSERS_PATH;
   process.env.PLAYWRIGHT_BROWSERS_PATH = mkdtempSync(join(tmpdir(), 'archlens-nobrowser-'));
   try {
-    const res = await buildDiagrams(store, store.read().raw, { dir: join(dir, 'out'), name: 'architecture' });
+    const res = await buildDiagrams(store, store.read(), { dir: join(dir, 'out'), name: 'architecture' });
     const html = readFileSync(res.out, 'utf8');
     const docs = JSON.parse(html.match(/<script id="archlens-docs" type="application\/json">([\s\S]*?)<\/script>/)[1]);
     assert.match(docs['loja.web'], /<strong>do vault<\/strong>/);
@@ -178,7 +178,7 @@ test('buildDiagrams sem Chromium devolve available false com reason, sem lançar
   try {
     const store = storeAt(dir);
     const out = join(dir, 'out');
-    const res = await buildDiagrams(store, store.read().raw, { dir: out, name: 'architecture' });
+    const res = await buildDiagrams(store, store.read(), { dir: out, name: 'architecture' });
     assert.equal(res.available, false);
     assert.match(res.reason, /Chromium|playwright/);
     assert.equal(res.problems, 0);
@@ -279,7 +279,7 @@ test('onCheck conta visão × viewport até o total', async t => {
   const dir = lojaCopy();
   const store = storeAt(dir);
   const checks = [];
-  const res = await buildDiagrams(store, store.read().raw, { dir: join(dir, 'out'), name: 'architecture', shots: false, onCheck: c => checks.push(c) });
+  const res = await buildDiagrams(store, store.read(), { dir: join(dir, 'out'), name: 'architecture', shots: false, onCheck: c => checks.push(c) });
   if (!res.available) return t.skip('sem Chromium');
   assert.ok(checks.length >= 2);
   assert.deepEqual(checks.map(c => c.done), checks.map((_, i) => i + 1));

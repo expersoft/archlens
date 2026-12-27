@@ -3,7 +3,8 @@ import { basename } from 'node:path';
 import { planMerge, applyPlan, hashRaw, openQuestions, canonicalJson, mergeError, describe, PLAN_VERSION } from './merge.ts';
 import { diffRaw, contentVersion, applyOps } from './store/ops.ts';
 import { writeSetOf, objectVersionsOf, checkExpect } from './store/versions.ts';
-import { conflictError, short, appendedEntry } from './store/contract.ts';
+import { conflictError, short, appendedEntry, subgraphOf } from './store/contract.ts';
+import { docOf } from './node-doc.ts';
 import { storeError, docsUnsupported } from './store/errors.ts';
 import { previewModel, diffModels, removedRelIds } from './preview.ts';
 import { validateModel } from './validate.ts';
@@ -28,6 +29,7 @@ import type { Issued, RemoteRequest, RemoteResponse } from './store/gbrain-mcp.t
 import type { ExpectedVersions } from './store/versions.ts';
 import type { OpenedStore } from './store/index.ts';
 import type { MaybeEmpty, Snapshot, StoreOp } from './store/ops.ts';
+import type { Docs } from './node-doc.ts';
 
 /** A plan with nothing left to answer and the ops that write it. A plan without `objects` or `knownCandidates` was made by an older version. */
 export interface FinalPlan extends Plan { state: 'final'; ops: StoreOp[]; objects?: ExpectedVersions; knownCandidates?: Record<string, string[]> }
@@ -42,8 +44,15 @@ export interface QueryOptions {
   format?: string; doc?: boolean; docMax?: number;
 }
 
-/** What `query` reads of a connector: a snapshot of the base is enough. */
-export type QuerySource = Pick<OpenedStore, 'read' | 'readSubgraph' | 'history'> & { supportsDocs?: boolean; readDoc(id: string): string | null | undefined };
+/** What is known of a connector without reading it: what the functions over a snapshot (…On) need besides the snapshot. */
+export type StoreInfo = Pick<OpenedStore, 'locator' | 'supportsDocs' | 'objectVersions'>;
+
+export interface PlanOptions { answers?: Answers | Record<string, unknown> | null; today?: string }
+export interface PreviewInput { delta?: Delta; plan?: Plan }
+export interface PreviewOutcome { raw: RawModel; preview: PlanPreview; warning?: string }
+/** What a question reads of a base; without `docs`, the card of an element comes without its documentation. */
+export interface QueryBase { raw: RawModel; docs?: Docs }
+export type QueryAnswer = string | ViewAnswer | ViewAnswer[] | ElementCard;
 
 const EMPTY: MaybeEmpty = { raw: null, notes: {} };
 
@@ -58,7 +67,7 @@ function assertPlan(doc: Partial<Plan> | null | undefined): void {
 }
 
 /** Refuses a delta or plan that writes node documentation on a connector that has nowhere to keep it. */
-function assertDocs(store: OpenedStore, doc: Partial<Delta> | Partial<Plan>): void {
+function assertDocs(store: StoreInfo, doc: Partial<Delta> | Partial<Plan>): void {
   const writes = ((doc as Partial<Delta>).docs ?? (doc as Partial<Plan>).delta?.docs)?.length || (Array.isArray(doc.ops) && doc.ops.some(o => o?.op === 'putDoc'));
   if (writes && !store.supportsDocs) throw docsUnsupported();
 }
@@ -69,7 +78,7 @@ function assertDocs(store: OpenedStore, doc: Partial<Delta> | Partial<Plan>): vo
  * Also `objects`, the version in `loaded` of each object the merge read or the ops write (what apply checks), and
  * `knownCandidates`, the possible duplicates each new element already had.
  */
-function finish(store: OpenedStore, loaded: MaybeEmpty, plan: Plan, today?: string): FinalPlan {
+function finish(store: StoreInfo, loaded: MaybeEmpty, plan: Plan, today?: string): FinalPlan {
   const res = applyPlan(loaded.raw, plan, { today, docs: loaded.docs });
   const ops = res.entry ? diffRaw(loaded.raw ? loaded : null, { raw: res.raw, notes: loaded.notes, docs: res.docs }) : [];
   const refs = [...new Set([...res.read, ...writeSetOf(ops, loaded)])].sort();
@@ -79,29 +88,42 @@ function finish(store: OpenedStore, loaded: MaybeEmpty, plan: Plan, today?: stri
 }
 
 /**
- * The plan of `delta` against the store: open while it is blocked or has questions without a valid answer
+ * The plan of `delta` against `base`, a snapshot read from the store: open while it is blocked or has questions without a valid answer
  * (`answers`: key → resolution, from answersOf), final (with the ops that write it) otherwise.
  */
-export function plan(store: OpenedStore, delta: Delta, { answers, today }: { answers?: Answers | Record<string, unknown> | null; today?: string } = {}): { plan: Plan } {
+export function planOn(store: StoreInfo, base: Snapshot | null, delta: Delta, { answers, today }: PlanOptions = {}): { plan: Plan } {
   assertDocs(store, delta ?? {});
-  const loaded = store.read() ?? EMPTY;
+  const loaded = base ?? EMPTY;
   const storeVersion = contentVersion(loaded); // same read as the content, so the plan's version matches it
   const planned = planMerge(loaded.raw, delta, { base: basename(store.locator.path), answers, storeVersion, today, docs: loaded.docs });
   if (planned.blocked || openQuestions(planned).length) return { plan: { ...planned, state: 'open' } };
   return { plan: finish(store, loaded, planned, today) };
 }
 
+/** planOn over the base as it is now. */
+export function plan(store: OpenedStore, delta: Delta, opts?: PlanOptions): { plan: Plan } {
+  assertDocs(store, delta ?? {}); // refused before reading
+  return planOn(store, store.read(), delta, opts);
+}
+
 /**
  * Turns a plan whose questions are all answered into a final one. Refuses a plan made against another store
  * version (E_STORE_CONFLICT); without a version, applyPlan checks the base hash.
  */
-export function finalize(store: OpenedStore, plan: Plan, { today }: { today?: string } = {}): { plan: FinalPlan } {
+export function finalizeOn(store: StoreInfo, base: Snapshot | null, plan: Plan, { today }: { today?: string } = {}): { plan: FinalPlan } {
   assertPlan(plan);
   assertDocs(store, plan);
-  const loaded = store.read() ?? EMPTY;
+  const loaded = base ?? EMPTY;
   const version = contentVersion(loaded);
   if ('storeVersion' in plan && plan.storeVersion !== version) throw conflictError(plan.storeVersion!, version);
   return { plan: finish(store, loaded, plan, today) };
+}
+
+/** finalizeOn over the base as it is now. */
+export function finalize(store: OpenedStore, plan: Plan, opts?: { today?: string }): { plan: FinalPlan } {
+  assertPlan(plan);
+  assertDocs(store, plan);
+  return finalizeOn(store, store.read(), plan, opts);
 }
 
 /** key → resolution of the answered items of a plan (open or final) and the delta they were given for. */
@@ -114,17 +136,21 @@ export function answersOf(doc: Plan, delta?: Delta): { answers: Answers; delta: 
   };
 }
 
+function assertPreview(store: StoreInfo, { delta, plan }: PreviewInput): void {
+  if ((delta === undefined) === (plan === undefined)) throw mergeError('E_PREVIEW_INPUT', 'informe um delta ou um plano (e não os dois)');
+  if (plan !== undefined) assertPlan(plan);
+  assertDocs(store, delta ?? plan ?? {});
+}
+
 /**
- * The preview of a delta or a plan (open or final) against the store's current base, never written: `{ raw, preview,
+ * The preview of a delta or a plan (open or final) over `base`, a snapshot read from the store, never written: `{ raw, preview,
  * warning? }`. A final plan is shown through its ops (what apply would write), an open one with its questions pending.
  * `warning` is set when the base changed after the plan.
  */
-export function preview(store: OpenedStore, { delta, plan }: { delta?: Delta; plan?: Plan } = {}): { raw: RawModel; preview: PlanPreview; warning?: string } {
-  if ((delta === undefined) === (plan === undefined)) throw mergeError('E_PREVIEW_INPUT', 'informe um delta ou um plano (e não os dois)');
-  const doc = delta ?? plan;
-  if (plan !== undefined) assertPlan(plan);
-  assertDocs(store, doc ?? {});
-  const loaded = store.read() ?? EMPTY;
+export function previewOn(store: StoreInfo, base: Snapshot | null, input: PreviewInput = {}): PreviewOutcome {
+  assertPreview(store, input);
+  const { delta, plan } = input;
+  const loaded = base ?? EMPTY;
   const stale = plan && ('storeVersion' in plan ? plan.storeVersion !== contentVersion(loaded) : plan.baseHash && plan.baseHash !== hashRaw(loaded.raw));
   const warning = stale ? 'a base mudou depois deste plano; a prévia usa a base atual' : undefined;
   let p: PlanPreview;
@@ -134,6 +160,12 @@ export function preview(store: OpenedStore, { delta, plan }: { delta?: Delta; pl
     p.plan = plan;
   } else p = previewModel(loaded.raw, { ...(plan ? { plan } : { delta }), docs: loaded.docs });
   return { raw: p.raw, preview: p, ...(warning ? { warning } : {}) };
+}
+
+/** previewOn over the base as it is now. */
+export function preview(store: OpenedStore, input: PreviewInput = {}): PreviewOutcome {
+  assertPreview(store, input);
+  return previewOn(store, store.read(), input);
 }
 
 /**
@@ -241,30 +273,47 @@ export function apply(store: OpenedStore, plan: Plan, { readCheck }: { readCheck
   }
 }
 
-/** The report of a plan (open or final) against the store's current base: markdown, or the structured data for `json`. Never writes. */
-export function show(store: OpenedStore, plan: Plan, { format = 'md' }: { format?: string } = {}): string | PlanReport {
+/** The report of a plan (open or final) over `base`, a snapshot read from the store: markdown, or the structured data for `json`. */
+export function showOn(store: StoreInfo, base: Snapshot | null, plan: Plan, { format = 'md' }: { format?: string } = {}): string | PlanReport {
   assertPlan(plan);
-  const loaded = store.read() ?? EMPTY;
-  const data = reportData(loaded.raw, plan, preview(store, { plan }).preview, { currentVersion: contentVersion(loaded) });
+  const loaded = base ?? EMPTY;
+  const data = reportData(loaded.raw, plan, previewOn(store, base, { plan }).preview, { currentVersion: contentVersion(loaded) });
   return format === 'json' ? data : formatReport(data);
 }
 
+/** showOn over the base as it is now. Never writes. */
+export function show(store: OpenedStore, plan: Plan, opts?: { format?: string }): string | PlanReport {
+  assertPlan(plan);
+  return showOn(store, store.read(), plan, opts);
+}
+
+/** Refuses, before the base is read, a question that no base could answer. */
+function assertQuery({ view, spec, element, via, doc }: QueryOptions, supportsDocs: boolean): void {
+  if (!element) {
+    if (!view && (spec == null || (Array.isArray(spec) && !spec.length))) throw mergeError('E_QUERY_INPUT', 'informe --view <key>, --spec <json> ou --element <id>');
+    return;
+  }
+  if (doc && !supportsDocs) throw docsUnsupported();
+  const unknown = (via ?? []).filter(t => !Object.hasOwn(RELATIONSHIP_TYPES, t as string));
+  if (unknown.length) {
+    throw mergeError('E_QUERY_VIA', `tipo de relação desconhecido em --via: ${unknown.map(t => `"${t}"`).join(', ')}; use ${Object.keys(RELATIONSHIP_TYPES).join(', ')}`);
+  }
+}
+
 /**
- * Answers a question about the base without writing it. Views (`view` keys, comma-separated, and/or `spec` objects):
- * markdown, or the structures for `json` (one view → the object, several → a list). `element` gives the card of one element,
- * read with `readSubgraph` (`depth` hops, over the relationship types in `via`); the whole base is read only to suggest names.
+ * Answers a question about `base`, a snapshot read from a store. Views (`view` keys, comma-separated, and/or `spec` objects):
+ * markdown, or the structures for `json` (one view → the object, several → a list). `element` gives the card of one element
+ * (`depth` hops, over the relationship types in `via`).
  * In markdown the card also brings the node's documentation, cut at `docMax` characters when given.
  */
-export function query(store: QuerySource, { view, spec, element, depth = 1, via, format = 'md', doc, docMax }: QueryOptions = {}): string | ViewAnswer | ViewAnswer[] | ElementCard {
-  if (element) return elementAnswer(store, { element, depth, via, format, doc, docMax });
+export function queryOn(base: QueryBase | null, opts: QueryOptions = {}): QueryAnswer {
+  assertQuery(opts, true);
+  const { view, spec, element, format = 'md' } = opts;
+  if (element) return elementAnswer(base ?? { raw: {} as RawModel }, { ...opts, element });
   const keys = view ? String(view).split(',') : [];
   const specs = spec == null ? [] : Array.isArray(spec) ? spec : [spec];
-  if (!keys.length && !specs.length) {
-    throw mergeError('E_QUERY_INPUT', 'informe --view <key>, --spec <json> ou --element <id>');
-  }
-  const loaded = store.read() ?? EMPTY;
-  if (!loaded.raw) throw mergeError('E_QUERY_INPUT', 'a base está vazia ou não existe');
-  const model = normalizeModel(loaded.raw);
+  if (!base?.raw) throw mergeError('E_QUERY_INPUT', 'a base está vazia ou não existe');
+  const model = normalizeModel(base.raw);
   const picked = keys.map(k => {
     const found = model.views.find(v => v.key === k) ?? suggestViews(model).find(v => v.key === k);
     if (!found) throw mergeError('E_QUERY_VIEW', `visão "${k}" não existe (veja "archlens views")`);
@@ -273,6 +322,14 @@ export function query(store: QuerySource, { view, spec, element, depth = 1, via,
   const answers = [...picked, ...specs].map(sp => viewAnswer(model, sp));
   if (format === 'json') return answers.length === 1 ? answers[0] : answers;
   return answers.map(formatViewAnswer).join('\n');
+}
+
+/** queryOn over the base as it is now. */
+export function query(store: OpenedStore, opts: QueryOptions = {}): QueryAnswer {
+  assertQuery(opts, store.supportsDocs);
+  const base = store.read();
+  if (opts.element && !base) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${store.describe()}`);
+  return queryOn(base, opts);
 }
 
 /** Ids and names in the base that look like the unknown `id`, best first. */
@@ -287,22 +344,17 @@ function similarTo(raw: RawModel | null | undefined, id: string): (Candidate & {
   return [...found.values()].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, 5).map(c => ({ ...c, name: name.get(c.id)! }));
 }
 
-function elementAnswer(store: QuerySource, { element, depth, via, format, doc, docMax }: QueryOptions & { element: string }): string | ElementCard {
-  if (doc && !store.supportsDocs) throw docsUnsupported();
-  const unknown = (via ?? []).filter(t => !Object.hasOwn(RELATIONSHIP_TYPES, t as string));
-  if (unknown.length) {
-    throw mergeError('E_QUERY_VIA', `tipo de relação desconhecido em --via: ${unknown.map(t => `"${t}"`).join(', ')}; use ${Object.keys(RELATIONSHIP_TYPES).join(', ')}`);
-  }
+function elementAnswer(base: QueryBase, { element, depth = 1, via, format = 'md', doc, docMax }: QueryOptions & { element: string }): string | ElementCard {
   let sub: { raw: RawModel };
   try {
-    sub = store.readSubgraph({ seeds: [element], depth, ...(via?.length ? { via } : {}) });
+    sub = subgraphOf(base.raw, { seeds: [element], depth, ...(via?.length ? { via } : {}) });
   } catch (e) {
     if ((e as CodedError).code !== 'E_UNKNOWN_REF') throw e;
-    const suggestions = similarTo(store.read()?.raw, element);
+    const suggestions = similarTo(base.raw, element);
     const hint = suggestions.length ? `; quis dizer: ${suggestions.map(s => `${s.id} (${s.name})`).join(', ')}?` : '';
     throw Object.assign(new Error(`${(e as Error).message}${hint}`), { code: 'E_UNKNOWN_REF', suggestions });
   }
-  if (doc) return store.readDoc(element) ?? '';
-  const card = elementCard(sub, element, { history: store.history(), depth });
-  return format === 'json' ? card : formatElementCard(card, { doc: store.readDoc?.(element), docMax });
+  if (doc) return docOf(base.docs, element) ?? '';
+  const card = elementCard(sub, element, { history: base.raw.changelog ?? [], depth });
+  return format === 'json' ? card : formatElementCard(card, { doc: docOf(base.docs, element), docMax });
 }

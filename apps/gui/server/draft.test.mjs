@@ -5,9 +5,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createBaseRegistry } from './bases.ts';
-import { newDraft, checkDraft, replanDraft, draftOpsHash, cleanRepoUrl, DRAFT_VERSION, DRAFT_MAX_BYTES } from './plan/draft.ts';
+import { newDraft, checkDraft as check, replanDraft as replan, draftOpsHash, cleanRepoUrl, DRAFT_VERSION, DRAFT_MAX_BYTES } from './plan/draft.ts';
 import { applyEdit } from './plan/edits.ts';
 import { openQuestions } from '../../../scripts/lib/merge.ts';
+
+// Over the base as it is now, as the routes call them.
+const checkDraft = (obj, ctx) => check(obj, ctx, ctx.store.read());
+const replanDraft = (ctx, draft) => replan(ctx, draft, ctx.store.read());
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -219,4 +223,13 @@ test('nó existente tocado via children: a edição vai na mesma entrada, sem ch
   const keys = draft.plan.items.map(i => i.key);
   assert.equal(new Set(keys).size, keys.length, `chaves repetidas: ${keys.join(', ')}`);
   assert.equal(draftOpsHash(draft), null, 'o chat propõe outro valor: conflito com a tela');
+}));
+
+test('abrir um rascunho planeja mais de uma vez sobre uma leitura só da base', () => withBase(ctx => {
+  const delta = { ...dupDelta, model: { elements: [{ id: 'loja', properties: { criticidade: 'baixa' } }], relationships: [] } };
+  const draft = { ...newDraft(ctx), delta, edits: { loja: { properties: { criticidade: 'média' } } } };
+  const base = ctx.store.read();
+  const blind = { ...ctx, store: { ...ctx.store, read: () => assert.fail('leu a base de novo') } };
+  const { draft: out } = replan(blind, check(draft, blind, base), base);
+  assert.equal(out.plan.state, 'final', 'a edição da tela respondeu à pergunta: planejou duas vezes');
 }));

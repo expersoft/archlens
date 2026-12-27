@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve, sep, extname } from 'node:path';
-import { query, resolveFilled, viewAnswer, formatViewAnswer, plainWikilinks } from '../../../scripts/lib/index.ts';
+import { queryOn, resolveFilled, viewAnswer, formatViewAnswer, plainWikilinks } from '../../../scripts/lib/index.ts';
 import { createBaseRegistry } from './bases.ts';
 import { catalog, findElements, labelsOf } from './catalog.ts';
 import { createViews, MODES } from './views.ts';
@@ -319,7 +319,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
     }],
     ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)$/, async (_req, [b, id]) => {
       const ctx = registry.get(b);
-      const card = query(ctx.snapshot, { element: id, format: 'json' }) as ElementCard;
+      const card = queryOn({ raw: ctx.raw }, { element: id, format: 'json' }) as ElementCard;
       const el = ctx.model.elements.get(id);
       if (card?.element && el) Object.assign(card.element, labelsOf(ctx, el));
       return { card, actions: actionsFor(ctx, id), docs: ctx.store.supportsDocs };
