@@ -45,7 +45,9 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   paisagem, e o mesmo vale para um componente fora de um container, também no menu do elemento.
 - **GUI: `port`, `host` e `name` das bases no `archlens-gui.json`.** Um valor do tipo errado é recusado com `E_GUI_CONFIG`, em vez de falhar depois.
 - **GUI: pedidos malformados.** O diagrama de uma pasta confere `title`, `near` e `notation`, e a busca em texto confere `context`, `history` e `chosen`: o valor de outro
-  tipo é recusado com uma mensagem, em vez de um erro interno.
+  tipo é recusado com uma mensagem, em vez de um erro interno. Um corpo que não é um objeto JSON também.
+- **GUI: planejar com uma proposta grande.** O assistente recebia o resumo com as relações como "undefined → undefined"; agora vê o que cada uma liga.
+- **GUI: anexar um repositório sem commits.** É recusado na leitura, em vez de gerar um rascunho que depois não abria. A leitura também recusa `system` e `id` que não são texto.
 
 ## [0.7.0] — 2026-12-25
 
