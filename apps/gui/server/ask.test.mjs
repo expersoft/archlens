@@ -244,3 +244,23 @@ test('ask e plan: try_view e add_preview desenham pelo pool', async () => {
 test('runAsk e runPlan sem draw recusam: nada desenha na thread do servidor sem querer', async () => {
   for (const run of [runAsk, runPlan]) await assert.rejects(run({}, { draft: {} }, { provider: scripted([]) }), /draw/);
 });
+
+test('ask: contexto, histórico e escolha de outro tipo são 400, sem chamar o provedor', async () => {
+  const provider = scripted([turn([['show_element', { id: 'loja' }]]), turn([['show_element', { id: 'loja' }]])]);
+  await withServer({ provider }, async url => {
+    for (const extra of [{ context: 'x' }, { context: [] }, { context: { spec: 'x' } }, { context: { nodes: 'loja' } }, { context: { nodes: [{}] } }, { context: { selected: {} } },
+      { history: 'x' }, { history: {} }, { history: [null] }, { history: [{ question: 1 }] }, { history: [{ question: 'a', title: {} }] }, { chosen: {} }]) {
+      const res = await ask(url, { ...Q, ...extra });
+      assert.equal(res.status, 400, JSON.stringify(extra));
+      assert.match((await res.json()).error, /context|history|chosen/);
+    }
+    assert.equal(provider.seen.length, 0);
+    const full = { ...Q, context: { spec: SUPORTE, nodes: ['loja'], selected: 'loja' }, history: [{ question: 'a', title: 'b' }, { question: 'c' }], chosen: 'loja' };
+    for (const body of [full, { ...Q, context: { spec: null, nodes: null, selected: null }, history: null, chosen: null }]) {
+      const res = await ask(url, body);
+      assert.equal(res.status, 200);
+      assert.equal((await lines(res)).find(e => e.type === 'result').result.kind, 'element');
+    }
+    assert.match(provider.seen[0].input.text, /Nós visíveis: loja[\s\S]*Conversa recente:\n- a → b\n- c →/);
+  });
+});

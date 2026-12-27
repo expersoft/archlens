@@ -50,6 +50,7 @@ function checkBases(list: unknown, file: string) {
     if (!b || typeof b !== 'object' || Array.isArray(b)) throw configError(`${who} deve ser um objeto com id e path`);
     if (!id || !id.trim()) throw configError(`${who} precisa de um id (texto não vazio)`);
     if (typeof b.path !== 'string' || !b.path.trim()) throw configError(`${who} precisa de um path (texto não vazio)`);
+    if (b.name !== undefined && typeof b.name !== 'string') throw configError(`${who}: name deve ser texto`);
     if (seen.has(id)) throw configError(`${who}: id repetido`);
     seen.add(id);
   });
@@ -177,20 +178,21 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan }: Confi
   if (file) {
     const abs = resolve(file);
     const dir = dirname(abs);
-    // `port`, `host` and the `name` of each base are used as written: nobody checks that they are of these types
-    const cfg = JSON.parse(readFileSync(abs, 'utf8')) as Unread & { port?: number; host?: string };
+    const cfg = JSON.parse(readFileSync(abs, 'utf8')) as Unread;
     checkBases(cfg.bases ?? [], file);
     const bases = ((cfg.bases ?? []) as BaseEntry[]).map(b => ({
       id: b.id,
       ...(b.name ? { name: b.name } : {}),
       path: resolve(dir, b.path),
     }));
+    if (cfg.port !== undefined && !inRange(cfg.port, 0, 65535)) throw configError('port deve ser um inteiro de 0 a 65535');
+    if (cfg.host !== undefined && typeof cfg.host !== 'string') throw configError('host deve ser texto');
     const h = host ?? cfg.host;
     if (cfg.envFile !== undefined && typeof cfg.envFile !== 'string') throw configError('envFile deve ser texto');
     const ef = envFile ? resolve(envFile) : cfg.envFile ? resolve(dir, cfg.envFile) : undefined;
     const llmCfg = llmPart(llm ?? cfg.llm, ef, dir, llm ? 'cli' : 'file');
     return {
-      port: port ?? cfg.port ?? DEFAULT_PORT, ...(h ? { host: h } : {}), bases,
+      port: port ?? (cfg.port as number | undefined) ?? DEFAULT_PORT, ...(h ? { host: h } : {}), bases,
       ...llmCfg,
       ...(plan ? planPart(isObj(cfg.plan) ? cfg.plan : true, llmCfg, 'cli') : planPart(cfg.plan, llmCfg, 'file')),
       ...(cfg.brand !== undefined ? { brand: checkBrand(cfg.brand, dir) } : {}),
