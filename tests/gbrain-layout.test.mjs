@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadFolder } from '../scripts/lib/store/folder.ts';
 import { vaultFiles, readVaultFiles } from '../scripts/lib/store/markdown.ts';
-import { toGbrainFiles, fromGbrainFiles, assertGbrainIds, gbrainSlug } from '../scripts/lib/store/gbrain-layout.ts';
+import { toGbrainFiles, fromGbrainFiles, readGbrainFiles, gbrainChanges, assertGbrainIds, gbrainSlug } from '../scripts/lib/store/gbrain-layout.ts';
 import { canonicalJson } from '../scripts/lib/merge.ts';
+import { applyOps } from '../scripts/lib/store/ops.ts';
+import { randomOps, seeded } from './random-ops.mjs';
 import { parse as parseYaml } from '../scripts/vendor/yaml/index.js';
 
 const EXAMPLES = ['loja-online', 'telemedicina', 'repos'];
@@ -211,4 +213,61 @@ test('outputs in the shared manifest (left by a 0.x convert) is not read: it is 
   const { raw, ctx } = readVaultFiles(fromGbrainFiles(g, { prefix: 'archlens' }));
   assert.equal(raw.outputs, undefined);
   assert.equal(ctx.outputs, undefined);
+});
+
+test('readGbrainFiles lê o mesmo que passar pelo vault', () => {
+  const same = (files, label) => {
+    const flat = fromGbrainFiles(files, { prefix: 'archlens' });
+    const { base: b, kept } = readGbrainFiles(files, { prefix: 'archlens' });
+    assert.deepEqual(b, readVaultFiles(flat), label);
+    for (const [rel, text] of kept) assert.equal(text, flat.get(rel), `${label}: ${rel}`);
+    assert.deepEqual([...kept.keys()].sort(), [...flat.keys()].filter(r => r.startsWith('notes/')).sort(), label);
+  };
+  for (const name of EXAMPLES) same(toGbrainFiles(vaultOf(base(name)), { prefix: 'archlens' }), name);
+  const files = toGbrainFiles(smallVault(), { prefix: 'archlens' });
+  const at = 'archlens/application-component/loja.md';
+  files.set(at, files.get(at).replace('---\n', '---\nslug: x\ncaptured_at: 2026-10-01\nsource_kind: put_page\n').replace('<!-- archlens:end -->\n', '<!-- archlens:end -->\n\nEscrito por uma pessoa.\n\n## Timeline\n\n- 2026-10-01 nota\n'));
+  files.set('archlens/notes/removidos/node/velho.md', '---\ntype: archlens-note\n---\n# Velho ("velho")\n\nTexto guardado.\n');
+  files.set('archlens/views/outra.md', files.get('archlens/views/landscape.md').replace('position: 0', 'position: 1').replace('"key": "landscape"', '"key": "outra"'));
+  files.set('archlens/business-actor/LEIAME.txt', 'de outro'); // foreign
+  same(files, 'com campos do gbrain, texto, removidos e visões');
+  assert.match(readGbrainFiles(files, { prefix: 'archlens' }).base.ctx.pages.get('loja').userText, /## Timeline/);
+
+  const refused = [
+    ['YAML inválido', new Map([...files, [at, files.get(at).replace('id: loja', 'id: [loja')]])],
+    ['sem frontmatter', new Map([...files, [at, 'nada']])],
+    ['maiúsculas', new Map([...files, ['archlens/application-component/LOJA.md', files.get(at).replace('id: loja', 'id: LOJA')]])],
+    ['sem bloco', new Map([...files, ['archlens/manifest.md', '---\ntype: x\n---\n']])],
+  ];
+  const errorOf = fn => { try { fn(); } catch (e) { return [e.code, e.message]; } return null; };
+  for (const [label, broken] of refused) {
+    const was = errorOf(() => readVaultFiles(fromGbrainFiles(broken, { prefix: 'archlens' })));
+    assert.ok(was, label);
+    assert.deepEqual(errorOf(() => readGbrainFiles(broken, { prefix: 'archlens' })), was, label);
+  }
+});
+
+test('gravar no gbrain só o que a mudança toca dá os mesmos bytes que montar tudo', () => {
+  const prefix = 'archlens', seed = 20261228, random = seeded(seed);
+  let files = toGbrainFiles(vaultOf(base('loja-online')), { prefix });
+  for (let done = 0, step = 0; done < 200; step++) {
+    const cur = { files, ...readGbrainFiles(files, { prefix }) };
+    const ops = randomOps(cur.base, random, 1 + Math.floor(random() * 5), step);
+    const next = applyOps(cur.base, ops);
+    const { out } = gbrainChanges(cur, next, ops, { prefix });
+    // the whole base, through the vault
+    const flat = fromGbrainFiles(files, { prefix });
+    const vault = new Map(flat);
+    for (const [rel, text] of vaultFiles(next, cur.base, { read: rel => flat.get(rel) })) if (text === null) vault.delete(rel); else vault.set(rel, text);
+    const whole = toGbrainFiles(vault, { prefix });
+    const some = new Map(files);
+    for (const [rel, text] of out) {
+      assert.notEqual(files.get(rel), text, `${rel} não muda`);
+      if (text === null) some.delete(rel); else some.set(rel, text);
+    }
+    const sorted = m => Object.fromEntries([...m].sort(([a], [b]) => (a < b ? -1 : 1)));
+    assert.deepEqual(sorted(some), sorted(whole), `semente ${seed}, passo ${step}: ${JSON.stringify(ops).slice(0, 600)}`);
+    files = some;
+    done += ops.length;
+  }
 });

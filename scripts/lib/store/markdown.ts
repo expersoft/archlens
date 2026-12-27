@@ -106,6 +106,22 @@ export function vaultContents(dir: string, base: VaultContent, cur: PriorPages, 
   return vaultFiles(base, cur, { exists: rel => existsSync(join(dir, rel)), read, only });
 }
 
+/** Refuses elements that cannot have a page of their own: an id that is no file name, two that are the same file, a description that would break the page. */
+export function assertPages(els: RawElement[]): void {
+  const byPath = new Map<string, string>(); // lower-cased page path → id: one file on a case-insensitive file system
+  for (const el of els) {
+    if (!FILE_SAFE.test(el.id) || !ELEMENT_TYPES[el.type]) throw storeError('E_STORE_MD_ID', `"${el.id}" (${el.type}) não pode virar o arquivo ${pagePath(el)}`);
+    const key = pagePath(el).toLowerCase();
+    if (byPath.has(key) && byPath.get(key) !== el.id) {
+      throw storeError('E_STORE_MD_ID', `"${byPath.get(key)}" e "${el.id}" (${el.type}) só diferem em maiúsculas e minúsculas: seriam o mesmo arquivo ${pagePath(el)} em sistemas que não distinguem`);
+    }
+    byPath.set(key, el.id);
+    if (typeof el.description === 'string' && (el.description.includes(BEGIN) || el.description.includes(END))) {
+      throw storeError('E_STORE_MD', `a descrição de "${el.id}" contém o marcador ${el.description.includes(BEGIN) ? BEGIN : END}, que delimita o bloco do archlens na página`);
+    }
+  }
+}
+
 /**
  * Every file of the vault for `raw` (relative path → text, null for a page that goes). Pure: `exists(rel)` and
  * `read(rel)` stand for the files already there (the lint config, the notes, the file of removed text).
@@ -137,17 +153,8 @@ export function vaultFiles({ raw, notes, docChanges = {} }: VaultContent, cur: P
   for (const e of els) if (e.parent != null && byId.has(e.parent)) children.set(e.parent, [...(children.get(e.parent) ?? []), e.id]);
   for (const list of children.values()) list.sort(); // by id, as the vault reads them back: same base, same bytes
   const old: VaultPages = cur?.ctx.pages ?? new Map();
-  const byPath = new Map<string, string>(); // lower-cased page path → id: one file on a case-insensitive file system
+  assertPages(els);
   for (const el of els) {
-    if (!FILE_SAFE.test(el.id) || !ELEMENT_TYPES[el.type]) throw storeError('E_STORE_MD_ID', `"${el.id}" (${el.type}) não pode virar o arquivo ${pagePath(el)}`);
-    const key = pagePath(el).toLowerCase();
-    if (byPath.has(key) && byPath.get(key) !== el.id) {
-      throw storeError('E_STORE_MD_ID', `"${byPath.get(key)}" e "${el.id}" (${el.type}) só diferem em maiúsculas e minúsculas: seriam o mesmo arquivo ${pagePath(el)} em sistemas que não distinguem`);
-    }
-    byPath.set(key, el.id);
-    if (typeof el.description === 'string' && (el.description.includes(BEGIN) || el.description.includes(END))) {
-      throw storeError('E_STORE_MD', `a descrição de "${el.id}" contém o marcador ${el.description.includes(BEGIN) ? BEGIN : END}, que delimita o bloco do archlens na página`);
-    }
     if (only && !only.has(el.id)) continue;
     const userText = Object.hasOwn(docChanges, el.id) ? userTextOfDoc(docChanges[el.id]) : old.get(el.id)?.userText;
     files.set(pagePath(el), renderPage(el, { outgoing: outgoing.get(el.id) as StoredRelationship[], children: children.get(el.id) ?? [], info, userText, linkPrefix, extraTags, gbrain }));

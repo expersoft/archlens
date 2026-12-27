@@ -1605,3 +1605,10 @@ test('apply --receipts without the option writes no document and says what fell 
   assert.match(r.stdout, /desfeito/);
   assert.ok(!existsSync(join(cwd, 'ARCHITECTURE.md')));
 });
+
+test('o pedido de gravação só traz as páginas tocadas', async () => {
+  const w = ready();
+  const p = await finalPlan(w, [{ id: 'vendas.api', type: 'application-component', description: 'Nova.' }]);
+  const { request } = await requestApply(w, p);
+  assert.deepEqual(pagesIn(request.calls).map(pg => pg.slug).sort(), ['archlens/application-component/vendas.api', 'archlens/changelog']);
+});

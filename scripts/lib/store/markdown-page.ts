@@ -81,7 +81,7 @@ export function renderPage(el: RawElement, { outgoing = [], children = [], info,
   return `---\n${yamlText(fm, { gbrain })}---\n# ${display(el.name ?? el.id)}\n\n${description}${block.join('\n')}${userText ?? '\n'}`;
 }
 
-export function parsePage(text: string, rel: string): ParsedPage {
+export function parsePage(text: string, rel: string, { drop = [] }: { drop?: readonly string[] } = {}): ParsedPage {
   // The closing fence counts only at the start of a line, so a value holding "---" stays in the frontmatter.
   const m = /^---\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(text);
   if (!m) throw storeError('E_STORE_MD', `${rel}: falta o frontmatter (--- … ---) no início do arquivo`, { file: rel });
@@ -106,7 +106,7 @@ export function parsePage(text: string, rel: string): ParsedPage {
     userText = '\n';
   }
   const { id, type, title, c4, parent, group, tags, relationships, ...rest } = fm;
-  for (const t of LINK_FIELDS) delete rest[t];
+  for (const t of [...LINK_FIELDS, ...drop]) delete rest[t];
   if (title !== undefined && Array.isArray(rest.aliases) && rest.aliases[0] === title) {
     rest.aliases = rest.aliases.slice(1);
     if (!(rest.aliases as unknown[]).length) delete rest.aliases;

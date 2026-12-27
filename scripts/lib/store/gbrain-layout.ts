@@ -1,19 +1,28 @@
 // The layout of the base in the gbrain, under a prefix, as pure functions over file maps (relative path → text):
 // toGbrainFiles turns the vault of the markdown connector into it, fromGbrainFiles turns it back. Element pages keep the
 // vault format (wikilinks prefixed, plus the common tag); manifest, views and changelog are pages holding their JSON in an
-// archlens-json block with a readable summary around it; notes are pages with the note text as body.
+// archlens-json block with a readable summary around it; notes are pages with the note text as body. readGbrainFiles and
+// gbrainChanges read and write that layout without going through the vault, one reading of each page and only the pages a change touches.
 import { parse as parseYaml } from '../../vendor/yaml/index.js';
 import { ELEMENT_TYPES } from '../registry.ts';
 import { storeError } from './errors.ts';
 import { MANIFEST, parseJson } from './folder.ts';
 import { NOTE_NAMES } from '../doc.ts';
-import { readVaultFiles, vaultFiles, REMOVED } from './markdown.ts';
-import { link, yamlText } from './markdown-page.ts';
+import { assertPages, readVaultFiles, vaultFiles, REMOVED } from './markdown.ts';
+import { link, pagePath, parsePage, yamlText } from './markdown-page.ts';
+import { pageCache } from './page-cache.ts';
+import { applyOps } from './ops.ts';
+import { touchedPages } from './touched.ts';
 import { gbrainPack, PACK_FILE } from './gbrain-pack.ts';
 import type { ElementType } from '../registry.ts';
 import type { NoteName } from '../doc.ts';
 import type { RawModel } from '../formats.ts';
-import type { FileMap } from './markdown.ts';
+import type { FileMap, VaultBase } from './markdown.ts';
+import type { ParsedPage } from './markdown-page.ts';
+import type { PageCache } from './page-cache.ts';
+import type { AppliedOps, StoreOp } from './ops.ts';
+import type { FileChanges } from './atomic.ts';
+import type { Carry } from './gbrain-git.ts';
 
 type Frontmatter = Record<string, unknown>;
 
@@ -90,24 +99,25 @@ const readFrontmatter = (text: string, rel: string) => {
 };
 const page = (type: string, title: string, extra: Frontmatter, summary: string, value: unknown) => `${frontmatter({ type, title, ...extra, tags: [COMMON_TAG] })}# ${display(title)}\n\n${summary}${block(value)}`;
 
-/** The vault (markdown connector format) as the files of the gbrain, under `prefix`. */
-export function toGbrainFiles(vault: FileMap, { prefix }: { prefix?: string } = {}): FileMap {
-  const p = norm(prefix);
-  const at = (rel: string) => (p ? `${p}/${rel}` : rel);
-  const { raw, ctx } = readVaultFiles(vault, { anyFormat: true });
-  const out: FileMap = new Map();
-  // Element pages: rendered again with the prefixed wikilinks and the common tag; what people wrote after the block stays.
-  const pages = vaultFiles({ raw, notes: {} }, { ctx }, { exists: () => true, linkPrefix: p ? `${p}/` : '', extraTags: [COMMON_TAG], gbrain: true });
-  for (const [rel, text] of pages) if (/^[^/]+\/[^/]+\.md$/.test(rel) && ELEMENT_TYPES[rel.split('/')[0] as ElementType]) out.set(at(rel), text!);
+const isElementPage = (rel: string) => /^[^/]+\/[^/]+\.md$/.test(rel) && !!ELEMENT_TYPES[rel.split('/')[0] as ElementType];
+const isViewPage = (rel: string) => /^views\/[^/]+\.md$/.test(rel);
+const isKept = (rel: string) => (rel.startsWith(REMOVED) && rel.endsWith('.md')) || (/^notes\/[^/]+\.md$/.test(rel) && NOTE_NAMES.includes(rel.slice(6, -3) as NoteName));
+/** How vaultFiles writes the element pages of this layout: prefixed wikilinks and the common tag. */
+const shape = (p: string) => ({ linkPrefix: p ? `${p}/` : '', extraTags: [COMMON_TAG], gbrain: true });
+/** The page of a note, or of the text of a removed element, that the vault keeps in `rel`. */
+const notePage = (rel: string, text: string) => `${frontmatter({ type: 'archlens-note', title: rel.startsWith(REMOVED) ? rel.slice(REMOVED.length, -3) : rel.slice(6, -3), tags: [COMMON_TAG] })}${text}`;
 
+/** What the layout says of the base besides its element pages and notes: manifest, views, history and the pack (path without the prefix → text). */
+function basePages(raw: RawModel, p: string): FileMap {
+  const out: FileMap = new Map();
   const { model, views, changelog, ...top } = raw;
   const info = (() => { const m = new Map((model.elements ?? []).map(e => [e.id, e])); return (id: string) => m.get(id); })();
   const cite = (ids: string[]) => ids.map(id => link(id, info, p ? `${p}/` : '')).join(', ');
-  out.set(at('manifest.md'), page('archlens-manifest', top.name ?? 'Arquitetura', {}, `${top.description ? `${top.description}\n\n` : ''}Manifesto da base de arquitetura mantida pelo archlens (formato ${top.archlens}).\n\n`, top)); // no "store": where it lives is not the manifest's to say here
+  out.set('manifest.md', page('archlens-manifest', top.name ?? 'Arquitetura', {}, `${top.description ? `${top.description}\n\n` : ''}Manifesto da base de arquitetura mantida pelo archlens (formato ${top.archlens}).\n\n`, top)); // no "store": where it lives is not the manifest's to say here
   (views ?? []).forEach((v, i) => {
     const scope = Object.entries(v).filter(([k, x]) => !['key', 'title', 'notation', 'description'].includes(k) && (typeof x === 'string' || typeof x === 'number'));
     const summary = `Visão ${v.notation ?? ''}${scope.length ? ` (${scope.map(([k, x]) => `${k}: ${x}`).join(', ')})` : ''}.\n\n${v.description ? `${v.description}\n\n` : ''}`;
-    out.set(at(`views/${v.key}.md`), page('archlens-view', v.title ?? v.key, { key: v.key, position: i }, summary, v));
+    out.set(`views/${v.key}.md`, page('archlens-view', v.title ?? v.key, { key: v.key, position: i }, summary, v));
   });
   if (changelog !== undefined) {
     const lines = changelog.map(r => {
@@ -115,18 +125,24 @@ export function toGbrainFiles(vault: FileMap, { prefix }: { prefix?: string } = 
         .map(([label, ids]) => (Array.isArray(ids) && ids.length ? `${label}: ${cite(ids)}` : null)).filter(Boolean);
       return `- **${display(r.id)}** (${display(r.date ?? '')}): ${display(r.summary ?? '')}${parts.length ? ` — ${parts.join('; ')}` : ''}`;
     });
-    out.set(at('changelog.md'), page('archlens-changelog', 'Histórico', {}, lines.length ? `${lines.join('\n')}\n\n` : '', changelog));
-  }
-  for (const name of NOTE_NAMES) {
-    if (vault.has(`notes/${name}.md`)) out.set(at(`notes/${name}.md`), `${frontmatter({ type: 'archlens-note', title: name, tags: [COMMON_TAG] })}${vault.get(`notes/${name}.md`)}`);
-  }
-  // The text of removed elements (kept by the vault in notes/removidos/) travels as note pages too.
-  for (const [rel, text] of vault) {
-    if (rel.startsWith(REMOVED) && rel.endsWith('.md') && text != null) out.set(at(rel), `${frontmatter({ type: 'archlens-note', title: rel.slice(REMOVED.length, -3), tags: [COMMON_TAG] })}${text}`);
+    out.set('changelog.md', page('archlens-changelog', 'Histórico', {}, lines.length ? `${lines.join('\n')}\n\n` : '', changelog));
   }
   for (const [rel, text] of out) out.set(rel, seal(text));
-  out.set(at(PACK_FILE), gbrainPack(raw, { prefix: p, gbrain: true }));
+  out.set(PACK_FILE, gbrainPack(raw, { prefix: p, gbrain: true }));
   return out;
+}
+
+/** The vault (markdown connector format) as the files of the gbrain, under `prefix`. */
+export function toGbrainFiles(vault: FileMap, { prefix }: { prefix?: string } = {}): FileMap {
+  const p = norm(prefix);
+  const { raw, ctx } = readVaultFiles(vault, { anyFormat: true });
+  const out: FileMap = new Map();
+  // Element pages: rendered again in the shape of this layout; what people wrote after the block stays.
+  for (const [rel, text] of vaultFiles({ raw, notes: {} }, { ctx }, { exists: () => true, ...shape(p) })) if (isElementPage(rel)) out.set(rel, seal(text!));
+  for (const [rel, text] of basePages(raw, p)) out.set(rel, text);
+  // The text of removed elements (kept by the vault in notes/removidos/) travels as note pages too.
+  for (const [rel, text] of vault) if (isKept(rel) && text != null) out.set(rel, seal(notePage(rel, text)));
+  return p ? new Map([...out].map(([rel, text]) => [`${p}/${rel}`, text])) : out;
 }
 
 /** An element page without the frontmatter keys gbrain stamped (the text as it is when there are none). */
@@ -137,32 +153,83 @@ export function withoutGbrainKeys(text: string, rel: string): string {
   return `${frontmatter(fm)}${body}`;
 }
 
-/** The inverse: the vault from the files of the gbrain under `prefix` (anything outside it, or foreign inside, is ignored). */
-export function fromGbrainFiles(files: FileMap, { prefix, anyFormat = false }: { prefix?: string; anyFormat?: boolean } = {}): FileMap {
-  const p = norm(prefix);
+/** The pages under the prefix as the files of a vault; `element` gives the text of an element page. */
+function vaultOf(files: FileMap, p: string, element: (text: string, rel: string) => string): FileMap {
   const under = p ? `${p}/` : '';
-  const mine: FileMap = new Map();
-  for (const [rel, text] of files) if (rel.startsWith(under) && text != null) mine.set(rel.slice(under.length), unseal(text));
-  const flat: FileMap = new Map(); // the vault files the pages stand for
+  const flat: FileMap = new Map();
   const viewPages: { position: unknown; key: string; view: unknown }[] = [];
-  for (const [rel, text] of mine) {
+  for (const [path, sealed] of files) {
+    if (!path.startsWith(under) || sealed == null) continue; // outside the prefix
+    const rel = path.slice(under.length);
+    if (isElementPage(rel)) { flat.set(rel, element(sealed, rel)); continue; }
+    const text = unseal(sealed);
     if (rel === 'manifest.md') {
       const { outputs: _local, ...manifest } = readBlock(text, rel) as Record<string, unknown>; // a 0.x convert leaves it here; it is of each folder
       flat.set(MANIFEST, json(manifest));
     }
     else if (rel === 'changelog.md') flat.set('changelog.json', json(readBlock(text, rel)));
-    else if (/^views\/[^/]+\.md$/.test(rel)) viewPages.push({ position: readFrontmatter(text, rel).fm.position, key: rel.slice(6, -3), view: readBlock(text, rel) });
-    else if (rel.startsWith(REMOVED) && rel.endsWith('.md')) flat.set(rel, readFrontmatter(text, rel).body);
-    else if (/^notes\/[^/]+\.md$/.test(rel) && NOTE_NAMES.includes(rel.slice(6, -3) as NoteName)) flat.set(rel, readFrontmatter(text, rel).body);
-    else if (/^[^/]+\/[^/]+\.md$/.test(rel) && ELEMENT_TYPES[rel.split('/')[0] as ElementType]) flat.set(rel, withoutGbrainKeys(text, rel));
+    else if (isViewPage(rel)) viewPages.push({ position: readFrontmatter(text, rel).fm.position, key: rel.slice(6, -3), view: readBlock(text, rel) });
+    else if (isKept(rel)) flat.set(rel, readFrontmatter(text, rel).body);
   }
   if (viewPages.length) {
     const pos = (v: { position: unknown }) => (Number.isInteger(v.position) ? v.position as number : Infinity);
     viewPages.sort((a, b) => pos(a) - pos(b) || (a.key < b.key ? -1 : 1));
     flat.set('views.json', json(viewPages.map(v => v.view)));
   }
+  return flat;
+}
+
+/** The inverse: the vault from the files of the gbrain under `prefix` (anything outside it, or foreign inside, is ignored). */
+export function fromGbrainFiles(files: FileMap, { prefix, anyFormat = false }: { prefix?: string; anyFormat?: boolean } = {}): FileMap {
+  const flat = vaultOf(files, norm(prefix), (text, rel) => withoutGbrainKeys(unseal(text), rel));
   const { raw, notes, ctx } = readVaultFiles(flat, { anyFormat });
   const out = vaultFiles({ raw, notes }, { ctx }, { read: rel => flat.get(rel) });
   for (const [rel, text] of flat) if (rel.startsWith(REMOVED) && !out.has(rel)) out.set(rel, text);
   return out as FileMap; // every page of the files is in the base: none is null
+}
+
+/** An element page of this layout, without the sentinel that ends it nor the keys gbrain stamped: what a PageCache of it parses with. */
+export const parseGbrainPage = (text: string, rel: string): ParsedPage => parsePage(unseal(text), rel, { drop: GBRAIN_FRONTMATTER_KEYS });
+
+/** The base in the gbrain, with the text of its notes and of removed elements as a vault keeps them (`kept`: notes/… → text). */
+export function readGbrainFiles(files: FileMap, { prefix, pages = pageCache(parseGbrainPage) }: { prefix?: string; pages?: PageCache } = {}): { base: VaultBase; kept: FileMap } {
+  const flat = vaultOf(files, norm(prefix), text => text);
+  const base = readVaultFiles(flat, { pages });
+  assertPages(base.raw.model.elements);
+  return { base, kept: new Map([...flat].filter(([rel]) => isKept(rel))) };
+}
+
+/**
+ * What to write under the prefix when `ops` takes `cur` to `next` (path → text, null to delete): the pages the change touches
+ * and, of the rest, what is not the same before and after; a page as someone left it stays when nothing in it changes.
+ * `preserved`: the files (without the prefix) with the text people wrote in pages that go. `cur.base` null: everything is written;
+ * `carry` then brings the text people wrote in another vault.
+ */
+export function gbrainChanges(cur: { files: FileMap; base: VaultBase | null; kept: FileMap }, next: AppliedOps, ops: StoreOp[], { prefix, carry }: { prefix?: string; carry?: Carry } = {}): { out: FileChanges; preserved: string[] } {
+  const p = norm(prefix);
+  const at = (rel: string) => (p ? `${p}/${rel}` : rel);
+  const kept = cur.base ? cur.kept : (carry?.removed ?? new Map<string, string>());
+  const only = cur.base ? touchedPages(cur.base.raw, next.raw, ops) : undefined;
+  const pages: FileMap = new Map(); // what the layout has for `next`, but the pages `ops` cannot change
+  const notes: FileMap = cur.base ? new Map() : new Map(kept);
+  const preserved: string[] = [];
+  for (const [rel, text] of vaultFiles(next, cur.base ?? carry?.base ?? null, { read: rel => kept.get(rel), only, ...shape(p) })) {
+    if (text === null) continue;
+    if (isElementPage(rel)) pages.set(rel, seal(text));
+    else if (isKept(rel) && !(cur.base && kept.get(rel) === text)) notes.set(rel, text);
+    if (rel.startsWith(REMOVED)) preserved.push(rel);
+  }
+  const before = cur.base ? basePages(applyOps(cur.base, []).raw, p) : new Map<string, string>();
+  const after = basePages(next.raw, p);
+  for (const [rel, text] of after) if (!(before.get(rel) === text && cur.files.has(at(rel)))) pages.set(rel, text);
+  for (const [rel, text] of notes) pages.set(rel, seal(notePage(rel, text)));
+  const out: FileChanges = new Map();
+  for (const [rel, text] of pages) if (cur.files.get(at(rel)) !== text) out.set(at(rel), text);
+  // Element and view pages that are no longer in the base go; anything else under the prefix stays.
+  const elements = new Set((next.raw.model.elements ?? []).map(pagePath));
+  for (const path of cur.files.keys()) {
+    const rel = p ? path.slice(p.length + 1) : path;
+    if ((isElementPage(rel) && !elements.has(rel)) || (isViewPage(rel) && !after.has(rel))) out.set(path, null);
+  }
+  return { out, preserved };
 }

@@ -12,8 +12,9 @@ import { objectVersionsOf, checkExpect } from './versions.ts';
 import { conflictError, objectConflictError, appendedEntry } from './contract.ts';
 import { changedSince, storedSnapshot } from './snapshot.ts';
 import { storeError } from './errors.ts';
-import { readVaultFiles, vaultFiles, REMOVED } from './markdown.ts';
-import { toGbrainFiles, fromGbrainFiles, assertGbrainIds } from './gbrain-layout.ts';
+import { fromGbrainFiles, gbrainChanges, parseGbrainPage, readGbrainFiles, assertGbrainIds } from './gbrain-layout.ts';
+import { pageCache } from './page-cache.ts';
+import { PACK_FILE } from './gbrain-pack.ts';
 import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from 'node:child_process';
 import type { RawChangelogEntry } from '../formats.ts';
 import type { ElementType } from '../registry.ts';
@@ -22,6 +23,7 @@ import type { ApplyOptions, ApplyResult, Connector, Locator } from './contract.t
 import type { FileChanges } from './atomic.ts';
 import type { GitStore } from './config.ts';
 import type { FileMap, VaultBase } from './markdown.ts';
+import type { PageCache } from './page-cache.ts';
 import type { CodedError } from '../coded-error.ts';
 
 type GitOptions = Partial<SpawnSyncOptionsWithStringEncoding>;
@@ -36,7 +38,7 @@ export interface GbrainGitConnector extends Connector<ApplyResult> {
   apply(ops: StoreOp[], opts?: ApplyOptions & { carry?: Carry; fresh?: boolean }): Promise<ApplyResult>;
 }
 /** The tip as loaded; without `files` when the branch does not exist and nothing will be written. */
-type Tip = { sha: string | null; files: FileMap; flat: FileMap; base: VaultBase | null } | { sha: null; files?: undefined; flat?: undefined; base: null };
+type Tip = { sha: string | null; files: FileMap; kept: FileMap; base: VaultBase | null } | { sha: null; files?: undefined; kept?: undefined; base: null };
 type LoadedTip = Extract<Tip, { files: FileMap }>;
 
 export const TIP = join('.archlens', 'tip');
@@ -99,9 +101,9 @@ const subject = (entry: RawChangelogEntry | null) => `docs(arquitetura): ${Strin
 /**
  * `store` is the validated `store` of archlens.json ({ kind: 'gbrain', mode: 'git', repo, remote, branch, prefix }, `repo`
  * relative to the base folder). `beforePush()` runs right before each push (tests use it to push in between).
- * `env`: the environment git runs in, process.env by default.
+ * `env`: the environment git runs in, process.env by default. `pages`: the pages already parsed (parseGbrainPage).
  */
-export function gbrainGitConnector(locator: Locator, store: GitStore, { describe = `${relative(process.cwd(), locator.path) || '.'}/ (gbrain git)`, beforePush, env: given }: { describe?: string; beforePush?: () => void; env?: NodeJS.ProcessEnv } = {}): GbrainGitConnector {
+export function gbrainGitConnector(locator: Locator, store: GitStore, { describe = `${relative(process.cwd(), locator.path) || '.'}/ (gbrain git)`, beforePush, env: given, pages = pageCache(parseGbrainPage) }: { describe?: string; beforePush?: () => void; env?: NodeJS.ProcessEnv; pages?: PageCache } = {}): GbrainGitConnector {
   const repo = resolve(locator.path, store.repo);
   const { remote, branch } = store;
   const prefix = prefixOf(store.prefix);
@@ -168,46 +170,25 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
     git(tip, ['clean', '-q', '-f', '-d'], `não consegui limpar a worktree ${tip}`);
   }
 
-  /** The tip's base: { sha, files, flat, base } (base null when there is no manifest under the prefix). */
+  /** The tip's base: { sha, files, kept, base } (base null when there is no manifest under the prefix); what comes in it is shared with the next readings. */
   function load({ forWrite = false } = {}): Tip {
     const sha = fetchTip();
     if (sha === null && !forWrite) return { sha, base: null };
     checkout(sha ?? emptyCommit());
     const files = readTree(tip, prefix);
-    if (!files.has(`${prefix}/manifest.md`)) return { sha, files, flat: new Map(), base: null };
-    const flat = fromGbrainFiles(files, { prefix });
-    return { sha, files, flat, base: readVaultFiles(flat) };
+    const pack = `${prefix}/${PACK_FILE}`;
+    if (existsSync(join(tip, pack))) files.set(pack, readFileSync(join(tip, pack), 'utf8'));
+    if (!files.has(`${prefix}/manifest.md`)) return { sha, files, kept: new Map(), base: null };
+    return { sha, files, ...readGbrainFiles(files, { prefix, pages }) };
   }
 
-  const read = () => { const { base } = load(); return base && storedSnapshot({ raw: base.raw, notes: base.notes, docs: base.docs }); };
+  const read = () => { const { base } = load(); return base && storedSnapshot({ raw: structuredClone(base.raw), notes: base.notes, docs: base.docs }); };
   /** A page of the layout under the prefix (manifest, history, views, notes, elements), base or not. */
   const layoutPage = (path: string) => {
     const r = path.slice(prefix.length + 1);
     return r === 'manifest.md' || r === 'changelog.md' || /^views\/[^/]+\.md$/.test(r) || /^notes\/.+\.md$/.test(r)
       || (/^[^/]+\/[^/]+\.md$/.test(r) && !!ELEMENT_TYPES[r.split('/')[0] as ElementType]);
   };
-
-  /** The files under the prefix for `next` (path → text, null to delete), over the tip as loaded. */
-  function changes(cur: LoadedTip, next: AppliedOps, carry: Carry | undefined): { out: FileChanges; preserved: string[] } {
-    // A base written from scratch can bring the human text of another vault (carry: { base, removed }, see convertToGbrain).
-    const prior = cur.base ?? carry?.base;
-    const flat = cur.base ? cur.flat : (carry?.removed ?? new Map<string, string>());
-    const vault = new Map(flat);
-    for (const [rel, text] of vaultFiles(next, prior, { read: rel => flat.get(rel) })) {
-      if (text === null) vault.delete(rel); else vault.set(rel, text);
-    }
-    const out: FileChanges = new Map();
-    const files = toGbrainFiles(vault, { prefix });
-    for (const [rel, text] of files) if (!(existsSync(join(tip, rel)) && readFileSync(join(tip, rel), 'utf8') === text)) out.set(rel, text);
-    // Element and view pages that are no longer in the base go; anything else under the prefix stays.
-    const owned = (rel: string) => {
-      const r = rel.slice(prefix.length + 1);
-      return /^views\/[^/]+\.md$/.test(r) || (/^[^/]+\/[^/]+\.md$/.test(r) && ELEMENT_TYPES[r.split('/')[0] as ElementType]);
-    };
-    for (const rel of cur.files.keys()) if (owned(rel) && !files.has(rel)) out.set(rel, null);
-    const preserved = [...vault.keys()].filter(rel => rel.startsWith(REMOVED) && flat.get(rel) !== vault.get(rel)).map(rel => join(TIP, prefix, rel));
-    return { out, preserved };
-  }
 
   /** The clone's remote-tracking branches (ref → commit); symbolic ones (origin/HEAD) follow their target and stay out. */
   function trackingRefs(): Map<string, string> {
@@ -262,7 +243,7 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
     objectVersions: (refs, snapshot) => objectVersionsOf(snapshot, refs),
     history: async () => read()?.raw.changelog ?? [],
     /** The tip's base as the vault reads it ({ base: { raw, notes, ctx }, files }), with the text people wrote in the pages; null when none. */
-    async vault() { const { base, flat } = load(); return base && { base, files: flat }; },
+    async vault() { const { base, files } = load(); return base && { base, files: fromGbrainFiles(files!, { prefix }) }; },
     /**
      * fetch → check (`expect`, or `baseVersion`) → the ops over the tip → the caller's `check` → one commit → push; a rejected push starts over from the fetch (up to RETRIES times). Anything that fails
      * before the push leaves the remote as it was and the worktree back at the tip. `fresh` (store convert): the prefix
@@ -291,8 +272,8 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
           const refused = check?.(cur.base, next) ?? [];
           if (refused.length) throw objectConflictError(refused, cur.base);
           assertGbrainIds(next.raw);
-          const { out, preserved } = changes(cur, next, carry);
-          const result = { version: contentVersion(next), preserved, entry: appendedEntry(next, ops) };
+          const { out, preserved } = gbrainChanges(cur, next, ops, { prefix, carry });
+          const result = { version: contentVersion(next), preserved: preserved.map(rel => join(TIP, prefix, rel)), entry: appendedEntry(next, ops) };
           if (!out.size) return result;
           for (const [rel, text] of out) {
             const path = join(tip, rel);
