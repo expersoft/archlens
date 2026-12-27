@@ -479,7 +479,7 @@ describe('Aplicar na PlanView', () => {
     expect(localStorage.getItem('archlens-gui-draft:b')).toBeNull();
   });
 
-  it('build indisponível → aviso para rodar archlens build', async () => {
+  it('sem Chromium: os diagramas foram regenerados, sem a checagem visual', async () => {
     open();
     const u = userEvent.setup();
     applyOk({ ...applied(), build: { available: false, problems: 0, results: [], reason: 'Chromium indisponível no servidor' } });
@@ -488,7 +488,9 @@ describe('Aplicar na PlanView', () => {
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
-    expect(await screen.findByText(/rode "archlens build b" numa máquina com o Chromium/)).toBeTruthy();
+    expect(await screen.findByText('Os diagramas salvos foram regenerados sem a checagem visual (Chromium indisponível no servidor).')).toBeTruthy();
+    expect(screen.getByText('Visões salvas regeradas sem a checagem visual (Chromium indisponível no servidor)')).toBeTruthy();
+    expect(screen.queryByText(/não foram regenerados|não regeradas/)).toBeNull();
   });
 
   it('notas: aprovar grava em /plan/notes; Agora não não grava nem desfaz o apply', async () => {

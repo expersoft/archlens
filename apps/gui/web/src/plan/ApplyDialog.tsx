@@ -57,7 +57,7 @@ function Summary({ result }: { result: PlanApplyResult }) {
       {commit && <li>Commit {commit.slice(0, 7)}</li>}
       {build && !build.error && (build.available
         ? <li>{keys.size} visão(ões) regerada(s) · {build.problems} alerta(s) de legibilidade</li>
-        : <li>Visões salvas não regeradas{build.reason ? ` (${build.reason})` : ''}</li>)}
+        : <li>Visões salvas regeradas sem a checagem visual{build.reason ? ` (${build.reason})` : ''}</li>)}
       {!!build?.summarized?.length && <li>Como mapa resumido: {named(build.summarized)}</li>}
       {!!build?.failed?.length && <li>Fora da página: {named(build.failed)}</li>}
     </ul>

@@ -1260,6 +1260,31 @@ const planned = (dir, id = 'zz-xisto', name = 'Xisto Quartzo') => {
   assert.equal(run(['plan', 'architecture', 'x.json', '--out', 'xp.json'], dir).status, 0);
 };
 
+test('documento fora do lugar padrão: o comando sugerido é o que o atualiza', () => {
+  const dir = setup();
+  mkdirSync(join(dir, 'docs'));
+  assert.equal(run(['doc', 'architecture', '--out', 'docs/ARQ.md'], dir).status, 0);
+  rmSync(join(dir, 'ARCHITECTURE.md'));
+  planned(dir);
+  assert.match(run(['apply', 'docs/ARQ.md', 'xp.json'], dir).stdout, /ficaram para trás: docs\/ARQ\.md \(revisão 0\)\n {2}para atualizar: archlens doc docs\/ARQ\.md\n/);
+  assert.match(run(['check', 'docs/ARQ.md'], dir).stdout, /rode "archlens doc docs\/ARQ\.md"/);
+  assert.equal(run(['doc', 'docs/ARQ.md'], dir).status, 0);
+  assert.match(run(['check', 'docs/ARQ.md'], dir).stdout, /✓ docs\/ARQ\.md em dia/);
+  assert.ok(!existsSync(join(dir, 'ARCHITECTURE.md')));
+});
+
+test('base nova: um architecture.html alheio ao lado dela não é citado', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'archlens-cli-'));
+  writeFileSync(join(dir, 'architecture.html'), '<!doctype html>');
+  writeFileSync(join(dir, 'x.json'), JSON.stringify({ 'archlens-delta': '1.0', source: { kind: 'manual', ref: 'x' }, summary: 'xisto',
+    model: { elements: [{ id: 'zz-xisto', type: 'node', name: 'Xisto Quartzo' }] } }));
+  assert.equal(run(['merge', 'architecture', 'x.json', '--plan', 'xp.json'], dir).status, 0);
+  const r = run(['merge', 'architecture', '--apply', 'xp.json'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(existsSync(join(dir, 'architecture', 'archlens.json')));
+  assert.doesNotMatch(r.stdout, /para trás/);
+});
+
 test('apply sem a opção grava só a base e diz o que ficou para trás', () => {
   for (const how of [['apply', 'architecture', 'xp.json'], ['merge', 'architecture', '--apply', 'xp.json']]) {
     const dir = setup();

@@ -65,11 +65,11 @@ const addNew = (have: ViewSpec[], more: ViewSpec[]) => {
   return [...have, ...more.filter((x) => { const k = JSON.stringify(x); return !seen.has(k) && !!seen.add(k); })];
 };
 
-/** The quality report of the rebuilt diagrams (or why there is none), as the text the conversation shows. */
-function buildText(base: string, b: PlanApplyResult['build']): string {
+/** The quality report of the rebuilt diagrams (or why nothing was checked), as the text the conversation shows. */
+function buildText(b: PlanApplyResult['build']): string {
   if (!b) return '';
   if (b.error) return b.error;
-  if (!b.available) return `Os diagramas salvos não foram regenerados${b.reason ? ` (${b.reason})` : ''}: rode "archlens build ${base}" numa máquina com o Chromium.`;
+  if (!b.available) return `Os diagramas salvos foram regenerados sem a checagem visual${b.reason ? ` (${b.reason})` : ''}.`; // the page is written all the same
   const lines = b.results.filter((r) => r.issues.length).flatMap((r) => [`${r.key} (${r.viewport}):`, ...r.issues.map((i) => `  ${i}`)]);
   return b.problems ? `Relatório de qualidade: ${b.problems} problema(s) de qualidade nos diagramas.\n${lines.join('\n')}` : 'Relatório de qualidade: os diagramas salvos foram regenerados sem problemas.';
 }
@@ -440,7 +440,7 @@ export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload
       const failed = r.doc && typeof r.doc === 'object' ? r.doc.error : undefined;
       noteBehind({ text: typeof r.doc === 'string' ? `Plano aplicado: base gravada e ${r.doc} regenerado.` : 'Plano aplicado: base gravada.', ...(failed ? { error: failed } : {}) }, r.behind);
       for (const path of r.preserved) note({ text: `Texto do nó removido guardado em ${path}.` });
-      if (r.build) note({ text: buildText(base, r.build) });
+      if (r.build) note({ text: buildText(r.build) });
       writtenDone();
     } else if (written) {
       note({ text: 'Plano aplicado: base gravada.', error: run.failure?.message });
@@ -477,7 +477,7 @@ export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload
     } finally { setApplying(false); }
     if (!ended) return; // nothing is known to have changed: the notice stays
     noteBehind(run.phase === 'failed' ? { text: '', error: run.steps.filter((s) => s.state === 'failed').map((s) => s.detail).join('\n') } : { text: 'Arquivos salvos atualizados.' }, ended.behind);
-    if (ended.build && !ended.build.error) note({ text: buildText(base, ended.build) });
+    if (ended.build && !ended.build.error) note({ text: buildText(ended.build) });
     commit(draftRef.current, chatRef.current);
   };
 

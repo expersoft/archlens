@@ -539,7 +539,7 @@ test('the page of a saved base says the revision it came from; embed and preview
 });
 
 test('renderViews marks the page with the revision and the version of the base, not a preview', async () => {
-  const base = { ...asBase(raw()), changelog: [{ id: 'a', date: '2026-01-02', summary: 'x' }] };
+  const base = { ...asBase(raw()), views: docSpecs, changelog: [{ id: 'a', date: '2026-01-02', summary: 'x' }] };
   const { html } = await renderViews(base, docSpecs, { docs: { 'loja.api': 'x' } });
   assert.ok(html.includes(`content="revision=1 version=${pageVersion({ raw: base, docs: { 'loja.api': 'x' } })}"`));
   assert.match(html, /revisão 1 · 2026-01-02/);

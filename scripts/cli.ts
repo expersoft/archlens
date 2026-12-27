@@ -211,8 +211,12 @@ function atomicWrite(path: string, content: string): void {
 /** The revision a saved file came from, as the CLI says it. */
 const revisionName = (f: SavedFile) => (f.revision === null ? 'revisão desconhecida' : `revisão ${f.revision}`);
 
-/** The command that brings these saved outputs up to date. */
-const updateCommand = (store: Connector, outputs: OutputName[]) => `archlens ${outputs.every(o => o === 'document') ? 'doc' : 'build'} ${relPath(store.locator.path)}`;
+/** The command that brings these saved outputs up to date. A document kept elsewhere is named itself: the folder alone would make another one. */
+function updateCommand({ locator }: Connector, outputs: OutputName[]): string {
+  const { path, docPath } = locator;
+  const elsewhere = docPath && resolve(docPath) !== resolve(dirname(path), 'ARCHITECTURE.md');
+  return `archlens ${outputs.every(o => o === 'document') ? 'doc' : 'build'} ${relPath(elsewhere ? docPath : path)}`;
+}
 
 const printCheck = ({ done, total, key, viewport }: CheckProgress) => console.log(`  visão ${done} de ${total}: ${key} ${viewport}`);
 
@@ -853,7 +857,7 @@ async function main() {
         printIssues(errors, 'ERRO');
         for (const s of behind) {
           const run = `rode "${updateCommand(store!, [s.output])}"`;
-          const what = s.missing ? `${relPath(s.path)} não existe: ${run}` : `${relPath(s.path)} desatualizado (${revisionName(s)}): ${run} (a base mudou depois dele, ou ele foi editado à mão)`;
+          const what = s.missing ? `${relPath(s.path)} não existe: ${run}` : `${relPath(s.path)} desatualizado (${revisionName(s)}): ${run} (a base mudou depois dele, ou ${s.output === 'document' ? 'ele foi editado à mão' : 'ele não tem todas as visões salvas'})`;
           console.log(s.kept ? `✗ ${what}` : `  aviso: ${what}; a base não o mantém em dia ("outputs" em ${MANIFEST})`);
         }
         for (const s of states) if (s.current) console.log(`✓ ${relPath(s.path)} em dia com ${store!.describe()}`);

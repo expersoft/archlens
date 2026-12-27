@@ -1,13 +1,14 @@
 // The `outputs` option of archlens.json: read, checked and kept by every connector, and never part of the content.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
 import { convertFolder } from '../scripts/lib/store/convert.ts';
 import { apply, plan as planOf } from '../scripts/lib/api.ts';
+import { renderViews } from '../scripts/lib/build.ts';
 import { head, outputStates, pageVersion, readOutputs, savedFiles } from '../scripts/lib/outputs.ts';
 import { setOutputs } from './helpers.mjs';
 
@@ -147,4 +148,30 @@ test('outputStates: o documento pelo texto, os diagramas pela marca', () => {
   setOutputs(dir, []);
   rmSync(docAt(dir));
   assert.deepEqual(outputStates(store, store.read()), []);
+});
+
+test('savedFiles: um arquivo que não dá para ler não derruba quem pergunta', { skip: process.platform !== 'linux' }, () => {
+  const dir = copy();
+  const unreadable = '/proc/self/mem'; // a regular file whose read fails, for root too
+  assert.throws(() => readFileSync(unreadable));
+  for (const path of [docAt(dir), htmlAt(dir)]) { rmSync(path); symlinkSync(unreadable, path); }
+  assert.deepEqual(savedFiles(storeAt(dir)).map(f => [f.output, f.revision]), [['diagrams', null]]); // the document cannot be told as ours
+  assert.deepEqual(outputStates(storeAt(dir), storeAt(dir).read()).map(s => s.current), [false]);
+});
+
+test('outputStates: a página com só parte das visões salvas não está em dia', async () => {
+  const dir = copy();
+  const base = storeAt(dir).read();
+  const current = async specs => {
+    writeFileSync(htmlAt(dir), (await renderViews(base.raw, specs, { docs: base.docs })).html);
+    return outputStates(storeAt(dir), base).find(s => s.output === 'diagrams');
+  };
+  const few = { ...base.raw, views: base.raw.views.slice(0, 2) };
+  base.raw = few;
+  assert.equal((await current(few.views)).current, true);
+  const partial = await current(few.views.slice(0, 1));
+  assert.equal(partial.current, false);
+  assert.notEqual(partial.revision, null, 'a revisão continua dita');
+  // a view that fails to draw is not a choice: rebuilding would give the same page
+  assert.equal((await current([few.views[0], { ...few.views[1], scope: 'nao-existe', level: 'container' }])).current, true);
 });

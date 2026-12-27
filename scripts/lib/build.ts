@@ -16,7 +16,7 @@ import { annotateView } from './preview.ts';
 import { inspectHtml } from './deliver.ts';
 import { docToHtml } from './node-doc.ts';
 import { revisionOf } from './doc.ts';
-import { diagramsDir, pageName, pageVersion } from './outputs.ts';
+import { diagramsDir, PARTIAL, pageName, pageVersion } from './outputs.ts';
 import type { CodedError } from './coded-error.ts';
 import type { Check, InspectOptions } from './deliver.ts';
 import type { RawModel } from './formats.ts';
@@ -159,7 +159,10 @@ export async function renderViews(raw: RawModel, specs: SpecInput[], { title, pr
       failWith(key, viewTitle, e);
     }
   }
-  const source = preview ? undefined : { ...revisionOf(raw), version: pageVersion({ raw, docs }) };
+  // a view that failed or came out empty still counts: only a page asked for with fewer views is partial
+  const asked = new Set(specs.map(s => s.key));
+  const whole = model.views.every(v => asked.has(v.key));
+  const source = preview ? undefined : { ...revisionOf(raw), version: whole ? pageVersion({ raw, docs }) : PARTIAL };
   const page = (views: LaidView[]) => renderHtml({ source,
     title: title ?? model.name, subtitle: `${views.length} visão(ões) · archlens${preview ? ' · prévia' : ''}`, views, failed,
     docs: preview ? undefined : docsHtml(docs, views), ...(preview ? { preview: { label: preview.label } } : {}),
@@ -207,7 +210,6 @@ export async function deliverHtml(raw: RawModel, specs: SpecInput[], out: string
   return res;
 }
 
-/** Where "archlens build" saves the page of a base: its diagrams/ folder, or next to an old single-file base. */
 /**
  * The saved diagrams of a base: `specs` (by default its views, or the suggested ones) rendered to <dir>/<name>.html and
  * checked, with the options of deliverHtml. Does not write the document. Never throws for a missing Chromium (see deliverHtml).

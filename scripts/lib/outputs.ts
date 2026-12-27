@@ -29,6 +29,9 @@ export function readOutputs(dir: string): OutputName[] {
   return OUTPUT_NAMES.filter(o => outputs.includes(o));
 }
 
+/** In the mark of a page made with only some of the saved views: it never matches a version, so the page is not up to date. */
+export const PARTIAL = 'partial';
+
 /** Hash of what a diagram page depends on: model, views, history and node docs; not the notes. */
 export function pageVersion({ raw, docs = {} }: { raw: RawModel; docs?: Docs }): string {
   return `sha256:${createHash('sha256').update(`${contentVersion({ raw, notes: {} })}\n${canonicalJson(docs)}`).digest('hex')}`;
@@ -53,8 +56,8 @@ export function ownsDocument(store: Pick<Connector, 'locator'>, path: string): b
   return !!src && resolve(dirname(resolve(path)), src) === resolve(store.locator.path);
 }
 
-/** The folder of the saved diagrams of a base, and the name of their page (buildDiagrams writes there by default). */
-export const diagramsDir = (loc: Locator): string => (loc.kind === 'folder' && loc.exists ? join(loc.path, 'diagrams') : dirname(loc.path));
+/** The folder of the saved diagrams of a base (next to an old single-file one), and the name of their page: where buildDiagrams writes by default. */
+export const diagramsDir = (loc: Locator): string => (loc.kind === 'folder' && existsSync(join(loc.path, MANIFEST)) ? join(loc.path, 'diagrams') : dirname(loc.path));
 export const pageName = (loc: Locator): string => (loc.kind === 'folder' ? 'architecture'
   : basename(loc.path).replace(/\.(json|md)$/i, '').replace(/^ARCHITECTURE$/i, 'architecture').replace(/\.model$/, ''));
 
@@ -62,14 +65,16 @@ export const pageName = (loc: Locator): string => (loc.kind === 'folder' ? 'arch
 export interface SavedFile { output: OutputName; path: string; revision: number | null }
 const pathOf = (locator: Locator, output: OutputName) => (output === 'document' ? locator.docPath! : join(diagramsDir(locator), `${pageName(locator)}.html`));
 const PAGE_MARK = /<meta name="archlens-source" content="revision=(\d+) version=([^"]+)">/;
+/** `make()`, or `otherwise` when the file cannot be read: listing the saved files comes after a write, and must not make it look failed. */
+const readable = <T>(make: () => T, otherwise: T): T => { try { return make(); } catch { return otherwise; } };
 const revisionIn = (match: RegExpExecArray | null) => (match ? Number(match[1]) : null);
 
-/** The saved files that exist, in OUTPUT_NAMES order. A document this base does not own is left out. */
+/** The saved files that exist, in OUTPUT_NAMES order. A document this base does not own, or that cannot be read, is left out. */
 export function savedFiles(store: Pick<Connector, 'locator'>): SavedFile[] {
   return OUTPUT_NAMES.flatMap((output): SavedFile[] => {
     const path = pathOf(store.locator, output);
-    if (!statSync(path, { throwIfNoEntry: false })?.isFile() || (output === 'document' && !ownsDocument(store, path))) return [];
-    return [{ output, path, revision: revisionIn((output === 'document' ? /^revision: (\d+)\r?$/m : PAGE_MARK).exec(head(path))) }];
+    if (!statSync(path, { throwIfNoEntry: false })?.isFile() || (output === 'document' && !readable(() => ownsDocument(store, path), false))) return [];
+    return [{ output, path, revision: revisionIn((output === 'document' ? /^revision: (\d+)\r?$/m : PAGE_MARK).exec(readable(() => head(path), ''))) }];
   });
 }
 
@@ -86,7 +91,7 @@ export function outputStates(store: Pick<Connector, 'locator'>, base: Snapshot):
   const lf = (t: string) => t.replace(/\r\n/g, '\n');
   const current = ({ output, path }: SavedFile) => (output === 'document'
     ? lf(readFileSync(path, 'utf8')) === lf(generateDoc(base.raw, { notes: base.notes, docs: base.docs, source: docSource(store) }))
-    : PAGE_MARK.exec(head(path))?.[2] === pageVersion(base));
+    : PAGE_MARK.exec(readable(() => head(path), ''))?.[2] === pageVersion(base));
   return OUTPUT_NAMES.flatMap((output): OutputState[] => {
     const file = saved.find(f => f.output === output);
     if (file) return [{ ...file, kept: kept.includes(output), missing: false, current: current(file) }];
