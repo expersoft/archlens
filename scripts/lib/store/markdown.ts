@@ -10,15 +10,17 @@ import { storeError } from './errors.ts';
 import { MANIFEST, parseJson, requireObject, noteFiles } from './folder.ts';
 import { NOTE_NAMES } from '../doc.ts';
 import { docOfUserText, userTextOfDoc } from '../node-doc.ts';
-import { renderPage, parsePage, pagePath, BEGIN, END } from './markdown-page.ts';
+import { renderPage, pagePath, BEGIN, END } from './markdown-page.ts';
 import { gbrainPack, PACK_FILE } from './gbrain-pack.ts';
 import { fileConnector } from './contract.ts';
+import { pageCache } from './page-cache.ts';
 import { relationshipIds } from '../merge.ts';
 import type { ElementType } from '../registry.ts';
 import type { RawElement, RawModel, RawRelationship } from '../formats.ts';
 import type { Notes } from '../doc.ts';
 import type { Docs } from '../node-doc.ts';
 import type { FileChanges } from './atomic.ts';
+import type { PageCache } from './page-cache.ts';
 import type { ApplyResult, Connector, FolderBase, Locator, ReadOptions, VaultPages } from './contract.ts';
 import type { StoredRelationship } from './ops.ts';
 
@@ -43,8 +45,11 @@ export const REMOVED = 'notes/removidos/';
 const LINT_FILE = '.markdownlint.json';
 const typeFolders = (dir: string) => readdirSync(dir).filter(n => ELEMENT_TYPES[n as ElementType] && statSync(join(dir, n)).isDirectory()).sort();
 
+/** `pages`: the pages parsed before; what comes from them is shared with the next readings. */
+type VaultReadOptions = ReadOptions & { pages?: PageCache };
+
 /** Reads the vault from `dir` into a file map (the files of the format only) and parses it. */
-export function readVault(dir: string, { anyFormat = false }: ReadOptions = {}): VaultBase {
+export function readVault(dir: string, { anyFormat = false, pages }: VaultReadOptions = {}): VaultBase {
   const files: FileMap = new Map();
   const take = (rel: string) => { if (existsSync(join(dir, rel))) files.set(rel, readFileSync(join(dir, rel), 'utf8')); };
   take(MANIFEST); // a missing manifest is reported by the parse, as an unreadable JSON
@@ -54,11 +59,11 @@ export function readVault(dir: string, { anyFormat = false }: ReadOptions = {}):
   if (existsSync(join(dir, MANIFEST))) {
     for (const type of typeFolders(dir)) for (const file of readdirSync(join(dir, type)).filter(f => f.endsWith('.md'))) take(`${type}/${file}`);
   }
-  return readVaultFiles(files, { anyFormat, where: dir });
+  return readVaultFiles(files, { anyFormat, where: dir, pages });
 }
 
 /** The vault in a file map (relative path → text): what readVault reads, without the file system. */
-export function readVaultFiles(files: FileMap, { anyFormat = false, where = '' }: ReadOptions & { where?: string } = {}): VaultBase {
+export function readVaultFiles(files: FileMap, { anyFormat = false, where = '', pages: known = pageCache() }: VaultReadOptions & { where?: string } = {}): VaultBase {
   const at = (rel: string) => (where ? join(where, rel) : rel);
   const json = (rel: string) => {
     if (!files.has(rel)) throw storeError('E_STORE_JSON', `${at(rel)}: JSON inválido: arquivo ausente`, { file: at(rel) });
@@ -71,9 +76,10 @@ export function readVaultFiles(files: FileMap, { anyFormat = false, where = '' }
   const pages: VaultPages = new Map();
   const elements: RawElement[] = [];
   const outgoing = new Map<string, StoredRelationship[]>();
-  for (const rel of [...files.keys()].filter(r => /^[^/]+\/[^/]+\.md$/.test(r) && ELEMENT_TYPES[r.split('/')[0] as ElementType]).sort()) {
+  const rels = [...files.keys()].filter(r => /^[^/]+\/[^/]+\.md$/.test(r) && ELEMENT_TYPES[r.split('/')[0] as ElementType]).sort();
+  for (const rel of rels) {
     const [type, file] = rel.split('/');
-    const { element, relationships, userText } = parsePage(files.get(rel)!, rel);
+    const { element, relationships, userText } = known.page(rel, files.get(rel)!);
     if (element.type !== type || `${element.id}.md` !== file) {
       throw storeError('E_STORE_MD_PATH', `${rel}: o elemento "${element.id}" (${element.type}) deveria estar em ${pagePath(element)}`, { file: rel });
     }
@@ -82,6 +88,7 @@ export function readVaultFiles(files: FileMap, { anyFormat = false, where = '' }
     elements.push(element);
     outgoing.set(element.id, relationships);
   }
+  known.keep(new Set(rels));
   const ordered = sortParentsFirst(elements.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
   const raw: RawModel = { ...top, model: { elements: ordered, relationships: ordered.flatMap(e => outgoing.get(e.id)!) } };
   if (files.has('views.json')) raw.views = json('views.json') as RawModel['views'];
@@ -164,13 +171,13 @@ function removeEmptiedFolders(dir: string, folders: Iterable<string>): void {
   }
 }
 
-export function markdownConnector(locator: Locator, describe: string): Connector<ApplyResult> {
+export function markdownConnector(locator: Locator, describe: string, { pages = pageCache() }: { pages?: PageCache } = {}): Connector<ApplyResult> {
   const dir = locator.path;
   let emptied = new Set<string>();
   let preserved: string[] = [];
   return fileConnector({
-    kind: 'markdown', dir, locator, describe, versioning: 'object', docs: true, // a page per element: its relationships live in it
-    load: opts => (existsSync(join(dir, MANIFEST)) ? readVault(dir, opts) : null),
+    kind: 'markdown', dir, locator, describe, versioning: 'object', docs: true, shared: true, // a page per element: its relationships live in it
+    load: opts => (existsSync(join(dir, MANIFEST)) ? readVault(dir, { ...opts, pages }) : null),
     contents: (next, cur) => {
       const files = vaultContents(dir, next, cur);
       // The folders of the pages this apply deletes or moves away: the only ones it may remove once emptied.

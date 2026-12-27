@@ -115,6 +115,7 @@ const written = (base: FolderBase<unknown> | null) => { if (!base) return null; 
  * A connector over a base folder. Its methods never wait in the middle: each read and each write is one step of this process,
  * and no other request gets between its parts. `load(opts)` reads it ({ raw, notes, ctx, docs? } or null when there is no base); `docs`:
  * the base keeps the documentation of its nodes, in read().docs, and accepts putDoc;
+ * `shared`: load hands out objects it keeps for the next one, so what leaves the connector is a copy of the model;
  * `contents(next, cur)` lists every file the base should have (relative path → text, null to delete); `after(next)`
  * runs once the files are in place; `preserved()` lists the files this apply wrote to keep text people wrote in what it
  * removed. apply writes only the files whose text changes, all or nothing, once the plan's versions still hold: `expect`
@@ -124,24 +125,24 @@ const written = (base: FolderBase<unknown> | null) => { if (!base) return null; 
  * same documentation (`cur.ctx.pages`: id → { rel }), or a text saved in between, which no plan names, would be lost.
  * When another process wrote anything else meanwhile, the write starts over from what is there now, up to RESTARTS times.
  */
-export function fileConnector<Ctx>({ kind, dir, locator, describe, load, contents, after, preserved, versioning = 'base', docs = false }: {
+export function fileConnector<Ctx>({ kind, dir, locator, describe, load, contents, after, preserved, versioning = 'base', docs = false, shared = false }: {
   kind: ConnectorKind; dir: string; locator: Locator; describe: string;
   load: (opts?: ReadOptions) => FolderBase<Ctx> | null;
   contents: (next: AppliedOps, cur: FolderBase<Ctx> | null) => FileChanges;
-  after?: (next: AppliedOps) => void; preserved?: () => string[]; versioning?: Versioning; docs?: boolean;
+  after?: (next: AppliedOps) => void; preserved?: () => string[]; versioning?: Versioning; docs?: boolean; shared?: boolean;
 }): Connector<ApplyResult> {
-  const read = (opts?: ReadOptions) => { const r = load(opts); return r && storedSnapshot({ raw: r.raw, notes: r.notes, ...(docs ? { docs: r.docs } : {}) }); };
+  const read = (opts?: ReadOptions) => { const r = load(opts); return r && storedSnapshot({ raw: shared ? structuredClone(r.raw) : r.raw, notes: r.notes, ...(docs ? { docs: r.docs } : {}) }); };
   const c: Connector<ApplyResult> = {
     kind, writable: true, locator, versioning, supportsDocs: docs,
     describe: () => describe,
     async read(opts) { return read(opts); },
     async readIfChanged(stamp) { return changedSince(stamp, read()); },
-    async readDoc(id) { return docOf(read()?.docs, id); },
-    async version() { return read()?.version ?? null; },
+    async readDoc(id) { return docOf(docs ? load()?.docs : undefined, id); },
+    async version() { const r = load(); return r && storedSnapshot(r).version; },
     objectVersions(refs, snapshot) {
       return versioning === 'object' ? objectVersionsOf(snapshot, refs) : baseVersions(refs, snapshot);
     },
-    async history() { return read()?.raw.changelog ?? []; },
+    async history() { return load()?.raw.changelog ?? []; },
     async apply(ops, { expect, baseVersion = null, check } = {}) {
       if (!docs && Array.isArray(ops) && ops.some(o => o?.op === 'putDoc')) throw docsUnsupported();
       const verify = (base: FolderBase<Ctx> | null) => {
