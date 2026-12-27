@@ -229,3 +229,62 @@ test('edição direta numa página que o plano não grava, com os arquivos já m
   assert.equal(real.read().raw.model.elements.find(e => e.id === 'a').name, 'A2');
   assert.equal(real.readDoc('b'), 'Escrito agora');
 });
+
+// Two processes over the same base: `parallel` writes through its own connector while `c.apply` is under way.
+const HISTORY = n => ({ op: 'appendHistory', entry: { id: `2026-10-18-0${n}`, date: '2026-10-18', summary: `r${n}`, added: [], changed: [], status: {}, removed: [], decisions: [] } });
+const parallelRename = (dir, name, n) => {
+  const other = connectorAt(dir);
+  const base = other.read();
+  other.apply([{ op: 'upsertElement', element: { ...base.raw.model.elements.find(e => e.id === 'b'), name } }, HISTORY(n)],
+    { expect: Object.fromEntries(other.objectVersions(['element:b'], base)) });
+};
+const afterBothApplies = c => {
+  const { raw } = c.read();
+  return { names: raw.model.elements.map(e => e.name).sort(), rounds: raw.changelog.map(e => e.summary) };
+};
+
+test('outro apply gravado antes de montar os arquivos não se perde: as duas edições e as duas rodadas ficam', () => {
+  const { dir, c, rename } = docPlanVault();
+  let done = false;
+  const recheck = () => { if (!done) { done = true; parallelRename(dir, 'B2', 1); } return []; };
+  c.apply([rename('A2'), HISTORY(2)], { expect: Object.fromEntries(c.objectVersions(['element:a'])), recheck });
+  assert.deepEqual(afterBothApplies(c), { names: ['A2', 'B2'], rounds: ['r1', 'r2'] });
+});
+
+// See the generator above: what follows the yield runs with the files already made, before the check.
+const interrupted = (dir, real, during) => fileConnector({ kind: 'markdown', dir, locator: real.locator, describe: 'x', versioning: 'object', docs: true, load: () => readVault(dir),
+  contents: function* (next, cur) { yield* vaultContents(dir, next, cur); during(); } });
+
+test('outro apply gravado com os arquivos já montados não se perde', () => {
+  const { dir, c: real, rename } = docPlanVault();
+  let done = false;
+  const c = interrupted(dir, real, () => { if (!done) { done = true; parallelRename(dir, 'B2', 1); } });
+  const res = c.apply([rename('A2'), HISTORY(2)], { expect: Object.fromEntries(real.objectVersions(['element:a'])) });
+  assert.deepEqual(afterBothApplies(real), { names: ['A2', 'B2'], rounds: ['r1', 'r2'] });
+  assert.equal(res.version, real.version(), 'a versão devolvida é a do que ficou gravado');
+});
+
+test('base que muda a cada tentativa: o apply desiste com E_STORE_CONFLICT, sem gravar nem deixar temporários', () => {
+  const { dir, c: real, rename } = docPlanVault();
+  let n = 0, last;
+  const c = interrupted(dir, real, () => { n++; parallelRename(dir, `B${n}`, n); last = snapshot(dir); });
+  assert.throws(() => c.apply([rename('A2')], { expect: {} }), e => e.code === 'E_STORE_CONFLICT');
+  assert.equal(n, 4, 'a primeira tentativa e três recomeços');
+  assert.deepEqual(snapshot(dir), last);
+});
+
+test('dois applies que não se cruzam mas juntos dariam uma base inválida: o segundo é recusado', () => {
+  const { dir, c, rename } = docPlanVault();
+  c.apply([rename('A')], { expect: {} });
+  const { plan } = planOf(c, { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'r' }, summary: 's', model: { elements: [], relationships: [] }, ops: [{ op: 'remove', id: 'a' }] }, TODAY);
+  for (const it of plan.items) it.resolution = 'yes';
+  const final = finalize(c, plan, TODAY).plan;
+  let done = false;
+  const store = { ...c, apply: (ops, opts) => {
+    const recheck = base => { const found = opts.recheck(base); if (!done) { done = true; connectorAt(dir).apply([{ op: 'upsertRelationship', relationship: { id: 'r', from: 'b', to: 'a', type: 'association' } }], { expect: {} }); } return found; };
+    return c.apply(ops, { ...opts, recheck });
+  } };
+  assert.throws(() => apply(store, final), e => e.code === 'E_MERGE_INVALID');
+  assert.deepEqual(c.read().raw.model.elements.map(e => e.id), ['a', 'b']);
+  assert.equal(c.read().raw.model.relationships.length, 1);
+});

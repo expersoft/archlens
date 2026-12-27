@@ -218,13 +218,20 @@ export function apply(store: OpenedStore, plan: Plan, { readCheck }: { readCheck
     if (version !== (plan.storeVersion ?? null)) throw stale(version);
   }
   const next = applyOps(loaded, plan.ops);
-  const errors = validateModel(next.raw).errors;
-  if (errors.length) {
-    throw mergeError('E_MERGE_INVALID', `o resultado do plano é inválido (${errors.length} erro(s)); nada foi gravado`, { errors });
-  }
+  const assertValid = (raw: RawModel) => {
+    const { errors } = validateModel(raw);
+    if (errors.length) throw mergeError('E_MERGE_INVALID', `o resultado do plano é inválido (${errors.length} erro(s)); nada foi gravado`, { errors });
+  };
+  assertValid(next.raw);
+  // On a base another apply wrote meanwhile: its conflicts first (the model errors would mislead), then the model both leave.
+  const recheck = (base: Snapshot | null) => {
+    const duplicates = parallelDuplicates(base, plan);
+    if (!duplicates.length && !checkExpect(store.objectVersions(Object.keys(expect ?? {}), base), expect).length) assertValid(applyOps(base, plan.ops).raw);
+    return duplicates;
+  };
   try {
-    // A connector that redoes the write over a newer base (gbrain git, after a rejected push) checks both again there.
-    const res = store.apply(plan.ops, { ...(expect ? { expect, recheck: base => parallelDuplicates(base, plan) } : { baseVersion: plan.storeVersion ?? null }),
+    // A connector that redoes the write over a newer base (files, gbrain git after a rejected push) checks both again there.
+    const res = store.apply(plan.ops, { ...(expect ? { expect, recheck } : { baseVersion: plan.storeVersion ?? null }),
       plan, ...(readCheck ? { readCheck } : {}) });
     if (res.request) return { request: res.request, apply: res.apply ?? null, entry: res.entry ?? null, version: null, preserved: [] };
     return { version: res.version, entry: res.entry ?? appendedEntry(next, plan.ops) ?? plan.entry!, preserved: res.preserved, ...(res.commit ? { commit: res.commit } : {}) };
