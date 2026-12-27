@@ -271,3 +271,20 @@ test('gravar no gbrain só o que a mudança toca dá os mesmos bytes que montar 
     done += ops.length;
   }
 });
+
+test('gbrain: relação escrita à mão na página de outro elemento não se perde nem se repete', () => {
+  const prefix = 'archlens';
+  const files = toGbrainFiles(smallVault(), { prefix });
+  const at = 'archlens/application-component/loja.md';
+  files.set(at, files.get(at).replace('id: loja\n', 'id: loja\nrelationships:\n  - {id: solta, from: cliente, type: association, to: loja}\n'));
+  for (const [ops, left] of [
+    [[{ op: 'upsertElement', element: { id: 'loja', type: 'application-component', name: 'Loja', description: 'Nova.' } }], 1],
+    [[{ op: 'upsertElement', element: { id: 'cliente', type: 'business-actor', name: 'Cliente', description: 'Nova.' } }], 1],
+    [[{ op: 'removeRelationship', id: 'solta' }], 0],
+  ]) {
+    const cur = { files, ...readGbrainFiles(files, { prefix }) };
+    const { out } = gbrainChanges(cur, applyOps(cur.base, ops), ops, { prefix });
+    const after = readGbrainFiles(new Map([...files, ...out]), { prefix }).base;
+    assert.equal(after.raw.model.relationships.filter(r => r.id === 'solta').length, left, JSON.stringify(ops));
+  }
+});

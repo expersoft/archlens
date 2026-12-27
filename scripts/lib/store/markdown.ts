@@ -23,12 +23,13 @@ import type { Docs } from '../node-doc.ts';
 import type { FileChanges } from './atomic.ts';
 import type { PageCache } from './page-cache.ts';
 import type { ApplyResult, Connector, FolderBase, Locator, ReadOptions, VaultPages } from './contract.ts';
-import type { StoredRelationship } from './ops.ts';
+import type { AppliedOps, StoredRelationship, StoreOp } from './ops.ts';
 
 /** Relative path → text. */
 export type FileMap = Map<string, string>;
 /** A base as a vault gives it, with the text people wrote in its pages. */
-export type VaultBase = FolderBase<{ pages: VaultPages; outputs?: unknown }> & { notes: Notes; docs: Docs };
+/** `stray`: some page holds a relationship that leaves another element (written by hand): writing one page is not enough to move it. */
+export type VaultBase = FolderBase<{ pages: VaultPages; outputs?: unknown; stray?: true }> & { notes: Notes; docs: Docs };
 /** What the vault files are made from. */
 interface VaultContent { raw: RawModel; notes?: Notes; docChanges?: Docs }
 /** The base there before: only its pages and the `outputs` of its folder are read. */
@@ -96,9 +97,13 @@ export function readVaultFiles(files: FileMap, { anyFormat = false, where = '', 
   if (files.has('changelog.json')) raw.changelog = json('changelog.json') as RawModel['changelog'];
   const notes: Notes = {};
   for (const name of NOTE_NAMES) if (files.has(`notes/${name}.md`)) notes[name] = files.get(`notes/${name}.md`)!.replace(/\n$/, '');
+  const stray = [...outgoing].some(([id, list]) => list.some(r => r.from !== id));
   const docs = Object.fromEntries([...pages].map(([id, p]) => [id, docOfUserText(p.userText)]).filter(([, text]) => text));
-  return { raw, notes, docs, ctx: { pages, outputs } };
+  return { raw, notes, docs, ctx: { pages, outputs, ...(stray ? { stray } : {}) } };
 }
+
+/** The pages to make when `ops` takes `cur` to `next` (see vaultFiles, `only`): the ones they touch, or every one when that cannot be told. */
+export const pagesToMake = (cur: { raw: RawModel; ctx: { stray?: true } } | null, next: AppliedOps, ops: StoreOp[]): Set<string> | undefined => (!cur || (cur.ctx.stray && ops.length) ? undefined : touchedPages(cur.raw, next.raw, ops));
 
 /** The files of the vault for `raw`, from the file system of `dir`; see vaultFiles. */
 export function vaultContents(dir: string, base: VaultContent, cur: PriorPages, only?: Set<string>): FileChanges {
@@ -190,7 +195,7 @@ export function markdownConnector(locator: Locator, describe: string, { pages = 
     kind: 'markdown', dir, locator, describe, versioning: 'object', docs: true, shared: true, // a page per element: its relationships live in it
     load: opts => (existsSync(join(dir, MANIFEST)) ? readVault(dir, { ...opts, pages }) : null),
     contents: (next, cur, ops) => {
-      const files = vaultContents(dir, next, cur, cur ? touchedPages(cur.raw, next.raw, ops) : undefined);
+      const files = vaultContents(dir, next, cur, pagesToMake(cur, next, ops));
       // The folders of the pages this apply deletes or moves away: the only ones it may remove once emptied.
       emptied = new Set([...files].filter(([rel, text]) => text === null && ELEMENT_TYPES[rel.split('/')[0] as ElementType]).map(([rel]) => rel.split('/')[0]));
       preserved = [...files.keys()].filter(rel => rel.startsWith(REMOVED));

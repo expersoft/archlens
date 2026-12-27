@@ -10,6 +10,7 @@ import { storeError, docsUnsupported } from './errors.ts';
 import { docOf } from '../node-doc.ts';
 import { objectVersionsOf, checkExpect } from './versions.ts';
 import type { RawChangelogEntry, RawModel, RawRelationship } from '../formats.ts';
+import type { CodedError } from '../coded-error.ts';
 import type { AppliedOps, MaybeEmpty, Snapshot, StoreOp } from './ops.ts';
 import type { Changed, StoredSnapshot } from './snapshot.ts';
 import type { FileChanges } from './atomic.ts';
@@ -155,6 +156,13 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
         const now = contentVersion(base);
         if (now !== baseVersion) throw conflictError(baseVersion, now);
       };
+      /** The files of `cur` with nothing changed; none when the format refuses it as it is: these ops may be what repairs it. */
+      const asItIs = (cur: FolderBase<Ctx>): FileChanges => {
+        try { return new Map(contents(applyOps(cur, []), cur, [])); } catch (e) {
+          if (!(e as CodedError).code?.startsWith('E_STORE_')) throw e;
+          return new Map();
+        }
+      };
       /** One write over the base as it is now; BaseMoved, with nothing written, when another process wrote it meanwhile. */
       const attempt = (): ApplyResult => {
         const cur = load();
@@ -163,7 +171,7 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
         const refused = check?.(cur, next) ?? [];
         if (refused.length) throw objectConflictError(refused, cur);
         const changes: FileChanges = new Map();
-        const before: FileChanges = cur ? new Map(contents(applyOps(cur, []), cur, [])) : new Map();
+        const before = cur ? asItIs(cur) : new Map();
         for (const [rel, text] of contents(next, cur, ops)) {
           const path = join(dir, rel);
           const exists = existsSync(path);

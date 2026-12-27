@@ -8,11 +8,10 @@ import { ELEMENT_TYPES } from '../registry.ts';
 import { storeError } from './errors.ts';
 import { MANIFEST, parseJson } from './folder.ts';
 import { NOTE_NAMES } from '../doc.ts';
-import { assertPages, readVaultFiles, vaultFiles, REMOVED } from './markdown.ts';
+import { assertPages, pagesToMake, readVaultFiles, vaultFiles, REMOVED } from './markdown.ts';
 import { link, pagePath, parsePage, yamlText } from './markdown-page.ts';
 import { pageCache } from './page-cache.ts';
 import { applyOps } from './ops.ts';
-import { touchedPages } from './touched.ts';
 import { gbrainPack, PACK_FILE } from './gbrain-pack.ts';
 import type { ElementType } from '../registry.ts';
 import type { NoteName } from '../doc.ts';
@@ -209,7 +208,7 @@ export function gbrainChanges(cur: { files: FileMap; base: VaultBase | null; kep
   const p = norm(prefix);
   const at = (rel: string) => (p ? `${p}/${rel}` : rel);
   const kept = cur.base ? cur.kept : (carry?.removed ?? new Map<string, string>());
-  const only = cur.base ? touchedPages(cur.base.raw, next.raw, ops) : undefined;
+  const only = pagesToMake(cur.base, next, ops);
   const pages: FileMap = new Map(); // what the layout has for `next`, but the pages `ops` cannot change
   const notes: FileMap = cur.base ? new Map() : new Map(kept);
   const preserved: string[] = [];

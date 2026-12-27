@@ -1,7 +1,7 @@
 // The pages an apply writes: only the ones the change touches, with the same bytes as writing them all.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { touchedPages } from '../scripts/lib/store/touched.ts';
@@ -62,5 +62,41 @@ test('gravar só as páginas tocadas dá os mesmos bytes que montar todas', asyn
     const now = readVault(some.dir);
     for (const [name, text] of vaultContents(some.dir, now, now)) assert.equal(files[`/${name}`], text, `${name}; ${where}`);
     done += ops.length;
+  }
+});
+
+/** A vault with the given files (relative path → text) and a connector over it. */
+const vaultWith = files => {
+  const dir = mkdtempSync(join(tmpdir(), 'archlens-hand-'));
+  writeFileSync(join(dir, 'archlens.json'), JSON.stringify({ archlens: '2.0', name: 'x', store: { kind: 'markdown' } }));
+  mkdirSync(join(dir, 'node'));
+  for (const [id, text] of Object.entries(files)) writeFileSync(join(dir, 'node', `${id}.md`), text);
+  return { dir, store: openStore(resolveBase(dir)) };
+};
+const pageOf = (id, more = '', body = '') => `---\nid: ${id}\ntype: node\ntitle: ${id}\n${more}---\n# ${id}\n\n${body}<!-- archlens:begin -->\n<!-- archlens:end -->\n`;
+const STRAY = 'relationships:\n  - {id: r1, from: b, type: association, to: c}\n';
+
+test('relação escrita à mão na página de outro elemento não se perde nem se repete', async () => {
+  const describe = id => ({ op: 'upsertElement', element: { id, type: 'node', name: id, description: 'Nova.' } });
+  for (const [ops, left] of [[[describe('a')], ['r1']], [[describe('b')], ['r1']], [[{ op: 'removeRelationship', id: 'r1' }], []]]) {
+    const { store } = vaultWith({ a: pageOf('a', STRAY), b: pageOf('b'), c: pageOf('c') });
+    const { version } = await store.apply(ops, { expect: {} });
+    const after = await store.read();
+    assert.deepEqual(after.raw.model.relationships.map(r => [r.id, r.from]), left.map(id => [id, 'b']), JSON.stringify(ops));
+    assert.equal(after.version, version);
+  }
+});
+
+test('o plano que conserta uma página que o formato recusa é gravado', async () => {
+  const cases = [
+    [{ App: pageOf('App'), app: pageOf('app') }, [{ op: 'removeElement', id: 'App' }]],
+    [{ 'a#b': pageOf('a#b'), c: pageOf('c') }, [{ op: 'removeElement', id: 'a#b' }]],
+    [{ a: '---\nid: a\ntype: node\ntitle: a\n---\n# a\n\nTexto <!-- archlens:end -->\n', c: pageOf('c') }, [{ op: 'upsertElement', element: { id: 'a', type: 'node', name: 'a', description: 'Texto' } }]],
+    [{ a: pageOf('a', STRAY.replace('from: b', 'from: sumiu')), c: pageOf('c') }, [{ op: 'removeRelationship', id: 'r1' }]],
+  ];
+  for (const [files, ops] of cases) {
+    const { store } = vaultWith(files);
+    const { version } = await store.apply(ops, { expect: {} });
+    assert.equal((await store.read()).version, version, JSON.stringify(ops));
   }
 });
