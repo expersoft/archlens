@@ -249,6 +249,7 @@ async function cloneAndScan(url, ref, opts) {
     const dir = await cloneInto(url, ref, tmp, opts);
     rmSync(join(tmp, 'askpass.sh'), { force: true });
     const repo = await inWorker({ job: 'scan', dir, url }, SCAN_TIMEOUT, `a leitura do repositório passou de ${SCAN_TIMEOUT / 1000} s`);
+    if (!repo.commit) throw repoError('o repositório não tem commits: não há o que ler'); // the draft is tied to a commit
     return { tmp, repo: { ...repo, dir } };
   } catch (e) {
     rmSync(tmp, { recursive: true, force: true });

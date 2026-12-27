@@ -175,6 +175,8 @@ const sameRepo = (a, b) => normalizeRepoUrl(a.trim()) === normalizeRepoUrl(b.tri
 function roleProblem(model, { as, system, id }) {
   if (as === undefined) return null;
   if (!['system', 'service'].includes(as)) return 'informe "as" como system ou service';
+  // null is how some models leave a field out
+  for (const [field, v] of Object.entries({ system, id })) if (v != null && typeof v !== 'string') return `"${field}" deve ser o id de um elemento, em texto`;
   if (as === 'service' && !system) return 'com as=service, informe "system" (o id do software system)';
   const kindOf = x => (model.elements.has(x) ? c4KindOf(model, model.elements.get(x)) : null);
   if (system && model.elements.has(system) && kindOf(system) !== 'softwareSystem') return `"${system}" não é um software system`;

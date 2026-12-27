@@ -102,6 +102,36 @@ test('clone de file:// e scan_repo põem repo@commit na fonte do delta', async (
   }, { provider });
 });
 
+test('repositório sem commits é recusado na leitura, sem deixar clone nem rascunho', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'archlens-repo-src-'));
+  git(dir, 'init', '-q', '-b', 'main');
+  const { href } = pathToFileURL(dir), before = clones();
+  await withBase(async ctx => {
+    for (const as of [undefined, 'system']) {
+      const session = { draft: newDraft(ctx), previews: [], attach: { url: href }, git: FILE_OK };
+      const r = await runPlanTool(ctx, session, 'scan_repo', { url: href, as });
+      assert.deepEqual(r, { ok: false, content: 'o repositório não tem commits: não há o que ler' });
+      assert.deepEqual(session.draft, newDraft(ctx));
+    }
+  });
+  assert.deepEqual(newClones(before), []);
+});
+
+test('scan_repo recusa system e id que não são texto', async () => {
+  const { url } = sampleRepo();
+  await withBase(async ctx => {
+    for (const [input, field] of [[{ as: 'service', system: 7 }, 'system'], [{ as: 'system', id: 5 }, 'id'], [{ as: 'system', id: ['x'] }, 'id'], [{ as: 'service', system: 'pagamentos', id: {} }, 'id']]) {
+      const session = { draft: newDraft(ctx), previews: [], attach: { url }, git: FILE_OK };
+      const r = await runPlanTool(ctx, session, 'scan_repo', { url, ...input });
+      assert.deepEqual(r, { ok: false, content: `"${field}" deve ser o id de um elemento, em texto` });
+      assert.equal(session.draft.delta, null);
+    }
+    const session = { draft: newDraft(ctx), previews: [], attach: { url }, git: FILE_OK };
+    const r = await runPlanTool(ctx, session, 'scan_repo', { url, as: 'system', system: null, id: null });
+    assert.ok(r.ok, r.content); // null is how some models leave a field out
+  });
+});
+
 test('segundo repositório no mesmo rascunho é recusado', async () => {
   const a = sampleRepo();
   const b = sampleRepo();

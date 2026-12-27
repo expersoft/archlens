@@ -26,7 +26,7 @@ function deltaSummary(delta) {
   const lines = [`delta (resumo; grande demais para ir inteiro): ${els.length} elemento(s), ${rels.length} relação(ões), ${arr(delta.views).length} visão(ões), ${arr(delta.ops).length} operação(ões)`];
   if (delta.summary) lines.push(`resumo do delta: ${delta.summary}`);
   if (els.length) lines.push(`elementos: ${listed(els, e => `${e?.id} (${e?.name})`)}`);
-  if (rels.length) lines.push(`relações: ${listed(rels, r => `${r?.id ?? r?.type} (${r?.source} → ${r?.target})`)}`);
+  if (rels.length) lines.push(`relações: ${listed(rels, r => `${r?.id ?? r?.type} (${r?.from} → ${r?.to})`)}`);
   if (arr(delta.views).length) lines.push(`visões: ${listed(arr(delta.views), v => v?.key)}`);
   if (arr(delta.ops).length) lines.push(`operações: ${listed(arr(delta.ops), o => `${o?.op} ${o?.id}`)}`);
   lines.push('use show_plan para o detalhe do plano');
