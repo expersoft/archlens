@@ -77,6 +77,21 @@ function hostAllowed(header: string | undefined, configured: string): boolean {
   return !!c && (h === c || h === `[${c}]`);
 }
 
+const isObject = (v: unknown): v is Body => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isText = (v: unknown) => typeof v === 'string';
+
+/** What goes with a question: all of it optional, null included, but each of its type, or it never reaches the model. */
+function checkAsked({ context, history, chosen }: Body): void {
+  const ok = (v: unknown, test: (v: unknown) => boolean) => v == null || test(v);
+  if (!ok(context, c => isObject(c) && ok(c.spec, isObject) && ok(c.nodes, n => Array.isArray(n) && n.every(isText)) && ok(c.selected, isText))) {
+    throw httpError(400, 'context deve ser { spec?, nodes?, selected? }');
+  }
+  if (!ok(history, h => Array.isArray(h) && h.every(x => isObject(x) && isText(x.question) && ok(x.title, isText)))) {
+    throw httpError(400, 'history deve ser uma lista de { question, title? }');
+  }
+  if (!ok(chosen, isText)) throw httpError(400, 'chosen deve ser o id de um elemento');
+}
+
 /**
  * What an error says to the client: `{ error, code? }`. An archlens error (code E_*) or an http one carries a message
  * written for people; absolute paths in it are cut to the file name. Anything else, system errors (ENOENT, EACCES…)
@@ -228,6 +243,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
     const question = typeof body.question === 'string' ? body.question.trim() : '';
     if (!question) throw httpError(400, 'informe a pergunta em {question}');
     if (question.length > QUESTION_MAX) throw httpError(400, `a pergunta passa de ${QUESTION_MAX} caracteres`);
+    checkAsked(body);
     const ctx = registry!.get(b);
     const ctl = abortOnClose(res);
     res.writeHead(200, NDJSON_HEADERS);
@@ -237,7 +253,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
     let metrics: AgentMetrics & { render?: number } = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode, usage: { input: 0, output: 0, cacheRead: 0 } };
     let outcome: string = 'error', render = 0;
     try {
-      const out = await runAsk(ctx, { ...body, question }, {
+      const out = await runAsk(ctx, { ...body, question } as AskRequest, {
         provider, draw: pool.draw, signal: ctl.signal, emit: write, maxRounds: config?.llm?.maxRounds, maxHistory: config?.llm?.maxHistory, timeoutMs: config?.llm?.timeoutMs,
       });
       metrics = out.metrics;

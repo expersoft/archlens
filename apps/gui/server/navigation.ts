@@ -122,7 +122,7 @@ export function actionsFor(ctx: NavContext, id: string, current?: CurrentView): 
     const sys = ctx.systemOf(id);
     if (sys) out.push(main = { label: 'Containers do sistema, foco aqui (C4)', spec: { notation: 'c4', level: 'container', scope: sys, focus: [id], depth: 1 } });
   } else if (k === 'component') {
-    if (e.parent) out.push(main = { label: 'Componentes do container (C4)', spec: { notation: 'c4', level: 'component', scope: e.parent, focus: [id], depth: 1 } });
+    if (inContainer(ctx, e)) out.push(main = { label: 'Componentes do container (C4)', spec: { notation: 'c4', level: 'component', scope: e.parent!, focus: [id], depth: 1 } });
   }
 
   const layered: Action = { label: 'Ver em ArchiMate (camadas)', spec: { notation: 'archimate', viewpoint: 'layered', anchor: id,
@@ -154,7 +154,7 @@ export function actionsFor(ctx: NavContext, id: string, current?: CurrentView): 
   const archFocus: SpecInput = { notation: 'archimate', viewpoint: 'layered', anchor: id, traverse: { mode: 'both', maxDepth: 1 }, granularity: 'component' };
   let focus: SpecInput;
   if (am) focus = archFocus;
-  else if (sys) focus = { notation: 'c4', level: k as 'container' | 'component', scope: k === 'component' ? e.parent! : sys, focus: [id], depth: 1 };
+  else if (sys && (k === 'container' || inContainer(ctx, e))) focus = { notation: 'c4', level: k as 'container' | 'component', scope: k === 'component' ? e.parent! : sys, focus: [id], depth: 1 };
   else if (current?.spec?.notation === 'c4' && k === 'softwareSystem') focus = { notation: 'c4', level: 'context', scope: id };
   else if (current?.spec?.notation === 'c4' && current.nodes?.includes(id)) {
     // the view's own key and title (a saved view, the change view) do not belong to the focused one
@@ -215,11 +215,11 @@ export function crossing(ctx: NavContext, unitIds: unknown): BothNotations & { t
     title,
     // `include` sem camadas: `focus` não recorta uma visão ArchiMate sem âncora.
     archimate: { notation: 'archimate', viewpoint: 'custom', layers: [], include, derive: false, groups, title },
-    c4: focus.size ? { notation: 'c4', level: 'landscape', focus: [...focus], depth: 0, groups: { ...groups }, title } : null,
+    c4: focus.size ? { notation: 'c4', level: 'landscape', focus: [...focus], depth: 0, groups: { ...groups }, title: title as string } : null,
   };
 }
 
-/** O pedido como chega do navegador: só `ids` é conferido, por `folderView`. */
+/** O pedido como chega do navegador: quem confere é `folderView`. */
 export interface FolderRequest { ids?: unknown; around?: unknown; near?: unknown; title?: unknown; notation?: unknown }
 
 /**
@@ -229,9 +229,14 @@ export interface FolderRequest { ids?: unknown; around?: unknown; near?: unknown
  * Devolve `{ archimate, c4, open }`: `c4` é nula quando a pasta não tem sistema nem pessoa, e `open` é a notação que abre, a
  * em uso (C4 se não houver) quando o C4 desenha a pasta inteira.
  */
-export function folderView(ctx: NavContext, { ids, around = false, near, title = 'Pasta', notation = 'c4' }: FolderRequest = {}): BothNotations & { open: Notation } {
+export function folderView(ctx: NavContext, { ids, around = false, near, title, notation }: FolderRequest = {}): BothNotations & { open: Notation } {
   const invalid = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_FOLDER' });
   if (!Array.isArray(ids) || !ids.length) throw invalid('informe os elementos da pasta');
+  if (near != null && typeof near !== 'string') throw invalid('near deve ser o id de uma unidade');
+  if (title != null && typeof title !== 'string') throw invalid('title deve ser texto');
+  if (notation != null && notation !== 'c4' && notation !== 'archimate') throw invalid('notation deve ser "c4" ou "archimate"');
+  title ??= 'Pasta';
+  notation ??= 'c4';
   const unknown = ids.find(id => !ctx.model.elements.has(id));
   if (unknown !== undefined) throw invalid(`"${unknown}" não existe na base`);
   const live = filterByStatus(ctx.model);
@@ -253,14 +258,16 @@ export function folderView(ctx: NavContext, { ids, around = false, near, title =
   const top = (id: string) => (ctx.kind(live.elements.get(id)) === 'person' ? id : ctx.systemOf(id));
   const focus = [...members].some(top) ? [...new Set([...shown].map(top).filter(Boolean))] as string[] : [];
   const groups = { frames: true };
-  // `as SpecInput`: ninguém confere que `title` é texto
   return {
     archimate: { notation: 'archimate', viewpoint: 'custom', layers: [], include: [...live.elements.keys()].filter(id => shown.has(id)), derive: false, groups,
-      ...(around ? {} : { nesting: { mode: 'nested', depth: 1 } }), title } as SpecInput,
-    c4: focus.length ? { notation: 'c4', level: 'landscape', focus, depth: 0, groups: { ...groups }, title } as SpecInput : null,
+      ...(around ? {} : { nesting: { mode: 'nested', depth: 1 } }), title: title as string },
+    c4: focus.length ? { notation: 'c4', level: 'landscape', focus, depth: 0, groups: { ...groups }, title: title as string } : null,
     open: notation === 'c4' && [...members].every(drawable) ? 'c4' : 'archimate',
   };
 }
+
+/** Only a component inside a container has a component view. */
+const inContainer = (ctx: NavContext, e: ModelElement) => ctx.kind(ctx.model.elements.get(e.parent!)) === 'container';
 
 /** The same subject in the other notation. */
 export function flipSpec(ctx: NavContext, spec: SpecInput): SpecInput {
@@ -274,11 +281,10 @@ export function flipSpec(ctx: NavContext, spec: SpecInput): SpecInput {
   if (!a) return { notation: 'c4', level: 'landscape' };
   const k = ctx.kind(a);
   if (k === 'softwareSystem') return { notation: 'c4', level: 'context', scope: a.id };
-  // the `!` are not true of a container or component without a parent (W_C4_ORPHAN): `scope` goes out null, and the view
-  // fails with E_VIEW_SCOPE. A known defect, to be fixed in the 0.x first
-  if (k === 'container') return { notation: 'c4', level: 'container', scope: ctx.systemOf(a.id)!, focus: [a.id], depth: 1 };
-  if (k === 'component') return { notation: 'c4', level: 'component', scope: a.parent!, focus: [a.id], depth: 1 };
-  // ArchiMate-only element: context of the first system around it
+  const sys = ctx.systemOf(a.id);
+  if (k === 'container' && sys) return { notation: 'c4', level: 'container', scope: sys, focus: [a.id], depth: 1 };
+  if (k === 'component' && inContainer(ctx, a)) return { notation: 'c4', level: 'component', scope: a.parent!, focus: [a.id], depth: 1 };
+  // ArchiMate-only element, or one outside the system or container its view needs: context of the first system around it
   let near: ModelElement | undefined;
   try {
     near = resolveView(ctx.model, { key: 'n', notation: 'archimate', viewpoint: 'layered', anchor: a.id, traverse: { mode: 'both' }, granularity: 'system' })
