@@ -17,7 +17,7 @@ export type JobRequest = ViewRequest | DrawRequest | LayoutRequest;
 /** An error as plain data. */
 export interface PlainError { name?: string; message: string; code?: string; hint?: string; stack?: string }
 export interface MapMessage { map: BuiltView | null; mapError?: PlainError }
-export type JobMessage = { id: number } & (MapMessage | { result?: BuiltView | DrawnView | LaidView; error?: PlainError });
+export type JobMessage = { id: number } & (MapMessage | { result?: JobResult; error?: PlainError });
 
 /** A request of `view`. */
 export interface ViewJob { map: Promise<BuiltView | null>; full: Promise<BuiltView>; release(): void }
@@ -33,7 +33,7 @@ interface Job {
   map: Deferred<BuiltView | null>; full: Deferred<JobResult>;
   slot?: Slot; done?: boolean; limit?: NodeJS.Timeout; grace?: NodeJS.Timeout;
 }
-type JobResult = BuiltView | DrawnView | LaidView | undefined;
+export type JobResult = BuiltView | DrawnView | LaidView | undefined;
 interface Slot { worker: Worker; job: Job | null; versions: Map<string, string | null> }
 interface Lane { size: number; slots: Set<Slot>; queue: Job[] }
 
@@ -51,7 +51,7 @@ export const ranOut = (message: string) => /call stack|allocation failed/i.test(
 
 const originalError = ({ name, message, code, stack }: PlainError): CodedError => Object.assign(new Error(message), { name, code, stack });
 
-/** The error of a job as its caller gets it, from what the worker posted: the refusals of the core pass as they are. */
+/** The error of a job as its caller gets it, from what the worker posted: the refusals of the core pass as they are (no code does not match). */
 function jobError(e: PlainError): CodedError {
   if (/^E_/.test(e.code!)) return Object.assign(new Error(e.message), { code: e.code, hint: e.hint });
   return poolError(ranOut(e.message) ? 'E_VIEW_MEMORY' : 'E_VIEW_CRASH', originalError(e));

@@ -4,7 +4,7 @@ import { buildView, resolveFilled, sizeAlerts, fitsView, summarizeView } from '.
 import { titleFor } from './navigation.ts';
 import { nestState } from './nesting.ts';
 import { abortError, raceAbort } from './ask/abort.ts';
-import type { BuiltView, CodedError, DrawnSummary, MapView, Model, SpecInput, View } from '../../../scripts/lib/index.ts';
+import type { BuiltView, CodedError, DrawnSummary, Model, SpecInput, View } from '../../../scripts/lib/index.ts';
 import type { BaseContext } from './bases.ts';
 import type { NavContext } from './navigation.ts';
 import type { NestState } from './nesting.ts';
@@ -85,7 +85,7 @@ export function logCause(e: unknown): void {
   if ((e as Error | undefined)?.cause) console.error('archlens: o desenho de uma visão falhou:', (e as Error).cause);
 }
 
-/** The summary map of a resolved view, drawn by `draw` (the pool's), in the shape of buildView's. */
+/** The summary map of a resolved view, drawn by `draw` (the pool's), in the shape of buildView's. Every caller gives the titles. */
 async function drawMap(draw: DrawView, model: Model, view: View, spec: SpecInput, { reason, ...titles }: Titles & { reason?: StopReason } = {} as Titles): Promise<Drawing> {
   const t = performance.now();
   const { view: map, ...summary } = summarizeView(model, view, spec);

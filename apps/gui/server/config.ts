@@ -5,7 +5,7 @@ import { basename, dirname, extname, resolve, sep } from 'node:path';
 import { loadEnv } from './envfile.ts';
 import type { Env } from './envfile.ts';
 
-/** A base to serve: `id` names it in the routes. */
+/** A base to serve: `id` names it in the routes. `name` comes from the config file unchecked, so it may not be text. */
 export interface BaseEntry { id: string; name?: string; path: string }
 export interface LlmConfig {
   provider: 'anthropic' | 'openai'; model?: string; endpoint?: string; apiKeyEnv?: string;
@@ -55,6 +55,7 @@ function checkBases(list: unknown, file: string) {
   });
 }
 
+// `as boolean`: it may give another falsy value, and every use only asks whether it holds
 const isObj = (v: unknown): v is Unread => (v && typeof v === 'object' && !Array.isArray(v)) as boolean;
 const textMap = (v: unknown) => isObj(v) && Object.values(v).every(x => typeof x === 'string');
 
@@ -176,7 +177,7 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan }: Confi
   if (file) {
     const abs = resolve(file);
     const dir = dirname(abs);
-    // `port` and `host` are used as written; everything else is checked here
+    // `port`, `host` and the `name` of each base are used as written: nobody checks that they are of these types
     const cfg = JSON.parse(readFileSync(abs, 'utf8')) as Unread & { port?: number; host?: string };
     checkBases(cfg.bases ?? [], file);
     const bases = ((cfg.bases ?? []) as BaseEntry[]).map(b => ({

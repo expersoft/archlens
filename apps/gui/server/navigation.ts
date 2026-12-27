@@ -219,6 +219,9 @@ export function crossing(ctx: NavContext, unitIds: unknown): BothNotations & { t
   };
 }
 
+/** O pedido como chega do navegador: só `ids` é conferido, por `folderView`. */
+export interface FolderRequest { ids?: unknown; around?: unknown; near?: unknown; title?: unknown; notation?: unknown }
+
 /**
  * O diagrama de uma pasta da árvore: os elementos `ids`, sem os aposentados. Com `around`, entra também o que se liga direto
  * a eles (com `near`, só o que é daquela unidade), porque numa categoria os elementos raramente se ligam entre si. Sem
@@ -226,15 +229,13 @@ export function crossing(ctx: NavContext, unitIds: unknown): BothNotations & { t
  * Devolve `{ archimate, c4, open }`: `c4` é nula quando a pasta não tem sistema nem pessoa, e `open` é a notação que abre, a
  * em uso (C4 se não houver) quando o C4 desenha a pasta inteira.
  */
-export function folderView(ctx: NavContext, { ids, around = false, near, title = 'Pasta', notation = 'c4' }: {
-  ids?: string[]; around?: boolean; near?: string; title?: string; notation?: Notation;
-} = {}): BothNotations & { open: Notation } {
+export function folderView(ctx: NavContext, { ids, around = false, near, title = 'Pasta', notation = 'c4' }: FolderRequest = {}): BothNotations & { open: Notation } {
   const invalid = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_FOLDER' });
   if (!Array.isArray(ids) || !ids.length) throw invalid('informe os elementos da pasta');
   const unknown = ids.find(id => !ctx.model.elements.has(id));
   if (unknown !== undefined) throw invalid(`"${unknown}" não existe na base`);
   const live = filterByStatus(ctx.model);
-  const members = new Set(ids.filter(id => live.elements.has(id) && live.elements.get(id)!.type !== 'grouping'));
+  const members = new Set<string>(ids.filter(id => live.elements.has(id) && live.elements.get(id)!.type !== 'grouping'));
   if (!members.size) return { archimate: null, c4: null, open: 'archimate' };
 
   const shown = new Set(members);
@@ -252,10 +253,11 @@ export function folderView(ctx: NavContext, { ids, around = false, near, title =
   const top = (id: string) => (ctx.kind(live.elements.get(id)) === 'person' ? id : ctx.systemOf(id));
   const focus = [...members].some(top) ? [...new Set([...shown].map(top).filter(Boolean))] as string[] : [];
   const groups = { frames: true };
+  // `as SpecInput`: ninguém confere que `title` é texto
   return {
     archimate: { notation: 'archimate', viewpoint: 'custom', layers: [], include: [...live.elements.keys()].filter(id => shown.has(id)), derive: false, groups,
-      ...(around ? {} : { nesting: { mode: 'nested', depth: 1 } }), title },
-    c4: focus.length ? { notation: 'c4', level: 'landscape', focus, depth: 0, groups: { ...groups }, title } : null,
+      ...(around ? {} : { nesting: { mode: 'nested', depth: 1 } }), title } as SpecInput,
+    c4: focus.length ? { notation: 'c4', level: 'landscape', focus, depth: 0, groups: { ...groups }, title } as SpecInput : null,
     open: notation === 'c4' && [...members].every(drawable) ? 'c4' : 'archimate',
   };
 }
@@ -272,6 +274,8 @@ export function flipSpec(ctx: NavContext, spec: SpecInput): SpecInput {
   if (!a) return { notation: 'c4', level: 'landscape' };
   const k = ctx.kind(a);
   if (k === 'softwareSystem') return { notation: 'c4', level: 'context', scope: a.id };
+  // the `!` are not true of a container or component without a parent (W_C4_ORPHAN): `scope` goes out null, and the view
+  // fails with E_VIEW_SCOPE. A known defect, to be fixed in the 0.x first
   if (k === 'container') return { notation: 'c4', level: 'container', scope: ctx.systemOf(a.id)!, focus: [a.id], depth: 1 };
   if (k === 'component') return { notation: 'c4', level: 'component', scope: a.parent!, focus: [a.id], depth: 1 };
   // ArchiMate-only element: context of the first system around it

@@ -10,7 +10,7 @@ import {
 } from '../../../scripts/lib/index.ts';
 import { ranOut } from './view-pool.ts';
 import type { BuiltView, CodedError, Model, RawModel } from '../../../scripts/lib/index.ts';
-import type { DrawnView, DrawRequest, JobRequest, LayoutRequest, MapMessage, PlainError, ViewRequest } from './view-pool.ts';
+import type { DrawnView, DrawRequest, JobMessage, JobRequest, JobResult, LayoutRequest, MapMessage, PlainError, ViewRequest } from './view-pool.ts';
 
 type SendMap = (message: MapMessage) => void;
 
@@ -59,8 +59,9 @@ const RUN = {
 parentPort!.on('message', async (job: JobRequest & { id: number }) => {
   const { id } = job;
   try {
-    parentPort!.postMessage({ id, result: await (RUN[job.kind] as (job: JobRequest, sendMap: SendMap) => Promise<unknown>)(job, message => parentPort!.postMessage({ id, ...message })) });
+    // the compiler does not see that the function picked by `kind` takes the job of that kind
+    parentPort!.postMessage({ id, result: await (RUN[job.kind] as (job: JobRequest, sendMap: SendMap) => Promise<JobResult>)(job, message => parentPort!.postMessage({ id, ...message } satisfies JobMessage)) } satisfies JobMessage);
   } catch (e) {
-    parentPort!.postMessage({ id, error: plain(e as CodedError) });
+    parentPort!.postMessage({ id, error: plain(e as CodedError) } satisfies JobMessage);
   }
 });
