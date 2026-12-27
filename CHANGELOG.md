@@ -34,6 +34,13 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 - **`properties` que não é um objeto na base.** `"properties": "xy"` passava no `validate`. Agora vira `E_SCHEMA`.
 - **Passos de visão dinâmica malformados.** `steps` que não é uma lista, ou um passo que não é um objeto, vira `E_VIEW_STEP`.
 - **Relatório do plano.** Um elemento sem nome aparece pelo id, não como `undefined`.
+- **`query --via` com tipo inexistente.** O cartão saía sem nenhuma relação e sem aviso. Agora é recusado com `E_QUERY_VIA` e a lista dos tipos válidos.
+- **Desfazer a conversão para o gbrain (MCP).** Depois dos recibos de `apply --undo`, tudo era desfeito, mas a CLI terminava com um erro de JavaScript.
+- **Plano editado à mão sem as listas da rodada.** O `apply` gravava a base e terminava com erro, como se tivesse falhado.
+- **Arquivo de outro formato.** `scan --from`, `merge --apply`, `render --plan`, `render --delta`, `apply` e `show` recusam com o código do erro (`E_SCAN_INVENTORY`,
+  `E_PLAN_SCHEMA` ou `E_DELTA_SCHEMA`) um JSON que não é o que esperam, em vez de um erro de JavaScript.
+- **Opções sem valor.** `serve --port` é recusado, em vez de escutar na porta 1; `--title` mantém o título padrão, em vez de `true`; `--_` é recusado.
+- **`resolve --spec` inválido.** Mostra só a mensagem, sem a pilha do erro.
 
 ## [0.7.0] — 2026-12-25
 

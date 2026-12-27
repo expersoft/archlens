@@ -13,11 +13,19 @@ import { findCandidates } from './match.mjs';
 import { normalizeModel } from './model.mjs';
 import { suggestViews } from './suggest.mjs';
 import { indexTree } from './raw-tree.mjs';
+import { RELATIONSHIP_TYPES } from './registry.mjs';
 
 const EMPTY = { raw: null, notes: {} };
 
 /** A plan of the current format that was already finalized. */
 export const isFinal = doc => doc?.['archlens-plan'] === PLAN_VERSION && doc.state === 'final' && Array.isArray(doc.ops);
+
+/** Refuses what is not a plan of the current format (a file of another kind, a list of items edited out of shape). */
+function assertPlan(doc) {
+  if (doc?.['archlens-plan'] !== PLAN_VERSION || !Array.isArray(doc.items) || !doc.items.every(i => i && typeof i === 'object')) {
+    throw mergeError('E_PLAN_SCHEMA', 'o arquivo não é um plano do archlens (gere com "archlens plan")');
+  }
+}
 
 /** Refuses a delta or plan that writes node documentation on a connector that has nowhere to keep it. */
 function assertDocs(store, doc) {
@@ -58,6 +66,7 @@ export function plan(store, delta, { answers, today } = {}) {
  * version (E_STORE_CONFLICT); without a version, applyPlan checks the base hash.
  */
 export function finalize(store, plan, { today } = {}) {
+  assertPlan(plan);
   assertDocs(store, plan);
   const loaded = store.read() ?? EMPTY;
   const version = contentVersion(loaded);
@@ -67,9 +76,7 @@ export function finalize(store, plan, { today } = {}) {
 
 /** key → resolution of the answered items of a plan (open or final) and the delta they were given for. */
 export function answersOf(doc, delta) {
-  if (doc?.['archlens-plan'] !== PLAN_VERSION || !Array.isArray(doc.items)) {
-    throw mergeError('E_PLAN_SCHEMA', 'o arquivo não é um plano do archlens (gere com "archlens merge --plan")');
-  }
+  assertPlan(doc);
   return {
     answers: new Map(doc.items.filter(i => i.resolution != null).map(i => [i.key, i.resolution])),
     delta: delta ?? doc.delta,
@@ -83,18 +90,19 @@ export function answersOf(doc, delta) {
  * `warning` is set when the base changed after the plan.
  */
 export function preview(store, { delta, plan } = {}) {
-  if (!delta === !plan) throw mergeError('E_PREVIEW_INPUT', 'informe um delta ou um plano (e não os dois)');
+  if ((delta === undefined) === (plan === undefined)) throw mergeError('E_PREVIEW_INPUT', 'informe um delta ou um plano (e não os dois)');
   const doc = delta ?? plan;
-  assertDocs(store, doc);
+  if (plan !== undefined) assertPlan(plan);
+  assertDocs(store, doc ?? {});
   const loaded = store.read() ?? EMPTY;
-  const stale = 'storeVersion' in doc ? doc.storeVersion !== contentVersion(loaded) : doc.baseHash && doc.baseHash !== hashRaw(loaded.raw);
-  const warning = plan && stale ? 'a base mudou depois deste plano; a prévia usa a base atual' : undefined;
+  const stale = plan && ('storeVersion' in plan ? plan.storeVersion !== contentVersion(loaded) : plan.baseHash && plan.baseHash !== hashRaw(loaded.raw));
+  const warning = stale ? 'a base mudou depois deste plano; a prévia usa a base atual' : undefined;
   let p;
   if (plan && isFinal(plan)) {
     const raw = applyOps(loaded, plan.ops).raw;
     p = diffModels(loaded.raw, structuredClone(raw), { deltaViews: plan.delta?.views, removedRels: removedRelIds(plan) });
     p.plan = plan;
-  } else p = previewModel(loaded.raw, { ...(delta ? { delta } : { plan }), docs: loaded.docs });
+  } else p = previewModel(loaded.raw, { ...(plan ? { plan } : { delta }), docs: loaded.docs });
   return { raw: p.raw, preview: p, ...(warning ? { warning } : {}) };
 }
 
@@ -150,6 +158,7 @@ export function apply(store, plan, { readCheck } = {}) {
   }
   const redo = 'archlens plan <base> --answers <plano> --out <novo>';
   if (!isFinal(plan)) {
+    assertPlan(plan);
     const open = openQuestions(plan);
     throw mergeError('E_PLAN_OPEN', open.length
       ? `o plano tem ${open.length} pergunta(s) sem resposta: item(ns) ${open.map(i => i.n).join(', ')}; responda e rode ${redo}`
@@ -197,9 +206,7 @@ export function apply(store, plan, { readCheck } = {}) {
 
 /** The report of a plan (open or final) against the store's current base: markdown, or the structured data for `json`. Never writes. */
 export function show(store, plan, { format = 'md' } = {}) {
-  if (plan?.['archlens-plan'] !== PLAN_VERSION) {
-    throw mergeError('E_PLAN_SCHEMA', 'o arquivo não é um plano do archlens (gere com "archlens plan")');
-  }
+  assertPlan(plan);
   const loaded = store.read() ?? EMPTY;
   const data = reportData(loaded.raw, plan, preview(store, { plan }).preview, { currentVersion: contentVersion(loaded) });
   return format === 'json' ? data : formatReport(data);
@@ -245,6 +252,10 @@ function similarTo(raw, id) {
 
 function elementAnswer(store, { element, depth, via, format, doc, docMax }) {
   if (doc && !store.supportsDocs) throw docsUnsupported();
+  const unknown = (via ?? []).filter(t => !Object.hasOwn(RELATIONSHIP_TYPES, t));
+  if (unknown.length) {
+    throw mergeError('E_QUERY_VIA', `tipo de relação desconhecido em --via: ${unknown.map(t => `"${t}"`).join(', ')}; use ${Object.keys(RELATIONSHIP_TYPES).join(', ')}`);
+  }
   let sub;
   try {
     sub = store.readSubgraph({ seeds: [element], depth, ...(via?.length ? { via } : {}) });

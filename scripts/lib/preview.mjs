@@ -27,7 +27,7 @@ const groupBy = (list, keyOf) => {
 };
 
 export function previewModel(baseRaw, { delta, plan, docs } = {}) {
-  if (!delta === !plan) throw mergeError('E_PREVIEW_INPUT', 'informe um delta ou um plano (e não os dois)');
+  if ((delta === undefined) === (plan === undefined)) throw mergeError('E_PREVIEW_INPUT', 'informe um delta ou um plano (e não os dois)');
   const answers = plan ? new Map(plan.items.filter(i => i.resolution != null).map(i => [i.key, i.resolution])) : undefined;
   const merged = previewMerge(baseRaw, plan ? plan.delta : delta, { answers, docs, ...(plan?.base ? { base: plan.base } : {}) });
   if (merged.plan.blocked) {
