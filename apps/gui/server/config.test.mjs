@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadConfig } from './config.mjs';
+import { loadConfig } from './config.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'archlens-cfg-'));
 const write = extra => { const f = join(dir, 'gui.json'); writeFileSync(f, JSON.stringify({ bases: [{ id: 'a', path: 'x' }], ...extra })); return f; };

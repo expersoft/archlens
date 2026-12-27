@@ -108,7 +108,7 @@ destinos internos depende das regras do proxy, ou de `plan.gitHosts`.
 8. **A recusa do clone distingue "não resolve" de "rede interna".** Quem alcança a porta consegue descobrir se um nome
    existe no DNS interno. Fecha com o login (P06) ou com `plan.gitHosts`.
 9. **Código guardado em cache na pasta temporária.** `scripts/ts-cache.mjs` liga o cache de compilação do Node e, no Node 22 e 23,
-   guarda também o núcleo sem os tipos; os dois são executados depois. Ficam numa pasta própria (`archlens-ts-<uid>`), que tem
+   guarda também o núcleo e o servidor da GUI sem os tipos; os dois são executados depois. Ficam numa pasta própria (`archlens-ts-<uid>`), que tem
    de ser do usuário, sem escrita para outros e sem ser link simbólico; senão a CLI roda sem cache (`tests/entry.test.mjs`).
    Quem já escreve como o usuário poderia mudar o próprio archlens. No Windows o dono não é conferido: a proteção é a pasta
    temporária ser de cada usuário; num serviço que use `C:\Windows\Temp`, desligue o cache com `NODE_DISABLE_COMPILE_CACHE=1`.

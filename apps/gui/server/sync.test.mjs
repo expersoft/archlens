@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { startServer } from './app.mjs';
-import { scripted } from './ask/scripted.mjs';
-import { newDraft } from './plan/draft.mjs';
+import { startServer } from './app.ts';
+import { scripted } from './ask/scripted.ts';
+import { newDraft } from './plan/draft.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CLI = join(root, 'scripts/archlens.mjs');

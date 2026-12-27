@@ -4,9 +4,9 @@ import { mkdtempSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBaseRegistry } from './bases.mjs';
-import { newDraft, checkDraft, replanDraft, draftOpsHash, cleanRepoUrl, DRAFT_VERSION, DRAFT_MAX_BYTES } from './plan/draft.mjs';
-import { applyEdit } from './plan/edits.mjs';
+import { createBaseRegistry } from './bases.ts';
+import { newDraft, checkDraft, replanDraft, draftOpsHash, cleanRepoUrl, DRAFT_VERSION, DRAFT_MAX_BYTES } from './plan/draft.ts';
+import { applyEdit } from './plan/edits.ts';
 import { openQuestions } from '../../../scripts/lib/merge.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');

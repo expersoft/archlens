@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// npm run same-js [-- <ref>]: proves that the JavaScript of the core is the one of `ref` (origin/next by default) where
+// npm run same-js [-- <ref>]: proves that the JavaScript of the core and of the server of the GUI is the one of `ref` (origin/next by default) where
 // this branch left it, whatever
-// types, comments and line breaks came in. For the PRs that give types to the core; exit 1 lists the files that differ.
+// types, comments and line breaks came in. For the PRs that give types to them; a file that was .mjs in
+// `ref` is compared too, apart from the extension in its imports. Exit 1 lists the files that differ.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -39,17 +41,30 @@ export function sameJs(a, b) {
   return x.length === y.length && x.every((v, i) => v === y[i]);
 }
 
+/** `source`, of `file`, with the relative paths to a .mjs that is now a .ts pointing at the .ts. */
+function withNewPaths(source, file) {
+  return source.replace(/(?<=['"])(\.{1,2}\/[^'"\n]+)\.mjs(?=['"])/g, (all, path) => {
+    const at = join(dirname(file), path);
+    return !existsSync(`${at}.mjs`) && existsSync(`${at}.ts`) ? `${path}.ts` : all;
+  });
+}
+
 function main(name) {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 26 });
   const ref = git('merge-base', 'HEAD', name).trim(); // what came into `name` after this branch is not of this branch
-  const isCore = f => f === 'scripts/cli.ts' || (f.startsWith('scripts/lib/') && f.endsWith('.ts'));
+  const isCore = f => f === 'scripts/cli.ts' || (/^(scripts\/lib|apps\/gui\/server)\//.test(f) && f.endsWith('.ts'));
   const list = text => text.split('\n').filter(isCore);
   const before = new Set(list(git('ls-tree', '-r', '--name-only', ref)));
   const now = new Set(list(git('ls-files', '--cached', '--others', '--exclude-standard')).filter(f => existsSync(f)));
-  const both = [...now].filter(f => before.has(f));
-  const differ = both.filter(f => !sameJs(git('show', `${ref}:${f}`), readFileSync(f, 'utf8')));
-  for (const f of now) if (!before.has(f)) console.log(`  novo: ${f}`);
-  for (const f of before) if (!now.has(f)) console.log(`  apagado: ${f}`);
+  const old = new Map([...before].map(f => [f, f]));
+  for (const f of git('ls-tree', '-r', '--name-only', ref, 'scripts/lib', 'apps/gui/server').split('\n')) {
+    const renamed = f.replace(/(?<!\.test)\.mjs$/, '.ts');
+    if (renamed !== f && !before.has(renamed)) old.set(renamed, f);
+  }
+  const both = [...now].filter(f => old.has(f));
+  const differ = both.filter(f => !sameJs(withNewPaths(git('show', `${ref}:${old.get(f)}`), f), readFileSync(f, 'utf8')));
+  for (const f of now) if (!old.has(f)) console.log(`  novo: ${f}`);
+  for (const [f, was] of old) if (!now.has(f) && !existsSync(was)) console.log(`  apagado: ${was}`);
   for (const f of differ) console.log(`  difere: ${f}`);
   console.log(differ.length ? `✗ ${differ.length} de ${both.length} arquivos rodam outro JavaScript que o de ${name}` : `✓ ${both.length} arquivos com o mesmo JavaScript de ${name}`);
   return differ.length ? 1 : 0;

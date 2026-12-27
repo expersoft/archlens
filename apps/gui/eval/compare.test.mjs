@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { resolve, dirname, join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createBaseRegistry } from '../server/bases.mjs';
+import { createBaseRegistry } from '../server/bases.ts';
 import { score } from './compare.mjs';
 import { runEval } from './run.mjs';
 

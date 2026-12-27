@@ -6,8 +6,8 @@ import { mkdtempSync, cpSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startServer, DIST_DIR } from '../server/index.mjs';
-import { scripted } from '../server/ask/scripted.mjs';
+import { startServer, DIST_DIR } from '../server/index.ts';
+import { scripted } from '../server/ask/scripted.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const USAGE = { input: 1, output: 1, cacheRead: 0 };

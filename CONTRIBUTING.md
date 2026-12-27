@@ -47,13 +47,13 @@ npm run forward-merge -- --continue
 
 A entrada em `## [Não lançado]` da 0.x não vai para o changelog da `next`; ela chega no forward-merge seguinte ao release.
 
-**O núcleo da `next` é TypeScript; o da 0.x, `.mjs`.** O git leva a correção de `scripts/lib/x.mjs` para `scripts/lib/x.ts` sozinho. Use
+**O núcleo da `next` é TypeScript; o da 0.x, `.mjs`.** O servidor da GUI (`apps/gui/server`) também. O git leva a correção de `scripts/lib/x.mjs` para `scripts/lib/x.ts` sozinho. Use
 o comando, não `git merge`: ele aceita arquivos menos parecidos, porque os tipos mudaram muitas linhas. Três casos pedem a mão:
 
 - **Correção numa linha que ganhou tipo:** conflita. Fique com a correção e reponha o tipo.
 - **Conflito em `scripts/archlens.mjs`:** na `next` ele é só a entrada; a CLI está em `scripts/cli.ts`. Mantenha a entrada da `next`
   e leve a correção para `scripts/cli.ts`.
-- **Arquivo novo em `scripts/lib/`:** chega como `.mjs`, e a suíte falha com o comando `git mv` a rodar. Renomeie, troque os imports e dê tipos a ele.
+- **Arquivo novo em `scripts/lib/` ou `apps/gui/server/`:** chega como `.mjs`, e a suíte falha com o comando `git mv` a rodar. Renomeie, troque os imports e dê tipos a ele.
 
 ## Como o núcleo roda
 
@@ -66,6 +66,8 @@ apenas a sintaxe que se apaga (nada de `enum`, `namespace` ou propriedade no con
 - **Worker que carrega o núcleo:** crie-o com `execArgv: CORE_WORKER_ARGV`, para ligar os mesmos caches.
 - **Tipos em tudo:** `@ts-nocheck`, `@ts-ignore` e `@ts-expect-error` são proibidos no núcleo, e o lint recusa `any` sem o motivo escrito
   (`// biome-ignore lint/suspicious/noExplicitAny: <motivo>`). Mudou só tipos? `npm run same-js` prova que o JavaScript continua o da `next`.
+- **O servidor da GUI ganha tipos aos poucos:** ainda aceita `@ts-nocheck` na primeira linha, nos arquivos de `tests/fixtures/servidor-sem-tipos.json`.
+  A lista só diminui; arquivo novo nasce com tipos. Os testes dele continuam `.mjs`.
 - **Tipos dos formatos:** `scripts/lib/formats.ts` é gerado, junto com `schemas/`, por `npm run schemas`. Não o edite.
 
 ## Obrigações de cada PR
@@ -82,7 +84,7 @@ As regras completas estão no [`AGENTS.md`](AGENTS.md). Em resumo:
 - **Exemplos são documentação viva:** testes de snapshot leem `tests/fixtures/`, nunca `examples/`. Quem edita um
   exemplo roda `npm run ask`.
 - **Referência da CLI:** mudou o texto de ajuda em `scripts/cli.ts`? `npm run cli-doc` regenera `docs/cli.md`.
-- **Tipos do núcleo:** `npm run typecheck`. Todo arquivo do núcleo é verificado, sem exceção (seção acima).
+- **Tipos do núcleo e do servidor da GUI:** `npm run typecheck`. Todo arquivo do núcleo é verificado, sem exceção (seção acima).
 - **Lint como catraca:** não rebaixe regra nova a aviso para um PR passar.
 - **Changelog:** o que muda para quem usa entra em `## [Não lançado]` no [`CHANGELOG.md`](CHANGELOG.md), escrito à mão.
 
@@ -104,7 +106,7 @@ abaixo de 50 ms nas duas medições não contam). Ficam de fora os gestos que de
 `apply` que só aparece em base maior não é pega pelo CI. Os JSON sobem como artefato. Como a medição no runner compartilhado tem ruído, uma regressão
 na primeira comparação só falha o job se uma segunda medição (base e PR de novo, `--confirmar`) a confirmar. O job não é
 check obrigatório da proteção de branch. O bench importa módulos internos da árvore medida (`scripts/lib/query.ts`,
-`scripts/lib/model.ts`, `scripts/lib/store/index.ts`, `apps/gui/server/ask/scripted.mjs`, `apps/gui/server/plan/draft.mjs` e a assinatura de
+`scripts/lib/model.ts`, `scripts/lib/store/index.ts`, `apps/gui/server/ask/scripted.ts`, `apps/gui/server/plan/draft.ts` e a assinatura de
 `startServer`): um PR que os renomeia ou muda deve esperar gestos ausentes no lado da base do `desempenho`.
 
 Na `next` rodam mais dois jobs: `Correções da 0.x incorporadas` (seção acima) e `Base compatível com a 0.x`, em que a CLI da

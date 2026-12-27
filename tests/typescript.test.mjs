@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -22,6 +22,29 @@ test('em scripts/lib só há .ts, e nenhum erro de tipo é calado, na linha nem 
   assert.deepEqual(beside, ['cli.ts'], 'módulo novo do núcleo vai em scripts/lib, onde o lint e estes testes o veem');
   assert.deepEqual(CORE.filter(f => /biome-ignore-all/.test(text(f))), [], 'cada exceção do lint leva o seu motivo, na sua linha');
   assert.deepEqual(CORE.filter(f => /@ts-(ignore|expect-error|nocheck)/i.test(text(f))), [], 'corrija o tipo: o núcleo é todo verificado');
+});
+
+// The server of the GUI gets its types file by file; the list of those still without them only shrinks (plan 3 of P02).
+const SERVER = readdirSync(join(ROOT, 'apps/gui/server'), { recursive: true, withFileTypes: true }).filter(f => f.isFile())
+  .map(f => relative(ROOT, join(f.parentPath, f.name)).split(sep).join('/'));
+const SERVER_UNTYPED = 34;
+
+test('no servidor da GUI, todo código que não é teste é .ts', () => {
+  const old = SERVER.filter(f => !/\.(ts|test\.mjs|md)$/.test(f));
+  assert.deepEqual(old, [], `o servidor é TypeScript (um forward-merge da 0.x traz .mjs novo): ${old.map(f => `git mv ${f} ${f.replace(/\.mjs$/, '.ts')}`).join('; ')}`);
+});
+
+test('no servidor da GUI, a lista de arquivos sem tipos é a real', () => {
+  const files = SERVER.filter(f => f.endsWith('.ts')).sort();
+  const unchecked = files.filter(f => /^(#!.*\r?\n)?\/\/ @ts-nocheck\r?\n/.test(text(f)));
+  assert.deepEqual(unchecked, JSON.parse(text('tests/fixtures/servidor-sem-tipos.json')),
+    'servidor-sem-tipos.json só diminui: arquivo novo nasce com tipos, e quem ganhou tipos sai da lista');
+  assert.equal(unchecked.length, SERVER_UNTYPED, 'baixe SERVER_UNTYPED quando um ganhar tipos, nunca suba');
+  assert.deepEqual(files.filter(f => !unchecked.includes(f) && /@ts-nocheck/i.test(text(f))), [], 'o @ts-nocheck fica na primeira linha, onde a lista o vê');
+  assert.deepEqual(files.filter(f => /@ts-(ignore|expect-error)|biome-ignore-all/i.test(text(f))), []);
+  assert.deepEqual(files.filter(f => f.endsWith('.d.ts')), [], 'o tsc não verifica .d.ts (skipLibCheck)');
+  const lenient = JSON.parse(text('biome.json')).overrides.filter(o => o.linter.rules.suspicious?.noImplicitAnyLet).flatMap(o => o.includes);
+  assert.deepEqual(lenient.filter(f => !unchecked.includes(f)), [], 'quem ganhou tipos sai também da exceção de noImplicitAnyLet no biome.json');
 });
 
 test('o núcleo só importa node:, caminhos relativos e playwright-core (e, só como tipo, elkjs)', () => {

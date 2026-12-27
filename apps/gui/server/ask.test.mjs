@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startServer } from './app.mjs';
-import { scripted } from './ask/scripted.mjs';
-import { runAsk } from './ask/agent.mjs';
-import { runPlan } from './plan/agent.mjs';
-import { chainBase, PANORAMA, poolWith } from './test-bases.mjs';
+import { startServer } from './app.ts';
+import { scripted } from './ask/scripted.ts';
+import { runAsk } from './ask/agent.ts';
+import { runPlan } from './plan/agent.ts';
+import { chainBase, PANORAMA, poolWith } from './test-bases.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const config = () => ({ port: 0, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] });

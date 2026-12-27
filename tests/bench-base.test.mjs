@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gerarModelo } from '../bench/gerar.mjs';
 import { gravarBase } from '../bench/base.mjs';
-import { importarNucleo } from '../bench/modulo.mjs';
+import { importarNucleo, importarServidor } from '../bench/modulo.mjs';
 import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
 
 const CLI = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'scripts/archlens.mjs');
@@ -43,6 +43,19 @@ test('json e markdown guardam o mesmo modelo e passam no validate', () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   })();
+});
+
+test('importarServidor: o servidor da GUI em .ts ou, na raiz antiga, em .mjs', async () => {
+  const raiz = mkdtempSync(join(tmpdir(), 'archlens-bench-servidor-'));
+  try {
+    mkdirSync(join(raiz, 'apps/gui/server/ask'), { recursive: true });
+    writeFileSync(join(raiz, 'package.json'), '{ "type": "module" }\n');
+    writeFileSync(join(raiz, 'apps/gui/server/index.mjs'), "export const ext = 'mjs';\n");
+    writeFileSync(join(raiz, 'apps/gui/server/ask/scripted.ts'), "export const ext: string = 'ts';\n");
+    assert.equal((await importarServidor(raiz, 'index')).ext, 'mjs');
+    assert.equal((await importarServidor(raiz, 'ask/scripted')).ext, 'ts');
+    await assert.rejects(importarServidor(raiz, 'nada'), (e) => e.message.includes('nada') && e.message.includes(raiz));
+  } finally { rmSync(raiz, { recursive: true, force: true }); }
 });
 
 test('importarNucleo: prefere o .ts, aceita a raiz antiga em .mjs e diz o que faltou', async () => {

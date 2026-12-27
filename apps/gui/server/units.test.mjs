@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeModel } from '../../../scripts/lib/model.ts';
-import { navHelpers } from './bases.mjs';
-import { catalog } from './catalog.mjs';
-import { actionsFor, crossing } from './navigation.mjs';
+import { navHelpers } from './bases.ts';
+import { catalog } from './catalog.ts';
+import { actionsFor, crossing } from './navigation.ts';
 import { resolveView } from '../../../scripts/lib/query.ts';
-import { unitsOf } from './units.mjs';
+import { unitsOf } from './units.ts';
 
 const el = (id, type, extra = {}) => ({ id, type, name: id, ...extra });
 const rel = (from, type, to, extra = {}) => ({ id: `${from}-${type}-${to}`, from, type, to, ...extra });

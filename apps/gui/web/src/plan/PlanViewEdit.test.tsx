@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 // @ts-expect-error -- módulo JS do servidor, sem declaração de tipos: o teste usa a regra de verdade
-import { applyEdit, screenConflicts } from '../../../server/plan/edits.mjs';
+import { applyEdit, screenConflicts } from '../../../server/plan/edits.ts';
 
 vi.mock('../api', async (orig) => ({ ...(await orig<typeof import('../api')>()), planElement: vi.fn(), planEdit: vi.fn(), planOpen: vi.fn(), planTurn: vi.fn(), planApplyStream: vi.fn() }));
 const FINAL = { views: [], skipped: [], summary: 'resumo', changes: [], questions: [], report: null, opsHash: 'h', screenConflicts: [] };

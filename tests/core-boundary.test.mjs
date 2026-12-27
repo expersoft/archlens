@@ -33,7 +33,7 @@ test('a fronteira exporta exatamente o que a GUI usa', async () => {
 test('todo nome da fronteira é usado pelo código de produção da GUI, que não cita outro módulo do núcleo', () => {
   const server = join(ROOT, 'apps/gui/server');
   const used = new Set();
-  for (const f of readdirSync(server, { recursive: true }).filter(x => x.endsWith('.mjs') && !x.endsWith('.test.mjs') && x !== 'test-bases.mjs')) {
+  for (const f of readdirSync(server, { recursive: true }).filter(x => x.endsWith('.ts') && x !== 'test-bases.ts')) {
     const text = readFileSync(join(server, f), 'utf8');
     // what the lint does not see: require, new URL, a template literal
     assert.doesNotMatch(text, /scripts\/lib\/(?!index\.ts')/, f);
@@ -46,7 +46,7 @@ test('todo nome da fronteira é usado pelo código de produção da GUI, que nã
 test('todo worker da GUI nasce com os caches do núcleo', () => {
   const server = join(ROOT, 'apps/gui/server');
   let found = 0;
-  for (const f of readdirSync(server, { recursive: true }).filter(x => x.endsWith('.mjs') && !x.endsWith('.test.mjs'))) {
+  for (const f of readdirSync(server, { recursive: true }).filter(x => x.endsWith('.ts'))) {
     for (const line of readFileSync(join(server, f), 'utf8').split('\n').filter(l => l.includes('new Worker('))) {
       found++;
       assert.match(line, /execArgv: CORE_WORKER_ARGV/, f);
@@ -60,13 +60,13 @@ test('import profundo do núcleo reprova o lint da GUI', () => {
   copyFileSync(join(ROOT, 'biome.json'), join(dir, 'biome.json'));
   const deep = "'../../../scripts/lib/model.ts'";
   const files = {
-    'apps/gui/server/estatico.mjs': `import { a } from ${deep};\na();\n`,
-    'apps/gui/server/dinamico.mjs': `await import(${deep});\n`,
-    'apps/gui/server/reexporta.mjs': `export { a } from ${deep};\n`,
-    'apps/gui/server/script.mjs': "import { a } from '../../../scripts/gen-ask.mjs';\na();\n",
-    'apps/gui/server/outro-index.mjs': "import { a } from '../../../scripts/lib/store/index.ts';\na();\n",
+    'apps/gui/server/estatico.ts': `import { a } from ${deep};\na();\n`,
+    'apps/gui/server/dinamico.ts': `await import(${deep});\n`,
+    'apps/gui/server/reexporta.ts': `export { a } from ${deep};\n`,
+    'apps/gui/server/script.ts': "import { a } from '../../../scripts/gen-ask.mjs';\na();\n",
+    'apps/gui/server/outro-index.ts': "import { a } from '../../../scripts/lib/store/index.ts';\na();\n",
     'apps/gui/web/src/front.ts': "import { a } from '../../../../scripts/lib/model.ts';\na();\n",
-    'apps/gui/server/fronteira.mjs': "import { a } from '../../../scripts/lib/index.ts';\na();\n",
+    'apps/gui/server/fronteira.ts': "import { a } from '../../../scripts/lib/index.ts';\na();\n",
     'apps/gui/server/x.test.mjs': `import { a } from ${deep};\na();\n`,
   };
   for (const [f, text] of Object.entries(files)) {

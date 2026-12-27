@@ -4,12 +4,12 @@ import { mkdtempSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startServer } from './app.mjs';
-import { createBaseRegistry } from './bases.mjs';
-import { scripted } from './ask/scripted.mjs';
-import { newDraft } from './plan/draft.mjs';
-import { chainBase, PERTO, poolWith, viewError } from './test-bases.mjs';
-import { defaultPreviewSpecs } from './plan/preview.mjs';
+import { startServer } from './app.ts';
+import { createBaseRegistry } from './bases.ts';
+import { scripted } from './ask/scripted.ts';
+import { newDraft } from './plan/draft.ts';
+import { chainBase, PERTO, poolWith, viewError } from './test-bases.ts';
+import { defaultPreviewSpecs } from './plan/preview.ts';
 import { resolveView } from '../../../scripts/lib/query.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');

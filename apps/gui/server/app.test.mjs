@@ -6,16 +6,16 @@ import { join, resolve, dirname, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { request } from 'node:http';
-import { startServer } from './app.mjs';
-import { HOST_CSP } from './headers.mjs';
+import { startServer } from './app.ts';
+import { HOST_CSP } from './headers.ts';
 import { CLIENT_SCRIPT_HASH } from '../../../scripts/lib/render.ts';
-import { createBaseRegistry } from './bases.mjs';
-import { runTool } from './ask/tools.mjs';
+import { createBaseRegistry } from './bases.ts';
+import { runTool } from './ask/tools.ts';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
 import { initBase } from '../../../scripts/lib/store/config.ts';
 import { diffRaw } from '../../../scripts/lib/store/ops.ts';
-import { createViewPool } from './view-pool.mjs';
-import { chainBase, PANORAMA, poolWith, viewError } from './test-bases.mjs';
+import { createViewPool } from './view-pool.ts';
+import { chainBase, PANORAMA, poolWith, viewError } from './test-bases.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const ex = n => join(root, 'examples', n, 'architecture');
@@ -356,8 +356,8 @@ test('escuta em 127.0.0.1 por padrão e aceita config.host', async () => {
   try { assert.equal(b.address, '0.0.0.0'); assert.match(b.url, /^http:\/\/0\.0\.0\.0:\d+$/); } finally { await b.close(); }
 });
 
-test('importar index.mjs não inicia servidor e exporta a API', async () => {
-  const code = `const m = await import(${JSON.stringify(new URL('./index.mjs', import.meta.url).href)}); console.log(JSON.stringify([typeof m.startServer, typeof m.loadConfig, m.DIST_DIR]));`;
+test('importar index.ts não inicia servidor e exporta a API', async () => {
+  const code = `const m = await import(${JSON.stringify(new URL('./index.ts', import.meta.url).href)}); console.log(JSON.stringify([typeof m.startServer, typeof m.loadConfig, m.DIST_DIR]));`;
   const { execFileSync } = await import('node:child_process');
   const out = execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 10000 });
   const [a, b, dist] = JSON.parse(out.trim());

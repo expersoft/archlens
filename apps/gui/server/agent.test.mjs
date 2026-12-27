@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBaseRegistry } from './bases.mjs';
-import { scripted } from './ask/scripted.mjs';
-import { runAsk } from './ask/agent.mjs';
-import { drawHere } from './ask/tools.mjs';
+import { createBaseRegistry } from './bases.ts';
+import { scripted } from './ask/scripted.ts';
+import { runAsk } from './ask/agent.ts';
+import { drawHere } from './ask/tools.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const open = () => {

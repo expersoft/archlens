@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBaseRegistry, navHelpers } from './bases.mjs';
+import { createBaseRegistry, navHelpers } from './bases.ts';
 import { normalizeModel } from '../../../scripts/lib/model.ts';
 import { resolveView } from '../../../scripts/lib/query.ts';
-import { renderSpec, createViewCache } from './views.mjs';
-import { actionsFor, flipSpec, folderView, titleFor } from './navigation.mjs';
+import { renderSpec, createViewCache } from './views.ts';
+import { actionsFor, flipSpec, folderView, titleFor } from './navigation.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const ex = n => join(root, 'examples', n, 'architecture');

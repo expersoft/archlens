@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildPrompt, checkPrompt, buildPlanPrompt, PLAN_PROMPT_FILE } from '../scripts/gen-prompt.mjs';
-import { loadPlanPrompt, REFUSAL } from './plan/prompt.mjs';
+import { loadPlanPrompt, REFUSAL } from './plan/prompt.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const here = dirname(fileURLToPath(import.meta.url));

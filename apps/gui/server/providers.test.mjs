@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createProvider } from './ask/providers.mjs';
-import { scripted } from './ask/scripted.mjs';
+import { createProvider } from './ask/providers.ts';
+import { scripted } from './ask/scripted.ts';
 
 // Fake HTTP server: records requests, answers with `reply(req, index)`.
 async function serve(reply) {

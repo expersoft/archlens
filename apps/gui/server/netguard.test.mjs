@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isInternalAddress, assertCloneHost, httpsProxied } from './plan/netguard.mjs';
+import { isInternalAddress, assertCloneHost, httpsProxied } from './plan/netguard.ts';
 
 const at = (...ips) => async () => ips.map(address => ({ address, family: address.includes(':') ? 6 : 4 }));
 const never = async () => { throw new Error('lookup não devia ser chamado'); };

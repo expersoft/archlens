@@ -2,14 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once, EventEmitter } from 'node:events';
-import { createViewPool } from './view-pool.mjs';
+import { createViewPool } from './view-pool.ts';
 import { normalizeModel } from '../../../scripts/lib/model.ts';
 import { resolveView } from '../../../scripts/lib/query.ts';
 import { layoutView } from '../../../scripts/lib/layout.ts';
 import { renderHtml, viewData } from '../../../scripts/lib/render.ts';
 import { buildView, viewAlertInfo } from '../../../scripts/lib/view-build.ts';
 import { asBase } from '../../../tests/helpers.mjs';
-import { chainLinks } from './test-bases.mjs';
+import { chainLinks } from './test-bases.ts';
 
 // Avisa cada cálculo que começa e obedece, para a chave dele, aos comandos do teste.
 const FAKE = new URL(`data:text/javascript,${encodeURIComponent(`
@@ -475,7 +475,7 @@ String.prototype.localeCompare = function (other, ...rest) {
   if (this.startsWith('Sistema ')) throw ${error};
   return compare.call(this, other, ...rest);
 };
-await import(${JSON.stringify(new URL('./view-worker.mjs', import.meta.url).href)});
+await import(${JSON.stringify(new URL('./view-worker.ts', import.meta.url).href)});
 `)}`);
 
 test('erro no resumo não impede o desenho: map vem null e o erro vai para o log', async t => {

@@ -4,9 +4,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startServer, DIST_DIR } from '../server/index.mjs';
+import { startServer, DIST_DIR } from '../server/index.ts';
 import { abrirPanorama } from './panorama.mjs';
-import { scripted } from '../server/ask/scripted.mjs';
+import { scripted } from '../server/ask/scripted.ts';
 
 const USAGE = { input: 1, output: 1, cacheRead: 0 };
 const SPEC = { notation: 'archimate', viewpoint: 'application', include: ['loja'] };

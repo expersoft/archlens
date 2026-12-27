@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createTelemetry, summarize } from './ask/telemetry.mjs';
+import { createTelemetry, summarize } from './ask/telemetry.ts';
 
 const entry = (total, rounds = 1, outcome = 'view') => ({ at: 'x', base: 'b', provider: 'p', model: 'm', mode: 'tools', outcome, ms: { total, llm: 0, tools: 0, render: 0 }, rounds, calls: 1, cacheRead: 0, question: 'segredo?' });
 
