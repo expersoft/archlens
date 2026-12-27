@@ -698,7 +698,7 @@ async function main() {
         await assertWritable(store!);
         const { errors } = validateModel(raw);
         if (errors.length) { printIssues(errors, 'ERRO'); fail('corrija os erros do modelo', 2); }
-        console.log(`✓ ${relPath(writeDoc(store!, { ...base, raw }))}`);
+        console.log(`✓ ${relPath(writeDoc(store!, { raw, notes: base?.notes, docs: base?.docs }))}`);
       }
       if (!preview) console.log('… Regerando as visões salvas');
       process.exitCode = await deliver(buildDiagrams(store!, { raw, docs: base?.docs }, { onCheck: printCheck, dir: args['out-dir'] && args['out-dir'] !== true ? args['out-dir'] : undefined,

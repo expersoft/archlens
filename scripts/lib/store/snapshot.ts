@@ -8,8 +8,9 @@ import type { Connector, SubgraphQuery } from './contract.ts';
 
 /**
  * A base as read. `version`: contentVersion, what plans are pinned to. `stamp`: changes with anything in the snapshot
- * (documentation included), only to compare two reads of the same connector; never written nor shown. `revisions`: page slug →
- * revision, for a connector whose store versions its own pages.
+ * (documentation included), only to compare two reads of the same connector; never written nor shown. Both are worked out
+ * when first asked for: whoever changes a snapshot asks first. `revisions`: page slug → revision, for a connector whose
+ * store versions its own pages.
  */
 export type StoredSnapshot = Snapshot & { version: string | null; stamp: string; revisions?: Record<string, string> };
 /** The answer of readIfChanged: `snapshot` null when there is no base any more. */
@@ -20,9 +21,15 @@ const sha = (text: string) => `sha256:${createHash('sha256').update(text).digest
 /** `parts` with their version and stamp. A model out of shape is still read, for validate to describe it: its version is the hash of its JSON. */
 export function storedSnapshot(parts: Snapshot & { revisions?: Record<string, string> }): StoredSnapshot {
   const { raw, notes, docs, revisions } = parts;
-  let version: string | null;
-  try { version = contentVersion(parts); } catch { version = sha(JSON.stringify(raw)); }
-  return { ...parts, version, stamp: sha(JSON.stringify([raw, notes, docs ?? null, revisions ?? null])) };
+  let version: string | null | undefined, stamp: string | undefined;
+  return {
+    ...parts,
+    get version() {
+      if (version === undefined) try { version = contentVersion(parts); } catch { version = sha(JSON.stringify(raw)); }
+      return version;
+    },
+    get stamp() { return (stamp ??= sha(JSON.stringify([raw, notes, docs ?? null, revisions ?? null]))); },
+  };
 }
 
 /** What readIfChanged answers, for a connector that has to read to know. `stamp` null: there was no base. */

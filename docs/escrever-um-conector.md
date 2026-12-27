@@ -34,7 +34,7 @@ Os outros devolvem promise:
 | `history()` | as rodadas gravadas, da mais antiga à mais nova |
 | `apply(ops, opts?)` | `{ version, preserved, entry }`, depois de gravar tudo |
 
-**O retrato** se monta com `storedSnapshot({ raw, notes, docs })`, que calcula `version` e `stamp` da mesma leitura. A `version` depende só do
+**O retrato** se monta com `storedSnapshot({ raw, notes, docs })`, que calcula `version` e `stamp` do conteúdo lido, no primeiro uso: peça-os antes de alterar o retrato. A `version` depende só do
 conteúdo, é igual em todos os conectores e vai para os planos: não invente outra. O `stamp` muda com qualquer coisa lida, inclusive um texto de nó, e
 só serve para comparar duas leituras do mesmo conector.
 

@@ -8,9 +8,9 @@ import { join } from 'node:path';
 import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
 import { checkConnector, CONNECTOR_METHODS, fileConnector } from '../scripts/lib/store/contract.ts';
 import { readVault, vaultContents } from '../scripts/lib/store/markdown.ts';
-import { readSubgraph } from '../scripts/lib/store/snapshot.ts';
+import { readSubgraph, storedSnapshot } from '../scripts/lib/store/snapshot.ts';
 import { writeFilesAtomically } from '../scripts/lib/store/atomic.ts';
-import { diffRaw } from '../scripts/lib/store/ops.ts';
+import { contentVersion, diffRaw } from '../scripts/lib/store/ops.ts';
 import { plan as planOf, finalize, apply, query } from '../scripts/lib/api.ts';
 import { contractSuite, interrupted, sample, writeInTheMiddle } from './contract-suite.mjs';
 import { memoryConnector } from './memory-connector.mjs';
@@ -125,6 +125,21 @@ test('o guia de conectores mostra o código que existe e cita todo o contrato', 
   assert.equal(blocks.length, 4);
   for (const code of blocks) assert.ok(sources.some(s => s.includes(code)), `o trecho não está mais nos testes:\n${code}`);
   for (const m of CONNECTOR_METHODS) assert.ok(text.includes(`\`${m}(`), m);
+});
+
+test('a versão e o selo só são calculados por quem os pede, uma vez, e vão junto numa cópia', () => {
+  const { raw, notes } = sample();
+  let walks = 0;
+  const model = raw.model;
+  Object.defineProperty(raw, 'model', { enumerable: true, get: () => { walks++; return model; } });
+  const s = storedSnapshot({ raw, notes });
+  assert.equal(walks, 0, 'quem só valida ou desenha não paga por eles');
+  assert.equal(s.version, contentVersion(sample()));
+  const { stamp } = s;
+  const once = walks;
+  assert.deepEqual([s.version, s.stamp], [contentVersion(sample()), stamp]);
+  assert.equal(walks, once);
+  for (const copy of [{ ...s }, structuredClone(s)]) assert.deepEqual([copy.version, copy.stamp], [s.version, stamp]);
 });
 
 test('readSubgraph usa a leitura parcial do conector, sem ler a base', async () => {
