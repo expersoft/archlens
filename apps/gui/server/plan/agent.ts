@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The planning agent: drives a provider through the planning tools until a final reply, within round/token/time ceilings.
 import { openQuestions } from '../../../../scripts/lib/index.ts';
 import { compactCatalog } from '../ask/context.ts';
@@ -6,6 +5,32 @@ import { combine, raceAbort } from '../ask/abort.ts';
 import { loadPlanPrompt } from './prompt.ts';
 import { PLAN_TOOLS, runPlanTool, external } from './tools.ts';
 import { replanDraft } from './draft.ts';
+import type { CodedError, Delta, SpecInput } from '../../../../scripts/lib/index.ts';
+import type { AgentEvent, AgentMetrics } from '../ask/agent.ts';
+import type { Message, Provider, Reply, ToolReply, Usage } from '../ask/providers.ts';
+import type { DrawAlerts, ToolInput } from '../ask/tools.ts';
+import type { BaseContext } from '../bases.ts';
+import type { Draft } from './draft.ts';
+import type { EditValue, Edits } from './edits.ts';
+import type { GitSettings, RepoTarget } from './repo.ts';
+import type { PlanFinal, PlanSession } from './tools.ts';
+
+export interface Turn { role: 'user' | 'assistant'; text: string }
+/** The user's answer to a question of the plan. */
+export interface PlanAnswer { key: string; resolution: string }
+/** The round just applied, for the notes. */
+export interface AppliedRound { summary: string; added: string[]; changed: string[]; removed: string[] }
+/** `attach`: the repository the user attached, already checked. */
+export interface PlanRequest { draft: Draft; message?: string; answer?: PlanAnswer; history?: Turn[]; attach?: RepoTarget; applied?: AppliedRound }
+/** `none`: a ceiling stopped the round, and `warning` says which. */
+export type PlanReply = (PlanFinal | { kind: 'none' }) & { warning?: string };
+export interface PlanResult { draft: Draft; reply: PlanReply; previews: SpecInput[]; metrics: AgentMetrics }
+export interface PlanRunOptions {
+  provider: Provider; draw: DrawAlerts; maxRounds?: number; timeoutMs?: number; maxTokens?: number; signal?: AbortSignal; git?: GitSettings;
+  emit?: (event: AgentEvent) => void;
+}
+/** What runPlan throws once the round began: with the work done until then. */
+export type PlanRunError = CodedError & Partial<Pick<PlanResult, 'draft' | 'previews' | 'metrics'>>;
 
 const REMINDER = 'Responda chamando reply, ask_user, ask_decision ou draft_notes.';
 const HISTORY_LIMIT = 12;
@@ -13,33 +38,34 @@ const DELTA_INLINE_MAX = 20000; // a larger delta goes to the model as a summary
 const LIST_MAX = 150;
 const QUERY = new Set(['find_elements', 'element_card', 'relations', 'try_view']);
 const REPO = new Set(['scan_repo', 'read_file', 'grep']);
-const stageOf = name => (QUERY.has(name) ? 'consultando a base' : REPO.has(name) ? 'lendo o repositório' : 'planejando');
+const stageOf = (name: string) => (QUERY.has(name) ? 'consultando a base' : REPO.has(name) ? 'lendo o repositório' : 'planejando');
 const abortError = () => Object.assign(new Error('planejamento cancelado'), { code: 'E_LLM_ABORT' });
-const sum = (a, b) => ({ input: a.input + (b?.input ?? 0), output: a.output + (b?.output ?? 0), cacheRead: a.cacheRead + (b?.cacheRead ?? 0) });
+const sum = (a: Usage, b?: Usage): Usage => ({ input: a.input + (b?.input ?? 0), output: a.output + (b?.output ?? 0), cacheRead: a.cacheRead + (b?.cacheRead ?? 0) });
 
-const listed = (items, show) => `${items.slice(0, LIST_MAX).map(show).join(', ')}${items.length > LIST_MAX ? ` (+${items.length - LIST_MAX})` : ''}`;
+const listed = <T>(items: T[], show: (item: T) => unknown) => `${items.slice(0, LIST_MAX).map(show).join(', ')}${items.length > LIST_MAX ? ` (+${items.length - LIST_MAX})` : ''}`;
 
 /** A large delta as counts and ids: the full JSON would fill the model's context every turn. */
-function deltaSummary(delta) {
-  const arr = v => (Array.isArray(v) ? v : []);
+function deltaSummary(delta: Delta): string {
+  const arr = <T>(v: T[] | undefined): T[] => (Array.isArray(v) ? v : []);
   const els = arr(delta.model?.elements);
   const rels = arr(delta.model?.relationships);
   const lines = [`delta (resumo; grande demais para ir inteiro): ${els.length} elemento(s), ${rels.length} relação(ões), ${arr(delta.views).length} visão(ões), ${arr(delta.ops).length} operação(ões)`];
   if (delta.summary) lines.push(`resumo do delta: ${delta.summary}`);
   if (els.length) lines.push(`elementos: ${listed(els, e => `${e?.id} (${e?.name})`)}`);
-  if (rels.length) lines.push(`relações: ${listed(rels, r => `${r?.id ?? r?.type} (${r?.source} → ${r?.target})`)}`);
+  // Known defect, also in the 0.x: a delta says from/to, not source/target, so the model reads "undefined → undefined"
+  if (rels.length) lines.push(`relações: ${listed(rels as { id?: string; type?: string; source?: unknown; target?: unknown }[], r => `${r?.id ?? r?.type} (${r?.source} → ${r?.target})`)}`);
   if (arr(delta.views).length) lines.push(`visões: ${listed(arr(delta.views), v => v?.key)}`);
   if (arr(delta.ops).length) lines.push(`operações: ${listed(arr(delta.ops), o => `${o?.op} ${o?.id}`)}`);
   lines.push('use show_plan para o detalhe do plano');
   return lines.join('\n');
 }
 
-const editValue = v => (v === null ? '(removida)' : typeof v === 'string' ? v : JSON.stringify(v));
-const lineCount = text => (text.trim() ? text.trim().split(/\r?\n/).length : 0);
+const editValue = (v: EditValue) => (v === null ? '(removida)' : typeof v === 'string' ? v : JSON.stringify(v));
+const lineCount = (text: string) => (text.trim() ? text.trim().split(/\r?\n/).length : 0);
 
 /** The user's screen edits, one per field: `<id>: properties.<k> = <v>`, `<id>: documentação (<n> linhas | apagada)`. */
-function screenEdits(edits) {
-  const out = [];
+function screenEdits(edits: Edits | undefined): string[] {
+  const out: string[] = [];
   for (const [id, e] of Object.entries(edits ?? {})) {
     for (const [k, v] of Object.entries(e.properties ?? {})) out.push(`${id}: properties.${k} = ${editValue(v)}`);
     if (typeof e.doc === 'string') out.push(`${id}: documentação (${e.doc.trim() ? `${lineCount(e.doc)} linhas` : 'apagada'})`);
@@ -48,8 +74,8 @@ function screenEdits(edits) {
 }
 
 // What the model gets to know about the draft; all of it is external content.
-function draftState(draft) {
-  const lines = [];
+function draftState(draft: Draft): string {
+  const lines: string[] = [];
   const json = draft.delta ? JSON.stringify(draft.delta) : '';
   lines.push(!draft.delta ? 'delta: nenhum' : json.length > DELTA_INLINE_MAX ? deltaSummary(draft.delta) : `delta:\n${json}`);
   if (draft.plan) {
@@ -69,15 +95,15 @@ function draftState(draft) {
   return lines.join('\n');
 }
 
-function userText(req, draft) {
+function userText(req: PlanRequest, draft: Draft): string {
   const history = (req.history ?? []).slice(-HISTORY_LIMIT).map(m => `${m.role === 'user' ? 'Usuário' : 'Assistente'}: ${m.text}`);
-  const parts = [];
+  const parts: string[] = [];
   if (history.length) parts.push(`Conversa até aqui:\n${history.join('\n')}`);
   parts.push(`Estado do rascunho:\n${external('rascunho', draftState(draft))}`);
   if (req.attach) parts.push(`O usuário anexou o repositório ${req.attach.url}${req.attach.ref ? ` (ref ${req.attach.ref})` : ''}: leia-o com scan_repo.`);
   if (req.applied) {
     const { summary, added, changed, removed } = req.applied;
-    const ids = list => (list.length ? listed(list, x => x) : 'nenhum');
+    const ids = (list: string[]) => (list.length ? listed(list, x => x) : 'nenhum');
     parts.push(`Rodada aplicada na base:\n${external('rodada', `resumo: ${summary}\nadicionados: ${ids(added)}\nalterados: ${ids(changed)}\nremovidos: ${ids(removed)}`)}`);
   }
   if (req.answer) parts.push(`O usuário respondeu à decisão ${req.answer.key}: ${req.answer.resolution}`);
@@ -85,25 +111,25 @@ function userText(req, draft) {
   return parts.join('\n\n');
 }
 
-function applyAnswer(ctx, draft, { key, resolution }) {
+function applyAnswer(ctx: BaseContext, draft: Draft, { key, resolution }: PlanAnswer) {
   const items = draft.plan?.items ?? [];
   if (!items.some(i => i.key === key)) throw Object.assign(new Error(`a decisão "${key}" não está no plano do rascunho`), { code: 'E_GUI_DRAFT' });
-  const plan = { ...draft.plan, items: items.map(i => (i.key === key ? { ...i, resolution } : i)) };
+  const plan = { ...draft.plan!, items: items.map(i => (i.key === key ? { ...i, resolution } : i)) };
   return replanDraft(ctx, { ...draft, plan });
 }
 
 /**
- * `req.attach` ({ url, ref? }): the repository the user attached, already checked; `req.applied` ({ summary, added,
- * changed, removed }): the round just applied, for the notes draft; `git` ({ env, plan }) for its clone; `draw`: see tryViewTool; required.
- * @returns {Promise<{ draft: object, reply: object, previews: object[], metrics: object }>}
+ * One round of planning. `git`: for the clone of the repository; `draw`: see tryViewTool; required. What it throws is a
+ * PlanRunError.
  */
-export async function runPlan(ctx, req, { provider, maxRounds = 12, timeoutMs = 90000, maxTokens = 200000, signal, emit = () => {}, git, draw } = {}) {
+export async function runPlan(ctx: BaseContext, req: PlanRequest,
+  { provider, maxRounds = 12, timeoutMs = 90000, maxTokens = 200000, signal, emit = () => {}, git, draw }: PlanRunOptions = {} as PlanRunOptions): Promise<PlanResult> {
   if (typeof draw !== 'function') throw new TypeError('runPlan: informe draw (o do pool, ou drawHere)');
   const t0 = Date.now();
-  const metrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: { input: 0, output: 0, cacheRead: 0 } };
+  const metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: { input: 0, output: 0, cacheRead: 0 } };
   const base = req.draft.usage?.tokens ?? 0;
-  const session = { draft: req.draft, previews: [], ...(req.attach ? { attach: req.attach } : {}), ...(git ? { git } : {}) };
-  let warning;
+  const session: PlanSession = { draft: req.draft, previews: [], ...(req.attach ? { attach: req.attach } : {}), ...(git ? { git } : {}) };
+  let warning: string | undefined;
   emit({ type: 'stage', stage: 'lendo o pedido' });
   if (req.answer) {
     const r = applyAnswer(ctx, session.draft, req.answer);
@@ -113,17 +139,17 @@ export async function runPlan(ctx, req, { provider, maxRounds = 12, timeoutMs = 
   const system = [loadPlanPrompt(), external('base', compactCatalog(ctx).text)];
   const conv = provider.open({ system, tools: PLAN_TOOLS });
   const { ctl, done } = combine(signal, timeoutMs);
-  const finish = (reply, extra) => {
+  const finish = (reply: PlanFinal | PlanReply, extra?: string): PlanResult => {
     metrics.total = Date.now() - t0;
     const w = [warning, extra].filter(Boolean).join('; ') || undefined;
     session.draft = { ...session.draft, usage: { tokens: tokens() } };
-    return { draft: session.draft, reply: w && !reply.warning ? { ...reply, warning: w } : reply, previews: session.previews, metrics };
+    return { draft: session.draft, reply: w && !(reply as PlanReply).warning ? { ...reply, warning: w } : reply, previews: session.previews, metrics };
   };
-  const stopped = reason => finish({ kind: 'none' }, reason);
+  const stopped = (reason: string) => finish({ kind: 'none' }, reason);
 
-  const send = async input => {
+  const send = async (input: Message) => {
     metrics.rounds++;
-    let out;
+    let out: Reply;
     try { out = await raceAbort(conv.send(input, { signal: ctl.signal }), ctl.signal); }
     catch (e) {
       if (ctl.signal.aborted) throw abortError();
@@ -138,7 +164,7 @@ export async function runPlan(ctx, req, { provider, maxRounds = 12, timeoutMs = 
   const tokens = () => base + spent();
 
   try {
-    let input = { text: userText(req, session.draft) };
+    let input: Message = { text: userText(req, session.draft) };
     let reminded = false;
     while (metrics.rounds < maxRounds) {
       // One turn can go past the cap: it is only checked before each send.
@@ -150,13 +176,13 @@ export async function runPlan(ctx, req, { provider, maxRounds = 12, timeoutMs = 
         input = { text: REMINDER };
         continue;
       }
-      const results = [];
-      let final = null;
+      const results: ToolReply[] = [];
+      let final: PlanFinal | null = null;
       for (const c of out.calls) {
         metrics.calls++;
         emit({ type: 'stage', stage: stageOf(c.name) });
         const s = Date.now();
-        const r = await runPlanTool(ctx, session, c.name, c.input, { signal: ctl.signal, draw });
+        const r = await runPlanTool(ctx, session, c.name, c.input as ToolInput, { signal: ctl.signal, draw });
         const ms = Date.now() - s;
         metrics.tools += ms;
         emit({ type: 'tool', name: c.name, ok: r.ok, ms });
@@ -168,11 +194,11 @@ export async function runPlan(ctx, req, { provider, maxRounds = 12, timeoutMs = 
     }
     return stopped(`teto de ${maxRounds} rodadas`);
   } catch (e) {
-    if (e.code === 'E_LLM_ABORT' && ctl.timedOut && !signal?.aborted) return stopped(`teto de ${Math.round(timeoutMs / 1000)} s`);
+    if ((e as CodedError).code === 'E_LLM_ABORT' && ctl.timedOut && !signal?.aborted) return stopped(`teto de ${Math.round(timeoutMs / 1000)} s`);
     // Keep the tool work so the route can still return it.
-    e.draft = { ...session.draft, usage: { tokens: tokens() } };
-    e.previews = session.previews;
-    e.metrics = metrics;
+    (e as PlanRunError).draft = { ...session.draft, usage: { tokens: tokens() } };
+    (e as PlanRunError).previews = session.previews;
+    (e as PlanRunError).metrics = metrics;
     throw e;
   } finally { done(); }
 }

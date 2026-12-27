@@ -246,3 +246,33 @@ test('pasta só com aposentados não tem visão; pedido inválido é recusado', 
   assert.deepEqual(folderView(ctx, { ids: ['d3'], around: true, title: 'x' }), { archimate: null, c4: null, open: 'archimate' });
   for (const body of [{}, { ids: 'd1' }, { ids: [] }, { ids: ['d1', 'nada'] }]) assert.throws(() => folderView(ctx, body), { code: 'E_GUI_FOLDER' });
 });
+
+test('pasta: near, title e notation de outro tipo são recusados; ausentes ou null valem o padrão', () => {
+  const ctx = pastas();
+  for (const extra of [{ near: ['u2'] }, { near: 5 }, { title: { a: 1 } }, { title: 5 }, { notation: 'uml' }, { notation: ['c4'] }]) {
+    assert.throws(() => folderView(ctx, { ids: ['s'], ...extra }), { code: 'E_GUI_FOLDER' }, JSON.stringify(extra));
+  }
+  const r = folderView(ctx, { ids: ['s'], near: null, title: null, notation: null });
+  assert.deepEqual(r, folderView(ctx, { ids: ['s'] }));
+  assert.equal(r.c4.title, 'Pasta');
+});
+
+test('container sem sistema e componente fora de container: a troca para C4 e as ações abrem visões que existem', () => {
+  const model = normalizeModel({ archlens: '2.0', name: 'o', model: { elements: [
+    app('solto', 'container'), app('perdido', 'component'), app('s', 'softwareSystem'), app('s.k', 'component', { parent: 's' }),
+    app('perto', 'container'), app('solto.k', 'component', { parent: 'solto' }),
+  ], relationships: [rel('perto', 'serving', 's')] } });
+  const ctx = { id: 'o', name: 'o', model, ...navHelpers(model) };
+  const flip = id => flipSpec(ctx, { notation: 'archimate', viewpoint: 'layered', anchor: id });
+  assert.deepEqual(flip('solto'), { notation: 'c4', level: 'landscape' });
+  assert.deepEqual(flip('perdido'), { notation: 'c4', level: 'landscape' });
+  assert.deepEqual(flip('perto'), { notation: 'c4', level: 'context', scope: 's' }); // o sistema mais próximo, como nos demais elementos
+  assert.deepEqual(flip('s.k'), { notation: 'c4', level: 'context', scope: 's' });
+  assert.deepEqual(flip('solto.k'), { notation: 'c4', level: 'component', scope: 'solto', focus: ['solto.k'], depth: 1 });
+  for (const id of model.elements.keys()) {
+    for (const spec of [flip(id), ...flat(actionsFor(ctx, id)).map(a => a.spec).filter(Boolean)]) {
+      assert.doesNotThrow(() => resolveView(model, { key: 'x', ...spec }), `${id}: ${JSON.stringify(spec)}`);
+      assert.doesNotMatch(titleFor(ctx, spec), /null|undefined/);
+    }
+  }
+});

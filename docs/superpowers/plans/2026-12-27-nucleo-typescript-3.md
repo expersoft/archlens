@@ -88,9 +88,9 @@ Renomeados e com os imports trocados, os 513 testes do servidor passam sem outra
 **Files:** os 8 do servidor na tabela; `scripts/cli.ts`; `tests/typescript.test.mjs`, `biome.json`, `CONTRIBUTING.md`, `AGENTS.md`, `docs/superpowers/roadmap.md`; Delete: `tests/fixtures/servidor-sem-tipos.json`
 
 - [x] **Step 0 (feito no PR 13): `query` do núcleo** recebe só o que lê do conector (só tipos): `BaseContext.snapshot` não é um conector inteiro.
-- [ ] **Step 1: Tipar** `prompt`, `tools`, `preview`, `agent`, `apply-worker`, `routes`, `app` e `index`, nessa ordem.
-- [ ] **Step 2: CLI.** As interfaces `Gui*` escritas em `scripts/cli.ts` saem: a CLI usa os tipos do servidor, com `import type`. Os `import()` continuam dinâmicos.
-- [ ] **Step 3: Fechar a catraca.** As regras do núcleo (sem `@ts-nocheck`, `@ts-ignore`, `@ts-expect-error`, `biome-ignore-all` nem `.d.ts`; `any` como erro) passam a valer
+- [x] **Step 1: Tipar** `prompt`, `tools`, `preview`, `agent`, `apply-worker`, `routes`, `app` e `index`, nessa ordem.
+- [x] **Step 2: CLI.** As interfaces `Gui*` escritas em `scripts/cli.ts` saem: a CLI usa os tipos do servidor, com `import type`. Os `import()` continuam dinâmicos.
+- [x] **Step 3: Fechar a catraca.** As regras do núcleo (sem `@ts-nocheck`, `@ts-ignore`, `@ts-expect-error`, `biome-ignore-all` nem `.d.ts`; `any` como erro) passam a valer
   também no servidor, e a lista some. Prove com um caso de cada.
-- [ ] **Step 4: Instalação de verdade,** como na Tarefa 9 do plano 2, mais `archlens serve` da cópia instalada: a página abre e uma visão desenha, no Node 22.18.0.
-- [ ] **Step 5: Documentação, verificar, revisão independente e PR 14.** Roadmap: P02 concluído, conferindo cada critério de aceite do spec.
+- [x] **Step 4: Instalação de verdade,** como na Tarefa 9 do plano 2, mais `archlens serve` da cópia instalada: a página abre e uma visão desenha, no Node 22.18.0.
+- [x] **Step 5: Documentação, verificar, revisão independente e PR 14.** Roadmap: P02 concluído, conferindo cada critério de aceite do spec.

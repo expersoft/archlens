@@ -41,14 +41,6 @@
   },
   "overrides": [
     {
-      "includes": [
-        "apps/gui/server/app.ts",
-        "apps/gui/server/plan/agent.ts",
-        "apps/gui/server/plan/routes.ts"
-      ],
-      "linter": { "rules": { "suspicious": { "noImplicitAnyLet": "warn" } } }
-    },
-    {
       "includes": ["scripts/cli.ts", "scripts/lib/**", "apps/gui/server/**/*.ts"],
       "linter": { "rules": { "suspicious": { "noExplicitAny": "error" } } }
     },

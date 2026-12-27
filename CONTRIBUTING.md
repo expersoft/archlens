@@ -64,10 +64,9 @@ apenas a sintaxe que se apaga (nada de `enum`, `namespace` ou propriedade no con
 - **Entrada:** `scripts/archlens.mjs` confere a versão do Node, liga os caches (`scripts/ts-cache.mjs`) e carrega a CLI. No Node 22 e 23
   o cache do código com os tipos já apagados é nosso: é um [débito registrado](docs/superpowers/specs/2026-12-26-node-24-tech-debt.md), que sai com o Node 24.
 - **Worker que carrega o núcleo:** crie-o com `execArgv: CORE_WORKER_ARGV`, para ligar os mesmos caches.
-- **Tipos em tudo:** `@ts-nocheck`, `@ts-ignore` e `@ts-expect-error` são proibidos no núcleo, e o lint recusa `any` sem o motivo escrito
+- **Tipos em tudo:** `@ts-nocheck`, `@ts-ignore` e `@ts-expect-error` são proibidos no núcleo e no servidor da GUI, e o lint recusa `any` sem o motivo escrito
   (`// biome-ignore lint/suspicious/noExplicitAny: <motivo>`). Mudou só tipos? `npm run same-js` prova que o JavaScript continua o da `next`.
-- **O servidor da GUI ganha tipos aos poucos:** ainda aceita `@ts-nocheck` na primeira linha, nos arquivos de `tests/fixtures/servidor-sem-tipos.json`.
-  A lista só diminui; arquivo novo nasce com tipos. Os testes dele continuam `.mjs`.
+  Os testes dos dois continuam `.mjs`.
 - **Tipos dos formatos:** `scripts/lib/formats.ts` é gerado, junto com `schemas/`, por `npm run schemas`. Não o edite.
 
 ## Obrigações de cada PR
@@ -84,7 +83,7 @@ As regras completas estão no [`AGENTS.md`](AGENTS.md). Em resumo:
 - **Exemplos são documentação viva:** testes de snapshot leem `tests/fixtures/`, nunca `examples/`. Quem edita um
   exemplo roda `npm run ask`.
 - **Referência da CLI:** mudou o texto de ajuda em `scripts/cli.ts`? `npm run cli-doc` regenera `docs/cli.md`.
-- **Tipos do núcleo e do servidor da GUI:** `npm run typecheck`. Todo arquivo do núcleo é verificado, sem exceção (seção acima).
+- **Tipos do núcleo e do servidor da GUI:** `npm run typecheck`. Todo arquivo dos dois é verificado, sem exceção (seção acima).
 - **Lint como catraca:** não rebaixe regra nova a aviso para um PR passar.
 - **Changelog:** o que muda para quem usa entra em `## [Não lançado]` no [`CHANGELOG.md`](CHANGELOG.md), escrito à mão.
 

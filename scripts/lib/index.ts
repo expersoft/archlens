@@ -4,6 +4,10 @@
 // types: they do not exist at run time, so they are not in the list of names
 export type { CodedError } from './coded-error.ts';
 export type { Answers, Plan } from './merge.ts';
+export type { DiffLine } from './node-doc.ts';
+export type { Change, ChangeKind, PendingQuestion, PlanPreview } from './preview.ts';
+export type { ApplyStep, Documented } from './apply-flow.ts';
+export type { BuildError, DeliverOptions, Delivery } from './build.ts';
 export type { Inventory } from './scan/index.ts';
 export type { Delta, DeltaElement, DeltaRelationship, MergePlan, RawElement, RawModel, RawRelationship, RawSource, ViewSpec } from './formats.ts';
 export type { Model, ModelElement, ModelIssue, ModelRelationship } from './model.ts';

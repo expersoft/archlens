@@ -10,11 +10,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const CATALOG_LIMIT = 40_000;
 
 /**
- * What the user asks. Only `question` was checked: the rest comes from the browser as it is. Expected there: a spec, ids
- * (`nodes`, `selected`, `chosen`) and `history` as Asked[].
+ * What the user asks, as the route checked it (checkAsked in app.ts). `nodes`, `selected` and `chosen` are ids, and may not
+ * be in the base; the inside of `spec` was not checked.
  */
-export interface AskRequest { question: string; context?: { spec?: unknown; nodes?: unknown; selected?: unknown } | null; history?: unknown; chosen?: unknown }
-interface Asked { question: string; title?: string }
+export interface AskRequest {
+  question: string; context?: { spec?: object | null; nodes?: string[] | null; selected?: string | null } | null; history?: Asked[] | null; chosen?: string | null;
+}
+interface Asked { question: string; title?: string | null }
 export interface CompactCatalog { text: string; summarized: boolean }
 
 const cell = (v: unknown) => {
@@ -73,10 +75,10 @@ export function userMessage(req: AskRequest, ctx: Pick<BaseContext, 'model'>, { 
   const parts = [req.question];
   const c = req.context ?? {};
   if (c.spec) parts.push(`Visão atual: ${JSON.stringify(c.spec)}`);
-  if ((c.nodes as string[] | undefined)?.length) parts.push(`Nós visíveis: ${(c.nodes as string[]).slice(0, MAX_NODES).join(', ')}`);
+  if (c.nodes?.length) parts.push(`Nós visíveis: ${c.nodes.slice(0, MAX_NODES).join(', ')}`);
   if (c.selected) parts.push(`Selecionado: ${c.selected}`);
-  if (req.chosen) parts.push(`Escolha do usuário: ${req.chosen} (${ctx.model.elements.get(req.chosen as string)?.name ?? req.chosen})`);
-  const hist = maxHistory > 0 ? ((req.history ?? []) as Asked[]).slice(-maxHistory) : [];
+  if (req.chosen) parts.push(`Escolha do usuário: ${req.chosen} (${ctx.model.elements.get(req.chosen)?.name ?? req.chosen})`);
+  const hist = maxHistory > 0 ? (req.history ?? []).slice(-maxHistory) : [];
   if (hist.length) parts.push(['Conversa recente:', ...hist.map(h => `- ${h.question} → ${h.title ?? '(sem resultado)'}`)].join('\n'));
   return parts.join('\n\n');
 }

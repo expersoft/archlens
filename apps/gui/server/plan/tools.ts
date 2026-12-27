@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The tools the planning agent can call. Query tools reuse the search executors; none of them writes the base.
 import { readFileSync } from 'node:fs';
 import {
@@ -8,16 +7,32 @@ import {
 import { QUERY_TOOLS, docForCard, findTool, cardTool, relationsTool, tryViewTool } from '../ask/tools.ts';
 import { replanDraft, draftBytes, DRAFT_MAX_BYTES } from './draft.ts';
 import { openRepo, readRepoFile, grepRepo, checkRepo, READ_MAX, GREP_MAX } from './repo.ts';
+import type { Delta, Model, Plan, SpecInput } from '../../../../scripts/lib/index.ts';
+import type { Tool, ToolFailure, ToolInput, ToolOptions, ToolResult } from '../ask/tools.ts';
+import type { BaseContext } from '../bases.ts';
+import type { Draft } from './draft.ts';
+import type { GitSettings, RepoTarget } from './repo.ts';
+
+/** A question of the plan put to the user, with what the agent recommends. */
+export interface Decision { n: number; key: string; class: string; question: string; options: string[]; recommendation: string; reason: string }
+/** What ends a round of planning. */
+export type PlanFinal = { kind: 'decision'; item: Decision } | { kind: 'question'; question: string } | { kind: 'text'; text: string }
+  | { kind: 'notes'; overview: string; notes: string };
+export type PlanToolResult = { ok: true; content: string; final?: PlanFinal } | (ToolFailure & { final?: undefined });
+/** The state of a message; the tools change it in place. */
+export interface PlanSession { draft: Draft; previews: SpecInput[]; attach?: RepoTarget; git?: GitSettings }
+type PlanTool = (ctx: BaseContext, session: PlanSession, input: ToolInput, opts: ToolOptions) => PlanToolResult | Promise<PlanToolResult>;
+type OpenQuestion = ReturnType<typeof openQuestions>[number];
 
 const str = { type: 'string' };
-const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+const obj = (properties: Record<string, object>, required: string[] = []): Tool['input_schema'] => ({ type: 'object', properties, required, additionalProperties: false });
 
 export const REFERENCES = ['merge', 'free-text', 'repo-reading', 'base', 'notation', 'archimate', 'c4', 'views'];
 
-const OPTIONS = { conflict: ['keep', 'take', 'value:<x>'], 'view-conflict': ['keep', 'take'], 'possible-duplicate': ['same', 'different'], op: ['yes', 'no'] };
-const optionsOf = it => OPTIONS[resolutionKind(it)] ?? [];
+const OPTIONS: Record<string, string[]> = { conflict: ['keep', 'take', 'value:<x>'], 'view-conflict': ['keep', 'take'], 'possible-duplicate': ['same', 'different'], op: ['yes', 'no'] };
+const optionsOf = (it: OpenQuestion) => OPTIONS[resolutionKind(it) as string] ?? [];
 
-const PLAN_ONLY = [
+const PLAN_ONLY: Tool[] = [
   { name: 'read_reference', description: `Lê uma referência do archlens (references/<nome>.md). Nomes: ${REFERENCES.join(', ')}.`,
     input_schema: obj({ name: { type: 'string', enum: REFERENCES } }, ['name']) },
   { name: 'set_delta', description: 'Guarda o delta (archlens-delta 1.0) do rascunho, depois de validá-lo. Um delta novo descarta o plano anterior.',
@@ -44,7 +59,7 @@ const PLAN_ONLY = [
     input_schema: obj({ id: str }, ['id']) },
 ];
 
-const REPO_TOOLS = [
+const REPO_TOOLS: Tool[] = [
   { name: 'scan_repo', description: 'Lê o repositório que o usuário anexou (clone raso da URL git): resumo do inventário e papel sugerido. Com "as" (system ou service; service pede "system"), monta o delta do repositório e o guarda no rascunho. Um repositório por rascunho.',
     input_schema: obj({ url: str, ref: str, as: { type: 'string', enum: ['system', 'service'] }, system: str, id: str }, ['url']) },
   { name: 'read_file', description: `Lê um arquivo do repositório do rascunho (caminho relativo à raiz, até ${READ_MAX / 1024} KB). Arquivos de segredo são recusados.`,
@@ -56,35 +71,35 @@ const REPO_TOOLS = [
 // Fixed order: the prompt cache depends on it.
 export const PLAN_TOOLS = [...QUERY_TOOLS, ...PLAN_ONLY, ...REPO_TOOLS];
 
-const fail = content => ({ ok: false, content });
+const fail = (content: string): ToolFailure => ({ ok: false, content });
 // A draft the server would refuse on the next request never leaves the tool.
 const TOO_BIG = `o delta deixa o rascunho grande demais (máximo ${DRAFT_MAX_BYTES / 1_000_000} MB); reduza-o (menos elementos, descrições mais curtas)`;
-const fits = draft => draftBytes(draft) <= DRAFT_MAX_BYTES;
-const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const fits = (draft: Draft) => draftBytes(draft) <= DRAFT_MAX_BYTES;
+const isObject = (v: unknown): v is object => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Text from outside the user's turn (base, repository, delta) between the content marks; marks inside it are neutralized. */
-export function external(origin, text) {
+export function external(origin: string, text: unknown): string {
   const safe = String(text).replace(/<(\/?conteudo-externo)/gi, '&lt;$1');
   return `<conteudo-externo origem="${String(origin).replace(/[^\p{L}\p{N}_.-]/gu, '')}">\n${safe}\n</conteudo-externo>`;
 }
 
-const fromBase = r => (r.ok ? { ok: true, content: external('base', r.content) } : r);
+const fromBase = (r: ToolResult): ToolResult => (r.ok ? { ok: true, content: external('base', r.content) } : r);
 
-function readReference(_ctx, _session, { name }) {
-  if (!REFERENCES.includes(name)) return fail(`referência desconhecida; use uma de: ${REFERENCES.join(', ')}`);
+function readReference(_ctx: BaseContext, _session: PlanSession, { name }: ToolInput): PlanToolResult {
+  if (!REFERENCES.includes(name as string)) return fail(`referência desconhecida; use uma de: ${REFERENCES.join(', ')}`);
   return { ok: true, content: readFileSync(new URL(`../../../../references/${name}.md`, import.meta.url), 'utf8') };
 }
 
-function setDelta(ctx, session, { delta }) {
+function setDelta(ctx: BaseContext, session: PlanSession, { delta }: ToolInput): PlanToolResult {
   if (!isObject(delta)) return fail('informe "delta" como objeto');
-  try { planDelta(ctx.store, delta); } catch (e) { return fail(e.message); }
-  const next = { ...session.draft, delta, plan: null };
+  try { planDelta(ctx.store, delta as Delta); } catch (e) { return fail((e as Error).message); }
+  const next = { ...session.draft, delta, plan: null } as Draft;
   if (!fits(next)) return fail(TOO_BIG);
   session.draft = next;
   return { ok: true, content: 'delta guardado; rode plan_draft para planejar' };
 }
 
-function planSummary(plan) {
+function planSummary(plan: Plan): string {
   if (plan.blocked) {
     const list = plan.errors.slice(0, 10).map(e => `- ${e.message ?? e}`).join('\n');
     return `plano bloqueado, ${plan.errors.length} erro(s):\n${external('plano', list)}`;
@@ -95,36 +110,36 @@ function planSummary(plan) {
     return `plano aberto: ${open.length} pergunta(s) sem resposta. Primeira: ${first.n} (${first.key}, ${first.class})\n${external('plano', describeItem(first))}`;
   }
   const counts = Object.entries(plan.summary).map(([k, v]) => `${k}: ${v}`).join(', ');
-  return `plano final: ${counts || 'sem itens'}; ${plan.ops.length} operação(ões) na base`;
+  return `plano final: ${counts || 'sem itens'}; ${plan.ops!.length} operação(ões) na base`;
 }
 
-function planDraftTool(ctx, session) {
+function planDraftTool(ctx: BaseContext, session: PlanSession): PlanToolResult {
   // the screen edits alone are something to plan too
   if (!session.draft.delta && !Object.keys(session.draft.edits ?? {}).length) return fail('o rascunho não tem delta; use set_delta antes');
   const { draft, warning } = replanDraft(ctx, session.draft);
   session.draft = draft;
-  return { ok: true, content: `${planSummary(draft.plan)}${warning ? `\naviso: ${warning}` : ''}` };
+  return { ok: true, content: `${planSummary(draft.plan!)}${warning ? `\naviso: ${warning}` : ''}` };
 }
 
-function showPlan(ctx, session) {
+function showPlan(ctx: BaseContext, session: PlanSession): PlanToolResult {
   if (!session.draft.plan) return fail('o rascunho não tem plano; use plan_draft antes');
   return { ok: true, content: external('plano', show(ctx.store, session.draft.plan)) };
 }
 
-function setNote(_ctx, session, { text }) {
+function setNote(_ctx: BaseContext, session: PlanSession, { text }: ToolInput): PlanToolResult {
   if (typeof text !== 'string') return fail('informe "text" como texto');
   session.draft = { ...session.draft, note: text };
   return { ok: true, content: 'nota guardada' };
 }
 
-async function addPreview(ctx, session, { spec }, opts) {
+async function addPreview(ctx: BaseContext, session: PlanSession, { spec }: ToolInput, opts: ToolOptions): Promise<PlanToolResult> {
   const r = await tryViewTool(ctx, { spec }, opts);
   if (!r.ok) return r;
-  session.previews.push(spec);
+  session.previews.push(spec as SpecInput);
   return { ok: true, content: `prévia ${session.previews.length} adicionada\n${external('base', r.content)}` };
 }
 
-function askDecision(_ctx, session, { key, recommendation, reason }) {
+function askDecision(_ctx: BaseContext, session: PlanSession, { key, recommendation, reason }: ToolInput): PlanToolResult {
   const open = session.draft.plan ? openQuestions(session.draft.plan) : [];
   const item = open.find(i => i.key === key);
   if (!item) return fail(`"${key}" não é uma pergunta aberta do plano; abertas: ${open.map(i => i.key).join(', ') || 'nenhuma'}`);
@@ -132,32 +147,32 @@ function askDecision(_ctx, session, { key, recommendation, reason }) {
   if (typeof reason !== 'string' || !reason.trim()) return fail('informe "reason"');
   const { n, class: kind } = item;
   return { ok: true, content: 'decisão enviada ao usuário',
-    final: { kind: 'decision', item: { n, key, class: kind, question: describeItem(item).split('  → ')[0], options: optionsOf(item), recommendation, reason } } };
+    final: { kind: 'decision', item: { n, key, class: kind, question: describeItem(item).split('  → ')[0], options: optionsOf(item), recommendation, reason } as Decision } };
 }
 
-function askUser(_ctx, _session, { question }) {
+function askUser(_ctx: BaseContext, _session: PlanSession, { question }: ToolInput): PlanToolResult {
   if (typeof question !== 'string' || !question.trim()) return fail('informe "question"');
   return { ok: true, content: 'pergunta enviada ao usuário', final: { kind: 'question', question } };
 }
 
-function reply(_ctx, _session, { text }) {
+function reply(_ctx: BaseContext, _session: PlanSession, { text }: ToolInput): PlanToolResult {
   if (typeof text !== 'string' || !text.trim()) return fail('informe "text"');
   return { ok: true, content: 'resposta enviada ao usuário', final: { kind: 'text', text } };
 }
 
-function draftNotes(_ctx, _session, { overview = '', notes = '' }) {
+function draftNotes(_ctx: BaseContext, _session: PlanSession, { overview = '', notes = '' }: ToolInput): PlanToolResult {
   if (typeof overview !== 'string' || typeof notes !== 'string') return fail('"overview" e "notes" são texto');
   if (!overview.trim() && !notes.trim()) return fail('informe "overview" ou "notes"');
   return { ok: true, content: 'notas enviadas ao usuário', final: { kind: 'notes', overview, notes } };
 }
 
-function readNotes(ctx) {
+function readNotes(ctx: BaseContext): PlanToolResult {
   const notes = ctx.store.read()?.notes ?? {};
-  const part = (name, title) => `## ${title}\n\n${typeof notes[name] === 'string' && notes[name].trim() ? notes[name].trim() : '(vazio)'}`;
+  const part = (name: 'overview' | 'notes', title: string) => `## ${title}\n\n${typeof notes[name] === 'string' && notes[name].trim() ? notes[name].trim() : '(vazio)'}`;
   return { ok: true, content: external('base', `${part('overview', 'overview')}\n\n${part('notes', 'notes')}`) };
 }
 
-async function readDoc(ctx, _session, { id }, { signal } = {}) {
+async function readDoc(ctx: BaseContext, _session: PlanSession, { id }: ToolInput, { signal }: Pick<ToolOptions, 'signal'> = {}): Promise<PlanToolResult> {
   if (typeof id !== 'string' || !ctx.model.elements.has(id)) return fail(`"${id}" não é um elemento da base; use find_elements para achar o id`);
   if (!ctx.store.supportsDocs) throw docsUnsupported();
   const { doc, why } = await docForCard(ctx, id, signal);
@@ -166,21 +181,21 @@ async function readDoc(ctx, _session, { id }, { signal } = {}) {
 }
 
 export const ONE_REPO = 'um repositório por rascunho: aplique ou descarte o atual';
-const sameRepo = (a, b) => normalizeRepoUrl(a.trim()) === normalizeRepoUrl(b.trim());
+const sameRepo = (a: string, b: string) => normalizeRepoUrl(a.trim()) === normalizeRepoUrl(b.trim());
 
 /** The role checks of `archlens scan --as` against the base. */
-function roleProblem(model, { as, system, id }) {
+function roleProblem(model: Model, { as, system, id }: ToolInput): string | null {
   if (as === undefined) return null;
-  if (!['system', 'service'].includes(as)) return 'informe "as" como system ou service';
+  if (!['system', 'service'].includes(as as string)) return 'informe "as" como system ou service';
   if (as === 'service' && !system) return 'com as=service, informe "system" (o id do software system)';
-  const kindOf = x => (model.elements.has(x) ? c4KindOf(model, model.elements.get(x)) : null);
-  if (system && model.elements.has(system) && kindOf(system) !== 'softwareSystem') return `"${system}" não é um software system`;
+  const kindOf = (x: string) => (model.elements.has(x) ? c4KindOf(model, model.elements.get(x)) : null);
+  if (system && model.elements.has(system as string) && kindOf(system as string) !== 'softwareSystem') return `"${system}" não é um software system`;
   const want = as === 'system' ? 'softwareSystem' : 'container';
-  if (id && model.elements.has(id) && kindOf(id) !== want) return `"${id}" na base não é um ${as === 'system' ? 'software system' : 'container'}`;
+  if (id && model.elements.has(id as string) && kindOf(id as string) !== want) return `"${id}" na base não é um ${as === 'system' ? 'software system' : 'container'}`;
   return null;
 }
 
-async function scanRepo(ctx, session, { url, ref, as, system, id }) {
+async function scanRepo(ctx: BaseContext, session: PlanSession, { url, ref, as, system, id }: ToolInput): Promise<PlanToolResult> {
   if (typeof url !== 'string') return fail('informe "url"');
   const cur = session.draft.repo;
   if (cur && !sameRepo(cur.url, url)) return fail(ONE_REPO);
@@ -192,41 +207,44 @@ async function scanRepo(ctx, session, { url, ref, as, system, id }) {
   const at = attached?.ref ?? ref ?? cur?.ref;
   const checked = checkRepo({ url, ref: at }, { allowFileUrls: !!session.git?.plan?.allowFileUrls });
   const r = await openRepo(checked, session.git ?? {});
-  const repo = { url: checked.url, ...(at === undefined ? {} : { ref: at }), commit: r.commit };
+  // `as string`: a repository without commits gives null, and the draft is refused later. Known defect, also in the 0.x
+  const repo = { url: checked.url, ...(at === undefined ? {} : { ref: at as string }), commit: r.commit as string };
   const summary = formatSummary(summarize(r.inv, ctx.model)).split('\n').filter(l => !l.startsWith('  próximo passo')).join('\n');
   if (as === undefined) {
     session.draft = { ...session.draft, repo };
     return { ok: true, content: `${external('repositório', summary)}\npróximo passo: confirme o papel (system ou service) com o usuário e chame scan_repo com "as"` };
   }
-  const delta = toDelta(r.inv, { role: as, system, id, base: ctx.model });
+  // `system` and `id` are what the model wrote: when they are not in the base, nobody checks that they are text. Known defect, also in the 0.x
+  const delta = toDelta(r.inv, { role: as, system, id, base: ctx.model } as Parameters<typeof toDelta>[1]);
   planDelta(ctx.store, delta);
   const next = { ...session.draft, repo, delta, plan: null };
   if (!fits(next)) return fail(TOO_BIG);
   session.draft = next;
-  return { ok: true, content: `${external('repositório', summary)}\ndelta do repositório guardado (${delta.model.elements.length} elemento(s), ${delta.model.relationships.length} relação(ões)); rode plan_draft para planejar` };
+  return { ok: true, content: `${external('repositório', summary)}\ndelta do repositório guardado (${delta.model!.elements!.length} elemento(s), ${delta.model!.relationships!.length} relação(ões)); rode plan_draft para planejar` };
 }
 
 /** The clone of the draft's repository, the same commit it was read at. */
-async function draftRepoDir(session) {
+async function draftRepoDir(session: PlanSession): Promise<string> {
   const cur = session.draft.repo;
   if (!cur) throw new Error('o rascunho não tem repositório; leia-o antes com scan_repo');
   const r = await openRepo({ url: cur.url, ref: cur.ref }, session.git ?? {});
-  if (r.commit !== cur.commit) throw new Error(`o repositório mudou desde a leitura (agora em ${r.commit.slice(0, 7)}); leia-o de novo com scan_repo`);
+  // `!`: false for a repository without commits (see scanRepo)
+  if (r.commit !== cur.commit) throw new Error(`o repositório mudou desde a leitura (agora em ${r.commit!.slice(0, 7)}); leia-o de novo com scan_repo`);
   return r.dir;
 }
 
-async function readFileTool(_ctx, session, { path }) {
+async function readFileTool(_ctx: BaseContext, session: PlanSession, { path }: ToolInput): Promise<PlanToolResult> {
   const text = readRepoFile(await draftRepoDir(session), path);
   return { ok: true, content: external('repositório', `arquivo ${path}:\n${text}`) };
 }
 
-async function grepTool(_ctx, session, input) {
+async function grepTool(_ctx: BaseContext, session: PlanSession, input: ToolInput): Promise<PlanToolResult> {
   const { lines, more } = await grepRepo(await draftRepoDir(session), input);
   const body = lines.length ? `${lines.join('\n')}${more ? `\n(mais de ${GREP_MAX} linhas; refine o pattern ou o glob)` : ''}` : 'nenhuma linha encontrada';
   return { ok: true, content: external('repositório', body) };
 }
 
-const RUN = {
+const RUN: Record<string, PlanTool> = {
   find_elements: (ctx, _s, i) => fromBase(findTool(ctx, i)),
   element_card: async (ctx, _s, i, opts) => fromBase(await cardTool(ctx, i, opts)),
   relations: (ctx, _s, i) => fromBase(relationsTool(ctx, i)),
@@ -240,8 +258,8 @@ const RUN = {
  * Runs one planning tool; `session` ({ draft, previews, attach?, git? }) is changed in place. `attach` is the
  * repository the user attached in this message; `git` ({ env, plan }) the server's git settings. Never throws: errors come back as `ok: false`.
  */
-export async function runPlanTool(ctx, session, name, input, opts) {
+export async function runPlanTool(ctx: BaseContext, session: PlanSession, name: string, input: ToolInput | null | undefined, opts: ToolOptions): Promise<PlanToolResult> {
   const fn = Object.hasOwn(RUN, name) ? RUN[name] : null;
   if (!fn) return fail(`ferramenta desconhecida: ${name}`);
-  try { return await fn(ctx, session, input ?? {}, opts); } catch (e) { return fail(e.message); }
+  try { return await fn(ctx, session, input ?? {}, opts); } catch (e) { return fail((e as Error).message); }
 }
