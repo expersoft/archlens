@@ -3,7 +3,7 @@
 - **Data:** 2026-12-27
 - **Plano do roadmap:** [P04](../roadmap-produto/P04-store-assincrono.md) · **Linha:** v1 (`next`)
 - **Tamanho:** grande, em três ciclos, um PR por ciclo
-- **Situação:** recorte escolhido pelo dono em 2026-12-27; spec aguardando aprovação
+- **Situação:** recorte escolhido pelo dono em 2026-12-27; spec aprovado em 2026-12-27
 
 ## Por quê
 
