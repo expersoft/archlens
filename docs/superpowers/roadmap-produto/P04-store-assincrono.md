@@ -10,7 +10,8 @@
 - **Ciclo 1 (contrato):** feito (PR #88). Contrato v3 assíncrono em todos os conectores, no núcleo, na CLI e na GUI, sem mudar a saída da CLI; o teste de
   contrato roda também contra um conector em memória que espera; guia em [`docs/escrever-um-conector.md`](../../escrever-um-conector.md).
   Na base grande, ler, planejar e aplicar levam o mesmo tempo de antes.
-- **Ciclo 2 (sem releituras):** [plano](../plans/2026-12-27-store-assincrono-ciclo-2.md) à espera de aprovação.
+- **Ciclo 2 (sem releituras):** implementado ([plano](../plans/2026-12-27-store-assincrono-ciclo-2.md)). Um apply lê a base uma vez, interpreta cada página uma vez
+  e grava só o que a mudança toca; no gbrain, lê e grava sem remontar a base inteira.
 - **Ciclo 3 (worker por base):** falta o plano.
 
 ## Objetivo

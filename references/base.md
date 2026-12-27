@@ -58,7 +58,7 @@ Procure `architecture/archlens.json` (a CLI também acha sozinha, subindo a part
   por elemento) ou `gbrain` (seção abaixo), escolhido por `store.kind` no `archlens.json`. `archlens store convert <base>
   --to markdown|json` (skill archlens-apply) troca de conector mantendo a versão e os arquivos do usuário. Para abrir no
   Obsidian, abra a pasta da base como vault. Nunca edite as páginas à mão fora do texto
-  depois do bloco do archlens (`archlens:end`), a documentação do nó: o resto é regravado. Esse texto é preservado por toda gravação markdown
+  depois do bloco do archlens (`archlens:end`), a documentação do nó: o resto é regravado quando o archlens toca a página. Esse texto é preservado por toda gravação markdown
   (se o elemento é removido, vai para `notes/removidos/<tipo>/<id>.md`, e o `apply` diz onde) e só se perde ao
   converter para `json`, que exige `--force` (sem ele, `E_STORE_CONVERT` e nada é gravado).
 
@@ -133,7 +133,7 @@ depois passa esse arquivo ao comando que a CLI indicar. Resposta que não corres
   `gbrain sweep` (ou use o modo git, cujo sync as lê).
 
 **Edição direta no gbrain**: possível, para escrever a documentação do nó (seção abaixo), mas não recomendada. Só o
-texto livre depois de `<!-- archlens:end -->` e antes da marca `<!-- timeline -->` de cada página é preservado; o resto é regravado pelo archlens. Toda página termina com essa marca
+texto livre depois de `<!-- archlens:end -->` e antes da marca `<!-- timeline -->` de cada página é preservado; o resto é regravado quando o archlens toca a página. Toda página termina com essa marca
 do gbrain (impede o gbrain de mover seções `## Timeline`/`## History`); não a apague. Uma linha
 `<!-- timeline -->` literal, ou uma linha `---` seguida de `## Timeline`, dentro de uma descrição ou do texto livre é
 normalizada pelo gbrain.

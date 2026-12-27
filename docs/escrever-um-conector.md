@@ -63,6 +63,8 @@ Os erros saem de `storeError(código, mensagem)`, com um código da lista de [`e
 3. **`opts.check(base, next)`** é a conferência de quem chama: duplicatas criadas em paralelo, resultado inválido. Chame-a uma vez por tentativa,
    depois da sua e antes de gravar. Conflitos que ela devolver também são recusa. Ela é síncrona. **Não é opcional:** ninguém confere o resultado antes
    de você, e um conector que não a chama grava uma base inválida.
+4. **Só o que muda.** O que as operações não alteram fica como está no store. Se ele guarda algo derivado (o nome de um elemento na página de outro),
+   regrave também onde isso aparece: o resultado é o mesmo de regravar tudo. `fileConnector` já compara os arquivos por você.
 
 ```js
   /** Throws when what the plan read (`expect`, or `baseVersion`) is no longer what is there. */
