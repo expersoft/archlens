@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
 import { convertFolder } from '../scripts/lib/store/convert.ts';
 import { apply, plan as planOf } from '../scripts/lib/api.ts';
-import { readOutputs } from '../scripts/lib/outputs.ts';
+import { pageVersion, readOutputs } from '../scripts/lib/outputs.ts';
 import { setOutputs } from './helpers.mjs';
 
 const EXAMPLES = fileURLToPath(new URL('../examples/', import.meta.url));
@@ -82,4 +82,18 @@ test('convert json → markdown → json preserva a opção', () => {
     assert.equal(storeAt(dir).kind, to);
     assert.deepEqual(manifest(dir).outputs, ['diagrams']);
   }
+});
+
+test('pageVersion: muda com o que o diagrama mostra, não com notas nem com a ordem', () => {
+  const { raw } = storeAt(copy()).read();
+  const v = pageVersion({ raw });
+  assert.match(v, /^sha256:[0-9a-f]{64}$/);
+  const changed = fn => { const r = structuredClone(raw); fn(r); return pageVersion({ raw: r }); };
+  assert.notEqual(changed(r => { r.model.elements[0].name += ' x'; }), v);
+  assert.notEqual(changed(r => { r.views[0].title = 'outra'; }), v);
+  assert.notEqual(changed(r => { r.changelog.push({ id: 'z', date: '2026-12-27', summary: 's' }); }), v);
+  assert.notEqual(pageVersion({ raw, docs: { loja: 'texto' } }), v);
+  assert.equal(changed(r => { r.model.elements.reverse(); }), v);
+  assert.equal(pageVersion({ raw, docs: {} }), v);
+  assert.equal(pageVersion({ raw, notes: { overview: 'x' } }), v);
 });

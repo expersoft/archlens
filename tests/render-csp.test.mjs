@@ -31,6 +31,8 @@ test('embedded and standalone pages carry the same policy and the same script', 
 });
 
 test('the page has no inline event handler, which the policy would block', async () => {
-  const html = renderHtml({ title: 't', views: [await view()] });
+  const html = renderHtml({ title: 't', views: [await view()], source: { revision: 3, updated: '"><script>', version: 'sha256:"><script>' } });
+  assert.match(html, /archlens-source/);
+  assert.equal([...html.matchAll(/<script>/g)].length, 1);
   assert.doesNotMatch(html.replace(/<script[\s\S]*?<\/script>/g, ''), /\son[a-z]+\s*=/i);
 });

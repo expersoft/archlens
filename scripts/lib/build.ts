@@ -15,6 +15,8 @@ import { suggestViews } from './suggest.ts';
 import { annotateView } from './preview.ts';
 import { inspectHtml } from './deliver.ts';
 import { docToHtml } from './node-doc.ts';
+import { revisionOf } from './doc.ts';
+import { pageVersion } from './outputs.ts';
 import type { CodedError } from './coded-error.ts';
 import type { Check, InspectOptions } from './deliver.ts';
 import type { RawModel } from './formats.ts';
@@ -157,7 +159,8 @@ export async function renderViews(raw: RawModel, specs: SpecInput[], { title, pr
       failWith(key, viewTitle, e);
     }
   }
-  const page = (views: LaidView[]) => renderHtml({
+  const source = preview ? undefined : { ...revisionOf(raw), version: pageVersion({ raw, docs }) };
+  const page = (views: LaidView[]) => renderHtml({ source,
     title: title ?? model.name, subtitle: `${views.length} visão(ões) · archlens${preview ? ' · prévia' : ''}`, views, failed,
     docs: preview ? undefined : docsHtml(docs, views), ...(preview ? { preview: { label: preview.label } } : {}),
   });

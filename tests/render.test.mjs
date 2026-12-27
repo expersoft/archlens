@@ -8,6 +8,7 @@ import { renderHtml, viewData } from '../scripts/lib/render.ts';
 import { previewModel, annotateView } from '../scripts/lib/preview.ts';
 import { asBase } from './helpers.mjs';
 import { renderViews } from '../scripts/lib/build.ts';
+import { pageVersion } from '../scripts/lib/outputs.ts';
 
 const raw = () => JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url)));
 test('layout assigns absolute coordinates to every node and edge', async () => {
@@ -416,6 +417,7 @@ test('embed e prévia não levam a documentação', async () => {
   assert.equal(docsOf(embed), undefined);
   const p = previewModel(asBase(raw()), { delta: { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'r' }, model: { relationships: [{ from: 'cliente', to: 'loja.web', type: 'uses', description: 'Compra online' }] } } });
   const prev = (await renderViews(p.raw, docSpecs, { docs: { 'loja.api': 'x' }, preview: { ...p, label: 'p' } })).html;
+  assert.doesNotMatch(prev, /archlens-source/);
   assert.match(prev, /preview-banner/);
   assert.equal(docsOf(prev), undefined);
 });
@@ -524,4 +526,21 @@ for (const embed of [false, true]) {
 test('viewData carries the questions about the view', async () => {
   assert.deepEqual(viewData(await pendingView()).pending, []);
   assert.deepEqual(viewData(await pendingView('Primeira?')).pending.map(q => q.question), ['Primeira?']);
+});
+
+test('the page of a saved base says the revision it came from; embed and preview do not', async () => {
+  const source = { revision: 12, updated: '2026-12-27', version: 'sha256:abc' };
+  const views = (await renderViews(asBase(raw()), docSpecs)).laid;
+  const page = opts => renderHtml({ title: 't', subtitle: 's', views, source, ...opts });
+  assert.match(page(), /<span>s · revisão 12 · 2026-12-27<\/span>/);
+  assert.match(page(), /<meta name="archlens-source" content="revision=12 version=sha256:abc">/);
+  assert.match(page({ source: { revision: 0, version: 'sha256:abc' } }), /<span>s · revisão 0<\/span>/);
+  for (const opts of [{ embed: true }, { preview: { label: 'p' } }]) assert.doesNotMatch(page(opts), /archlens-source|revisão 12/);
+});
+
+test('renderViews marks the page with the revision and the version of the base, not a preview', async () => {
+  const base = { ...asBase(raw()), changelog: [{ id: 'a', date: '2026-01-02', summary: 'x' }] };
+  const { html } = await renderViews(base, docSpecs, { docs: { 'loja.api': 'x' } });
+  assert.ok(html.includes(`content="revision=1 version=${pageVersion({ raw: base, docs: { 'loja.api': 'x' } })}"`));
+  assert.match(html, /revisão 1 · 2026-01-02/);
 });
