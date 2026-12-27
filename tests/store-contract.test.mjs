@@ -119,6 +119,15 @@ test('um store lento não trava os outros: planejar em um e consultar outro corr
   assert.ok(ms >= 199 && ms < 350, `${ms} ms`);
 });
 
+test('o guia de conectores mostra o código que existe e cita todo o contrato', () => {
+  const text = readFileSync(new URL('../docs/escrever-um-conector.md', import.meta.url), 'utf8');
+  const sources = ['memory-connector.mjs', 'store-contract.test.mjs'].map(f => readFileSync(new URL(f, import.meta.url), 'utf8'));
+  const blocks = [...text.matchAll(/^```js\n([\s\S]*?)^```$/gm)].map(m => m[1]);
+  assert.equal(blocks.length, 4);
+  for (const code of blocks) assert.ok(sources.some(s => s.includes(code)), `o trecho não está mais nos testes:\n${code}`);
+  for (const m of CONNECTOR_METHODS) assert.ok(text.includes(`\`${m}(`), m);
+});
+
 test('readSubgraph usa a leitura parcial do conector, sem ler a base', async () => {
   const asked = [];
   const store = { describe: () => 'x', read: () => assert.fail('leu a base inteira'), partial: { readSubgraph: q => { asked.push(q); return { raw: { archlens: '2.0' } }; } } };
