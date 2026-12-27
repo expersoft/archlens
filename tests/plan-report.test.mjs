@@ -10,7 +10,8 @@ import { resolveBase, openStore } from '../scripts/lib/store/index.ts';
 import { saveFolder } from '../scripts/lib/store/folder.ts';
 import { hashRaw } from '../scripts/lib/merge.ts';
 import { diffRaw } from '../scripts/lib/store/ops.ts';
-import { asBase, memStore, matchSnapshot } from './helpers.mjs';
+import { asBase, matchSnapshot } from './helpers.mjs';
+import { memoryBase } from './memory-connector.mjs';
 
 const TODAY = { today: '2026-10-01' };
 const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));
@@ -22,7 +23,7 @@ const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json'
 const fill = (p, byN) => { for (const it of p.items) if (it.n in byN && 'resolution' in it) it.resolution = byN[it.n]; return p; };
 /** Telemedicina delta-02, answered in rounds like the skill does: 3 take, 5 same → re-plan → 6 keep, 12 yes. */
 async function telePlans() {
-  const mem = memStore(await tele());
+  const mem = memoryBase(await tele());
   const d = delta02();
   const open = (await plan(mem, d, TODAY)).plan;
   const second = (await plan(mem, d, { ...TODAY, answers: answersOf(fill(structuredClone(open), { 3: 'take', 5: 'same' })).answers })).plan;
@@ -31,7 +32,7 @@ async function telePlans() {
   return { mem, open, second, final };
 }
 const removalPlan = async () => {
-  const mem = memStore(shop());
+  const mem = memoryBase(shop());
   const d = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'limpeza', date: '2026-10-01' }, summary: 'Remove a API e liga o cliente ao gateway',
     model: { elements: [], relationships: [{ from: 'cliente', to: 'pagamentos', type: 'uses', description: 'Paga direto' }] },
     ops: [{ op: 'remove', id: 'loja.api' }] };
@@ -80,14 +81,14 @@ test('changed lines show old → new per field, aliases as + additions', async (
   assert.match(await show(mem, final), /- \*\*Worker de Notificações\*\* \(`tele.notificador`\): technology `[^`]+` → `Node.js 22`/);
   const base = await tele();
   base.model.elements.find(e => e.id === 'tele').aliases = ['plataforma'];
-  const m = memStore(base);
+  const m = memoryBase(base);
   const d = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'x', date: '2026-10-01' }, summary: 's',
     model: { elements: [{ id: 'tele', type: 'application-component', aliases: ['teleconsulta'] }], relationships: [] } };
   assert.match(await show(m, (await plan(m, d, TODAY)).plan), /aliases \+ `teleconsulta`/);
 });
 
 test('empty sections are omitted', async () => {
-  const m = memStore(shop());
+  const m = memoryBase(shop());
   const d = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'x', date: '2026-10-01' }, summary: 'só um',
     model: { elements: [{ id: 'loja.cache', type: 'c4:container', name: 'Cache', parent: 'loja' }], relationships: [] } };
   const md = await show(m, (await plan(m, d, TODAY)).plan);
@@ -99,7 +100,7 @@ test('a changed base is flagged in the first line', async () => {
   const { final } = await telePlans();
   const moved = await tele();
   moved.model.elements.push({ id: 'zz', type: 'application-component', name: 'Zz' });
-  const md = await show(memStore(moved), final);
+  const md = await show(memoryBase(moved), final);
   assert.match(md.split('\n')[0], /^> Atenção: a base mudou/);
   assert.ok(!/^> Atenção/.test(await show((await telePlans()).mem, final)));
 });
@@ -110,8 +111,8 @@ test('an old plan without storeVersion is stale when its baseHash no longer matc
   old.baseHash = hashRaw(await tele());
   const moved = await tele();
   moved.model.elements.push({ id: 'zz', type: 'application-component', name: 'Zz' });
-  assert.equal((await show(memStore(moved), old, { format: 'json' })).stale, true);
-  assert.equal((await show(memStore(await tele()), old, { format: 'json' })).stale, false);
+  assert.equal((await show(memoryBase(moved), old, { format: 'json' })).stale, true);
+  assert.equal((await show(memoryBase(await tele()), old, { format: 'json' })).stale, false);
 });
 
 test('json format returns the structured data', async () => {
@@ -198,7 +199,7 @@ test('um plano sem documentação não ganha seção no relatório', async () =>
 test('elemento sem nome aparece no relatório pelo id', async () => {
   const base = { archlens: '2.0', name: 'x', model: { elements: [{ id: 'a', type: 'node' }], relationships: [] } };
   const d = { 'archlens-delta': '1.0', model: { elements: [{ id: 'b', type: 'archimate:node' }] }, ops: [{ op: 'remove', id: 'a' }] };
-  const mem = memStore(base);
+  const mem = memoryBase(base);
   const text = await show(mem, (await plan(mem, d, TODAY)).plan);
   assert.doesNotMatch(text, /undefined/);
   assert.match(text, /\| b \| b \| node \|/);

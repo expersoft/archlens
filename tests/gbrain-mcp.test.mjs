@@ -15,6 +15,7 @@ import { checkConnector } from '../scripts/lib/store/contract.ts';
 import { plan, apply } from '../scripts/lib/api.ts';
 import { fakeGbrain } from './helpers/fake-gbrain.mjs';
 import { setOutputs } from './helpers.mjs';
+import { readSuite } from './contract-suite.mjs';
 import { convertToGbrain, convertFromGbrain, convertFolder, finishConvertToMcp, pendingConvertToMcp } from '../scripts/lib/store/convert.ts';
 import { gbrainMcpConnector } from '../scripts/lib/store/gbrain-mcp.ts';
 import { canonicalJson } from '../scripts/lib/merge.ts';
@@ -86,6 +87,13 @@ function mirrorFiles(dir) {
 }
 const revisions = dir => JSON.parse(readFileSync(join(dir, MIRROR, 'revisions.json'), 'utf8'));
 const getSlugs = requests => requests.filter(r => r.step === 'get').flatMap(r => r.calls.map(c => c.arguments.slug)).sort();
+
+readSuite('gbrain mcp', async content => {
+  const w = world();
+  w.gbrain.write(pagesOf(content));
+  pull(w.store(), w.gbrain);
+  return { store: w.store() };
+});
 
 test('the connector reads the mirror, declares object versioning and refuses writing without a checked session', async () => {
   const w = world();

@@ -7,6 +7,7 @@ import { loadFolder, saveFolder } from '../scripts/lib/store/folder.ts';
 import { resolveBase, openStore, assertWritable } from '../scripts/lib/store/index.ts';
 import { diffRaw } from '../scripts/lib/store/ops.ts';
 import { asBase } from './helpers.mjs';
+import { readSuite } from './contract-suite.mjs';
 
 const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));
 const shopRaw = () => JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url)));
@@ -114,6 +115,12 @@ const legacyMd = (raw, keeps = {}) => [
   ...Object.entries(keeps).flatMap(([k, v]) => [`<!-- keep:${k} -->`, v, `<!-- /keep:${k} -->`, '']),
   '## Modelo canônico', '', '```archlens-json', JSON.stringify(raw, null, 2), '```', '',
 ].join('\n');
+
+readSuite('base antiga', async ({ raw, notes }) => {
+  const file = join(tmp(), 'ARCHITECTURE.md');
+  writeFileSync(file, legacyMd(raw, notes));
+  return { store: openStore(resolveBase(file)) };
+});
 
 test('legacy: reads the block and the hand-written keep blocks (guide texts dropped); writing is refused', async () => {
   const dir = tmp();

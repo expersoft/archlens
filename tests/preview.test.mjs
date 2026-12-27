@@ -6,7 +6,8 @@ import { planMerge, applyPlan, canonicalJson } from '../scripts/lib/merge.ts';
 import { normalizeModel } from '../scripts/lib/model.ts';
 import { resolveView } from '../scripts/lib/query.ts';
 import { validateModel } from '../scripts/lib/validate.ts';
-import { asBase, memStore } from './helpers.mjs';
+import { asBase } from './helpers.mjs';
+import { memoryBase } from './memory-connector.mjs';
 import { plan as planOf, finalize, preview as previewOf } from '../scripts/lib/api.ts';
 
 const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));
@@ -177,7 +178,7 @@ test('one relationship traded for two shows one removed and two added, for the d
   const kinds = p => Object.fromEntries([...p.relChanges].map(([id, c]) => [p.raw.model.relationships.find(r => r.id === id).description, c.kind]));
   const expected = { usa: 'removed', lê: 'added', grava: 'added' };
   assert.deepEqual(kinds(previewModel(base, { delta: d })), expected);
-  const store = memStore(base);
+  const store = memoryBase(base);
   const { plan } = await planOf(store, d, TODAY);
   for (const it of plan.items) if ('resolution' in it) it.resolution = 'yes';
   const { plan: final } = await finalize(store, plan, TODAY);

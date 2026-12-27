@@ -9,7 +9,8 @@ import { query } from '../scripts/lib/api.ts';
 import { normalizeModel } from '../scripts/lib/model.ts';
 import { viewAnswer, formatViewAnswer, elementCard } from '../scripts/lib/query-md.ts';
 import { resolveBase, openStore } from '../scripts/lib/store/index.ts';
-import { matchSnapshot, memStore } from './helpers.mjs';
+import { matchSnapshot } from './helpers.mjs';
+import { memoryBase } from './memory-connector.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));
 // Frozen copy: examples/ is living documentation, snapshots must not move with it (tests/fixtures/loja-online/README.md).
@@ -78,7 +79,7 @@ test('query --view prints markdown by default, --format json gives the structure
 });
 
 const ID = 'loja.pedidos';
-const lojaMem = async (changelog) => { const raw = (await open().read()).raw; if (changelog) raw.changelog = changelog; return memStore(raw); };
+const lojaMem = async (changelog) => { const raw = (await open().read()).raw; if (changelog) raw.changelog = changelog; return memoryBase(raw); };
 
 test('the card of a container matches the snapshot', async () => {
   matchSnapshot(await query(open(), { element: ID, depth: 1 }), 'query-element-pedidos.md');

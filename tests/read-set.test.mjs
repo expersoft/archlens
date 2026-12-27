@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 import { planMerge, applyPlan, canonicalJson } from '../scripts/lib/merge.ts';
 import { plan, finalize } from '../scripts/lib/api.ts';
 import { refOf, writeSetOf, objectVersionsOf } from '../scripts/lib/store/versions.ts';
-import { asBase, memStore } from './helpers.mjs';
+import { asBase } from './helpers.mjs';
+import { memoryBase, memoryConnector } from './memory-connector.mjs';
 
 const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));
 const SRC = { kind: 'prompt', ref: 'rodada 1', date: '2026-10-01' };
@@ -95,12 +96,12 @@ test('knownCandidates lists, per new element, the candidates found at plan time'
     { id: 'pedidos-online', type: 'archimate:business-service', name: 'Pedidos online' },
     { id: 'loja.cache', type: 'c4:container', name: 'Cache', parent: 'loja' },
   ] });
-  const store = memStore(shop());
+  const store = memoryBase(shop());
   const { plan: p } = await plan(store, d, { answers: new Map([['dup:pedidos-online', 'different']]), ...TODAY });
   assert.equal(p.state, 'final');
   assert.deepEqual(p.knownCandidates, { 'loja.cache': [], 'pedidos-online': ['svc-pedido'] });
   // Nothing new, nothing known.
-  const { plan: q } = await plan(memStore(shop()), delta({}, { ops: [{ op: 'rename', id: 'loja.web', name: 'Portal' }] }), TODAY);
+  const { plan: q } = await plan(memoryBase(shop()), delta({}, { ops: [{ op: 'rename', id: 'loja.web', name: 'Portal' }] }), TODAY);
   assert.deepEqual(q.knownCandidates, {});
 });
 
@@ -110,8 +111,8 @@ test('the final plan carries objects for read ∪ write set, from the plan\'s ow
     relationships: [{ from: 'loja.cache', to: 'loja.api', type: 'archimate:serving' }],
   });
   const refs = ['element:loja', 'element:loja.api', 'element:loja.cache', 'relationship:loja.cache-serving-loja.api'];
-  // Without objectVersions on the connector: computed from the snapshot.
-  const { plan: p } = await plan(memStore(shop()), d, TODAY);
+  // A connector without versions of its own: computed from the snapshot.
+  const { plan: p } = await plan(memoryConnector({ raw: shop(), notes: {} }), d, TODAY);
   assert.deepEqual(Object.keys(p.objects).sort(), refs);
   const snapshot = { raw: shop(), notes: {} };
   assert.deepEqual(p.objects, Object.fromEntries(objectVersionsOf(snapshot, refs)));
@@ -119,7 +120,7 @@ test('the final plan carries objects for read ∪ write set, from the plan\'s ow
   assert.match(p.objects['element:loja'], /^sha256:[0-9a-f]{64}$/);
   // With it: asked once, for those refs, over the same snapshot the plan was made from (plan and finalize).
   for (const run of [s => plan(s, d, TODAY), async s => finalize(s, planMerge(shop(), d, { storeVersion: await s.version(), ...TODAY }), TODAY)]) {
-    const store = memStore(shop());
+    const store = memoryBase(shop());
     const asked = [];
     let read;
     const inner = store.read;

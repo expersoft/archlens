@@ -10,16 +10,12 @@ import { checkConnector, CONNECTOR_METHODS, fileConnector } from '../scripts/lib
 import { readVault, vaultContents } from '../scripts/lib/store/markdown.ts';
 import { readSubgraph } from '../scripts/lib/store/snapshot.ts';
 import { writeFilesAtomically } from '../scripts/lib/store/atomic.ts';
-import { diffRaw, contentVersion } from '../scripts/lib/store/ops.ts';
-import { planMerge, applyPlan } from '../scripts/lib/merge.ts';
-import { plan as planOf, finalize, apply } from '../scripts/lib/api.ts';
-import { validateModel } from '../scripts/lib/validate.ts';
-import { asBase } from './helpers.mjs';
+import { diffRaw } from '../scripts/lib/store/ops.ts';
+import { plan as planOf, finalize, apply, query } from '../scripts/lib/api.ts';
+import { contractSuite, interrupted, sample, writeInTheMiddle } from './contract-suite.mjs';
+import { memoryConnector } from './memory-connector.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));
-const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));
-const sample = () => ({ raw: { ...shop(), changelog: [{ id: '2026-10-01-01', date: '2026-10-01', summary: 'início', added: [], changed: [], status: {}, removed: [], decisions: [] }] },
-  notes: { overview: 'Propósito.', notes: 'Riscos.' } });
 
 // Connector factories: an empty folder ready to become a base of that kind.
 export const KINDS = [
@@ -42,26 +38,17 @@ const snapshot = dir => {
   return out.sort((a, b) => a[0].localeCompare(b[0]));
 };
 const TODAY = { today: '2026-10-17' };
-const mergedWith = (base, delta) => {
-  const plan = planMerge(base.raw, delta, TODAY);
-  for (const it of plan.items) if ('resolution' in it && it.resolution == null) it.resolution = it.class === 'op' ? 'yes' : 'take';
-  return { raw: applyPlan(base.raw, plan, TODAY).raw, notes: base.notes };
-};
 
 for (const [kind, prepare] of KINDS) {
-  test(`[${kind}] the connector offers the contract`, () => {
-    const c = connectorAt(fresh(prepare));
-    for (const m of CONNECTOR_METHODS) assert.equal(typeof c[m], 'function', m);
-    assert.equal(c.versioning, kind === 'markdown' ? 'object' : 'base');
+  contractSuite(kind, async (base, { during } = {}) => {
+    const dir = fresh(prepare);
+    return { store: interrupted(await create(dir, base), during), reopen: () => connectorAt(dir), files: () => snapshot(dir) };
   });
 
-  test(`[${kind}] todo método de E/S devolve promise, inclusive ao falhar`, async () => {
+  test(`[${kind}] o que cada conector declara; um arquivo quebrado rejeita a leitura, sem lançar na chamada`, async () => {
     const dir = fresh(prepare);
     const c = await create(dir);
-    for (const p of [c.read(), c.readIfChanged(null), c.readDoc('pagamentos'), c.version(), c.history()]) { assert.ok(p instanceof Promise); await p; }
-    const refused = c.apply([{ op: 'nada' }], { baseVersion: await c.version() }); // não lança aqui
-    assert.ok(refused instanceof Promise);
-    await assert.rejects(refused, { code: 'E_STORE_OP' });
+    assert.equal(c.versioning, kind === 'markdown' ? 'object' : 'base');
     writeFileSync(join(dir, 'archlens.json'), '{');
     const broken = c.read(); // o conector foi aberto antes de estragar o arquivo
     assert.ok(broken instanceof Promise);
@@ -88,61 +75,15 @@ for (const [kind, prepare] of KINDS) {
     assert.deepEqual((await c.read()).raw.model.relationships.filter(r => r.from === 'pagamentos' && r.to === 'cliente').map(r => r.description), ['três']);
   });
 
-  test(`[${kind}] read after apply returns the base, for a new base and for a merge`, async () => {
-    const dir = fresh(prepare);
-    const c = await create(dir);
-    assert.equal(contentVersion(await c.read()), contentVersion(sample()));
-    const next = mergedWith(await c.read(), { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'r' }, summary: 's',
-      model: { elements: [{ id: 'loja.worker', type: 'c4:container', name: 'Worker', parent: 'loja' }], relationships: [{ from: 'loja.worker', to: 'loja.db', type: 'uses' }] },
-      ops: [{ op: 'remove', id: 'pagamentos' }] });
-    await c.apply(diffRaw(await c.read(), next), { baseVersion: await c.version() });
-    assert.equal(contentVersion(await connectorAt(dir).read()), contentVersion(next));
-    assert.deepEqual(validateModel((await connectorAt(dir).read()).raw).errors, []);
-  });
-
-  test(`[${kind}] version changes with an effective apply and not with an empty one`, async () => {
-    const c = await create(fresh(prepare));
-    const v0 = await c.version();
-    assert.equal((await c.apply([], { baseVersion: v0 })).version, v0);
-    assert.equal(await c.version(), v0);
-    const v1 = (await c.apply([{ op: 'putNote', name: 'notes', text: 'Outro risco.' }], { baseVersion: v0 })).version;
-    assert.notEqual(v1, v0);
-    assert.equal(await c.version(), v1);
-  });
-
-  test(`[${kind}] a stale version, a bad op or a failing write leave every file as it was`, async () => {
+  test(`[${kind}] uma pasta em que não se grava deixa todos os arquivos como estavam`, { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
     const dir = fresh(prepare);
     const c = await create(dir);
     const before = snapshot(dir);
-    await assert.rejects(() => c.apply([{ op: 'putNote', name: 'notes', text: 'x' }], { baseVersion: 'sha256:velha' }), e => e.code === 'E_STORE_CONFLICT');
-    await assert.rejects(async () => c.apply([{ op: 'putNote', name: 'notes', text: 'x' }, { op: 'apagar' }], { baseVersion: await c.version() }), e => e.code === 'E_STORE_OP');
+    // Read-only folders (the base and notes/, where the note lives): the first temp file already fails.
+    const dirs = [dir, join(dir, 'notes')];
+    for (const d of dirs) chmodSync(d, 0o555);
+    try { await assert.rejects(async () => c.apply([{ op: 'putNote', name: 'notes', text: 'x' }], { baseVersion: await c.version() })); } finally { for (const d of dirs) chmodSync(d, 0o755); }
     assert.deepEqual(snapshot(dir), before);
-    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
-      // Read-only folders (the base and notes/, where the note lives): the first temp file already fails.
-      const dirs = [dir, join(dir, 'notes')];
-      for (const d of dirs) chmodSync(d, 0o555);
-      try { await assert.rejects(async () => c.apply([{ op: 'putNote', name: 'notes', text: 'x' }], { baseVersion: await c.version() })); } finally { for (const d of dirs) chmodSync(d, 0o755); }
-      assert.deepEqual(snapshot(dir), before);
-    }
-  });
-
-  test(`[${kind}] history returns the rounds in order`, async () => {
-    const c = await create(fresh(prepare));
-    const entry = n => ({ id: `2026-10-17-0${n}`, date: '2026-10-17', summary: `r${n}`, added: [], changed: [], status: {}, removed: [], decisions: [] });
-    await c.apply([{ op: 'appendHistory', entry: entry(1) }], { baseVersion: await c.version() });
-    await c.apply([{ op: 'appendHistory', entry: entry(2) }], { baseVersion: await c.version() });
-    assert.deepEqual((await c.history()).map(e => e.summary), ['início', 'r1', 'r2']);
-  });
-
-  test(`[${kind}] readSubgraph follows seeds, depth, via and parents, and the result validates`, async () => {
-    const c = await create(fresh(prepare));
-    const ids = async q => (await readSubgraph(c, q)).raw.model.elements.map(e => e.id).sort();
-    assert.deepEqual(await ids({ seeds: ['loja.api.checkout'], depth: 0 }), ['loja', 'loja.api', 'loja.api.checkout']);
-    const one = await ids({ seeds: ['loja.api.checkout'], depth: 1 });
-    for (const id of ['loja.db', 'pagamentos', 'app-svc-checkout', 'loja.api']) assert.ok(one.includes(id), id);
-    assert.ok(!(await ids({ seeds: ['loja.api.checkout'], depth: 1, via: ['realization'] })).includes('pagamentos'));
-    assert.deepEqual(validateModel((await readSubgraph(c, { seeds: ['loja.api.checkout'], depth: 1 })).raw).errors, []);
-    await assert.rejects(() => readSubgraph(c, { seeds: ['nada'] }), e => e.code === 'E_UNKNOWN_REF');
   });
 
   test(`[${kind}] files the base does not own survive any apply`, async () => {
@@ -157,23 +98,26 @@ for (const [kind, prepare] of KINDS) {
   });
 }
 
-for (const [kind, prepare] of KINDS) {
-  test(`[${kind}] o retrato traz a versão e o selo da mesma leitura`, async () => {
-    const c = await create(fresh(prepare));
-    const s = await c.read();
-    assert.equal(s.version, contentVersion(s));
-    assert.equal((await c.read()).stamp, s.stamp, 'reler sem mudança dá o mesmo selo');
-    assert.deepEqual(await c.readIfChanged(s.stamp), { changed: false });
-    assert.equal((await c.readIfChanged(null)).snapshot.version, s.version);
-  });
+const openMemory = options => async (base, { during } = {}) => {
+  const store = memoryConnector(base, { ...options, during });
+  return { store, reopen: () => store.reopen() };
+};
+for (const versioning of ['object', 'base']) contractSuite(`memória, versão por ${versioning}`, openMemory({ latency: 5, versioning, supportsDocs: versioning === 'object' }));
 
-  test(`[${kind}] alterar um retrato não afeta a leitura seguinte`, async () => {
-    const c = await create(fresh(prepare));
-    const { version } = await c.read();
-    (await c.read()).raw.model.elements.length = 0;
-    assert.equal((await c.read()).version, version);
-  });
-}
+test('a suíte acusa um conector que grava sem conferir de novo: a edição do meio se perde', async () => {
+  assert.deepEqual((await writeInTheMiddle(openMemory({ careless: true }))).names, ['Primeiro', 'Cluster K8s']);
+});
+
+test('um store lento não trava os outros: planejar em um e consultar outro correm juntos', async () => {
+  const [a, b] = [memoryConnector(sample(), { latency: 200 }), memoryConnector(sample(), { latency: 200 })];
+  const t0 = performance.now();
+  await Promise.all([
+    planOf(a, { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'r' }, summary: 's', model: { elements: [], relationships: [] }, ops: [{ op: 'rename', id: 'k8s', name: 'K' }] }, TODAY),
+    query(b, { element: 'loja' }),
+  ]);
+  const ms = performance.now() - t0;
+  assert.ok(ms >= 199 && ms < 350, `${ms} ms`);
+});
 
 test('readSubgraph usa a leitura parcial do conector, sem ler a base', async () => {
   const asked = [];
@@ -346,13 +290,13 @@ test('outro apply gravado antes de montar os arquivos não se perde: as duas edi
 });
 
 // See the generator above: what follows the yield runs with the files already made, before the check.
-const interrupted = (dir, real, during) => fileConnector({ kind: 'markdown', dir, locator: real.locator, describe: 'x', versioning: 'object', docs: true, load: () => readVault(dir),
+const withFilesMade = (dir, real, during) => fileConnector({ kind: 'markdown', dir, locator: real.locator, describe: 'x', versioning: 'object', docs: true, load: () => readVault(dir),
   contents: function* (next, cur) { yield* vaultContents(dir, next, cur); during(); } });
 
 test('outro apply gravado com os arquivos já montados não se perde', async () => {
   const { dir, c: real, rename } = await docPlanVault();
   let done = false;
-  const c = interrupted(dir, real, () => { if (!done) { done = true; parallelRename(dir, 'B2', 1); } });
+  const c = withFilesMade(dir, real, () => { if (!done) { done = true; parallelRename(dir, 'B2', 1); } });
   const res = await c.apply([rename('A2'), HISTORY(2)], { expect: Object.fromEntries(real.objectVersions(['element:a'], await real.read())) });
   assert.deepEqual(await afterBothApplies(real), { names: ['A2', 'B2'], rounds: ['r1', 'r2'] });
   assert.equal(res.version, await real.version(), 'a versão devolvida é a do que ficou gravado');
@@ -361,7 +305,7 @@ test('outro apply gravado com os arquivos já montados não se perde', async () 
 test('base que muda a cada tentativa: o apply desiste com E_STORE_CONFLICT, sem gravar nem deixar temporários', async () => {
   const { dir, c: real, rename } = await docPlanVault();
   let n = 0, last;
-  const c = interrupted(dir, real, () => { n++; parallelRename(dir, `B${n}`, n); last = snapshot(dir); });
+  const c = withFilesMade(dir, real, () => { n++; parallelRename(dir, `B${n}`, n); last = snapshot(dir); });
   await assert.rejects(() => c.apply([rename('A2')], { expect: {} }), e => e.code === 'E_STORE_CONFLICT');
   assert.equal(n, 4, 'a primeira tentativa e três recomeços');
   assert.deepEqual(snapshot(dir), last);

@@ -13,7 +13,8 @@ import { conflictError } from '../scripts/lib/store/contract.ts';
 import { subgraphOf } from '../scripts/lib/store/snapshot.ts';
 import { fileURLToPath } from 'node:url';
 import { resolveBase, openStore } from '../scripts/lib/store/index.ts';
-import { asBase, memStore } from './helpers.mjs';
+import { asBase } from './helpers.mjs';
+import { memoryBase } from './memory-connector.mjs';
 
 const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));
 const SRC = { kind: 'prompt', ref: 'rodada 1', date: '2026-10-01' };
@@ -41,7 +42,7 @@ const dupDelta = () => delta({
 });
 
 test('an unanswered plan is open and equals merge --plan', async () => {
-  const store = memStore(shop());
+  const store = memoryBase(shop());
   const d = renameApi();
   const { plan: p } = await plan(store, d, TODAY);
   const storeVersion = contentVersion({ raw: shop(), notes: {} });
@@ -53,9 +54,9 @@ test('an unanswered plan is open and equals merge --plan', async () => {
 
 test('a plan with every question answered is final, with store ops ending in appendHistory', async () => {
   const d = renameApi();
-  const open = (await plan(memStore(shop()), d, TODAY)).plan;
+  const open = (await plan(memoryBase(shop()), d, TODAY)).plan;
   const key = open.items.find(i => i.class === 'conflict').key;
-  const { plan: p } = await plan(memStore(shop()), d, { ...TODAY, answers: answersMap(answer(open, { [key]: 'keep' })) });
+  const { plan: p } = await plan(memoryBase(shop()), d, { ...TODAY, answers: answersMap(answer(open, { [key]: 'keep' })) });
   assert.equal(p.state, 'final');
   assert.equal(isFinal(p), true);
   assert.equal(p.ops.at(-1).op, 'appendHistory');
@@ -64,7 +65,7 @@ test('a plan with every question answered is final, with store ops ending in app
 });
 
 test('a delta without questions is final on the first plan', async () => {
-  const { plan: p } = await plan(memStore(shop()), addCache(), TODAY);
+  const { plan: p } = await plan(memoryBase(shop()), addCache(), TODAY);
   assert.equal(p.state, 'final');
   assert.ok(p.ops.some(o => o.op === 'upsertElement' && o.element.id === 'loja.cache'));
   assert.equal(p.ops.at(-1).op, 'appendHistory');
@@ -72,31 +73,31 @@ test('a delta without questions is final on the first plan', async () => {
 
 test('a blocked plan stays open', async () => {
   const d = delta({ relationships: [{ from: 'loja', to: 'nao-existe', type: 'uses' }] });
-  const { plan: p } = await plan(memStore(shop()), d, TODAY);
+  const { plan: p } = await plan(memoryBase(shop()), d, TODAY);
   assert.equal(p.blocked, true);
   assert.equal(p.state, 'open');
   assert.ok(!('ops' in p));
 });
 
 test('a duplicate answered same can reopen the plan with follow-up questions', async () => {
-  const open = (await plan(memStore(agendaBase()), dupDelta(), TODAY)).plan;
+  const open = (await plan(memoryBase(agendaBase()), dupDelta(), TODAY)).plan;
   assert.equal(open.state, 'open');
   answer(open, { 'dup:api-agenda': 'same', 'el:api-agenda:name': 'keep' });
-  const { plan: p } = await plan(memStore(agendaBase()), dupDelta(), { ...TODAY, answers: answersMap(open) });
+  const { plan: p } = await plan(memoryBase(agendaBase()), dupDelta(), { ...TODAY, answers: answersMap(open) });
   assert.equal(p.state, 'open');
   const rel = p.items.find(i => i.key === 'rel:0:description');
   assert.equal(rel.resolution, null);
 });
 
 test('a plan that changes nothing is final with no ops and no entry', async () => {
-  const { plan: p } = await plan(memStore(shop()), delta(), TODAY);
+  const { plan: p } = await plan(memoryBase(shop()), delta(), TODAY);
   assert.equal(p.state, 'final');
   assert.deepEqual(p.ops, []);
   assert.equal(p.entry, null);
 });
 
 test('a plan on a missing base has storeVersion null and starts with setManifest', async () => {
-  const store = memStore(null);
+  const store = memoryBase(null);
   const { plan: p } = await plan(store, delta({ elements: [{ id: 'novo', type: 'c4:softwareSystem', name: 'Novo' }] }), TODAY);
   assert.equal(p.storeVersion, null);
   assert.equal(p.state, 'final');
@@ -105,10 +106,10 @@ test('a plan on a missing base has storeVersion null and starts with setManifest
 
 test('answersOf reads open and final plans alike; without a delta it uses the plan\'s', async () => {
   const d = renameApi();
-  const open = (await plan(memStore(shop()), d, TODAY)).plan;
+  const open = (await plan(memoryBase(shop()), d, TODAY)).plan;
   const key = open.items.find(i => i.class === 'conflict').key;
   answer(open, { [key]: 'keep' });
-  const { plan: fin } = await plan(memStore(shop()), d, { ...TODAY, answers: answersMap(open) });
+  const { plan: fin } = await plan(memoryBase(shop()), d, { ...TODAY, answers: answersMap(open) });
   const a = answersOf(open), b = answersOf(fin);
   assert.deepEqual(a.answers, b.answers);
   assert.equal(a.answers.get(key), 'keep');
@@ -121,7 +122,7 @@ test('answersOf reads open and final plans alike; without a delta it uses the pl
 });
 
 test('answers that no longer match are ignored and leave the plan open', async () => {
-  const { plan: p } = await plan(memStore(agendaBase()), dupDelta(), { ...TODAY, answers: new Map([['nao:existe', 'x'], ['dup:api-agenda', 'talvez']]) });
+  const { plan: p } = await plan(memoryBase(agendaBase()), dupDelta(), { ...TODAY, answers: new Map([['nao:existe', 'x'], ['dup:api-agenda', 'talvez']]) });
   assert.equal(p.items.find(i => i.key === 'dup:api-agenda').resolution, null);
   assert.equal(p.state, 'open');
 });
@@ -133,21 +134,21 @@ test('answersOf refuses what is not a plan', () => {
 
 test('finalize keeps applyPlan errors for pending answers and stale plans', async () => {
   const d = renameApi();
-  const open = (await plan(memStore(shop()), d, TODAY)).plan;
-  await assert.rejects(() => finalize(memStore(shop()), open, TODAY), e => e.code === 'E_PLAN_PENDING');
+  const open = (await plan(memoryBase(shop()), d, TODAY)).plan;
+  await assert.rejects(() => finalize(memoryBase(shop()), open, TODAY), e => e.code === 'E_PLAN_PENDING');
   const key = open.items.find(i => i.class === 'conflict').key;
   answer(open, { [key]: 'keep' });
-  const { plan: fin } = await finalize(memStore(shop()), open, TODAY);
+  const { plan: fin } = await finalize(memoryBase(shop()), open, TODAY);
   assert.equal(fin.state, 'final');
   assert.equal(fin.ops.at(-1).op, 'appendHistory');
   // store changed since the plan: version mismatch
   const moved = shop();
   moved.model.elements.push({ id: 'x', type: 'c4:softwareSystem', name: 'X' });
-  await assert.rejects(() => finalize(memStore(moved), open, TODAY), e => e.code === 'E_STORE_CONFLICT');
+  await assert.rejects(() => finalize(memoryBase(moved), open, TODAY), e => e.code === 'E_STORE_CONFLICT');
   // plan without storeVersion: applyPlan checks the base hash
   const legacy = structuredClone(open);
   delete legacy.storeVersion;
-  await assert.rejects(() => finalize(memStore(moved), legacy, TODAY), e => e.code === 'E_PLAN_STALE');
+  await assert.rejects(() => finalize(memoryBase(moved), legacy, TODAY), e => e.code === 'E_PLAN_STALE');
 });
 
 // --- apply ---
@@ -176,7 +177,7 @@ const sameBase = raw => {
 const finalPlan = async (store, d, answers) => (await plan(store, d, { ...TODAY, answers: new Map(Object.entries(answers ?? {})) })).plan;
 
 test('apply writes only through the connector and never replays the merge', async () => {
-  const store = memStore(shop());
+  const store = memoryBase(shop());
   const { plan: p } = await plan(store, addCache(), TODAY);
   const hollow = { ...p, delta: {}, items: [] };
   store.calls.length = 0;
@@ -227,7 +228,7 @@ const SCENARIOS = {
 
 for (const [name, [base, d, answers]] of Object.entries(SCENARIOS)) {
   test(`apply reproduces merge --apply: ${name}`, async () => {
-    const store = memStore(base());
+    const store = memoryBase(base());
     const given = new Map(Object.entries(answers));
     let p = (await plan(store, d, { ...TODAY, answers: given })).plan;
     if (p.state === 'open') p = (await plan(store, d, { ...TODAY, answers: answersOf(p).answers })).plan;
@@ -249,7 +250,7 @@ test('apply reproduces merge --apply for telemedicina delta-02', async () => {
   const fill = p => { for (const it of p.items) if (it.n in byN && 'resolution' in it) it.resolution = byN[it.n]; return p; };
   const second = planMerge(base(), d, { ...TODAY, answers: answersMap(fill(open)) });
   const refPlan = planMerge(base(), d, { ...TODAY, answers: answersMap(fill(second)) });
-  const mem = memStore(loaded.raw);
+  const mem = memoryBase(loaded.raw);
   const answers = new Map(answersMap(fill(second)));
   let p = (await plan(mem, d, { ...TODAY, answers })).plan;
   if (p.state === 'open') p = (await plan(mem, d, { ...TODAY, answers: new Map([...answers, ...answersOf(fill(p)).answers]) })).plan;
@@ -259,12 +260,12 @@ test('apply reproduces merge --apply for telemedicina delta-02', async () => {
 });
 
 test('apply refuses a stale plan and writes nothing', async () => {
-  const store = memStore(shop());
+  const store = memoryBase(shop());
   const { plan: p } = await plan(store, addCache(), TODAY);
-  await apply(memStore(shop()), p); // sanity: the plan is good on the base it was made for
+  await apply(memoryBase(shop()), p); // sanity: the plan is good on the base it was made for
   const moved = shop();
   moved.model.elements.push({ id: 'x', type: 'c4:softwareSystem', name: 'X' });
-  const other = memStore(moved);
+  const other = memoryBase(moved);
   const before = contentVersion(await other.read());
   await assert.rejects(() => apply(other, p), e => e.code === 'E_STORE_CONFLICT' && /nada foi gravado/.test(e.message)
     && /archlens plan <base> --answers <plano> --out <novo>/.test(e.message));
@@ -272,14 +273,14 @@ test('apply refuses a stale plan and writes nothing', async () => {
 });
 
 test('apply refuses a plan made for another base', async () => {
-  const { plan: p } = await plan(memStore(shop()), addCache(), TODAY);
-  await assert.rejects(() => apply(memStore(agendaBase()), p), e => e.code === 'E_STORE_CONFLICT');
-  await assert.rejects(() => apply(memStore(null), p), e => e.code === 'E_STORE_CONFLICT');
+  const { plan: p } = await plan(memoryBase(shop()), addCache(), TODAY);
+  await assert.rejects(() => apply(memoryBase(agendaBase()), p), e => e.code === 'E_STORE_CONFLICT');
+  await assert.rejects(() => apply(memoryBase(null), p), e => e.code === 'E_STORE_CONFLICT');
 });
 
 test('apply creates a missing base', async () => {
   const d = delta({ elements: [{ id: 'novo', type: 'c4:softwareSystem', name: 'Novo' }] }, { name: 'Nova base' });
-  const store = memStore(null);
+  const store = memoryBase(null);
   const { plan: p } = await plan(store, d, TODAY);
   const res = await apply(store, p);
   assert.equal((await store.read()).raw.name, 'Nova base');
@@ -288,7 +289,7 @@ test('apply creates a missing base', async () => {
 });
 
 test('apply refuses an open plan', async () => {
-  const store = memStore(shop());
+  const store = memoryBase(shop());
   const { plan: p } = await plan(store, renameApi(), TODAY);
   await assert.rejects(() => apply(store, p), e => e.code === 'E_PLAN_OPEN' && /1 pergunta\(s\) sem resposta: item\(ns\) 1;/.test(e.message)
     && /archlens plan <base> --answers <plano> --out <novo>/.test(e.message));
@@ -296,7 +297,7 @@ test('apply refuses an open plan', async () => {
 });
 
 test('apply names the real reason for an open plan: blocked by the delta, or answered but not closed', async () => {
-  const store = memStore(shop());
+  const store = memoryBase(shop());
   const blocked = (await plan(store, delta({ relationships: [{ from: 'loja', to: 'nao-existe', type: 'uses' }] }), TODAY)).plan;
   await assert.rejects(() => apply(store, blocked), e => e.code === 'E_PLAN_OPEN' && /bloqueado por erros do delta/.test(e.message));
   const open = (await plan(store, renameApi(), TODAY)).plan;
@@ -309,7 +310,7 @@ test('apply names the real reason for an open plan: blocked by the delta, or ans
 });
 
 test('a final plan without ops is not final', async () => {
-  const store = memStore(shop());
+  const store = memoryBase(shop());
   const { plan: p } = await plan(store, addCache(), TODAY);
   const { ops, ...noOps } = p;
   assert.equal(isFinal(noOps), false);
@@ -318,13 +319,13 @@ test('a final plan without ops is not final', async () => {
 });
 
 test('apply refuses what is not a plan', async () => {
-  const store = memStore(shop());
+  const store = memoryBase(shop());
   await assert.rejects(() => apply(store, renameApi()), e => e.code === 'E_PLAN_SCHEMA');
   await assert.rejects(() => apply(store, {}), e => e.code === 'E_PLAN_SCHEMA');
 });
 
 test('apply with no ops returns without touching the connector', async () => {
-  const store = memStore(shop());
+  const store = memoryBase(shop());
   const { plan: p } = await plan(store, delta(), TODAY);
   store.calls.length = 0;
   assert.deepEqual(await apply(store, p), { version: null, entry: null, preserved: [] });
@@ -332,7 +333,7 @@ test('apply with no ops returns without touching the connector', async () => {
 });
 
 test('apply refuses a hand-edited plan that breaks the model', async () => {
-  const store = memStore(shop());
+  const store = memoryBase(shop());
   const { plan: p } = await plan(store, addCache(), TODAY);
   const bad = { ...p, ops: [{ op: 'upsertRelationship', relationship: { id: 'x-serving-loja', from: 'nao-existe', to: 'loja', type: 'serving' } }, ...p.ops] };
   const before = contentVersion(await store.read());
@@ -341,14 +342,14 @@ test('apply refuses a hand-edited plan that breaks the model', async () => {
 });
 
 test('apply words a conflict raised by the connector itself like a stale plan', async () => {
-  const store = memStore(shop());
+  const store = memoryBase(shop());
   const { plan: p } = await plan(store, addCache(), TODAY);
   const racing = { ...store, apply: () => { throw conflictError(p.storeVersion, 'sha256:abc'); } };
   await assert.rejects(() => apply(racing, p), e => e.code === 'E_STORE_CONFLICT' && /a base mudou depois do plano \(/.test(e.message));
 });
 
 test('the preview of a final plan has its changes and no pending questions', async () => {
-  const store = memStore(shop());
+  const store = memoryBase(shop());
   const p = await finalPlan(store, addCache());
   assert.ok(isFinal(p));
   store.calls.length = 0;
@@ -358,7 +359,7 @@ test('the preview of a final plan has its changes and no pending questions', asy
   for (const id of p.entry.added) assert.equal(res.preview.changes.get(id)?.kind, 'added', id);
   assert.ok(!store.calls.includes('apply'));
   assert.equal(res.warning, undefined);
-  await store.apply(p.ops);
+  await store.apply(p.ops, { baseVersion: await store.version() });
   assert.match((await preview(store, { plan: p })).warning, /base mudou/);
 });
 
@@ -619,7 +620,7 @@ test('plan sobre base com listas malformadas sai bloqueado com E_SCHEMA, sem err
   const d = { 'archlens-delta': '1.0', assumptions: ['y'], views: [{ key: 'v', notation: 'c4', level: 'landscape' }] };
   for (const [field, wrongs] of Object.entries({ views: [{}, 'x', [null]], assumptions: [{}, 'x'], changelog: [{}, [null]] })) {
     for (const wrong of wrongs) {
-      const { plan: p } = await plan(memStore({ ...shop(), [field]: wrong }), d);
+      const { plan: p } = await plan(memoryBase({ ...shop(), [field]: wrong }), d);
       assert.equal(p.blocked, true, field);
       assert.ok(p.errors.some(e => e.code === 'E_SCHEMA' && e.path.startsWith(field)), `${field} = ${JSON.stringify(wrong)}`);
     }
@@ -629,7 +630,7 @@ test('plan sobre base com listas malformadas sai bloqueado com E_SCHEMA, sem err
 test('base com lista vazia escrita como "", false ou 0 recebe o que o delta traz', async () => {
   const d = { 'archlens-delta': '1.0', assumptions: ['y'], views: [{ key: 'v', notation: 'c4', level: 'landscape' }] };
   for (const empty of ['', false, 0, null]) {
-    const mem = memStore({ ...shop(), views: empty, assumptions: empty });
+    const mem = memoryBase({ ...shop(), views: empty, assumptions: empty });
     const { plan: p } = await plan(mem, d);
     assert.equal(p.blocked, false);
     await apply(mem, p);
@@ -640,7 +641,7 @@ test('base com lista vazia escrita como "", false ou 0 recebe o que o delta traz
 });
 
 test('as formas puras dão o mesmo que as que leem, sem tocar no conector', async () => {
-  const s = memStore(shop());
+  const s = memoryBase(shop());
   const base = await s.read();
   const { plan: final } = planOn(s, base, addCache(), TODAY);
   assert.equal(final.state, 'final');
@@ -655,11 +656,11 @@ test('as formas puras dão o mesmo que as que leem, sem tocar no conector', asyn
 });
 
 test('cada operação lê a base uma vez', async () => {
-  const { plan: final } = await plan(memStore(shop()), addCache(), TODAY);
+  const { plan: final } = await plan(memoryBase(shop()), addCache(), TODAY);
   const spec = { notation: 'c4', level: 'container', scope: 'loja' };
   for (const run of [s => plan(s, addCache(), TODAY), s => finalize(s, final, TODAY), s => preview(s, { plan: final }), s => show(s, final),
     s => query(s, { element: 'loja.api' }), s => query(s, { spec }), s => assert.rejects(() => query(s, { element: 'loja.apis' }), { code: 'E_UNKNOWN_REF' })]) {
-    const s = memStore(shop());
+    const s = memoryBase(shop());
     await run(s);
     assert.deepEqual(s.calls, ['read'], String(run));
   }

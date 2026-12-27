@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, rmSync, existsSync, cpSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, rmSync, existsSync, cpSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
@@ -10,6 +10,7 @@ import { initBase, validateStore } from '../scripts/lib/store/config.ts';
 import { diffRaw, contentVersion } from '../scripts/lib/store/ops.ts';
 import { plan, apply } from '../scripts/lib/api.ts';
 import { setOutputs } from './helpers.mjs';
+import { armed, contractSuite, interrupted } from './contract-suite.mjs';
 import { convertToGbrain, convertFromGbrain, convertFolder } from '../scripts/lib/store/convert.ts';
 import { canonicalJson } from '../scripts/lib/merge.ts';
 
@@ -79,15 +80,19 @@ async function finalPlan(store, d, answers = {}) {
   assert.equal(f.state, 'final', JSON.stringify(f.items.filter(i => 'resolution' in i && i.resolution == null)));
   return f;
 }
-/** An apply ready to write: calling the result writes at once, as another machine would, even from inside another apply. */
-const armed = (store, plan) => new Promise(done => {
-  void apply({ ...store, apply: (...args) => { done(() => void store.apply(...args)); return new Promise(() => {}); } }, plan);
-});
 const refused = async (fn, code) => {
   try { await fn(); } catch (e) { assert.equal(e.code, code, e.message); return e; }
   assert.fail(`deveria falhar com ${code}`);
 };
 const ids = async s => (await s.read()).raw.model.elements.map(e => e.id);
+
+contractSuite('gbrain git', async (content, { during } = {}) => {
+  const w = world();
+  const a = w.user('a');
+  await a.store().apply(diffRaw(null, content), { baseVersion: null });
+  return { store: interrupted(a.store(), during), reopen: () => a.store(),
+    files: () => [w.head(), sh(a.clone, 'status', '--porcelain'), sh(a.tip, 'status', '--porcelain'), readdirSync(a.dir).sort()] };
+});
 
 test('read of an empty remote is null; the first apply creates the base in one commit', async () => {
   const w = world();
