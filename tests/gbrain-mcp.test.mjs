@@ -14,6 +14,7 @@ import { contentVersion, applyOps, diffRaw } from '../scripts/lib/store/ops.ts';
 import { checkConnector } from '../scripts/lib/store/contract.ts';
 import { plan, apply } from '../scripts/lib/api.ts';
 import { fakeGbrain } from './helpers/fake-gbrain.mjs';
+import { setOutputs } from './helpers.mjs';
 import { convertToGbrain, convertFromGbrain, convertFolder, finishConvertToMcp, pendingConvertToMcp } from '../scripts/lib/store/convert.ts';
 import { gbrainMcpConnector } from '../scripts/lib/store/gbrain-mcp.ts';
 import { canonicalJson } from '../scripts/lib/merge.ts';
@@ -1150,6 +1151,7 @@ const finish = (w, res) => {
 for (const [ex, back] of [['loja-online', 'json'], ['telemedicina', 'json'], ['repos', 'markdown']]) {
   test(`a local base goes to the fake gbrain and back unchanged (${ex})`, () => {
     const w = convWorld(ex);
+    setOutputs(w.dir, ['document']);
     const before = openStore(w.loc).read();
     const manifestBefore = readFileSync(join(w.dir, 'archlens.json'), 'utf8');
     const res = convertToGbrain(w.loc, w.store);
@@ -1167,7 +1169,8 @@ for (const [ex, back] of [['loja-online', 'json'], ['telemedicina', 'json'], ['r
     assert.equal(out.state, 'committed');
     finishConvertToMcp(w.loc);
     assert.deepEqual(JSON.parse(readFileSync(join(w.dir, 'archlens.json'), 'utf8')),
-      { archlens: '2.0', name: before.raw.name, store: { ...MCP, prefix: 'archlens' } });
+      { archlens: '2.0', name: before.raw.name, outputs: ['document'], store: { ...MCP, prefix: 'archlens' } });
+    assert.doesNotMatch(JSON.stringify(sent), /outputs/);
     for (const f of ['model.json', 'views.json', 'changelog.json', 'gbrain-pack.yaml', 'business-actor']) assert.equal(existsSync(join(w.dir, f)), false, f);
     assert.equal(readFileSync(join(w.dir, 'minha-nota.txt'), 'utf8'), 'meu\n');
     const there = openStore(resolveBase(w.dir)).read();
@@ -1180,6 +1183,7 @@ for (const [ex, back] of [['loja-online', 'json'], ['telemedicina', 'json'], ['r
     assert.equal(done.to, back);
     const after = openStore(resolveBase(w.dir));
     assert.equal(after.kind, back);
+    assert.deepEqual(JSON.parse(readFileSync(join(w.dir, 'archlens.json'), 'utf8')).outputs, ['document']);
     assert.equal(norm(after.read()), norm(before));
     assert.equal(contentVersion(after.read()), contentVersion(before));
     assert.deepEqual(after.read().notes, before.notes);

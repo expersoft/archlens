@@ -146,7 +146,10 @@ export function fromGbrainFiles(files: FileMap, { prefix, anyFormat = false }: {
   const flat: FileMap = new Map(); // the vault files the pages stand for
   const viewPages: { position: unknown; key: string; view: unknown }[] = [];
   for (const [rel, text] of mine) {
-    if (rel === 'manifest.md') flat.set(MANIFEST, json(readBlock(text, rel)));
+    if (rel === 'manifest.md') {
+      const { outputs: _local, ...manifest } = readBlock(text, rel) as Record<string, unknown>; // a 0.x convert leaves it here; it is of each folder
+      flat.set(MANIFEST, json(manifest));
+    }
     else if (rel === 'changelog.md') flat.set('changelog.json', json(readBlock(text, rel)));
     else if (/^views\/[^/]+\.md$/.test(rel)) viewPages.push({ position: readFrontmatter(text, rel).fm.position, key: rel.slice(6, -3), view: readBlock(text, rel) });
     else if (rel.startsWith(REMOVED) && rel.endsWith('.md')) flat.set(rel, readFrontmatter(text, rel).body);

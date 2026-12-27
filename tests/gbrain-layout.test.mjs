@@ -202,3 +202,13 @@ test('página com YAML inválido no cabeçalho recusa dizendo qual página é', 
     assert.throws(() => fromGbrainFiles(files, { prefix: 'archlens' }), e => e.code === 'E_STORE_MD' && e.message.includes(rel) && /YAML inválido/.test(e.message), rel);
   }
 });
+
+test('outputs in the shared manifest (left by a 0.x convert) is not read: it is of each folder', () => {
+  const g = toGbrainFiles(smallVault(), { prefix: 'archlens' });
+  const manifest = g.get('archlens/manifest.md');
+  g.set('archlens/manifest.md', manifest.replace(/^(\s*)"name":/m, '$1"outputs": ["document"],\n$&'));
+  assert.notEqual(g.get('archlens/manifest.md'), manifest);
+  const { raw, ctx } = readVaultFiles(fromGbrainFiles(g, { prefix: 'archlens' }));
+  assert.equal(raw.outputs, undefined);
+  assert.equal(ctx.outputs, undefined);
+});

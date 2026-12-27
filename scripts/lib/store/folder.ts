@@ -18,8 +18,8 @@ export interface Layout { model?: string; defaultFile?: string }
 /** The file each item came from. */
 export interface Origins { elements: Map<string, string>; relationships: Map<string, string> }
 /** What writing the base back needs, from the reading. */
-interface JsonContext { origins?: Origins; layout?: Layout; store?: object }
-export type JsonBase = { raw: RawModel; notes: Notes; origins: Origins; layout?: Layout; store?: object };
+interface JsonContext { origins?: Origins; layout?: Layout; store?: object; outputs?: unknown }
+export type JsonBase = { raw: RawModel; notes: Notes; origins: Origins; layout?: Layout; store?: object; outputs?: unknown };
 /** An element of the 1.x format, with its children inside. */
 type NestedElement = RawElement & { children?: NestedElement[] };
 interface ModelFile { elements?: NestedElement[]; relationships?: RawRelationship[] }
@@ -120,7 +120,8 @@ function rootIndex(elements: NestedElement[]): Map<string, string> {
 export function loadFolder(dir: string, { anyFormat = false }: ReadOptions = {}): JsonBase {
   const manifestPath = join(dir, MANIFEST);
   if (!existsSync(manifestPath)) throw storeError('E_STORE_NOT_BASE', `${dir} não é uma base archlens (falta ${MANIFEST})`);
-  const { layout, store, ...top } = requireObject(readJson(manifestPath), manifestPath) as Omit<RawModel, 'model'> & { layout?: Layout; store?: object };
+  // `outputs` (see outputs.ts) is of this folder, as `store` and `layout`: carried as written, never part of the content.
+  const { layout, store, outputs, ...top } = requireObject(readJson(manifestPath), manifestPath) as Omit<RawModel, 'model'> & { layout?: Layout; store?: object; outputs?: unknown };
   const kind = storeKind({ store }, manifestPath);
   if (kind !== 'json') {
     throw storeError('E_STORE_UNSUPPORTED', `"store" em ${manifestPath} indica o conector "${kind}"; esta pasta não é uma base json`);
@@ -156,7 +157,7 @@ export function loadFolder(dir: string, { anyFormat = false }: ReadOptions = {})
   const ids = relationshipIds(raw);
   relationships.forEach((r, i) => origins.relationships.set(ids.get(r)!, relFiles[i]));
   const notes = readNotes(dir);
-  return { raw, notes, origins, layout, store };
+  return { raw, notes, origins, layout, store, outputs };
 }
 
 /** The notes of a base folder (notes/<name>.md), without the trailing newline. */
@@ -184,7 +185,7 @@ export function noteFiles(dir: string | null, notes: Notes = {}, read: (rel: str
 }
 
 /** Every file of the base for `raw` (relative path → text), without writing: each item goes back to its file. */
-export function folderContents(dir: string, raw: RawModel, { notes = {}, origins, layout, store }: JsonContext & { notes?: Notes } = {}): Map<string, string> {
+export function folderContents(dir: string, raw: RawModel, { notes = {}, origins, layout, store, outputs }: JsonContext & { notes?: Notes } = {}): Map<string, string> {
   const { model, views, changelog, ...top } = raw;
   const L = modelLayout(layout);
   const parts = new Map<string, Required<ModelFile>>(); // relative file → { elements, relationships }
@@ -225,7 +226,7 @@ export function folderContents(dir: string, raw: RawModel, { notes = {}, origins
   }
 
   const files = new Map<string, string>();
-  files.set(MANIFEST, json({ ...top, ...(store ? { store } : {}), ...(layout ? { layout } : {}) }));
+  files.set(MANIFEST, json({ ...top, ...(outputs !== undefined ? { outputs } : {}), ...(store ? { store } : {}), ...(layout ? { layout } : {}) }));
   for (const [rel, content] of parts) files.set(rel, json(content));
   if (views !== undefined) files.set('views.json', json(views));
   if (changelog !== undefined) files.set('changelog.json', json(changelog));
@@ -247,4 +248,4 @@ export function jsonConnector(locator: Locator, describe: string): Connector<App
   });
 }
 
-const toBase = ({ raw, notes, origins, layout, store }: JsonBase): FolderBase<JsonContext> => ({ raw, notes, ctx: { origins, layout, store } });
+const toBase = ({ raw, notes, origins, layout, store, outputs }: JsonBase): FolderBase<JsonContext> => ({ raw, notes, ctx: { origins, layout, store, outputs } });

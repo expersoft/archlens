@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { toCanonical } from '../scripts/lib/canonical.ts';
 import { applyOps, contentVersion } from '../scripts/lib/store/ops.ts';
 import { subgraphOf, conflictError } from '../scripts/lib/store/contract.ts';
@@ -35,3 +36,10 @@ export function matchSnapshot(actual, fixturePath) {
   assert.ok(existsSync(file), `snapshot ausente: tests/fixtures/${fixturePath} (gere com UPDATE_SNAPSHOTS=1 e revise o arquivo)`);
   assert.equal(actual, readFileSync(file, 'utf8'));
 }
+
+/** Sets (or, with undefined, removes) the `outputs` option in the archlens.json of the base folder `dir`. */
+export const setOutputs = (dir, outputs) => {
+  const path = join(dir, 'archlens.json');
+  const { outputs: _old, ...rest } = JSON.parse(readFileSync(path, 'utf8'));
+  writeFileSync(path, `${JSON.stringify({ ...rest, ...(outputs === undefined ? {} : { outputs }) }, null, 2)}\n`);
+};
