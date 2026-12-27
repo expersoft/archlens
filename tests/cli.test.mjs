@@ -1367,12 +1367,14 @@ test('store convert sem a opção não toca o documento, e só avisa do que fico
   assert.equal(/para trás/.test(r.stdout), !same);
 });
 
-test('apply com a opção: alerta de legibilidade nas visões é avisado e não muda o código de saída', () => {
+test('apply com a opção: alerta de legibilidade nas visões é avisado e não muda o código de saída', t => {
   // the same crowded view on which build exits 3
   const elements = Array.from({ length: 60 }, (_, i) => ({ id: `s${i}`, type: 'application-component', name: `Sistema de nome comprido ${i}`, c4: { kind: 'softwareSystem' } }));
   const relationships = [1, 7].flatMap(step => Array.from({ length: 60 - step }, (_, i) => ({ id: `r${i}-${step}`, from: `s${i + step}`, to: `s${i}`, type: 'serving', description: 'consulta' })));
   const dir = buildSetup({ name: 'Cheia', model: { elements, relationships } }, [{ key: 'tudo', notation: 'c4', level: 'landscape' }]);
-  assert.equal(run(['build', 'architecture'], dir).status, 3);
+  const built = run(['build', 'architecture'], dir);
+  if (/checagem visual pulada/.test(built.stderr + built.stdout)) return t.skip('sem Chromium'); // it runs in the CI job that has the browser
+  assert.equal(built.status, 3);
   setOutputs(join(dir, 'architecture'), ['diagrams']);
   planned(dir);
   const r = run(['apply', 'architecture', 'xp.json'], dir);
