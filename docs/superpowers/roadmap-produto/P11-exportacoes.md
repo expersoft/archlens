@@ -7,6 +7,12 @@
 O que está no archlens sai em formatos que outras ferramentas leem: diagramas como texto para wikis e a base inteira
 para ferramentas de arquitetura.
 
+## Decidido pelo dono (2026-12-27)
+
+O primeiro ciclo é o **relatório**: o `ARCHITECTURE.md`, que o [P21](P21-documento-e-diagramas-sob-demanda.md) torna opcional, vira uma extração
+com recorte (base inteira, um sistema, uma camada) e escolha de seções, pela GUI, pela skill de consulta e pela CLI. A
+extração total continua possível.
+
 ## Evidência
 
 - `docs/superpowers/roadmap.md`, item d, status "depois", sem spec: Structurizr DSL, PlantUML/Mermaid, ArchiMate Open
