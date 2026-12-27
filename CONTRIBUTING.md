@@ -53,7 +53,7 @@ o comando, não `git merge`: ele aceita arquivos menos parecidos, porque os tipo
 - **Correção numa linha que ganhou tipo:** conflita. Fique com a correção e reponha o tipo.
 - **Conflito em `scripts/archlens.mjs`:** na `next` ele é só a entrada; a CLI está em `scripts/cli.ts`. Mantenha a entrada da `next`
   e leve a correção para `scripts/cli.ts`.
-- **Arquivo novo em `scripts/lib/`:** chega como `.mjs`, e a suíte falha com o comando `git mv` a rodar. Renomeie, troque os imports e dê tipos a ele.
+- **Arquivo novo em `scripts/lib/` ou `apps/gui/server/`:** chega como `.mjs`, e a suíte falha com o comando `git mv` a rodar. Renomeie, troque os imports e dê tipos a ele.
 
 ## Como o núcleo roda
 

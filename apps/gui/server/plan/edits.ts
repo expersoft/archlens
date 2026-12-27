@@ -88,7 +88,7 @@ const agentDoc = (delta, id) => delta?.docs?.find(x => x?.id === id);
 const isKept = (kept, id, field, value) => kept.some(k => k.id === id && k.field === field && same(k.value, value));
 
 /** Where the agent proposes, for an edited node and field, a value other than the edited one and not kept yet. */
-export function screenConflicts(delta, edits, kept = []) {
+export function screenConflicts(delta, edits, kept: { id: string; field: string; value?: unknown }[] = []) {
   const out = [];
   if (!delta) return out;
   for (const [id, e] of Object.entries(edits ?? {})) {
