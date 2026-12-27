@@ -548,6 +548,7 @@ test('store convert to and from gbrain carries the text as it was, and to json d
 test('the CLI converts a vault with text to the gbrain: ARCHITECTURE.md keeps the node documentation and check passes', () => {
   const w = world();
   const { dir, gbrain } = localBase(w, 'loja-online-vault');
+  setOutputs(dir, ['document']);
   const page = join(dir, 'business-actor', 'cliente.md');
   writeFileSync(page, readFileSync(page, 'utf8').replace(/\n*$/, '\n') + '\nO cliente ligou ontem.\n');
   const cli = (...a) => {

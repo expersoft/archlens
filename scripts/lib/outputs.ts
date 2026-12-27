@@ -73,6 +73,11 @@ export function savedFiles(store: Pick<Connector, 'locator'>): SavedFile[] {
   });
 }
 
+/** The saved files a write left behind: those that exist minus `fresh`, just generated. Notes are not in the diagrams. */
+export function behindAfter(store: Pick<Connector, 'locator'>, fresh: OutputName[], by: 'base' | 'notes' = 'base'): SavedFile[] {
+  return savedFiles(store).filter(f => !fresh.includes(f.output) && (by === 'base' || f.output === 'document'));
+}
+
 export interface OutputState extends SavedFile { kept: boolean; missing: boolean; current: boolean }
 /** Each output the base keeps or that exists, compared with it: the document by its text, the diagrams by their mark. */
 export function outputStates(store: Pick<Connector, 'locator'>, base: Snapshot): OutputState[] {

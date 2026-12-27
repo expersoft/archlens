@@ -42,6 +42,7 @@ const previewDelta = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: '
 
 test('merge --plan lists pending decisions and --apply refuses until they are answered', () => {
   const dir = setup();
+  setOutputs(join(dir, 'architecture'), ['document']);
   writeFileSync(join(dir, 'delta.json'), JSON.stringify({
     'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'rodada 1' }, summary: 'API migra para Kotlin',
     model: {
@@ -79,7 +80,8 @@ test('merge creates a missing base; the same delta again changes nothing', () =>
   }));
   assert.equal(run(['merge', 'ARCHITECTURE.md', 'delta.json', '--plan', 'p.json'], dir).status, 0);
   assert.equal(run(['merge', 'ARCHITECTURE.md', '--apply', 'p.json'], dir).status, 0);
-  assert.ok(existsSync(join(dir, 'ARCHITECTURE.md')));
+  assert.ok(!existsSync(join(dir, 'ARCHITECTURE.md')), 'the document comes out when asked');
+  assert.equal(run(['doc', 'architecture'], dir).status, 0);
   assert.ok(existsSync(join(dir, 'architecture', 'archlens.json')));
   assert.doesNotMatch(readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8'), /archlens-json/);
   const again = run(['merge', 'ARCHITECTURE.md', 'delta.json', '--plan', 'p2.json', '--json'], dir);
@@ -428,11 +430,17 @@ test('a hand-written ARCHITECTURE.md is never overwritten: merge --apply, doc an
   const p = run(['merge', 'architecture/', 'delta.json', '--plan', 'p.json'], dir);
   assert.equal(p.status, 0, p.stderr);
   const a = run(['merge', 'architecture/', '--apply', 'p.json'], dir);
-  assert.equal(a.status, 1);
-  assert.match(a.stderr, /E_STORE_DOC_FOREIGN[\s\S]*source:[\s\S]*--out/);
+  assert.equal(a.status, 0, a.stderr); // the base does not keep the document: nothing to replace
+  assert.doesNotMatch(a.stdout, /ARCHITECTURE\.md/);
   assert.equal(readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8'), PROSE);
-  assert.ok(!existsSync(join(dir, 'architecture', 'archlens.json')), 'the base is not written either');
   saveFolder(join(dir, 'architecture'), asBase(shop()));
+  setOutputs(join(dir, 'architecture'), ['document']);
+  planned(dir);
+  const before = snapshot(dir);
+  const kept = run(['merge', 'architecture/', '--apply', 'xp.json'], dir);
+  assert.equal(kept.status, 1);
+  assert.match(kept.stderr, /E_STORE_DOC_FOREIGN[\s\S]*source:[\s\S]*--out/);
+  assert.deepEqual(snapshot(dir), before, 'the base is not written either');
   for (const args of [['doc', 'architecture'], ['build', 'architecture']]) {
     const r = run(args, dir);
     assert.equal(r.status, 1, args.join(' '));
@@ -867,6 +875,7 @@ test('plan then apply writes the base and the document', () => {
 
 test('apply imprime as etapas em ordem', () => {
   const dir = setup();
+  setOutputs(join(dir, 'architecture'), ['document']);
   addDelta(dir);
   assert.equal(run(['plan', 'architecture', 'd.json', '--out', 'p.json'], dir).status, 0);
   const r = run(['apply', 'architecture', 'p.json'], dir);
@@ -972,7 +981,7 @@ test('plan and apply create a missing base', () => {
   const a = run(['apply', 'architecture', 'p.json'], dir);
   assert.equal(a.status, 0, a.stderr);
   assert.ok(existsSync(join(dir, 'architecture', 'archlens.json')));
-  assert.ok(existsSync(join(dir, 'ARCHITECTURE.md')));
+  assert.ok(!existsSync(join(dir, 'ARCHITECTURE.md')), 'the document comes out when asked');
 });
 
 test('plan and apply work on a markdown base', () => {
@@ -1243,4 +1252,105 @@ test('check: cada arquivo só falha na base que o mantém; nas outras é aviso',
     assert.match(r.stdout + r.stderr, out, what);
     if (outputs?.[0] === 'pdf') assert.match(JSON.parse(run(['check', 'architecture', '--json'], dir).stdout).errors[0].message, /pdf/);
   }
+});
+
+const planned = (dir, id = 'zz-xisto', name = 'Xisto Quartzo') => {
+  writeFileSync(join(dir, 'x.json'), JSON.stringify({ 'archlens-delta': '1.0', source: { kind: 'manual', ref: 'x' }, summary: 'xisto',
+    model: { elements: [{ id, type: 'node', name }] } }));
+  assert.equal(run(['plan', 'architecture', 'x.json', '--out', 'xp.json'], dir).status, 0);
+};
+
+test('apply sem a opção grava só a base e diz o que ficou para trás', () => {
+  for (const how of [['apply', 'architecture', 'xp.json'], ['merge', 'architecture', '--apply', 'xp.json']]) {
+    const dir = setup();
+    const md = readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8');
+    const html = join(dir, 'architecture', 'diagrams', 'architecture.html');
+    planned(dir);
+    let r = run(how, dir);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /ficaram para trás: ARCHITECTURE\.md \(revisão 0\)\n  para atualizar: archlens doc architecture\n/);
+    assert.match(r.stdout, /git add architecture && git commit/);
+    assert.doesNotMatch(r.stdout, /Gerando o ARCHITECTURE/);
+    assert.equal(readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8'), md);
+    assert.ok(!existsSync(html));
+
+    mkdirSync(join(dir, 'architecture', 'diagrams'));
+    writeFileSync(html, '<!doctype html>');
+    planned(dir, 'zz-gnaisse', 'Gnaisse Feldspato');
+    r = run(how, dir);
+    assert.match(r.stdout, /ficaram para trás: ARCHITECTURE\.md \(revisão 0\), architecture\/diagrams\/architecture\.html \(revisão desconhecida\)\n  para atualizar: archlens build architecture\n/);
+    assert.equal(readFileSync(html, 'utf8'), '<!doctype html>');
+
+    rmSync(html); rmSync(join(dir, 'ARCHITECTURE.md'));
+    planned(dir, 'zz-basalto', 'Olivina');
+    r = run(how, dir);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, /para trás|para atualizar/);
+    assert.ok(!existsSync(join(dir, 'ARCHITECTURE.md')));
+  }
+});
+
+test('apply com a opção gera os mesmos arquivos do build, mesmo sem Chromium', () => {
+  const dir = setup();
+  setOutputs(join(dir, 'architecture'), ['document', 'diagrams']);
+  planned(dir);
+  const files = () => [join(dir, 'ARCHITECTURE.md'), join(dir, 'architecture', 'diagrams', 'architecture.html')].map(f => readFileSync(f, 'utf8'));
+  const r = runNoBrowser(['apply', 'architecture', 'xp.json'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /checagem visual pulada/);
+  assert.doesNotMatch(r.stdout, /para trás/);
+  assert.match(r.stdout, /git add architecture ARCHITECTURE\.md &&/);
+  const applied = files();
+  assert.match(applied[1], /revisão 1 · /);
+  assert.equal(runNoBrowser(['build', 'architecture'], dir).status, 0);
+  assert.deepEqual(files(), applied);
+  assert.equal(run(['check', 'architecture'], dir).status, 0);
+});
+
+test('apply: diagramas que falham não escondem a gravação', () => {
+  const dir = setup();
+  setOutputs(join(dir, 'architecture'), ['diagrams']);
+  writeFileSync(join(dir, 'architecture', 'diagrams'), 'não é uma pasta');
+  planned(dir);
+  const r = runNoBrowser(['apply', 'architecture', 'xp.json'], dir);
+  assert.equal(r.status, 1);
+  assert.equal(changelog(dir).length, 1);
+  assert.match(r.stderr, /a base foi gravada, mas[^\n]*diagramas[^]*archlens build architecture/);
+});
+
+test('apply e store convert com opção inválida não gravam nada', () => {
+  const dir = setup();
+  planned(dir);
+  setOutputs(join(dir, 'architecture'), ['pdf']);
+  const before = snapshot(dir);
+  for (const args of [['apply', 'architecture', 'xp.json'], ['store', 'convert', 'architecture', '--to', 'markdown']]) {
+    const r = run(args, dir);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /E_STORE_CONFIG[^]*pdf/);
+    assert.deepEqual(snapshot(dir), before);
+  }
+  assert.equal(run(['query', 'architecture', '--element', 'loja'], dir).status, 0);
+});
+
+test('store convert sem a opção não toca o documento, e só avisa do que ficou diferente', () => {
+  const dir = setup();
+  const md = readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8');
+  const r = run(['store', 'convert', 'architecture', '--to', 'markdown'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8'), md);
+  const same = !/desatualizado/.test(run(['check', 'architecture'], dir).stdout);
+  assert.equal(/para trás/.test(r.stdout), !same);
+});
+
+test('apply com a opção: alerta de legibilidade nas visões é avisado e não muda o código de saída', () => {
+  // the same crowded view on which build exits 3
+  const elements = Array.from({ length: 60 }, (_, i) => ({ id: `s${i}`, type: 'application-component', name: `Sistema de nome comprido ${i}`, c4: { kind: 'softwareSystem' } }));
+  const relationships = [1, 7].flatMap(step => Array.from({ length: 60 - step }, (_, i) => ({ id: `r${i}-${step}`, from: `s${i + step}`, to: `s${i}`, type: 'serving', description: 'consulta' })));
+  const dir = buildSetup({ name: 'Cheia', model: { elements, relationships } }, [{ key: 'tudo', notation: 'c4', level: 'landscape' }]);
+  assert.equal(run(['build', 'architecture'], dir).status, 3);
+  setOutputs(join(dir, 'architecture'), ['diagrams']);
+  planned(dir);
+  const r = run(['apply', 'architecture', 'xp.json'], dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(changelog(dir).length, 1);
 });

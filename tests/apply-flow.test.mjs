@@ -10,16 +10,19 @@ import { plan as planOf } from '../scripts/lib/api.ts';
 import { applyAndDocument, writeNotes, writeDocument } from '../scripts/lib/apply-flow.ts';
 import { buildDiagrams, renderViews } from '../scripts/lib/build.ts';
 import { inspectHtml } from '../scripts/lib/deliver.ts';
+import { behindAfter } from '../scripts/lib/outputs.ts';
+import { setOutputs } from './helpers.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));
 const EXAMPLE = fileURLToPath(new URL('../examples/loja-online/', import.meta.url));
 const run = (args, cwd) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8' });
 
-/** A temporary copy of the loja-online example (architecture/ and ARCHITECTURE.md). */
-const lojaCopy = () => {
+/** A temporary copy of the loja-online example (architecture/ and ARCHITECTURE.md), which keeps `outputs` up to date. */
+const lojaCopy = (outputs = ['document']) => {
   const dir = mkdtempSync(join(tmpdir(), 'archlens-flow-'));
   cpSync(join(EXAMPLE, 'architecture'), join(dir, 'architecture'), { recursive: true });
   cpSync(join(EXAMPLE, 'ARCHITECTURE.md'), join(dir, 'ARCHITECTURE.md'));
+  setOutputs(join(dir, 'architecture'), outputs);
   return dir;
 };
 const storeAt = dir => openStore(resolveBase(join(dir, 'architecture')));
@@ -67,6 +70,64 @@ test('applyAndDocument: base gravada e documento que falha devolve docError em v
   assert.equal(res.doc, null);
   assert.match(res.docError.message, /disco cheio/);
   assert.ok(store.read().raw.model.elements.some(e => e.id === 'loja.notificacoes'));
+});
+
+test('applyAndDocument sem a opção grava só a base; um documento alheio não atrapalha', () => {
+  const dir = lojaCopy([]);
+  const md = join(dir, 'ARCHITECTURE.md');
+  for (const text of [readFileSync(md, 'utf8'), '# Arquitetura escrita à mão\n']) {
+    writeFileSync(md, text);
+    const diagrams = snapshot(dir).filter(([p]) => p.startsWith('/diagrams'));
+    const store = storeAt(dir);
+    const steps = [];
+    const next = { ...delta, summary: text.slice(0, 5), model: { elements: [{ ...delta.model.elements[0], id: `loja.n${text.length}`, name: `Nó ${text.length}` }] } };
+    const { plan } = planOf(store, next, { today: '2026-11-03', answers: {} });
+    assert.equal(plan.state, 'final');
+    const res = applyAndDocument(store, plan, { onStep: s => steps.push(`${s.step} ${s.state}`) });
+    assert.ok(res.entry);
+    assert.equal(res.doc, null);
+    assert.equal(res.docError, undefined);
+    assert.deepEqual(res.outputs, []);
+    assert.deepEqual(steps, ['write start', 'write done']);
+    assert.equal(readFileSync(md, 'utf8'), text);
+    assert.deepEqual(snapshot(dir).filter(([p]) => p.startsWith('/diagrams')), diagrams);
+  }
+});
+
+test('opção inválida: recusa antes de gravar; um plano sem mudanças não chega lá', () => {
+  const dir = lojaCopy([]);
+  const store = storeAt(dir);
+  const plan = finalPlan(store);
+  setOutputs(join(dir, 'architecture'), ['pdf']);
+  const before = snapshot(dir);
+  assert.throws(() => applyAndDocument(store, plan), { code: 'E_STORE_CONFIG' });
+  assert.throws(() => writeNotes(store, { overview: 'x' }), { code: 'E_STORE_CONFIG' });
+  assert.deepEqual(snapshot(dir), before);
+  assert.deepEqual(applyAndDocument(store, { ...plan, ops: [] }), { entry: null });
+});
+
+test('behindAfter: os que existem menos os gerados; notas não atrasam os diagramas', () => {
+  const store = storeAt(lojaCopy());
+  const names = (...a) => behindAfter(store, ...a).map(f => f.output);
+  assert.deepEqual(names([]), ['document', 'diagrams']);
+  assert.deepEqual(names(['document']), ['diagrams']);
+  assert.deepEqual(names(['document', 'diagrams']), []);
+  assert.deepEqual(names([], 'notes'), ['document']);
+});
+
+test('writeNotes: sem a opção não toca o documento; falha ao gerar vem em docError, com a nota gravada', () => {
+  const dir = lojaCopy([]);
+  const md = readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8');
+  assert.deepEqual(writeNotes(storeAt(dir), { overview: 'Nota nova.' }), { doc: null });
+  assert.equal(readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8'), md);
+  setOutputs(join(dir, 'architecture'), ['document']);
+  const store = storeAt(dir);
+  const apply = store.apply.bind(store);
+  store.apply = (...a) => { const r = apply(...a); store.read = () => { throw new Error('disco cheio'); }; return r; };
+  const res = writeNotes(store, { overview: 'Outra nota.' });
+  assert.equal(res.doc, null);
+  assert.match(res.docError.message, /disco cheio/);
+  assert.match(readFileSync(join(dir, 'architecture', 'notes', 'overview.md'), 'utf8'), /Outra nota/);
 });
 
 test('applyAndDocument sem mudanças devolve entry null', () => {

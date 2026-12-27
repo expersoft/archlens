@@ -9,8 +9,8 @@ import { resolveView } from './lib/query.ts';
 import { suggestViews } from './lib/suggest.ts';
 import { renderViews, deliverHtml, buildDiagrams } from './lib/build.ts';
 import { applyAndDocument, assertDocOwned as docOwned, writeDocument } from './lib/apply-flow.ts';
-import { outputStates } from './lib/outputs.ts';
-import type { OutputState, SavedFile } from './lib/outputs.ts';
+import { behindAfter, outputStates, readOutputs } from './lib/outputs.ts';
+import type { OutputName, OutputState, SavedFile } from './lib/outputs.ts';
 import { mergeError, canonicalJson, relationshipIds } from './lib/merge.ts';
 import { plan as planOf, finalize, apply as applyPlanTo, answersOf, isFinal, preview as previewOf, show as showPlan, query as queryBase } from './lib/api.ts';
 import { formatPlanReport } from './lib/merge-report.ts';
@@ -210,6 +210,11 @@ function atomicWrite(path: string, content: string): void {
 /** The revision a saved file came from, as the CLI says it. */
 const revisionName = (f: SavedFile) => (f.revision === null ? 'revisão desconhecida' : `revisão ${f.revision}`);
 
+/** The command that brings these saved outputs up to date. */
+const updateCommand = (store: Connector, outputs: OutputName[]) => `archlens ${outputs.every(o => o === 'document') ? 'doc' : 'build'} ${relPath(store.locator.path)}`;
+
+const printCheck = ({ done, total, key, viewport }: CheckProgress) => console.log(`  visão ${done} de ${total}: ${key} ${viewport}`);
+
 function printIssues(list: Finding[], label: string): void {
   for (const i of list) console.log(`  ${label} ${i.code}  ${i.message}\n      em ${i.path} — ${i.hint}`);
 }
@@ -273,6 +278,13 @@ const deliverOpts = (args: Args, preview: BuildPreview | null, docs?: Docs) => (
  *  problems; exits 3 when --strict refused it. */
 async function deliver(delivery: Promise<Delivery>, args: Args): Promise<number> {
   const res = await rendered(delivery);
+  reportDelivery(res);
+  if (args.open) openFile(res.out);
+  return res.failed.length ? 1 : res.problems ? 3 : 0;
+}
+
+/** The lines of a delivery; exits 3 when --strict refused it. */
+function reportDelivery(res: Delivery): void {
   printWarnings(res.warnings);
   if (!res.available) {
     console.warn(`  aviso: checagem visual pulada: ${res.reason}`);
@@ -290,8 +302,6 @@ async function deliver(delivery: Promise<Delivery>, args: Args): Promise<number>
     fail(`${why.join(' e ')}; saída anterior mantida (--strict)`, 3);
   }
   console.log(`✓ ${res.out}${res.problems ? ` (com ${res.problems} alerta(s) de qualidade)` : ''}`);
-  if (args.open) openFile(res.out);
-  return res.failed.length ? 1 : res.problems ? 3 : 0;
 }
 
 /** Preview mode (--delta / --plan): the model with the delta applied, never written; exits on bad input. */
@@ -361,24 +371,76 @@ function planCommand(store: OpenedStore, deltaPath: string | undefined, args: Ar
   return planned;
 }
 
-/** Revision, preserved texts, regenerated document and suggested commit after a write by apply / merge --apply. */
-function afterApply(store: OpenedStore, res: { entry: RawChangelogEntry; preserved: string[]; doc?: string | null }): void {
-  const saved = loadBase(store); // the document follows what is on disk (a split model regroups items by file)
-  const doc = res.doc ?? writeDoc(store, saved);
+/** The saved files that are behind the base, and the command that updates them; nothing when there are none. */
+function printBehind(store: Connector, files: SavedFile[]): void {
+  if (!files.length) return;
+  console.log(`  ficaram para trás: ${files.map(f => `${relPath(f.path)} (${revisionName(f)})`).join(', ')}`);
+  console.log(`  para atualizar: ${updateCommand(store, files.map(f => f.output))}`);
+}
+
+/** The option of what the base keeps up to date, checked before a write; exits when it is invalid or the document is not this base's. */
+function outputsToKeep(store: Connector): OutputName[] {
+  let outputs: OutputName[];
+  try { outputs = readOutputs(store.locator.path); } catch (e) { fail((e as Error).message); }
+  if (outputs.includes('document')) assertDocOwned(store);
+  return outputs;
+}
+
+/**
+ * The outputs a base just written keeps up to date, generated again: which were (`fresh`), and what to say of the ones that
+ * failed, since the write stands. `doc`/`docError`: what the write already made of the document.
+ */
+async function refreshKept(store: OpenedStore, saved: ReturnType<typeof loadBase>, res: { outputs?: OutputName[]; doc?: string | null; docError?: unknown } = {}): Promise<{ fresh: OutputName[]; failed: string[] }> {
+  const fresh: OutputName[] = [];
+  const failed: string[] = [];
+  const attempt = async (output: OutputName, what: string, make: () => unknown) => {
+    try { await make(); fresh.push(output); } catch (err) {
+      printWarnings((err as BuildError).warnings ?? []);
+      failed.push(`a base foi gravada, mas ${what}: ${(err as Error).message}; rode "${updateCommand(store, [output])}"`);
+    }
+  };
+  let kept: OutputName[] = [];
+  try { kept = res.outputs ?? readOutputs(store.locator.path); } catch (err) { failed.push(`a base foi gravada, mas nenhum arquivo foi gerado: ${(err as Error).message}`); }
+  if (kept.includes('document')) {
+    await attempt('document', 'o ARCHITECTURE.md não foi gerado', () => {
+      if (res.docError) throw res.docError;
+      const doc = res.doc ?? writeDocument(store, saved.raw!, saved.notes, { docs: saved.docs });
+      console.log(`✓ ${relPath(doc)}`);
+    });
+  }
+  if (kept.includes('diagrams')) {
+    await attempt('diagrams', 'os diagramas não foram gerados', async () => {
+      console.log('… Regerando as visões salvas');
+      reportDelivery(await buildDiagrams(store, saved.raw!, { onCheck: printCheck }));
+    });
+  }
+  return { fresh, failed };
+}
+
+/**
+ * What follows a write by apply / merge --apply: the revision, the preserved texts, the outputs the base keeps up to date, the
+ * saved files left behind and the suggested commit. An output that fails is told apart from the write, which stands (exit 1).
+ */
+async function afterApply(store: OpenedStore, res: { entry: RawChangelogEntry; preserved: string[]; outputs?: OutputName[]; doc?: string | null; docError?: unknown }): Promise<void> {
+  const saved = loadBase(store); // what is on disk (a split model regroups items by file)
   const e = res.entry;
   const st = Object.keys(e.status ?? {}).length; // a plan edited by hand may have lost its lists
   const count = (list?: string[]) => list?.length ?? 0;
-  console.log(`✓ ${store.describe()} e ${relPath(doc)} (revisão ${saved.raw!.changelog!.length}, rodada ${e.id}): +${count(e.added)} ~${count(e.changed)} −${count(e.removed)}${e.docs?.length ? ` doc ${e.docs.length}` : ''}${st ? `, ${st} mudança(s) de status` : ''}`);
+  console.log(`✓ ${store.describe()} (revisão ${saved.raw!.changelog!.length}, rodada ${e.id}): +${count(e.added)} ~${count(e.changed)} −${count(e.removed)}${e.docs?.length ? ` doc ${e.docs.length}` : ''}${st ? `, ${st} mudança(s) de status` : ''}`);
   for (const rel of res.preserved) console.log(`  texto da página removida guardado em ${relPath(join(store.locator.path, rel))}`);
-  console.log(`  commit sugerido: git add ${relPath(store.locator.path)} ${relPath(doc)} && git commit -m ${JSON.stringify(`docs(arquitetura): ${e.summary}`)}`);
+  const { fresh, failed } = await refreshKept(store, saved, res);
+  printBehind(store, behindAfter(store, fresh));
+  const files = [relPath(store.locator.path), ...(fresh.includes('document') ? [relPath(store.locator.docPath!)] : [])];
+  console.log(`  commit sugerido: git add ${files.join(' ')} && git commit -m ${JSON.stringify(`docs(arquitetura): ${e.summary}`)}`);
+  if (failed.length) fail(failed.join('\narchlens: '));
 }
 
-/** Writes a final plan through the connector and reports it; the document is only touched when something changed. */
-function applyCommand(store: OpenedStore, plan: Plan, names: Names): void {
+/** Writes a final plan through the connector and reports it; the kept outputs are only touched when something changed. */
+async function applyCommand(store: OpenedStore, plan: Plan, names: Names): Promise<void> {
   if (store.remote) fail(`E_STORE_UNSUPPORTED: ${store.describe()} é uma base gbrain no modo mcp; grave com "archlens apply ${names.base} ${names.plan}"`, 2); // the writes go by requests
   loadBase(store);
   assertWritable(store);
-  if (isFinal(plan) && plan.ops?.length) assertDocOwned(store); // before anything is written
+  if (isFinal(plan) && plan.ops?.length) outputsToKeep(store); // before anything is written
   let res: ReturnType<typeof applyAndDocument>;
   // the lines come out when a step finishes; the core's check against the base runs inside applyPlan, before the write
   const onStep = ({ step, state, detail }: ApplyStep) => {
@@ -388,9 +450,9 @@ function applyCommand(store: OpenedStore, plan: Plan, names: Names): void {
       console.log(`✓ Gravando a base${detail ? ` (${detail})` : ''}`);
     } else if (step === 'doc') console.log('✓ Gerando o ARCHITECTURE.md');
   };
-  try { res = applyAndDocument(store, plan, { onStep }); if (res.docError) throw res.docError; } catch (e) { if ((e as CodedError).code === 'E_STORE_DOC_FOREIGN') fail((e as Error).message); failApi(e, names); }
+  try { res = applyAndDocument(store, plan, { onStep }); } catch (e) { if ((e as CodedError).code === 'E_STORE_DOC_FOREIGN') fail((e as Error).message); failApi(e, names); }
   if (!res.entry) { console.log('= nada mudou; a base não foi regravada'); return; }
-  afterApply(store, res);
+  await afterApply(store, res);
 }
 
 /** Writes a request for the agent (to --out, or under .archlens/remote/) and says what to do with its response. */
@@ -404,7 +466,8 @@ function handOver(store: OpenedStore, request: RemoteRequest, args: Args, next: 
 
 type RemoteFlow = 'receipts' | 'resume' | 'undo';
 /** apply --receipts | --resume | --undo on a gbrain MCP base: the receipts into the mirror, or the next request. */
-function remoteApply(store: OpenedStore, flow: RemoteFlow, args: Args, names: Names, { committed, convert }: { committed?: (res: ApplyProgress) => void; convert?: boolean } = {}): void {
+async function remoteApply(store: OpenedStore, flow: RemoteFlow, args: Args, names: Names, { committed, convert }: { committed?: (res: ApplyProgress) => void; convert?: boolean } = {}): Promise<void> {
+  if (flow === 'resume' && !convert) outputsToKeep(store);
   const receiptsNext = `archlens apply ${names.base} --receipts <resposta.json>`;
   const id = typeof args[flow] === 'string' && flow !== 'receipts' ? args[flow] : undefined;
   let res: ApplyProgress; // of resume and undo, only the request
@@ -420,7 +483,7 @@ function remoteApply(store: OpenedStore, flow: RemoteFlow, args: Args, names: Na
   }
   const list = (slugs: string[]) => slugs.join(', ');
   if (res.state === 'committed') {
-    if (committed) committed(res); else afterApply(store, { entry: res.entry!, preserved: [] });
+    if (committed) committed(res); else await afterApply(store, { entry: res.entry!, preserved: [] });
     return;
   }
   if (res.state === 'undone') {
@@ -429,8 +492,11 @@ function remoteApply(store: OpenedStore, flow: RemoteFlow, args: Args, names: Na
       return;
     }
     const saved = loadBase(store);
-    const doc = saved.raw ? writeDoc(store, saved) : null;
-    console.log(`✓ apply ${res.id} desfeito: ${res.committed.length} página(s) do gbrain de volta ao que eram${doc ? `; ${relPath(doc)} regenerado` : ''}`);
+    console.log(`✓ apply ${res.id} desfeito: ${res.committed.length} página(s) do gbrain de volta ao que eram`);
+    if (!saved.raw) return;
+    const { fresh, failed } = await refreshKept(store, saved);
+    printBehind(store, behindAfter(store, fresh));
+    if (failed.length) fail(failed.join('\narchlens: '));
     return;
   }
   const undoing = res.state === 'undo-partial';
@@ -454,18 +520,19 @@ function remoteApply(store: OpenedStore, flow: RemoteFlow, args: Args, names: Na
   }
 }
 
-/** After a convert changed the folder's connector: the document is rewritten (a vault's element order differs from model.json) and the result said. */
+/** After a convert changed the folder's connector: the result, with the document rewritten when the base keeps it (a vault's element order differs from model.json). */
 function afterConvert(loc: Locator, res: Converted): void {
   const converted = openStore(resolveBase(loc.path));
   const back = loadBase(converted);
-  const doc = writeDoc(converted, back, loc.docPath);
-  console.log(`✓ ${relPath(loc.path)}/ agora usa o conector ${res.to} (era ${res.from}); a versão da base não mudou; ${relPath(doc)} regenerado`);
+  const doc = readOutputs(loc.path).includes('document') ? writeDoc(converted, back, loc.docPath) : null;
+  console.log(`✓ ${relPath(loc.path)}/ agora usa o conector ${res.to} (era ${res.from}); a versão da base não mudou${doc ? `; ${relPath(doc)} regenerado` : ''}`);
   if (res.to === 'gbrain' && res.commit) console.log(`  ${res.pages} página(s) gravadas no commit ${res.commit.slice(0, 12)} (push feito); rode o sync do gbrain para indexá-las`);
   if (res.to === 'gbrain' && !res.commit) console.log(`  ${res.pages} página(s) criadas no gbrain pelo MCP; o espelho local está em ${relPath(join(loc.path, '.archlens', 'mirror'))}`);
   if (res.dropped.length) console.warn(`  aviso: --force descartou o texto das pessoas de ${res.dropped.length} página(s): ${res.dropped.join(', ')}`);
   if (res.leftover) console.warn(`  aviso: não consegui apagar ${relPath(res.leftover)}; remova-o à mão`);
   if (res.to === 'markdown') console.log(`  abra ${relPath(loc.path)}/ como vault no Obsidian; para o gbrain: gbrain schema use com ${relPath(join(loc.path, 'gbrain-pack.yaml'))}`);
   if (res.mirror) console.log('  a base veio do espelho local: se o gbrain mudou depois do último pull, essas mudanças não vieram (rode "archlens remote <base> pull" antes de converter)');
+  printBehind(converted, outputStates(converted, back as Snapshot).filter(s => !s.current && !s.missing)); // converting may change nothing the files show
   console.log(`  commit sugerido: git add -A ${relPath(loc.path)} && git commit -m "chore(archlens): base no conector ${res.to}"`);
 }
 
@@ -628,8 +695,7 @@ async function main() {
         console.log(`✓ ${relPath(writeDoc(store!, { ...base, raw }))}`);
       }
       if (!preview) console.log('… Regerando as visões salvas');
-      const onCheck = ({ done, total, key, viewport }: CheckProgress) => console.log(`  visão ${done} de ${total}: ${key} ${viewport}`);
-      process.exitCode = await deliver(buildDiagrams(store!, raw, { onCheck, dir: args['out-dir'] && args['out-dir'] !== true ? args['out-dir'] : undefined,
+      process.exitCode = await deliver(buildDiagrams(store!, raw, { onCheck: printCheck, dir: args['out-dir'] && args['out-dir'] !== true ? args['out-dir'] : undefined,
         name: args.name && args.name !== true ? args.name : undefined, specs: specsOf(model), ...deliverOpts(args, preview) }), args);
       break;
     }
@@ -785,7 +851,7 @@ async function main() {
       } else {
         printIssues(errors, 'ERRO');
         for (const s of behind) {
-          const run = `rode "archlens ${s.output === 'document' ? 'doc' : 'build'} ${relPath(store!.locator.path)}"`;
+          const run = `rode "${updateCommand(store!, [s.output])}"`;
           const what = s.missing ? `${relPath(s.path)} não existe: ${run}` : `${relPath(s.path)} desatualizado (${revisionName(s)}): ${run} (a base mudou depois dele, ou ele foi editado à mão)`;
           console.log(s.kept ? `✗ ${what}` : `  aviso: ${what}; a base não o mantém em dia ("outputs" em ${MANIFEST})`);
         }
@@ -823,7 +889,7 @@ async function main() {
       loadBase(store!);
       if (pend) {
         // Not a whole store, only what the requests use; with `convert`, remoteApply never reads the base.
-        remoteApply({ remote: pend.connector.remote, describe: pend.connector.describe, locator: store!.locator } as OpenedStore, flow!, args, names, {
+        await remoteApply({ remote: pend.connector.remote, describe: pend.connector.describe, locator: store!.locator } as OpenedStore, flow!, args, names, {
           convert: true,
           committed: () => {
             let done: Converted;
@@ -833,17 +899,17 @@ async function main() {
         });
         break;
       }
-      if (flow) { remoteApply(store!, flow, args, names); break; }
+      if (flow) { await remoteApply(store!, flow, args, names); break; }
       if (!args._[2]) fail(usage);
       const plan = readJson(args._[2]) as Plan;
-      if (!store!.remote) { applyCommand(store!, plan, names); break; }
+      if (!store!.remote) { await applyCommand(store!, plan, names); break; }
       assertWritable(store!);
-      if (isFinal(plan) && plan.ops?.length) assertDocOwned(store!);
+      if (isFinal(plan) && plan.ops?.length) outputsToKeep(store!);
       // an option without a value was refused above
       const readCheck = args['read-check'] ? [args['read-check'] as string, ...args._.slice(3)].map(readJson) as RemoteResponse[] : undefined;
       let res: ReturnType<typeof applyPlanTo>;
       try { res = applyPlanTo(store!, plan, { readCheck }); } catch (e) { failApi(e, names); }
-      if (!res.request) { if (!res.entry) console.log('= nada mudou; a base não foi regravada'); else afterApply(store!, res as typeof res & { entry: RawChangelogEntry }); break; }
+      if (!res.request) { if (!res.entry) console.log('= nada mudou; a base não foi regravada'); else await afterApply(store!, res as typeof res & { entry: RawChangelogEntry }); break; }
       handOver(store!, res.request, args, res.request.step === 'read-check'
         ? `archlens apply ${names.base} ${names.plan} --read-check <resposta.json>` : `archlens apply ${names.base} --receipts <resposta.json>`);
       if (res.apply) console.log(`  registro do apply: ${relPath(join(store!.locator.path, '.archlens', 'applies', `${res.apply}.json`))} (rodada ${res.entry?.id ?? '-'})`);
@@ -882,7 +948,7 @@ async function main() {
           ({ plan: final } = finalize(store!, plan));
           if (!('storeVersion' in final)) final = { ...final, storeVersion: before };
         } catch (e) { failApi(e, names); }
-        applyCommand(store!, final, names);
+        await applyCommand(store!, final, names);
       } else fail(usage);
       break;
     }
@@ -942,7 +1008,7 @@ async function main() {
       let loc: ReturnType<typeof resolveBase>;
       try { loc = resolveBase(target); } catch (e) { fail((e as Error).message); }
       if (loc.kind !== 'folder' || !loc.exists) fail(`E_STORE_CONVERT: ${target ?? '.'} não é uma pasta de base (migre bases antigas com "archlens migrate")`);
-      assertDocOwned(openStore(loc)); // before anything is written
+      outputsToKeep(openStore(loc)); // before anything is written
       let res: Converted & Partial<Pick<ConvertRequested, 'request' | 'apply' | 'connector'>>;
       try {
         if (args.to === 'gbrain') {
