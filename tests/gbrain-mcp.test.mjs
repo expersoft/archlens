@@ -1302,6 +1302,28 @@ test('the CLI reports a partial convert and how to --resume or --undo; the sessi
   assert.equal(existsSync(join(w.dir, 'model.json')), false);
 });
 
+test('the CLI undoes a partial convert and says so; the local base stays as it was', () => {
+  const w = convWorld('loja-online');
+  const cwd = join(w.dir, '..');
+  const request = name => JSON.parse(readFileSync(join(w.dir, '.archlens', 'remote', name), 'utf8'));
+  const answer = name => writeFileSync(join(cwd, 'recibos.json'), JSON.stringify(w.gbrain.run(request(name))));
+  const before = readFileSync(join(w.dir, 'model.json'), 'utf8');
+  let r = cli(['store', 'convert', 'architecture', '--to', 'gbrain', '--mode', 'mcp', '--server', 'gbrain'], cwd);
+  assert.equal(r.status, 0, r.stderr);
+  w.gbrain.failAfter(3);
+  answer('apply-request.json');
+  assert.equal(cli(['apply', 'architecture', '--receipts', 'recibos.json'], cwd).status, 0);
+  w.gbrain.failAfter(Infinity);
+  r = cli(['apply', 'architecture', '--undo'], cwd);
+  assert.equal(r.status, 0, r.stderr);
+  answer('undo-request.json');
+  r = cli(['apply', 'architecture', '--receipts', 'recibos.json'], cwd);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /conversão .* desfeita: \d+ página\(s\).*a pasta local continua como estava/);
+  assert.equal(readFileSync(join(w.dir, 'model.json'), 'utf8'), before);
+  assert.equal(pendingConvertToMcp(resolveBase(w.dir)), null);
+});
+
 test('a finished convert that came back to json is not in flight: converting again works and --receipts ignores the old journal', () => {
   const w = convWorld('loja-online');
   const cwd = join(w.dir, '..');
