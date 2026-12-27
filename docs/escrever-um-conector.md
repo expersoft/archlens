@@ -10,7 +10,7 @@ dele, e um teste confere que ainda estão lá.
 | Campo | O que diz |
 |---|---|
 | `kind` | o nome do conector. Qualquer texto não vazio; a lista do `archlens.json` é outra coisa (veja [Ligar ao archlens](#ligar-ao-archlens)) |
-| `writable` | `false` num conector só de leitura: `apply` recusa sempre, e quem chama nem tenta |
+| `writable` | `false` num conector só de leitura: `apply` rejeita sempre, até com uma lista vazia. É com `apply([])` que o archlens pede a mensagem de recusa antes de gravar |
 | `locator` | onde a base está, como `resolveBase` a achou |
 | `versioning` | `object`: cada objeto tem a sua versão, e dois planos que não se cruzam entram os dois. `base`: uma versão para tudo, e o segundo plano é recusado |
 | `supportsDocs` | se guarda a documentação dos nós. Se não, recuse `putDoc` com `docsUnsupported()` |

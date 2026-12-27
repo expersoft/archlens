@@ -281,6 +281,35 @@ test('base MCP → 409 E_GUI_PLAN_MCP', async () => {
   }, { registry });
 });
 
+test('a base só é lida quando o rascunho tem algo a planejar', async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'archlens-proutes-')), 'arch');
+  cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
+  const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000 });
+  await real.ready;
+  let reads = 0, down = false;
+  const counted = ctx => ({ ...ctx, store: { ...ctx.store, read: async () => { reads++; if (down) throw Object.assign(new Error('E_STORE_GIT: sem rede'), { code: 'E_STORE_GIT' }); return ctx.store.read(); } } });
+  const registry = { list: () => real.list(), close: () => real.close(), reload: id => real.reload(id), inTurn: (id, fn) => real.inTurn(id, fn), get: id => counted(real.get(id)) };
+  const empty = newDraft({ id: 'loja', version: '' });
+  await withPlan(async url => {
+    down = true; // a remote that does not answer: nothing below needs it
+    const evs = await lines(await post(url, 'plan', { message: 'oi', history: [] }));
+    assert.equal(evs.find(e => e.type === 'result').reply.text, 'ok');
+    for (const draft of [null, empty]) assert.equal((await post(url, 'plan/element', { draft, id: 'loja.pedidos' })).status, 200);
+    assert.equal((await post(url, 'plan/open', { draft: empty })).status, 200);
+    const bad = await post(url, 'plan/edit', { draft: null, edit: { op: 'nada', id: 'loja.pedidos' } });
+    assert.equal((await bad.json()).code, 'E_GUI_DRAFT');
+    assert.equal(reads, 0);
+    down = false;
+    assert.equal((await post(url, 'plan/open', { draft: { ...empty, delta: ALTER } })).status, 200);
+    assert.equal(reads, 1);
+    const edited = await (await post(url, 'plan/edit', { draft: null, edit: { op: 'properties', id: 'loja.pedidos', properties: { dono: 'x' } } })).json();
+    assert.ok(edited.draft.plan);
+    assert.equal(reads, 2);
+    assert.equal((await post(url, 'plan/edit', { draft: { ...empty, delta: ALTER }, edit: { op: 'properties', id: 'loja.pedidos', properties: { dono: 'x' } } })).status, 200);
+    assert.equal(reads, 3);
+  }, { registry, provider: scripted([turn([['reply', { text: 'ok' }]])]) });
+});
+
 test('plan desligado: as rotas /plan* respondem 404', async () => {
   const srv = await startServer({ config: { port: 0, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] } });
   try {

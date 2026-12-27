@@ -109,14 +109,13 @@ test('a suíte acusa um conector que grava sem conferir de novo: a edição do m
 });
 
 test('um store lento não trava os outros: planejar em um e consultar outro correm juntos', async () => {
-  const [a, b] = [memoryConnector(sample(), { latency: 200 }), memoryConnector(sample(), { latency: 200 })];
-  const t0 = performance.now();
+  const [a, b] = [memoryConnector(sample(), { latency: 200 }), memoryConnector(sample())];
+  const order = [];
   await Promise.all([
-    planOf(a, { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'r' }, summary: 's', model: { elements: [], relationships: [] }, ops: [{ op: 'rename', id: 'k8s', name: 'K' }] }, TODAY),
-    query(b, { element: 'loja' }),
+    planOf(a, { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'r' }, summary: 's', model: { elements: [], relationships: [] }, ops: [{ op: 'rename', id: 'k8s', name: 'K' }] }, TODAY).then(() => order.push('planejar')),
+    query(b, { element: 'loja' }).then(() => order.push('consultar')),
   ]);
-  const ms = performance.now() - t0;
-  assert.ok(ms >= 199 && ms < 350, `${ms} ms`);
+  assert.deepEqual(order, ['consultar', 'planejar']);
 });
 
 test('o guia de conectores mostra o código que existe e cita todo o contrato', () => {

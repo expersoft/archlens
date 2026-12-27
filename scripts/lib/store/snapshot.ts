@@ -7,8 +7,8 @@ import type { Snapshot } from './ops.ts';
 import type { Connector, SubgraphQuery } from './contract.ts';
 
 /**
- * A base as read. `version`: contentVersion, what plans are pinned to. `stamp`: changes with anything read (documentation
- * and layout included), only to compare two reads of the same connector; never written nor shown. `revisions`: page slug →
+ * A base as read. `version`: contentVersion, what plans are pinned to. `stamp`: changes with anything in the snapshot
+ * (documentation included), only to compare two reads of the same connector; never written nor shown. `revisions`: page slug →
  * revision, for a connector whose store versions its own pages.
  */
 export type StoredSnapshot = Snapshot & { version: string | null; stamp: string; revisions?: Record<string, string> };

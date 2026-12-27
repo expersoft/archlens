@@ -119,10 +119,13 @@ function assertLocal(ctx: Pick<BaseContext, 'store'>): void {
   }
 }
 
-/** The draft from the browser: validated, then planned again over the current base, read once and returned (never used as sent). */
+/** Whether planning `draft` needs the base: an empty one has nothing to plan, and it opens even when the store does not answer. */
+const needsBase = (draft: unknown): boolean => isObject(draft) && (!!draft.delta || (isObject(draft.edits) && Object.keys(draft.edits).length > 0));
+
+/** The draft from the browser: validated, then planned again over the current base, read once and returned, null for an empty draft (never used as sent). */
 async function draftFrom(ctx: BaseContext, raw: unknown) {
   assertLocal(ctx);
-  const base = await ctx.store.read();
+  const base = needsBase(raw) ? await ctx.store.read() : null;
   return { ...replanDraft(ctx, checkDraft(raw, ctx, base), base), base };
 }
 
@@ -380,7 +383,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
         try { checkDocText(e.text, id); } catch (err) { throw httpError(400, coreMessage(err as CodedError), (err as CodedError).code); }
         if (inBase) baseDoc = await ctx.readDocInTurn(id);
       }
-      const base = await ctx.store.read();
+      let base = needsBase(draft) ? await ctx.store.read() : null;
       const checked = checkDraft(draft ?? newDraft(ctx), ctx, base);
       if ((e.op === 'properties' || e.op === 'doc') && !inBase && !findDeltaElement(checked.delta, id)) {
         throw httpError(400, `"${id}" não existe na base nem no rascunho`, 'E_UNKNOWN_REF');
@@ -393,6 +396,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       // the cap the draft is opened with: an edit never leaves a draft that would not open again
       if (draftBytes(next) > DRAFT_MAX_BYTES) throw httpError(400, TOO_BIG, 'E_GUI_DRAFT');
       // applyEdit leaves the plan's state and ops behind: always plan again
+      if (!base && needsBase(next)) base = await ctx.store.read();
       return replanDraft(ctx, next, base);
     });
     return { ...out, opsHash: draftOpsHash(out.draft), screenConflicts: conflictsOf(out.draft) };

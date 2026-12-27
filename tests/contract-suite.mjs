@@ -72,6 +72,11 @@ export function readSuite(name, open) {
     assert.equal(await store.readDoc('pagamentos'), null);
   });
 
+  test(`[${name}] sem escrita, recusa até um apply vazio: é assim que se pede a recusa`, async () => {
+    const { store } = await open(sample());
+    if (!store.writable) await assert.rejects(store.apply([]), /E_/);
+  });
+
   test(`[${name}] o retrato traz a versão e o selo da mesma leitura`, async () => {
     const { store } = await open(sample());
     const s = await store.read();
