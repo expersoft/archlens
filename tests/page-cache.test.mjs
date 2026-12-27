@@ -48,12 +48,14 @@ test('reler sem mudança não interpreta nada; com uma página mudada, só ela',
 test('página trocada por outra de mesma data e tamanho é percebida', async () => {
   const { store, page } = await vault();
   const el = (await store.read()).raw.model.elements[0];
-  const file = page(el);
-  const { atime, mtime, size } = statSync(file);
+  const file = page(el), when = new Date('2026-10-01T12:00:00Z'); // whole seconds: utimes keeps them exactly
+  utimesSync(file, when, when);
+  await store.read();
+  const { size } = statSync(file);
   const swapped = `${el.name.slice(0, -1)}Z`;
   writeFileSync(file, readFileSync(file, 'utf8').replaceAll(el.name, swapped));
-  utimesSync(file, atime, mtime);
-  assert.deepEqual([statSync(file).size, statSync(file).mtimeMs], [size, mtime.getTime()]);
+  utimesSync(file, when, when);
+  assert.deepEqual([statSync(file).size, statSync(file).mtimeMs], [size, when.getTime()]);
   assert.equal((await store.read()).raw.model.elements.find(e => e.id === el.id).name, swapped);
 });
 
