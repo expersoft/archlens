@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Runs the repository work off the GUI's main thread: the scan of a clone (`scan`) and the text search over it
 // (`grep`, a model-given regex). Posts the result or { error: { message } }.
 import { parentPort, workerData } from 'node:worker_threads';
@@ -6,26 +5,27 @@ import { readdirSync, lstatSync, readFileSync } from 'node:fs';
 import { join, relative, sep, basename } from 'node:path';
 import { normalizeRepoUrl, scanDir } from '../../../../scripts/lib/index.ts';
 import { isSecretPath } from './repo.ts';
+import type { GrepFound, GrepJob, RepoJob, ScanJob, ScannedRepo } from './repo.ts';
 
 const GREP_FILE_MAX = 1024 * 1024;
 const LINE_MAX = 300;
 
-function scan({ dir, url }) {
+function scan({ dir, url }: ScanJob): ScannedRepo {
   const inv = scanDir(dir, { url });
-  // the temp folder is the server's business, not the model's
-  return { commit: inv.repo.commit, inv: { ...inv, repo: { ...inv.repo, path: normalizeRepoUrl(url) } } };
+  // a clone always has a commit; the temp folder is the server's business, not the model's
+  return { commit: inv.repo.commit!, inv: { ...inv, repo: { ...inv.repo, path: normalizeRepoUrl(url) } } };
 }
 
-const globRe = glob => new RegExp(`^${glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/?/g, '\0').replace(/\*/g, '[^/]*')
+const globRe = (glob: string) => new RegExp(`^${glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/?/g, '\0').replace(/\*/g, '[^/]*')
   .replace(/\?/g, '[^/]').replace(/\0/g, '.*')}$`, 'i');
 
-function grep({ dir, pattern, glob, limit }) {
+function grep({ dir, pattern, glob, limit }: GrepJob): GrepFound {
   const re = new RegExp(pattern);
   const only = glob ? globRe(glob) : null;
-  const matchGlob = rel => !only || only.test(glob.includes('/') ? rel : basename(rel));
-  const out = [];
+  const matchGlob = (rel: string) => !only || only.test(glob!.includes('/') ? rel : basename(rel));
+  const out: string[] = [];
   let more = false;
-  const walk = d => {
+  const walk = (d: string) => {
     for (const e of readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       if (out.length >= limit) { more = true; return; }
       const abs = join(d, e.name);
@@ -48,8 +48,8 @@ function grep({ dir, pattern, glob, limit }) {
 }
 
 try {
-  const job = workerData.job === 'grep' ? grep : scan;
-  parentPort.postMessage({ result: job(workerData) });
+  const job = ((workerData as RepoJob).job === 'grep' ? grep : scan) as (data: RepoJob) => ScannedRepo | GrepFound;
+  parentPort!.postMessage({ result: job(workerData) });
 } catch (e) {
-  parentPort.postMessage({ error: { message: String(e.message ?? e) } });
+  parentPort!.postMessage({ error: { message: String((e as Error).message ?? e) } });
 }

@@ -27,7 +27,7 @@ test('em scripts/lib só há .ts, e nenhum erro de tipo é calado, na linha nem 
 // The server of the GUI gets its types file by file; the list of those still without them only shrinks (plan 3 of P02).
 const SERVER = readdirSync(join(ROOT, 'apps/gui/server'), { recursive: true, withFileTypes: true }).filter(f => f.isFile())
   .map(f => relative(ROOT, join(f.parentPath, f.name)).split(sep).join('/'));
-const SERVER_UNTYPED = 20;
+const SERVER_UNTYPED = 8;
 
 test('no servidor da GUI, todo código que não é teste é .ts', () => {
   const old = SERVER.filter(f => !/\.(ts|test\.mjs|md)$/.test(f));

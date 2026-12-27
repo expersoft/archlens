@@ -42,6 +42,9 @@ export interface QueryOptions {
   format?: string; doc?: boolean; docMax?: number;
 }
 
+/** What `query` reads of a connector: a snapshot of the base is enough. */
+export type QuerySource = Pick<OpenedStore, 'read' | 'readSubgraph' | 'history'> & { supportsDocs?: boolean; readDoc(id: string): string | null | undefined };
+
 const EMPTY: MaybeEmpty = { raw: null, notes: {} };
 
 /** A plan of the current format that was already finalized. */
@@ -245,7 +248,7 @@ export function show(store: OpenedStore, plan: Plan, { format = 'md' }: { format
  * read with `readSubgraph` (`depth` hops, over the relationship types in `via`); the whole base is read only to suggest names.
  * In markdown the card also brings the node's documentation, cut at `docMax` characters when given.
  */
-export function query(store: OpenedStore, { view, spec, element, depth = 1, via, format = 'md', doc, docMax }: QueryOptions = {}): string | ViewAnswer | ViewAnswer[] | ElementCard {
+export function query(store: QuerySource, { view, spec, element, depth = 1, via, format = 'md', doc, docMax }: QueryOptions = {}): string | ViewAnswer | ViewAnswer[] | ElementCard {
   if (element) return elementAnswer(store, { element, depth, via, format, doc, docMax });
   const keys = view ? String(view).split(',') : [];
   const specs = spec == null ? [] : Array.isArray(spec) ? spec : [spec];
@@ -277,7 +280,7 @@ function similarTo(raw: RawModel | null | undefined, id: string): (Candidate & {
   return [...found.values()].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, 5).map(c => ({ ...c, name: name.get(c.id)! }));
 }
 
-function elementAnswer(store: OpenedStore, { element, depth, via, format, doc, docMax }: QueryOptions & { element: string }): string | ElementCard {
+function elementAnswer(store: QuerySource, { element, depth, via, format, doc, docMax }: QueryOptions & { element: string }): string | ElementCard {
   if (doc && !store.supportsDocs) throw docsUnsupported();
   const unknown = (via ?? []).filter(t => !Object.hasOwn(RELATIONSHIP_TYPES, t as string));
   if (unknown.length) {
