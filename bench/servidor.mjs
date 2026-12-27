@@ -20,7 +20,6 @@ export const GESTOS = ['abrir', 'buscar', 'visao-comum', 'visao-central', 'unida
 
 export const SEM_MODE = 'a raiz medida não conhece o `mode` da visão';
 
-
 /**
  * Sobe o servidor da GUI de `raiz` sobre uma base, com um LLM de mentira que nunca é chamado (editar e aplicar não
  * falam com o LLM). `staticDir` serve o front construído (nível 2).

@@ -59,12 +59,12 @@ function main(name) {
   const old = new Map([...before].map(f => [f, f]));
   for (const f of git('ls-tree', '-r', '--name-only', ref, 'scripts/lib', 'apps/gui/server').split('\n')) {
     const renamed = f.replace(/(?<!\.test)\.mjs$/, '.ts');
-    if (renamed !== f && !before.has(renamed) && now.has(renamed)) old.set(renamed, f);
+    if (renamed !== f && !before.has(renamed)) old.set(renamed, f);
   }
   const both = [...now].filter(f => old.has(f));
   const differ = both.filter(f => !sameJs(withNewPaths(git('show', `${ref}:${old.get(f)}`), f), readFileSync(f, 'utf8')));
   for (const f of now) if (!old.has(f)) console.log(`  novo: ${f}`);
-  for (const f of before) if (!now.has(f)) console.log(`  apagado: ${f}`);
+  for (const [f, was] of old) if (!now.has(f) && !existsSync(was)) console.log(`  apagado: ${was}`);
   for (const f of differ) console.log(`  difere: ${f}`);
   console.log(differ.length ? `✗ ${differ.length} de ${both.length} arquivos rodam outro JavaScript que o de ${name}` : `✓ ${both.length} arquivos com o mesmo JavaScript de ${name}`);
   return differ.length ? 1 : 0;

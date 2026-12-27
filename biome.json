@@ -59,7 +59,7 @@
       "linter": { "rules": { "suspicious": { "noImplicitAnyLet": "warn" } } }
     },
     {
-      "includes": ["scripts/cli.ts", "scripts/lib/**"],
+      "includes": ["scripts/cli.ts", "scripts/lib/**", "apps/gui/server/**/*.ts"],
       "linter": { "rules": { "suspicious": { "noExplicitAny": "error" } } }
     },
     {
