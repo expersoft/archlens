@@ -2,6 +2,8 @@
 
 **Linha:** v1 · **Tamanho:** G · **Depende de:** P02 · **Desbloqueia:** P12, P16, P17
 
+**Spec:** [2026-12-27](../specs/2026-12-27-store-assincrono-design.md), aprovado em 2026-12-27. **Plano do ciclo 1:** [2026-12-27](../plans/2026-12-27-store-assincrono-ciclo-1.md), aprovado em 2026-12-27.
+
 ## Objetivo
 
 O contrato do store aceita conectores que fazem E/S assíncrona (rede, banco), e a GUI deixa de bloquear o servidor

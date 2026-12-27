@@ -2,6 +2,7 @@
 // which builds a connector from "how to read the base folder" and "which files the base should have".
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { applyOps, contentVersion, manifestOf } from './ops.ts';
 import { writeFilesAtomically } from './atomic.ts';
 import { storeError, docsUnsupported } from './errors.ts';
@@ -115,6 +116,11 @@ export function subgraphOf(raw: RawModel, { seeds = [], depth = 1, via }: Subgra
 /** The round the ops appended, as written (its id is the one given when written), or null. */
 export const appendedEntry = (next: Snapshot, ops: StoreOp[]): RawChangelogEntry | null => (ops.some(o => o?.op === 'appendHistory') ? next.raw.changelog?.at(-1) ?? null : null);
 
+const RESTARTS = 3; // writes started over because another process wrote the base meanwhile
+class BaseMoved extends Error {}
+/** What the files are made from, besides the documentation: that one is checked page by page (verifyDocs). */
+const written = (base: FolderBase<unknown> | null) => { if (!base) return null; const { pages: _pages, ...ctx } = (base.ctx ?? {}) as Partial<WithPages>; return { raw: base.raw, notes: base.notes, ctx }; };
+
 /**
  * A connector over a base folder. `load(opts)` reads it ({ raw, notes, ctx, docs? } or null when there is no base); `docs`:
  * the base keeps the documentation of its nodes, in read().docs, and accepts putDoc;
@@ -125,6 +131,7 @@ export const appendedEntry = (next: Snapshot, ops: StoreOp[]): RawChangelogEntry
  * with `recheck(base)`, the caller's own conflicts on that base (a duplicate created in parallel), alongside `expect`.
  * The pages are built from what was read: right before the swap, a page about to be rewritten must also still hold the
  * same documentation (`cur.ctx.pages`: id → { rel }), or a text saved in between, which no plan names, would be lost.
+ * When another process wrote anything else meanwhile, the write starts over from what is there now, up to RESTARTS times.
  */
 export function fileConnector<Ctx>({ kind, dir, locator, describe, load, contents, after, preserved, versioning = 'base', docs = false }: {
   kind: ConnectorKind; dir: string; locator: Locator; describe: string;
@@ -158,24 +165,37 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
         const now = contentVersion(base);
         if (now !== baseVersion) throw conflictError(baseVersion, now);
       };
-      const cur = load();
-      verify(cur);
-      const next = applyOps(cur, ops);
-      const changes: FileChanges = new Map();
-      for (const [rel, text] of contents(next, cur)) {
-        const path = join(dir, rel);
-        const exists = existsSync(path);
-        if (text === null ? exists : !(exists && readFileSync(path, 'utf8') === text)) changes.set(rel, text);
-      }
-      const verifyDocs = (base: FolderBase<Ctx> | null) => {
-        if (!docs || !cur || !base) return;
-        const refs = [...new Set([...(cur.ctx as WithPages).pages, ...(base.ctx as WithPages).pages].filter(([, p]) => changes.has(p.rel)).map(([id]) => `doc:${id}`))];
-        const conflicts = checkExpect(objectVersionsOf(base, refs), Object.fromEntries(objectVersionsOf(cur, refs)));
-        if (conflicts.length) throw objectConflictError(conflicts);
+      /** One write over the base as it is now; BaseMoved, with nothing written, when another process wrote it meanwhile. */
+      const attempt = (): ApplyResult => {
+        const cur = load();
+        verify(cur);
+        const next = applyOps(cur, ops);
+        const changes: FileChanges = new Map();
+        for (const [rel, text] of contents(next, cur)) {
+          const path = join(dir, rel);
+          const exists = existsSync(path);
+          if (text === null ? exists : !(exists && readFileSync(path, 'utf8') === text)) changes.set(rel, text);
+        }
+        const verifyDocs = (base: FolderBase<Ctx> | null) => {
+          if (!docs || !cur || !base) return;
+          const refs = [...new Set([...(cur.ctx as WithPages).pages, ...(base.ctx as WithPages).pages].filter(([, p]) => changes.has(p.rel)).map(([id]) => `doc:${id}`))];
+          const conflicts = checkExpect(objectVersionsOf(base, refs), Object.fromEntries(objectVersionsOf(cur, refs)));
+          if (conflicts.length) throw objectConflictError(conflicts);
+        };
+        writeFilesAtomically(dir, changes, { check: () => {
+          const base = load();
+          verify(base);
+          verifyDocs(base);
+          // Another apply wrote objects this one does not touch: the files made from the older base would undo it.
+          if (!isDeepStrictEqual(written(base), written(cur))) throw new BaseMoved();
+        } });
+        after?.(next);
+        return { version: contentVersion(next), preserved: preserved?.() ?? [], entry: appendedEntry(next, ops) };
       };
-      writeFilesAtomically(dir, changes, { check: () => { const base = load(); verify(base); verifyDocs(base); } });
-      after?.(next);
-      return { version: contentVersion(next), preserved: preserved?.() ?? [], entry: appendedEntry(next, ops) };
+      for (let n = 0; n <= RESTARTS; n++) {
+        try { return attempt(); } catch (e) { if (!(e instanceof BaseMoved)) throw e; }
+      }
+      throw storeError('E_STORE_CONFLICT', `a base mudou durante a gravação ${RESTARTS + 1} vezes seguidas (outros applies gravando ao mesmo tempo); nada foi gravado. Rode o apply de novo`);
     },
   };
   return c;
