@@ -1,6 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react';
-import type { ApplyStepId, BuiltView, PlanApplyResult } from '../api';
+import type { ApplyStepId, Behind, BuiltView, PlanApplyResult } from '../api';
 import { CheckIcon, CloseIcon } from '../icons';
+import { behindText, REFRESH } from './behind';
 
 /** A step of the apply as the checklist shows it. */
 export interface ApplyStepView {
@@ -16,6 +17,8 @@ export interface ApplyDialogProps {
   phase: 'confirm' | 'running' | 'done' | 'failed';
   /** "+N ~N −N" of the plan shown. */
   summary: string;
+  /** What the window does, when it is not applying a plan: updating the saved files, over a base already written. */
+  title?: string;
   /** Titles of the saved views the plan touches. */
   views: string[];
   steps: ApplyStepView[];
@@ -30,6 +33,9 @@ export interface ApplyDialogProps {
   onCancel: () => void;
   /** Offered with a write refusal that planning again solves. */
   onReplan?: () => void;
+  /** The saved files behind the base, told at the end with the button that updates them (`onRefresh`). */
+  behind?: Behind[];
+  onRefresh?: () => void;
   onClose: () => void;
 }
 
@@ -62,7 +68,7 @@ function Summary({ result }: { result: PlanApplyResult }) {
  * The window of Aplicar, centered over everything: the confirmation, then the checklist of the steps while the base is
  * written (no Cancelar: a write is not stopped halfway), and the end with Fechar.
  */
-export function ApplyDialog({ phase, summary, views, steps, count, result, failure, busy, error, onConfirm, onCancel, onReplan, onClose }: ApplyDialogProps) {
+export function ApplyDialog({ phase, title: given, summary, views, steps, count, result, failure, busy, error, onConfirm, onCancel, onReplan, behind, onRefresh, onClose }: ApplyDialogProps) {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
@@ -76,7 +82,8 @@ export function ApplyDialog({ phase, summary, views, steps, count, result, failu
   }, [phase]);
   const confirming = phase === 'confirm';
   const ended = phase === 'done' || phase === 'failed';
-  const title = confirming ? 'Confirmar a aplicação' : `Aplicando ${changes(count)} na base`;
+  const title = given ?? (confirming ? 'Confirmar a aplicação' : `Aplicando ${changes(count)} na base`);
+  const failedStep = steps.some((s) => s.state === 'failed');
 
   const onKey = (ev: KeyboardEvent) => {
     if (ev.key === 'Escape') {
@@ -131,10 +138,15 @@ export function ApplyDialog({ phase, summary, views, steps, count, result, failu
               })}
             </ol>
             {ended && result && <Summary result={result} />}
-            {phase === 'failed' && failure?.written && <p className="warn">A base foi gravada; o que falhou depois dela está na etapa em vermelho.</p>}
+            {phase === 'failed' && !failedStep && given && <p className="err">{failure?.message}</p>}
+            {phase === 'failed' && failure?.written && (
+              <p className="warn">{given ? 'A base continua gravada.' : failedStep ? 'A base foi gravada; o que falhou depois dela está na etapa em vermelho.' : `A base foi gravada, mas algo falhou depois: ${failure.message}`}</p>
+            )}
+            {ended && !!behind?.length && <p className="note">{behindText(behind)}</p>}
             {ended && result?.entry && result.notesDraftNeeded && <p className="meta">A seguir: o chat propõe as notas de interpretação</p>}
             {ended && (
               <div className="acts">
+                {!!behind?.length && onRefresh && <button type="button" disabled={busy} onClick={onRefresh}>{REFRESH}</button>}
                 <button type="button" className="on" onClick={onClose}>Fechar</button>
               </div>
             )}

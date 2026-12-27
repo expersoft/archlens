@@ -129,6 +129,28 @@ test('planejar ponta a ponta', async (t) => {
     // The draft is gone once applied.
     assert.equal(await page.evaluate(() => localStorage.getItem('archlens-gui-draft:loja')), null);
   });
+
+  await t.test('6. a base não mantém os arquivos salvos: o aviso aparece, e o botão os atualiza', async () => {
+    const files = ['ARCHITECTURE.md', 'architecture/diagrams/architecture.html'].map((f) => join(arch, '..', f));
+    const contents = () => files.map((f) => readFileSync(f, 'utf8'));
+    for (const text of contents()) assert.ok(!text.includes('Sistema Novo Zeta'), 'aplicar não toca os arquivos salvos');
+    const dlg = page.getByRole('dialog');
+    const notice = /Ficaram para trás: ARCHITECTURE\.md \(revisão \d+\), architecture\/diagrams\/architecture\.html/;
+    await dlg.getByText(notice).waitFor();
+    // the GUI itself already shows the node: it draws from the base, not from the saved page
+    const card = await (await fetch(`${srv.url}/api/bases/loja/find?q=Sistema%20Novo%20Zeta`)).json();
+    assert.ok(JSON.stringify(card).includes('sistema-novo'));
+    await dlg.getByRole('button', { name: 'Atualizar arquivos salvos' }).click();
+    await page.getByRole('dialog', { name: 'Atualizando os arquivos salvos' }).getByRole('button', { name: 'Fechar' }).waitFor({ timeout: 120000 });
+    assert.equal(await page.getByText(notice).count(), 0);
+    const revision = JSON.parse(readFileSync(join(arch, 'changelog.json'), 'utf8')).length;
+    const [doc, html] = contents();
+    for (const text of [doc, html]) assert.match(text, /Sistema Novo Zeta/);
+    assert.match(doc, new RegExp(`^revision: ${revision}$`, 'm'));
+    assert.match(html, new RegExp(`<meta name="archlens-source" content="revision=${revision} `));
+    await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click();
+    await page.getByText('Sem notas por agora.').waitFor();
+  });
 });
 
 test('prévia: a pergunta sobre a visão aparece no diagrama e abre pelo teclado', async (t) => {

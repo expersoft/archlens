@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChatMsg } from './draftStore';
+import { behindText, REFRESH } from './behind';
 import { NotesReview } from './NotesReview';
 import { CallFooter } from '../CallFooter';
 import type { RepoAttach } from '../api';
@@ -22,6 +23,8 @@ export interface PlanChatProps {
   onAnswer: (msg: ChatMsg, resolution: string) => void;
   /** The notes draft was approved (with the user's edits) or set aside. */
   onNotes?: (msg: ChatMsg, notes: { overview: string; notes: string } | null) => void;
+  /** Updates the saved files a message says are behind the base. */
+  onRefresh?: (msg: ChatMsg) => void;
   /** Shown above the composer when the draft does not fit in the browser. */
   notice?: React.ReactNode;
   /** The draft's repository: attaching another one is off (one repository per draft). */
@@ -38,7 +41,7 @@ const LOCKED = 'Aguarde a edição da tela ser gravada';
 /** Typed in the composer, clears the conversation like the button. */
 const CLEAR_CMD = /^\/(clear|limpar)$/i;
 
-export function PlanChat({ chat, onSend, onAnswer, onNotes, notice, repo, onClear, locked, lockedText }: PlanChatProps) {
+export function PlanChat({ chat, onSend, onAnswer, onNotes, onRefresh, notice, repo, onClear, locked, lockedText }: PlanChatProps) {
   const [text, setText] = useState('');
   const [form, setForm] = useState<{ url: string; ref: string; error?: string } | null>(null);
   const [attach, setAttach] = useState<RepoAttach | null>(null);
@@ -52,6 +55,8 @@ export function PlanChat({ chat, onSend, onAnswer, onNotes, notice, repo, onClea
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
   }, [text]);
+
+  const running = chat.some((m) => m.status === 'running');
 
   const submit = () => {
     if (locked) return;
@@ -99,6 +104,12 @@ export function PlanChat({ chat, onSend, onAnswer, onNotes, notice, repo, onClea
             {m.status === 'canceled' && <p className="meta">cancelada</p>}
             {m.error && !m.notes && <p className="err">{m.error}</p>}
             {m.warning && <p className="warn">{m.warning}</p>}
+            {!!m.behind?.length && (
+              <div className="behind">
+                <p className="note">{behindText(m.behind)}</p>
+                <div className="acts"><button type="button" disabled={running || locked} title={locked ? lockedText ?? LOCKED : undefined} onClick={() => onRefresh?.(m)}>{REFRESH}</button></div>
+              </div>
+            )}
             {m.call && <CallFooter call={m.call} />}
           </li>
         ))}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, planApplyStream, planEdit, planNotes, planOpen, planTurn, type AppliedRound, type ApplyEvent, type ApplyStepId, type Draft, type PlanApplyResult, type PlanEvent, type PlanPreviewResult, type PlanRequest, type RepoAttach, type ScreenConflict, type ViewSpec } from '../api';
+import { ApiError, planApplyStream, planEdit, planNotes, planOpen, planRefresh, planTurn, type AppliedRound, type ApplyEvent, type ApplyStepId, type Behind, type Draft, type PlanApplyResult, type PlanEvent, type PlanPreviewResult, type PlanRequest, type RefreshEvent, type RepoAttach, type ScreenConflict, type ViewSpec } from '../api';
 import { ApplyDialog, type ApplyDialogProps, type ApplyStepView } from './ApplyDialog';
 import type { Theme } from '../theme';
 import { PlanPreview, type PreviewNav } from './PlanPreview';
@@ -11,7 +11,7 @@ import { useStoredState } from '../store';
 import { PlanChat } from './PlanChat';
 import { Split } from './Split';
 import { InfoIcon } from '../icons';
-import { clear, hasChanges, load, save, TRIMMED, type ChatMsg } from './draftStore';
+import { clear, hasChanges, load, save, TRIMMED, withoutBehind, type ChatMsg } from './draftStore';
 
 const HISTORY_MAX = 40; // the server's limit
 const TOO_BIG = 'o rascunho não cabe no navegador; baixe-o para não perder o trabalho';
@@ -27,22 +27,37 @@ const PREVIEW_FAILED = 'a prévia falhou; tente de novo';
 const REPLANNABLE = new Set(['E_STORE_CONFLICT', 'E_PLAN_STALE']);
 const CONFLICT = 'O chat quer mudar algo que você editou; responda o aviso antes de aplicar';
 const OPEN_QUESTIONS = 'responda as perguntas abertas antes de aplicar';
-const NO_CHROMIUM = 'Chromium indisponível no servidor; rode "npx playwright install chromium" na máquina do servidor';
 const NO_VISUAL_CHECK = 'checagem visual indisponível';
 const CUT = 'a conexão com o servidor terminou antes do fim do Aplicar; recarregue a base para ver o que foi gravado';
+const CUT_REFRESH = 'a conexão com o servidor terminou antes do fim da atualização; tente de novo';
+const REFRESHING = 'Atualizando os arquivos salvos';
 const STEPS: [ApplyStepId, string][] = [
   ['check', 'Conferindo o plano com a base atual'], ['write', 'Gravando a base'], ['doc', 'Gerando o ARCHITECTURE.md'], ['views', 'Regerando as visões salvas'],
 ];
-/** The checklist when Confirmar e aplicar is clicked: the check running, the rest to come. */
-const firstSteps = (): ApplyStepView[] => STEPS.map(([id, label], i) => ({ id, label, state: i === 0 ? 'running' : 'pending' }));
-const setStep = (steps: ApplyStepView[], id: ApplyStepId, p: Partial<ApplyStepView>) => steps.map((s) => (s.id === id ? { ...s, ...p } : s));
-/** The step a failure lands on: the one running, else the next to come (the write, when the base was not written). */
+const newStep = (id: ApplyStepId, state: ApplyStepView['state']): ApplyStepView => ({ id, label: STEPS.find(([x]) => x === id)![1], state });
+/** The checklist when Confirmar e aplicar is clicked: the check running, the write to come. The others enter when they start: the base may not keep them. */
+const firstSteps = (): ApplyStepView[] => [newStep('check', 'running'), newStep('write', 'pending')];
+const setStep = (steps: ApplyStepView[], id: ApplyStepId, p: Partial<ApplyStepView>) =>
+  (steps.some((s) => s.id === id) ? steps : [...steps, newStep(id, 'pending')]).map((s) => (s.id === id ? { ...s, ...p } : s));
+/** The step a failure lands on: the one running, else the next to come (the write, when the base was not written); none when all ended. */
 const failStep = (steps: ApplyStepView[], message: string) => {
-  const at = steps.find((s) => s.state === 'running') ?? steps.find((s) => s.state === 'pending') ?? steps[steps.length - 1];
-  return setStep(steps, at.id, { state: 'failed', detail: message });
+  const at = steps.find((s) => s.state === 'running') ?? steps.find((s) => s.state === 'pending');
+  return at ? setStep(steps, at.id, { state: 'failed', detail: message }) : steps;
 };
-/** Aplicar after Confirmar: its checklist, and how it ended. */
-type ApplyRun = Pick<ApplyDialogProps, 'steps' | 'count' | 'result' | 'failure'> & { phase: 'running' | 'done' | 'failed' };
+/** The steps after `e`, a step or a check of the views. */
+const advance = (steps: ApplyStepView[], e: Extract<ApplyEvent, { type: 'step' | 'check' }>) => (e.type === 'step'
+  ? setStep(steps, e.step, { state: e.state === 'start' ? 'running' : 'done', ...(e.detail ? { detail: e.detail } : {}) })
+  : setStep(steps, 'views', { detail: `${e.done} de ${e.total}` }));
+/** The end of `run`: what failed after the write fails its step (the server does not end those steps). */
+const settle = (run: ApplyRun, r: Pick<PlanApplyResult, 'doc' | 'build'>) => {
+  if (r.doc && typeof r.doc === 'object') run.steps = setStep(run.steps, 'doc', { state: 'failed', detail: r.doc.error });
+  if (r.build?.error) run.steps = setStep(run.steps, 'views', { state: 'failed', detail: r.build.error });
+  else if (r.build && !r.build.available) run.steps = setStep(run.steps, 'views', { state: 'done', detail: NO_VISUAL_CHECK });
+  const failed = run.steps.find((s) => s.state === 'failed');
+  if (failed) { run.phase = 'failed'; run.failure = { message: failed.detail ?? '', written: true }; } else run.phase = 'done';
+};
+/** Aplicar after Confirmar, or the update of the saved files: its checklist, and how it ended. `result` is always the apply's, with what an update after it changed. */
+type ApplyRun = Pick<ApplyDialogProps, 'steps' | 'count' | 'result' | 'failure'> & { kind: 'apply' | 'refresh'; phase: 'running' | 'done' | 'failed' };
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const addNew = (have: ViewSpec[], more: ViewSpec[]) => {
@@ -91,8 +106,6 @@ export interface PlanViewProps {
   theme: Theme;
   onThemeChange?: (t: Theme) => void;
   base: string;
-  /** The server can run Chromium (info.plan.build). */
-  canBuild?: boolean;
   /** The base was written: reload it in the GUI. */
   onApplied?: () => void;
   /** Planejar is on screen: its shortcuts listen only then. */
@@ -120,7 +133,7 @@ export interface PlanViewProps {
   externalLock?: boolean;
 }
 
-export function PlanView({ base, canBuild = true, onApplied, active = true, onNav, onBusy, reload, focusNode, onUnsaved, externalLock = false, theme, onThemeChange }: PlanViewProps) {
+export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload, focusNode, onUnsaved, externalLock = false, theme, onThemeChange }: PlanViewProps) {
   const [saved] = useState(() => load(base));
   const [draft, setDraft] = useState<Draft | null>(saved?.draft ?? null);
   const [chat, setChat] = useState<ChatMsg[]>(saved?.chat ?? []);
@@ -179,6 +192,14 @@ export function PlanView({ base, canBuild = true, onApplied, active = true, onNa
   }, []);
   const patch = useCallback((id: number, p: Partial<ChatMsg>) => setChatOnly((c) => c.map((m) => (m.id === id ? { ...m, ...p } : m))), [setChatOnly]);
   const note = useCallback((m: Omit<ChatMsg, 'id' | 'role'>) => setChatOnly((c) => [...c, { id: ++seq.current, role: 'assistant', ...m }]), [setChatOnly]);
+
+  /** The saved files behind the base, as the conversation last said. */
+  const behindNow = (msgs: ChatMsg[]) => msgs.filter((m) => m.behind?.length).at(-1)?.behind ?? [];
+  /** A message with the files now behind: the notice leaves the older ones, since it says all there is to update. */
+  const noteBehind = useCallback((m: Omit<ChatMsg, 'id' | 'role' | 'behind'>, behind: Behind[]) => {
+    setChatOnly((c) => c.map(withoutBehind));
+    note({ ...m, ...(behind.length ? { behind } : {}) });
+  }, [note, setChatOnly]);
 
   const cancel = useCallback(() => {
     const cur = run.current;
@@ -290,7 +311,10 @@ export function PlanView({ base, canBuild = true, onApplied, active = true, onNa
     planNotes(base, notes).then(
       (r) => {
         patch(msg.id, { status: undefined, stage: undefined, notes, notesState: 'saved' });
-        note({ text: `Notas gravadas e ${r.doc} regenerado.` });
+        const failed = r.doc && typeof r.doc === 'object' ? r.doc.error : undefined;
+        // the notes are not in the diagrams: those that were behind still are
+        noteBehind({ text: typeof r.doc === 'string' ? `Notas gravadas e ${r.doc} regenerado.` : 'Notas gravadas.', ...(failed ? { error: failed } : {}) },
+          [...r.behind, ...behindNow(chatRef.current).filter((f) => f.output === 'diagrams')]);
         commit(draftRef.current, chatRef.current);
       },
       (e) => patch(msg.id, { status: undefined, stage: undefined, error: errMsg(e) }),
@@ -330,7 +354,7 @@ export function PlanView({ base, canBuild = true, onApplied, active = true, onNa
   const unsaved = stored === 'too-big';
   useEffect(() => { onUnsavedRef.current?.(unsaved); }, [unsaved]);
   useEffect(() => () => { onUnsavedRef.current?.(false); }, []);
-  const reason = !canBuild ? NO_CHROMIUM : roundRunning ? ROUND_RUNNING : writing ? WRITING : externalLock ? LOCKED_SAVE : conflicts.length ? CONFLICT : !shown ? (previewFailed ? PREVIEW_FAILED : 'nada planejado para aplicar') : shown.questions.length ? OPEN_QUESTIONS : shown.opsHash ? undefined : 'o plano ainda não está final';
+  const reason = roundRunning ? ROUND_RUNNING : writing ? WRITING : externalLock ? LOCKED_SAVE : conflicts.length ? CONFLICT : !shown ? (previewFailed ? PREVIEW_FAILED : 'nada planejado para aplicar') : shown.questions.length ? OPEN_QUESTIONS : shown.opsHash ? undefined : 'o plano ainda não está final';
   const savedViews = (shown?.views ?? []).filter((v) => v.kind === 'saved' && !v.error).map((v) => v.title);
 
   const replan = async () => {
@@ -352,7 +376,7 @@ export function PlanView({ base, canBuild = true, onApplied, active = true, onNa
     setApplying(true);
     setApplyError(null);
     setReplannable(false);
-    const run: ApplyRun = { phase: 'running', steps: firstSteps(), count: shown.changes.length };
+    const run: ApplyRun = { kind: 'apply', phase: 'running', steps: firstSteps(), count: shown.changes.length };
     const show = () => setApplyRun({ ...run });
     show();
     let streamed = false;
@@ -367,21 +391,13 @@ export function PlanView({ base, canBuild = true, onApplied, active = true, onNa
     };
     const onEvent = (e: ApplyEvent) => {
       streamed = true;
-      if (e.type === 'step') {
-        if (e.step === 'write' && e.state === 'done') written = true;
-        run.steps = setStep(run.steps, e.step, { state: e.state === 'start' ? 'running' : 'done', ...(e.detail ? { detail: e.detail } : {}) });
-      } else if (e.type === 'check') run.steps = setStep(run.steps, 'views', { detail: `${e.done} de ${e.total}` });
-      else if (e.type === 'result') {
+      if (e.type === 'step' || e.type === 'check') {
+        if (e.type === 'step' && e.step === 'write' && e.state === 'done') written = true;
+        run.steps = advance(run.steps, e);
+      } else if (e.type === 'result') {
         const { type: _, ...r } = e;
         run.result = r;
-        if (r.entry) {
-          // the base is written: what failed after it fails its step (the server does not end those steps)
-          if (r.doc && typeof r.doc === 'object') run.steps = setStep(run.steps, 'doc', { state: 'failed', detail: r.doc.error });
-          if (r.build?.error) run.steps = setStep(run.steps, 'views', { state: 'failed', detail: r.build.error });
-          else if (r.build && !r.build.available) run.steps = setStep(run.steps, 'views', { state: 'done', detail: NO_VISUAL_CHECK });
-          const failed = run.steps.find((s) => s.state === 'failed');
-          if (failed) { run.phase = 'failed'; run.failure = { message: failed.detail ?? '', written: true }; } else run.phase = 'done';
-        }
+        if (r.entry) settle(run, r);
       } else if (e.type === 'error') {
         written ||= e.written;
         if (!written && REPLANNABLE.has(e.code ?? '')) refused = e.code;
@@ -421,15 +437,48 @@ export function PlanView({ base, canBuild = true, onApplied, active = true, onNa
       setApplyOpen(false);
       note({ text: 'O plano não muda nada na base; nada foi gravado.' });
     } else if (r?.entry) {
-      if (r.doc && typeof r.doc === 'object') note({ text: 'Plano aplicado: base gravada.', error: r.doc.error });
-      else note({ text: `Plano aplicado: base gravada e ${r.doc ?? 'ARCHITECTURE.md'} regenerado.` });
+      const failed = r.doc && typeof r.doc === 'object' ? r.doc.error : undefined;
+      noteBehind({ text: typeof r.doc === 'string' ? `Plano aplicado: base gravada e ${r.doc} regenerado.` : 'Plano aplicado: base gravada.', ...(failed ? { error: failed } : {}) }, r.behind);
       for (const path of r.preserved) note({ text: `Texto do nó removido guardado em ${path}.` });
-      note({ text: buildText(base, r.build) });
+      if (r.build) note({ text: buildText(base, r.build) });
       writtenDone();
     } else if (written) {
       note({ text: 'Plano aplicado: base gravada.', error: run.failure?.message });
       writtenDone();
     }
+  };
+
+  /** Brings the saved files up to date, from the end of Aplicar (whose result stays, for its Fechar) or from the conversation. */
+  const refresh = async () => {
+    if (held() || applyingRef.current || roundRunning) return;
+    setApplying(true);
+    const applied = applyRun?.result;
+    const run: ApplyRun = { kind: 'refresh', phase: 'running', steps: [], count: 0, ...(applied ? { result: applied } : {}) };
+    const show = () => setApplyRun({ ...run });
+    show();
+    setApplyOpen(true);
+    let ended: Extract<RefreshEvent, { type: 'result' }> | undefined;
+    const stop = (message: string) => { run.steps = failStep(run.steps, message); run.phase = 'failed'; run.failure = { message, written: true }; };
+    const onEvent = (e: RefreshEvent) => {
+      if (e.type === 'result') {
+        ended = e;
+        const { doc, build, behind } = e;
+        run.result = { ...(applied ?? { entry: null, preserved: [], notesDraftNeeded: false }), doc, build, behind };
+        settle(run, e);
+      } else if (e.type === 'error') stop(e.error);
+      else run.steps = advance(run.steps, e);
+      show();
+    };
+    try {
+      await planRefresh(base, onEvent, new AbortController().signal);
+      if (!ended && run.phase === 'running') { stop(CUT_REFRESH); show(); }
+    } catch (e) {
+      if (!ended && run.phase === 'running') { stop(errMsg(e)); show(); }
+    } finally { setApplying(false); }
+    if (!ended) return; // nothing is known to have changed: the notice stays
+    noteBehind(run.phase === 'failed' ? { text: '', error: run.steps.filter((s) => s.state === 'failed').map((s) => s.detail).join('\n') } : { text: 'Arquivos salvos atualizados.' }, ended.behind);
+    if (ended.build && !ended.build.error) note({ text: buildText(base, ended.build) });
+    commit(draftRef.current, chatRef.current);
   };
 
   /** Fechar, at the end of Aplicar: then the chat proposes the interpretation notes, never before. */
@@ -534,6 +583,7 @@ export function PlanView({ base, canBuild = true, onApplied, active = true, onNa
             locked={writingAny}
             lockedText={externalLock ? LOCKED_SAVE : undefined}
             onNotes={onNotes}
+            onRefresh={() => void refresh()}
             onClear={clearChat}
             notice={stored === 'too-big' ? (
               <div className="warn plan-notice" role="alert">
@@ -563,10 +613,11 @@ export function PlanView({ base, canBuild = true, onApplied, active = true, onNa
             )}
             {editError && <p className="err" role="alert">{editError}</p>}
             {applyOpen && (applyRun || shown) && (
-              <ApplyDialog phase={applyRun?.phase ?? 'confirm'} summary={shown?.summary ?? ''} views={savedViews} steps={applyRun?.steps ?? []}
+              <ApplyDialog phase={applyRun?.phase ?? 'confirm'} title={applyRun?.kind === 'refresh' ? REFRESHING : undefined} summary={shown?.summary ?? ''} views={savedViews} steps={applyRun?.steps ?? []}
                 count={applyRun?.count ?? shown?.changes.length ?? 0} result={applyRun?.result} failure={applyRun?.failure}
                 busy={applying || writingAny} error={applyError} onConfirm={() => void apply()} onCancel={() => setApplyOpen(false)}
-                onReplan={replannable ? () => void replan() : undefined} onClose={closeApply} />
+                onReplan={replannable ? () => void replan() : undefined}
+                behind={behindNow(chat)} onRefresh={() => void refresh()} onClose={closeApply} />
             )}
             <PlanPreview theme={theme} onThemeChange={onThemeChange} base={base} draft={draft} previews={previews} onLoaded={(r, failed) => { setShown(r); if (r) { setListed(r); setConflicts(r.screenConflicts ?? []); } setPreviewFailed(!!failed); }}
               onNavigate={navigated} onUnnavigate={unnavigated} onNav={onNav} onLoading={setPreviewLoading} onSelect={(id) => { if (!leaveEdit()) return; setSelected(id); if (id) { setTab('node'); setPanel(true); } }} focus={focus} />
