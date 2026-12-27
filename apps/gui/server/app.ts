@@ -151,7 +151,7 @@ async function sendKeepingAlive(res: ServerResponse, work: () => Promise<unknown
   return STREAMED;
 }
 
-/** Any JSON, null included. Known defect, also in the 0.x: /ask, /view, /flip and the POST of /actions read fields of it at once, and null is a 500. */
+/** Any JSON, null included; see readObject. */
 function readJson(req: IncomingMessage, limit = BODY_LIMIT): Promise<unknown> {
   return new Promise((resolveBody, reject) => {
     const chunks: Buffer[] = [];
@@ -168,6 +168,13 @@ function readJson(req: IncomingMessage, limit = BODY_LIMIT): Promise<unknown> {
       try { resolveBody(JSON.parse(text)); } catch { reject(httpError(400, 'JSON inválido no corpo da requisição')); }
     });
   });
+}
+
+/** The body of a route that takes an object; another JSON (null, a list) is a 400. */
+async function readObject(req: IncomingMessage): Promise<Body> {
+  const body = await readJson(req);
+  if (!isObject(body)) throw httpError(400, 'o corpo deve ser um objeto JSON');
+  return body;
 }
 
 async function serveStatic(res: ServerResponse, staticDir: string, pathname: string): Promise<void> {
@@ -239,7 +246,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
   // The question as an NDJSON stream: agent events, then result (or error), then done. A closed connection aborts.
   async function ask(req: IncomingMessage, res: ServerResponse, b: string) {
     if (!provider) throw httpError(503, `busca em texto desligada: ${askOff ?? 'suba com --llm anthropic'}`, 'E_GUI_ASK_OFF');
-    const body = await readJson(req) as Body;
+    const body = await readObject(req);
     const question = typeof body.question === 'string' ? body.question.trim() : '';
     if (!question) throw httpError(400, 'informe a pergunta em {question}');
     if (question.length > QUESTION_MAX) throw httpError(400, `a pergunta passa de ${QUESTION_MAX} caracteres`);
@@ -312,7 +319,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
       findElements(registry.get(b), url.searchParams.get('q') ?? '')],
     ['POST', /^\/api\/bases\/([^/]+)\/view$/, async (req, [b], _url, res) => {
       const { signal } = abortOnClose(res);
-      const { spec, mode = 'auto' } = await readJson(req) as { spec?: SpecInput; mode?: ViewMode };
+      const { spec, mode = 'auto' } = await readObject(req) as { spec?: SpecInput; mode?: ViewMode };
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw httpError(400, 'informe {spec} no corpo');
       if (!MODES.includes(mode)) throw httpError(400, `mode deve ser ${MODES.join(', ')}`);
       const ctx = registry.get(b);
@@ -342,7 +349,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
     }],
     // The same, knowing the view on screen: its notation is kept by the actions. Sem visão na tela, vale só a `notation`.
     ['POST', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)\/actions$/, async (req, [b, id]) => {
-      const { spec, notation } = await readJson(req) as { spec?: SpecInput; notation?: Notation };
+      const { spec, notation } = await readObject(req) as { spec?: SpecInput; notation?: Notation };
       if (spec !== undefined && (!spec || typeof spec !== 'object' || Array.isArray(spec))) throw httpError(400, 'spec deve ser uma visão');
       if (notation !== undefined && !['archimate', 'c4'].includes(notation)) throw httpError(400, 'notation deve ser archimate ou c4');
       const ctx = registry.get(b);
@@ -355,7 +362,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/folder$/, async (req, [b]) => folderView(registry.get(b), await readJson(req) as FolderRequest | null ?? undefined)],
     ['POST', /^\/api\/bases\/([^/]+)\/flip$/, async (req, [b]) => {
-      const { spec } = await readJson(req) as { spec?: SpecInput };
+      const { spec } = await readObject(req) as { spec?: SpecInput };
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw httpError(400, 'informe {spec} no corpo');
       return { spec: flipSpec(registry.get(b), spec) };
     }],

@@ -187,6 +187,8 @@ const sameRepo = (a: string, b: string) => normalizeRepoUrl(a.trim()) === normal
 function roleProblem(model: Model, { as, system, id }: ToolInput): string | null {
   if (as === undefined) return null;
   if (!['system', 'service'].includes(as as string)) return 'informe "as" como system ou service';
+  // null is how some models leave a field out
+  for (const [field, v] of Object.entries({ system, id })) if (v != null && typeof v !== 'string') return `"${field}" deve ser o id de um elemento, em texto`;
   if (as === 'service' && !system) return 'com as=service, informe "system" (o id do software system)';
   const kindOf = (x: string) => (model.elements.has(x) ? c4KindOf(model, model.elements.get(x)) : null);
   if (system && model.elements.has(system as string) && kindOf(system as string) !== 'softwareSystem') return `"${system}" não é um software system`;
@@ -207,14 +209,13 @@ async function scanRepo(ctx: BaseContext, session: PlanSession, { url, ref, as, 
   const at = attached?.ref ?? ref ?? cur?.ref;
   const checked = checkRepo({ url, ref: at }, { allowFileUrls: !!session.git?.plan?.allowFileUrls });
   const r = await openRepo(checked, session.git ?? {});
-  // `as string`: a repository without commits gives null, and the draft is refused later. Known defect, also in the 0.x
-  const repo = { url: checked.url, ...(at === undefined ? {} : { ref: at as string }), commit: r.commit as string };
+  const repo = { url: checked.url, ...(at === undefined ? {} : { ref: at as string }), commit: r.commit };
   const summary = formatSummary(summarize(r.inv, ctx.model)).split('\n').filter(l => !l.startsWith('  próximo passo')).join('\n');
   if (as === undefined) {
     session.draft = { ...session.draft, repo };
     return { ok: true, content: `${external('repositório', summary)}\npróximo passo: confirme o papel (system ou service) com o usuário e chame scan_repo com "as"` };
   }
-  // `system` and `id` are what the model wrote: when they are not in the base, nobody checks that they are text. Known defect, also in the 0.x
+  // the cast: roleProblem checked `as`, `system` and `id`
   const delta = toDelta(r.inv, { role: as, system, id, base: ctx.model } as Parameters<typeof toDelta>[1]);
   planDelta(ctx.store, delta);
   const next = { ...session.draft, repo, delta, plan: null };
@@ -228,8 +229,7 @@ async function draftRepoDir(session: PlanSession): Promise<string> {
   const cur = session.draft.repo;
   if (!cur) throw new Error('o rascunho não tem repositório; leia-o antes com scan_repo');
   const r = await openRepo({ url: cur.url, ref: cur.ref }, session.git ?? {});
-  // `!`: false for a repository without commits (see scanRepo)
-  if (r.commit !== cur.commit) throw new Error(`o repositório mudou desde a leitura (agora em ${r.commit!.slice(0, 7)}); leia-o de novo com scan_repo`);
+  if (r.commit !== cur.commit) throw new Error(`o repositório mudou desde a leitura (agora em ${r.commit.slice(0, 7)}); leia-o de novo com scan_repo`);
   return r.dir;
 }
 

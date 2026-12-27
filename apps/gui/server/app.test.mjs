@@ -714,3 +714,14 @@ test('force: pedido recusado continua 400, antes de qualquer cabeçalho', () => 
     assert.ok(r.body.error);
   }
 }));
+
+test('corpo que não é um objeto é um 400, não um erro interno', () => withServer(async url => {
+  const base = `${url}/api/bases/loja-online`;
+  for (const path of ['ask', 'view', 'flip', 'elements/loja/actions']) {
+    for (const body of ['null', '[]', '5']) {
+      const r = await post(`${base}/${path}`, body);
+      assert.equal(r.status, 400, `${path} ${body}`);
+      assert.deepEqual(await r.json(), { error: 'o corpo deve ser um objeto JSON' }, `${path} ${body}`);
+    }
+  }
+}, { provider: { name: 'x', model: 'y', tools: true } }));
