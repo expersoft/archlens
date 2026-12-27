@@ -41,6 +41,11 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   `E_PLAN_SCHEMA` ou `E_DELTA_SCHEMA`) um JSON que não é o que esperam, em vez de um erro de JavaScript.
 - **Opções sem valor.** `serve --port` é recusado, em vez de escutar na porta 1; `--title` mantém o título padrão, em vez de `true`; `--_` é recusado.
 - **`resolve --spec` inválido.** Mostra só a mensagem, sem a pilha do erro.
+- **GUI: trocar para C4 a partir de um container sem sistema.** Abria a visão "Containers de null", que falhava. Agora abre o contexto do sistema mais próximo ou a
+  paisagem, e o mesmo vale para um componente fora de um container, também no menu do elemento.
+- **GUI: `port`, `host` e `name` das bases no `archlens-gui.json`.** Um valor do tipo errado é recusado com `E_GUI_CONFIG`, em vez de falhar depois.
+- **GUI: pedidos malformados.** O diagrama de uma pasta confere `title`, `near` e `notation`, e a busca em texto confere `context`, `history` e `chosen`: o valor de outro
+  tipo é recusado com uma mensagem, em vez de um erro interno.
 
 ## [0.7.0] — 2026-12-25
 

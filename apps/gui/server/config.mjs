@@ -17,6 +17,7 @@ function checkBases(list, file) {
     if (!b || typeof b !== 'object' || Array.isArray(b)) throw configError(`${who} deve ser um objeto com id e path`);
     if (!id || !id.trim()) throw configError(`${who} precisa de um id (texto não vazio)`);
     if (typeof b.path !== 'string' || !b.path.trim()) throw configError(`${who} precisa de um path (texto não vazio)`);
+    if (b.name !== undefined && typeof b.name !== 'string') throw configError(`${who}: name deve ser texto`);
     if (seen.has(id)) throw configError(`${who}: id repetido`);
     seen.add(id);
   });
@@ -150,6 +151,8 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan } = {}) 
       ...(b.name ? { name: b.name } : {}),
       path: resolve(dir, b.path),
     }));
+    if (cfg.port !== undefined && !inRange(cfg.port, 0, 65535)) throw configError('port deve ser um inteiro de 0 a 65535');
+    if (cfg.host !== undefined && typeof cfg.host !== 'string') throw configError('host deve ser texto');
     const h = host ?? cfg.host;
     if (cfg.envFile !== undefined && typeof cfg.envFile !== 'string') throw configError('envFile deve ser texto');
     const ef = envFile ? resolve(envFile) : cfg.envFile ? resolve(dir, cfg.envFile) : undefined;

@@ -180,3 +180,16 @@ test('brand.logoDark vazio pede um caminho', () => {
   writeFileSync(join(brandDir, 'logo.svg'), '<svg/>');
   badBrand({ logo: 'logo.svg', logoDark: '' }, /brand\.logoDark, se informado, precisa ser um caminho/);
 });
+
+test('port, host e name das bases são conferidos', () => {
+  const refused = (extra, re) => assert.throws(() => loadConfig({ file: write(extra) }), e => e.code === 'E_GUI_CONFIG' && re.test(e.message), JSON.stringify(extra));
+  for (const port of ['5180', 1.5, -1, 65536, true, null]) refused({ port }, /port deve ser um inteiro de 0 a 65535/);
+  for (const host of [5, ['0.0.0.0'], {}, null]) refused({ host }, /host deve ser texto/);
+  for (const name of [5, ['x'], {}, null]) refused({ bases: [{ id: 'a', path: 'x', name }] }, /base 1 \("a"\): name deve ser texto/);
+  // o valor da linha de comando não esconde o erro do arquivo
+  assert.throws(() => loadConfig({ file: write({ port: 'x' }), port: 1 }), { code: 'E_GUI_CONFIG' });
+  const c = loadConfig({ file: write({ port: 0, host: '0.0.0.0', bases: [{ id: 'a', path: 'x', name: 'Loja' }] }) });
+  assert.deepEqual([c.port, c.host, c.bases[0].name], [0, '0.0.0.0', 'Loja']);
+  const vazio = loadConfig({ file: write({ host: '', bases: [{ id: 'a', path: 'x', name: '' }] }) });
+  assert.deepEqual(['host' in vazio, 'name' in vazio.bases[0]], [false, false]);
+});
