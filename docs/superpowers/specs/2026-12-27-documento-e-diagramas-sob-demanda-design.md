@@ -3,7 +3,7 @@
 - **Data:** 2026-12-27
 - **Plano do roadmap:** [P21](../roadmap-produto/P21-documento-e-diagramas-sob-demanda.md) · **Linha:** v1 (`next`)
 - **Tamanho:** pequeno a médio, um PR
-- **Situação:** abordagem escolhida pelo dono em 2026-12-27; spec aguardando aprovação
+- **Situação:** abordagem escolhida pelo dono em 2026-12-27; spec aprovado em 2026-12-27
 
 ## Por quê
 
@@ -84,8 +84,9 @@ cobrir o `archlens.json`.
 
 ## Aviso de arquivo para trás
 
-Quando a base muda (o apply gravou uma rodada, notas aceitas ou `convert`), todo arquivo salvo que existe e não foi
-gerado naquela operação ficou para trás. Não é preciso comparar conteúdo. Vale para o `ARCHITECTURE.md` **desta** base e
+Quando a base muda (o apply gravou uma rodada ou notas foram aceitas), todo arquivo salvo que existe e não foi
+gerado naquela operação ficou para trás. Não é preciso comparar conteúdo. O `store convert` pode não mudar nada do que os
+arquivos mostram; ele compara como o `check` e só avisa do que ficou diferente. Vale para o `ARCHITECTURE.md` **desta** base e
 para `diagrams/architecture.html`; um documento alheio não é citado, e quem não tem arquivo salvo não vê aviso.
 
 ```
