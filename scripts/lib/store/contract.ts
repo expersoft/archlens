@@ -116,7 +116,8 @@ const written = (base: FolderBase<unknown> | null) => { if (!base) return null; 
  * and no other request gets between its parts. `load(opts)` reads it ({ raw, notes, ctx, docs? } or null when there is no base); `docs`:
  * the base keeps the documentation of its nodes, in read().docs, and accepts putDoc;
  * `shared`: load hands out objects it keeps for the next one, so what leaves the connector is a copy of the model;
- * `contents(next, cur)` lists every file the base should have (relative path → text, null to delete); `after(next)`
+ * `contents(next, cur, ops)` lists the files the base should have (relative path → text, null to delete); it may leave out the ones `ops`
+ * cannot change. A file with the same content before and after the ops stays as it is, whatever its format; `after(next)`
  * runs once the files are in place; `preserved()` lists the files this apply wrote to keep text people wrote in what it
  * removed. apply writes only the files whose text changes, all or nothing, once the plan's versions still hold: `expect`
  * (ref → version, for "object" connectors) or `baseVersion`; checked on the base it reads and again right before the swap.
@@ -128,7 +129,7 @@ const written = (base: FolderBase<unknown> | null) => { if (!base) return null; 
 export function fileConnector<Ctx>({ kind, dir, locator, describe, load, contents, after, preserved, versioning = 'base', docs = false, shared = false }: {
   kind: ConnectorKind; dir: string; locator: Locator; describe: string;
   load: (opts?: ReadOptions) => FolderBase<Ctx> | null;
-  contents: (next: AppliedOps, cur: FolderBase<Ctx> | null) => FileChanges;
+  contents: (next: AppliedOps, cur: FolderBase<Ctx> | null, ops: StoreOp[]) => FileChanges;
   after?: (next: AppliedOps) => void; preserved?: () => string[]; versioning?: Versioning; docs?: boolean; shared?: boolean;
 }): Connector<ApplyResult> {
   const read = (opts?: ReadOptions) => { const r = load(opts); return r && storedSnapshot({ raw: shared ? structuredClone(r.raw) : r.raw, notes: r.notes, ...(docs ? { docs: r.docs } : {}) }); };
@@ -162,9 +163,11 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
         const refused = check?.(cur, next) ?? [];
         if (refused.length) throw objectConflictError(refused, cur);
         const changes: FileChanges = new Map();
-        for (const [rel, text] of contents(next, cur)) {
+        const before: FileChanges = cur ? new Map(contents(applyOps(cur, []), cur, [])) : new Map();
+        for (const [rel, text] of contents(next, cur, ops)) {
           const path = join(dir, rel);
           const exists = existsSync(path);
+          if (exists && text !== null && before.get(rel) === text) continue;
           if (text === null ? exists : !(exists && readFileSync(path, 'utf8') === text)) changes.set(rel, text);
         }
         const verifyDocs = (base: FolderBase<Ctx> | null) => {

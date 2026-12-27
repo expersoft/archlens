@@ -14,6 +14,7 @@ import { renderPage, pagePath, BEGIN, END } from './markdown-page.ts';
 import { gbrainPack, PACK_FILE } from './gbrain-pack.ts';
 import { fileConnector } from './contract.ts';
 import { pageCache } from './page-cache.ts';
+import { touchedPages } from './touched.ts';
 import { relationshipIds } from '../merge.ts';
 import type { ElementType } from '../registry.ts';
 import type { RawElement, RawModel, RawRelationship } from '../formats.ts';
@@ -34,7 +35,7 @@ interface VaultContent { raw: RawModel; notes?: Notes; docChanges?: Docs }
 type PriorPages = { ctx: { pages: VaultPages; outputs?: unknown } } | null | undefined;
 interface VaultOptions {
   exists?: (rel: string) => boolean; read?: (rel: string) => string | undefined;
-  linkPrefix?: string; extraTags?: string[]; gbrain?: boolean;
+  linkPrefix?: string; extraTags?: string[]; gbrain?: boolean; only?: Set<string>;
 }
 
 const json = (v: unknown) => JSON.stringify(v, null, 2) + '\n';
@@ -100,18 +101,19 @@ export function readVaultFiles(files: FileMap, { anyFormat = false, where = '', 
 }
 
 /** The files of the vault for `raw`, from the file system of `dir`; see vaultFiles. */
-export function vaultContents(dir: string, base: VaultContent, cur: PriorPages): FileChanges {
+export function vaultContents(dir: string, base: VaultContent, cur: PriorPages, only?: Set<string>): FileChanges {
   const read = (rel: string) => (existsSync(join(dir, rel)) ? readFileSync(join(dir, rel), 'utf8') : undefined);
-  return vaultFiles(base, cur, { exists: rel => existsSync(join(dir, rel)), read });
+  return vaultFiles(base, cur, { exists: rel => existsSync(join(dir, rel)), read, only });
 }
 
 /**
  * Every file of the vault for `raw` (relative path → text, null for a page that goes). Pure: `exists(rel)` and
  * `read(rel)` stand for the files already there (the lint config, the notes, the file of removed text).
  * `docChanges` (id → text, see applyOps) replaces the text people wrote in those pages; every other page keeps its own.
+ * `only`: the elements to make the page of (every one when absent); what is refused is looked for in all of them.
  * `linkPrefix`, `extraTags` and `gbrain` shape the pages for another layout (see gbrain-layout.ts).
  */
-export function vaultFiles({ raw, notes, docChanges = {} }: VaultContent, cur: PriorPages, { exists, read = () => undefined, linkPrefix = '', extraTags = [], gbrain = false }: VaultOptions = {}): FileChanges {
+export function vaultFiles({ raw, notes, docChanges = {} }: VaultContent, cur: PriorPages, { exists, read = () => undefined, linkPrefix = '', extraTags = [], gbrain = false, only }: VaultOptions = {}): FileChanges {
   exists ??= rel => read(rel) !== undefined;
   const { model, views, changelog, ...top } = raw;
   const outputs = cur?.ctx.outputs;
@@ -146,10 +148,12 @@ export function vaultFiles({ raw, notes, docChanges = {} }: VaultContent, cur: P
     if (typeof el.description === 'string' && (el.description.includes(BEGIN) || el.description.includes(END))) {
       throw storeError('E_STORE_MD', `a descrição de "${el.id}" contém o marcador ${el.description.includes(BEGIN) ? BEGIN : END}, que delimita o bloco do archlens na página`);
     }
+    if (only && !only.has(el.id)) continue;
     const userText = Object.hasOwn(docChanges, el.id) ? userTextOfDoc(docChanges[el.id]) : old.get(el.id)?.userText;
     files.set(pagePath(el), renderPage(el, { outgoing: outgoing.get(el.id) as StoredRelationship[], children: children.get(el.id) ?? [], info, userText, linkPrefix, extraTags, gbrain }));
   }
-  for (const { rel } of old.values()) if (!files.has(rel)) files.set(rel, null);
+  const kept = new Set(els.map(pagePath));
+  for (const { rel } of old.values()) if (!kept.has(rel)) files.set(rel, null);
   // The page of a removed element goes; what people wrote in it is kept (a retyped element carries it to its new page).
   for (const [id, { rel, userText, name }] of old) {
     if (byId.has(id) || !userText?.trim()) continue;
@@ -178,8 +182,8 @@ export function markdownConnector(locator: Locator, describe: string, { pages = 
   return fileConnector({
     kind: 'markdown', dir, locator, describe, versioning: 'object', docs: true, shared: true, // a page per element: its relationships live in it
     load: opts => (existsSync(join(dir, MANIFEST)) ? readVault(dir, { ...opts, pages }) : null),
-    contents: (next, cur) => {
-      const files = vaultContents(dir, next, cur);
+    contents: (next, cur, ops) => {
+      const files = vaultContents(dir, next, cur, cur ? touchedPages(cur.raw, next.raw, ops) : undefined);
       // The folders of the pages this apply deletes or moves away: the only ones it may remove once emptied.
       emptied = new Set([...files].filter(([rel, text]) => text === null && ELEMENT_TYPES[rel.split('/')[0] as ElementType]).map(([rel]) => rel.split('/')[0]));
       preserved = [...files.keys()].filter(rel => rel.startsWith(REMOVED));
