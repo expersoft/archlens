@@ -30,7 +30,7 @@ export interface ScannedRepo { commit: string | null; inv: Inventory }
 /** `lines`: `path:n: text`; `more`: there were others past the limit. */
 export interface GrepFound { lines: string[]; more: boolean }
 /** An open clone, in the folder `dir`. */
-export interface OpenedRepo extends ScannedRepo { dir: string }
+export interface OpenedRepo extends ScannedRepo { dir: string; commit: string }
 interface Clone { tmp: string; repo: OpenedRepo }
 /** `late` and `big`: the errors of the two limits. */
 interface GitRun { cwd: string; env: NodeJS.ProcessEnv; deadline: number; watch: string; maxBytes: number; late: string; big: string }
@@ -274,7 +274,8 @@ async function cloneAndScan(url: string, ref: string | undefined, opts: RepoOpti
     const dir = await cloneInto(url, ref, tmp, opts);
     rmSync(join(tmp, 'askpass.sh'), { force: true });
     const repo = await inWorker<ScannedRepo>({ job: 'scan', dir, url }, SCAN_TIMEOUT, `a leitura do repositório passou de ${SCAN_TIMEOUT / 1000} s`);
-    return { tmp, repo: { ...repo, dir } };
+    if (!repo.commit) throw repoError('o repositório não tem commits: não há o que ler'); // the draft is tied to a commit
+    return { tmp, repo: { ...repo, commit: repo.commit, dir } };
   } catch (e) {
     rmSync(tmp, { recursive: true, force: true });
     throw repoError(scrub(hidePaths((e as Error).message), token));

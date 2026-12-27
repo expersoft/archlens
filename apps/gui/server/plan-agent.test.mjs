@@ -180,7 +180,7 @@ test('o catálogo da base vai ao system como conteúdo externo', () => withBase(
 
 test('delta grande vai ao modelo resumido: contagens e ids', () => withBase(async ctx => {
   const elements = Array.from({ length: 300 }, (_, i) => ({ id: `big-${i}`, name: `Grande ${i}`, type: 'application-component', description: `DESCRICAO-LONGA ${'d'.repeat(100)}` }));
-  const relationships = [{ id: 'r-big', source: 'big-0', target: 'big-1', type: 'flow' }];
+  const relationships = [{ from: 'big-0', to: 'big-1', type: 'flow' }];
   const delta = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'teste' }, model: { elements, relationships } };
   const p = scripted([turn([call('reply', { text: 'ok' })])]);
   await runPlan(ctx, req(ctx, { draft: { ...newDraft(ctx), delta } }), opts(p));
@@ -188,7 +188,7 @@ test('delta grande vai ao modelo resumido: contagens e ids', () => withBase(asyn
   assert.doesNotMatch(t, /DESCRICAO-LONGA/);
   assert.match(t, /300 elemento\(s\), 1 relação\(ões\)/);
   assert.match(t, /big-0 \(Grande 0\)/);
-  assert.match(t, /r-big \(big-0 → big-1\)/);
+  assert.match(t, /flow \(big-0 → big-1\)/);
   assert.ok(t.length < 20000, String(t.length));
 }));
 
