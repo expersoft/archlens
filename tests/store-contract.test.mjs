@@ -86,6 +86,34 @@ for (const [kind, prepare] of KINDS) {
     assert.deepEqual(snapshot(dir), before);
   });
 
+  test(`[${kind}] arquivo não citado e formatado à mão fica idêntico`, async () => {
+    const dir = fresh(prepare);
+    if (kind === 'json com model/') { // two files, each with its element
+      mkdirSync(join(dir, 'model'));
+      for (const e of [{ id: 'aa', type: 'node', name: 'AA' }, { id: 'bb', type: 'node', name: 'BB' }]) writeFileSync(join(dir, `model/${e.id}.json`), JSON.stringify({ elements: [e], relationships: [] }));
+    } else {
+      const both = { raw: { archlens: '2.0', name: 'x', model: { elements: [{ id: 'aa', type: 'node', name: 'AA' }, { id: 'bb', type: 'node', name: 'BB' }], relationships: [] } } };
+      const first = connectorAt(dir);
+      await first.apply(diffRaw(await first.read(), both), { baseVersion: await first.version() });
+    }
+    // no line breaks, or a wider list: the same content in another format
+    const byHand = { 'views.json': '[{"key":"v","notation":"c4","level":"landscape"}]', 'changelog.json': '[{"id":"1","date":"2026-10-01","summary":"r"}]',
+      ...(kind === 'markdown' ? { 'node/bb.md': '---\nname: x\ntitle:   "BB"\ntype: node\nid: bb\n---\n# BB\n\n<!-- archlens:begin -->\n<!-- archlens:end -->\nTexto.' } : {}) };
+    for (const [rel, text] of Object.entries(byHand)) writeFileSync(join(dir, rel), text);
+    const other = { json: 'views.json', 'json com model/': 'model/bb.json', markdown: 'node/bb.md' }[kind];
+    const before = readFileSync(join(dir, other), 'utf8');
+    const manifest = readFileSync(join(dir, 'archlens.json'), 'utf8');
+    const c = connectorAt(dir);
+    const rename = (id, name) => ({ op: 'upsertElement', element: { id, type: 'node', name } });
+    await c.apply([rename('aa', 'Outro')], { baseVersion: await c.version() });
+    assert.equal((await c.read()).raw.model.elements.find(e => e.id === 'aa').name, 'Outro');
+    for (const [rel, text] of Object.entries({ ...byHand, [other]: before, 'archlens.json': manifest })) assert.equal(readFileSync(join(dir, rel), 'utf8'), text, rel);
+    // named by the next one, it gets the format of the base
+    await c.apply([rename('bb', 'BB2'), { op: 'putView', view: { key: 'v', notation: 'c4', level: 'landscape', title: 'V' } }], { baseVersion: await c.version() });
+    assert.notEqual(readFileSync(join(dir, other), 'utf8'), before);
+    assert.match(readFileSync(join(dir, 'views.json'), 'utf8'), /^\[\n {2}\{/);
+  });
+
   test(`[${kind}] files the base does not own survive any apply`, async () => {
     const dir = fresh(prepare);
     const c = await create(dir);
@@ -270,9 +298,19 @@ test('edição direta entre a leitura e a troca recusa um plano só de campos e 
 });
 
 test('edição direta em outra página antes de montar os arquivos recusa, porque a página seria regravada com o texto velho', async () => {
-  const { dir, c, rename } = await docPlanVault();
+  const { dir, c: first, rename } = await docPlanVault();
+  // the page of b lists a among its children: renaming a writes it, and the plan does not name it
+  await first.apply([{ op: 'upsertElement', element: { id: 'a', type: 'node', name: 'A', parent: 'b' } }], { expect: {} });
+  const c = connectorAt(dir);
   await assert.rejects(() => c.apply([rename('A2')], { expect: {}, check: editedBeforePages(dir, 'node/b.md', 'Escrito agora') }),
     e => e.code === 'E_STORE_CONFLICT' && e.conflicts.some(x => x.ref === 'doc:b'));
+  assert.equal(await c.readDoc('b'), 'Escrito agora');
+});
+
+test('edição direta numa página que o plano não toca, antes de montar os arquivos, não atrapalha', async () => {
+  const { dir, c, rename } = await docPlanVault();
+  await c.apply([rename('A2')], { expect: {}, check: editedBeforePages(dir, 'node/b.md', 'Escrito agora') });
+  assert.equal((await c.read()).raw.model.elements.find(e => e.id === 'a').name, 'A2');
   assert.equal(await c.readDoc('b'), 'Escrito agora');
 });
 
@@ -280,9 +318,9 @@ test('edição direta numa página que o plano não grava, com os arquivos já m
   const { dir, c: real, rename } = await docPlanVault();
   // A generator: apply walks it to build the set of files, so what follows the yield runs after the set is closed and
   // before the check right before the swap reads the base again.
-  const contents = function* (next, cur) {
-    yield* vaultContents(dir, next, cur);
-    writeFileSync(join(dir, 'node/b.md'), `${readFileSync(join(dir, 'node/b.md'), 'utf8')}\nEscrito agora\n`);
+  const contents = function* (next, cur, ops) {
+    yield* vaultContents(dir, next, cur, new Set(['a']));
+    if (ops.length) writeFileSync(join(dir, 'node/b.md'), `${readFileSync(join(dir, 'node/b.md'), 'utf8')}\nEscrito agora\n`);
   };
   const c = fileConnector({ kind: 'markdown', dir, locator: real.locator, describe: 'x', versioning: 'object', docs: true, load: () => readVault(dir), contents });
   await c.apply([rename('A2')], { expect: {} });
@@ -314,7 +352,7 @@ test('outro apply gravado antes de montar os arquivos não se perde: as duas edi
 
 // See the generator above: what follows the yield runs with the files already made, before the check.
 const withFilesMade = (dir, real, during) => fileConnector({ kind: 'markdown', dir, locator: real.locator, describe: 'x', versioning: 'object', docs: true, load: () => readVault(dir),
-  contents: function* (next, cur) { yield* vaultContents(dir, next, cur); during(); } });
+  contents: function* (next, cur, ops) { yield* vaultContents(dir, next, cur); if (ops.length) during(); } });
 
 test('outro apply gravado com os arquivos já montados não se perde', async () => {
   const { dir, c: real, rename } = await docPlanVault();

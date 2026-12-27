@@ -18,13 +18,14 @@ import { changedSince, storedSnapshot } from './snapshot.ts';
 import { writeFilesAtomically } from './atomic.ts';
 import { storeError } from './errors.ts';
 import { readVaultFiles, vaultFiles } from './markdown.ts';
-import { toGbrainFiles, fromGbrainFiles, assertGbrainIds, unseal, COMMON_TAG, GBRAIN_FRONTMATTER_KEYS } from './gbrain-layout.ts';
+import { pageCache } from './page-cache.ts';
+import { toGbrainFiles, fromGbrainFiles, readGbrainFiles, gbrainChanges, parseGbrainPage, assertGbrainIds, unseal, COMMON_TAG, GBRAIN_FRONTMATTER_KEYS } from './gbrain-layout.ts';
 import { prefixOf } from './gbrain-git.ts';
 import type { StoredSnapshot } from './snapshot.ts';
 import type { ElementType } from '../registry.ts';
 import type { NoteName } from '../doc.ts';
 import type { RawChangelogEntry } from '../formats.ts';
-import type { MaybeEmpty, Snapshot, StoreOp } from './ops.ts';
+import type { AppliedOps, MaybeEmpty, Snapshot, StoreOp } from './ops.ts';
 import type { ApplyOptions, ApplyResult, Connector, Locator, ObjectConflict } from './contract.ts';
 import type { FileChanges } from './atomic.ts';
 import type { McpStore } from './config.ts';
@@ -95,7 +96,7 @@ interface Outcome {
 }
 
 // ---- the connector ----
-interface Mirror { files: FileMap; flat: FileMap; base: VaultBase | null }
+interface Mirror { files: FileMap; kept: FileMap; base: VaultBase | null }
 interface Sync { pages: Record<string, string>; pulledAt?: string }
 type Flow = 'pull' | 'check' | 'read-check';
 /** The request in flight of a flow, with what the flow found so far. */
@@ -240,15 +241,15 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
   const revisions = () => readJsonFile<Record<string, string>>(join(mirror, REVISIONS), {});
   const sync = () => readJsonFile<Sync | null>(join(mirror, SYNC), null);
 
-  /** The mirror: { files, flat, base } (base null when gbrain has no manifest under the prefix); E_REMOTE_STALE before a pull. */
+  const pages = pageCache(parseGbrainPage);
+  /** The mirror: { files, kept, base } (what comes in it is shared with the next readings; base null when gbrain has no manifest under the prefix); E_REMOTE_STALE before a pull. */
   function load(): Mirror {
     if (!existsSync(join(mirror, SYNC))) throw stale();
     const files = readTree(mirror, prefix);
-    if (!files.has(manifestPage)) return { files, flat: new Map(), base: null };
-    const flat = fromGbrainFiles(files, { prefix });
-    return { files, flat, base: readVaultFiles(flat) };
+    if (!files.has(manifestPage)) return { files, kept: new Map(), base: null };
+    return { files, ...readGbrainFiles(files, { prefix, pages }) };
   }
-  const read = () => { const { base } = load(); return base && storedSnapshot({ raw: base.raw, notes: base.notes, docs: base.docs, revisions: revisions() }); };
+  const read = () => { const { base } = load(); return base && storedSnapshot({ raw: structuredClone(base.raw), notes: base.notes, docs: base.docs, revisions: revisions() }); };
 
   // The request in flight of each flow (pull, check): a response must answer it, and a new request replaces it.
   const pendingPath = (flow: Flow) => join(dir, REMOTE, `${flow}.json`);
@@ -338,18 +339,9 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
       + `Rode "archlens remote ${rel(dir)} check${checkArgs}" e siga o pedido; se o servidor não liberar o conjunto completo, use o modo git`);
   }
 
-  /** The pages `next` changes over the mirror `cur` ({ files, flat, base }): [{ slug, op: 'put', content } | { slug, op: 'delete' }]. */
-  function writesOf(cur: Mirror, next: Snapshot): PageItem[] {
-    const vault = new Map(cur.flat);
-    for (const [r, text] of vaultFiles(next, cur.base, { read: r => cur.flat.get(r) })) { if (text === null) vault.delete(r); else vault.set(r, text); }
-    const files = new Map([...toGbrainFiles(vault, { prefix })].filter(([path]) => path.endsWith('.md')));
-    const out: PageItem[] = [];
-    for (const [path, content] of files) if (cur.files.get(path) !== content) out.push({ slug: path.slice(0, -3), op: 'put', content });
-    // Element and view pages that are no longer in the base go; anything else under the prefix stays.
-    const owned = (path: string) => { const r = path.slice(prefix.length + 1); return /^views\/[^/]+\.md$/.test(r) || (/^[^/]+\/[^/]+\.md$/.test(r) && !!ELEMENT_TYPES[r.split('/')[0] as ElementType]); };
-    for (const path of cur.files.keys()) if (owned(path) && !files.has(path)) out.push({ slug: path.slice(0, -3), op: 'delete' });
-    return out;
-  }
+  /** The pages `ops` change when they take the mirror `cur` to `next`: [{ slug, op: 'put', content } | { slug, op: 'delete' }]. */
+  const writesOf = (cur: Mirror, next: AppliedOps, ops: StoreOp[]): PageItem[] => [...gbrainChanges(cur, next, ops, { prefix }).out].filter(([path]) => path.endsWith('.md'))
+    .map(([path, content]) => (content === null ? { slug: path.slice(0, -3), op: 'delete' } : { slug: path.slice(0, -3), op: 'put', content }));
 
   /** Pages in put_pages batches of at most BATCH_PAGES pages and BATCH_BYTES of content, in order. */
   function batches(pages: PageItem[]): PageItem[][] {
@@ -585,13 +577,13 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
     const snapshot = cur.base && { raw: cur.base.raw, notes: cur.base.notes, docs: cur.base.docs, revisions: revs };
     if (expect) {
       const conflicts = checkExpect(c.objectVersions(Object.keys(expect), snapshot), expect);
-      if (conflicts.length) throw objectConflictError(conflicts);
+      if (conflicts.length) throw objectConflictError(conflicts, snapshot);
     } else if (contentVersion(snapshot) !== baseVersion) throw conflictError(baseVersion, contentVersion(snapshot));
     const next = applyOps(snapshot, ops);
     const refused = check?.(snapshot, next) ?? [];
-    if (refused.length) throw objectConflictError(refused);
+    if (refused.length) throw objectConflictError(refused, snapshot);
     assertGbrainIds(next.raw);
-    const writes = writesOf(cur, next);
+    const writes = writesOf(cur, next, ops);
     const written = new Set(writes.map(w => w.slug));
     // The read-check, right before the writes: the pages the plan only read, and (for a plan) the pages it writes, but
     // the history, retried on its own. A page written that changed in gbrain after the pull is then a conflict with
@@ -639,7 +631,7 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
         for (const ref of refs.length ? refs : [`page:${slug}`]) conflicts.push({ ref, planned, current });
       });
       rmSync(pendingPath('read-check'), { force: true });
-      if (conflicts.length) throw objectConflictError(conflicts);
+      if (conflicts.length) throw objectConflictError(conflicts, snapshot);
     }
     const entry = appendedEntry(next, ops);
     if (!writes.length) return { version: contentVersion(next), entry, preserved: [] };
@@ -699,8 +691,7 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
       const all = new Map(files);
       all.set(`${historySlug}.md`, content);
       const normalized = normalizeMirror(all, prefix);
-      const flat = fromGbrainFiles(normalized, { prefix });
-      return { files: normalized, flat, base: readVaultFiles(flat) };
+      return { files: normalized, ...readGbrainFiles(normalized, { prefix }) };
     };
     const cur = baseWith(archlensPage(page.content));
     const normalized = cur.files;
@@ -709,8 +700,9 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
     const was = j.before[historySlug]?.content;
     const mine = rounds(cur.base);
     if (mine.length > (was ? rounds(baseWith(was).base).length : 0)) return { written: mine.at(-1)!, before: normalized.get(`${historySlug}.md`)! };
-    const next = applyOps({ raw: cur.base.raw, notes: cur.base.notes }, opsOf(j)!.filter(o => o.op === 'appendHistory'));
-    const content = writesOf(cur, next).find(w => w.slug === historySlug)?.content;
+    const appends = opsOf(j)!.filter(o => o.op === 'appendHistory');
+    const next = applyOps({ raw: cur.base.raw, notes: cur.base.notes }, appends);
+    const content = writesOf(cur, next, appends).find(w => w.slug === historySlug)?.content;
     return { entry: next.raw.changelog!.at(-1)!, content, before: normalized.get(`${historySlug}.md`)! };
   }
 
@@ -1040,7 +1032,7 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
     },
     history: async () => read()?.raw.changelog ?? [],
     /** The mirror's base as the vault reads it ({ base: { raw, notes, ctx }, files }), with the text people wrote; null when none. */
-    async vault() { const { base, flat } = load(); return base && { base, files: flat }; },
+    async vault() { const { base, files } = load(); return base && { base, files: fromGbrainFiles(files, { prefix }) }; },
     assertWrite: () => assertWrite(),
     apply: async (ops, opts) => apply(ops, opts),
     create,

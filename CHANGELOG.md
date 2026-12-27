@@ -24,6 +24,10 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   importa o núcleo: `read`, `version`, `history`, `readDoc` e `apply` devolvem promise, assim como `plan`, `finalize`, `preview`, `show`, `query` e
   `apply` da API; `readSubgraph` deixou de ser método do conector e virou função; `recheck` virou `check(base, next)`; `objectVersions` pede o
   retrato. O novo guia [`docs/escrever-um-conector.md`](docs/escrever-um-conector.md) explica o contrato e traz os testes para conferir um conector.
+- **Aplicar e reler ficam mais rápidos, sobretudo em markdown e gbrain,** porque cada página só é interpretada de novo quando o texto dela muda.
+- **Uma gravação só mexe nos arquivos que a mudança toca.** Os commits, inclusive os do gbrain, trazem só as páginas afetadas. Uma página ou um JSON
+  formatado à mão fica como está até uma mudança tocá-lo; antes, qualquer gravação o reescrevia. Um texto que alguém escreve durante um apply, numa
+  página que ele não toca, não causa mais conflito.
 
 ## [1.0.0-alpha.0] — 2026-12-25
 

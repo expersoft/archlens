@@ -119,7 +119,9 @@ a leitura parcial do conector que a tiver. Para escrever um conector: `docs/escr
 (`json`: a versão da base inteira vale para todo objeto) ou `object` (`markdown`, `gbrain`). A gravação é por operações, todas ou nenhuma. São
 dez: `setManifest`, `upsertElement`, `removeElement`, `upsertRelationship`, `removeRelationship`, `putView`,
 `removeView`, `putNote`, `putDoc` e `appendHistory`. Operação desconhecida ou malformada dá `E_STORE_OP` e nada é gravado. Não
-existe operação para remover uma nota. `putDoc` (`{ id, text }`) substitui a documentação de um nó, e `text` vazio a
+existe operação para remover uma nota. **Uma gravação só mexe no que muda:** a página do elemento citado e as que mostram algo dele que mudou
+(o nome ou o tipo no pai, nos filhos, nos membros do grupo e em quem aponta para ele), e os outros arquivos cujo conteúdo muda. O resto fica
+byte a byte como está, mesmo formatado à mão. `putDoc` (`{ id, text }`) substitui a documentação de um nó, e `text` vazio a
 limpa; um conector sem documentação a recusa com `E_STORE_DOC`. Refs de versão: `element:<id>`, `relationship:<id>`,
 `view:<key>`, `note:<nome>`, `doc:<id>` (o hash do texto, ou `null` sem texto; no modo MCP, a `revision` da página) e
 `manifest`.
@@ -181,7 +183,7 @@ Texto das pessoas fica aqui e é preservado.
 - O frontmatter (`id`, `type`, `title`, `c4`, `parent`, `group`, `relationships`, `properties`, `sources`, …) é o elemento
   e é lido como está; `aliases` começa pelo nome do elemento (o Obsidian e o gbrain acham a página por ele), que a
   leitura tira de volta, e segue com os aliases do modelo. Os campos de ligação por tipo de relação (`serving`, `access`, …) e as `tags` são derivados e
-  regravados a cada escrita: tags que não sejam `archlens/tag/*` são reescritas na próxima gravação.
+  regravados quando o archlens toca a página: tags que não sejam `archlens/tag/*` são então reescritas.
 - Tudo entre o título da página e o bloco do archlens é a **descrição**. O bloco `archlens:begin` … `archlens:end` é
   regenerado. Só o texto **depois** do bloco é das pessoas, a **documentação do nó**: é preservado por toda gravação do conector markdown, inclusive se o elemento mudar de tipo (e de pasta). Se o elemento é removido, a página sai e esse texto vai, na mesma gravação, para `notes/removidos/<tipo>/<id>.md` (uma linha de cabeçalho com o nome e o id, depois o texto; uma nova remoção do mesmo id acrescenta ao fim); o `apply` diz o caminho. Essa pasta não faz parte da base e o archlens nunca a apaga. Só se perde ao converter para `json`, que não tem onde guardá-lo (veja `store convert`).
 - Wikilinks são sempre `[[<tipo>/<id>|<nome>]]`; renomear um elemento atualiza os links nas outras páginas.

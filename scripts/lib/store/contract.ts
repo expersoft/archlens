@@ -10,6 +10,7 @@ import { storeError, docsUnsupported } from './errors.ts';
 import { docOf } from '../node-doc.ts';
 import { objectVersionsOf, checkExpect } from './versions.ts';
 import type { RawChangelogEntry, RawModel, RawRelationship } from '../formats.ts';
+import type { CodedError } from '../coded-error.ts';
 import type { AppliedOps, MaybeEmpty, Snapshot, StoreOp } from './ops.ts';
 import type { Changed, StoredSnapshot } from './snapshot.ts';
 import type { FileChanges } from './atomic.ts';
@@ -94,11 +95,14 @@ export const baseVersions = (refs: Iterable<string>, snapshot: MaybeEmpty | null
 export const short = (v: string | null | undefined): string => (v ? String(v).replace(/^sha256:/, '').slice(0, 12) : 'base inexistente');
 export const conflictError = (baseVersion: string | null, now: string | null) => storeError('E_STORE_CONFLICT',
   `a base mudou depois que as mudanças foram calculadas (${short(baseVersion)} → ${short(now)}); nada foi gravado. `
-  + 'Gere o plano de novo com "archlens merge --plan"');
-/** Objects of the plan (`conflicts`: [{ ref, planned, current }]) that changed since it was made. */
-export const objectConflictError = (conflicts: (ObjectConflict | DuplicateConflict)[]) => storeError('E_STORE_CONFLICT',
+  + 'Gere o plano de novo com "archlens merge --plan"', { now });
+/**
+ * Objects of the plan (`conflicts`: [{ ref, planned, current }]) that changed since it was made. `base`: the one they were
+ * found in, to name them; not enumerable, so the error is logged or sent without the whole base.
+ */
+export const objectConflictError = (conflicts: (ObjectConflict | DuplicateConflict)[], base?: MaybeEmpty | null) => Object.defineProperty(storeError('E_STORE_CONFLICT',
   `${conflicts.length} objeto(s) do plano mudaram depois que as mudanças foram calculadas (${conflicts.map(c => c.ref).join(', ')}); nada foi gravado. `
-  + 'Gere o plano de novo com "archlens plan --answers"', { conflicts });
+  + 'Gere o plano de novo com "archlens plan --answers"', { conflicts }), 'base', { value: base });
 
 /** The round the ops appended, as written (its id is the one given when written), or null. */
 export const appendedEntry = (next: Snapshot, ops: StoreOp[]): RawChangelogEntry | null => (ops.some(o => o?.op === 'appendHistory') ? next.raw.changelog?.at(-1) ?? null : null);
@@ -112,7 +116,9 @@ const written = (base: FolderBase<unknown> | null) => { if (!base) return null; 
  * A connector over a base folder. Its methods never wait in the middle: each read and each write is one step of this process,
  * and no other request gets between its parts. `load(opts)` reads it ({ raw, notes, ctx, docs? } or null when there is no base); `docs`:
  * the base keeps the documentation of its nodes, in read().docs, and accepts putDoc;
- * `contents(next, cur)` lists every file the base should have (relative path → text, null to delete); `after(next)`
+ * `shared`: load hands out objects it keeps for the next one, so what leaves the connector is a copy of the model;
+ * `contents(next, cur, ops)` lists the files the base should have (relative path → text, null to delete); it may leave out the ones `ops`
+ * cannot change. A file with the same content before and after the ops stays as it is, whatever its format; `after(next)`
  * runs once the files are in place; `preserved()` lists the files this apply wrote to keep text people wrote in what it
  * removed. apply writes only the files whose text changes, all or nothing, once the plan's versions still hold: `expect`
  * (ref → version, for "object" connectors) or `baseVersion`; checked on the base it reads and again right before the swap.
@@ -121,34 +127,41 @@ const written = (base: FolderBase<unknown> | null) => { if (!base) return null; 
  * same documentation (`cur.ctx.pages`: id → { rel }), or a text saved in between, which no plan names, would be lost.
  * When another process wrote anything else meanwhile, the write starts over from what is there now, up to RESTARTS times.
  */
-export function fileConnector<Ctx>({ kind, dir, locator, describe, load, contents, after, preserved, versioning = 'base', docs = false }: {
+export function fileConnector<Ctx>({ kind, dir, locator, describe, load, contents, after, preserved, versioning = 'base', docs = false, shared = false }: {
   kind: ConnectorKind; dir: string; locator: Locator; describe: string;
   load: (opts?: ReadOptions) => FolderBase<Ctx> | null;
-  contents: (next: AppliedOps, cur: FolderBase<Ctx> | null) => FileChanges;
-  after?: (next: AppliedOps) => void; preserved?: () => string[]; versioning?: Versioning; docs?: boolean;
+  contents: (next: AppliedOps, cur: FolderBase<Ctx> | null, ops: StoreOp[]) => FileChanges;
+  after?: (next: AppliedOps) => void; preserved?: () => string[]; versioning?: Versioning; docs?: boolean; shared?: boolean;
 }): Connector<ApplyResult> {
-  const read = (opts?: ReadOptions) => { const r = load(opts); return r && storedSnapshot({ raw: r.raw, notes: r.notes, ...(docs ? { docs: r.docs } : {}) }); };
+  const read = (opts?: ReadOptions) => { const r = load(opts); return r && storedSnapshot({ raw: shared ? structuredClone(r.raw) : r.raw, notes: r.notes, ...(docs ? { docs: r.docs } : {}) }); };
   const c: Connector<ApplyResult> = {
     kind, writable: true, locator, versioning, supportsDocs: docs,
     describe: () => describe,
     async read(opts) { return read(opts); },
     async readIfChanged(stamp) { return changedSince(stamp, read()); },
-    async readDoc(id) { return docOf(read()?.docs, id); },
-    async version() { return read()?.version ?? null; },
+    async readDoc(id) { return docOf(docs ? load()?.docs : undefined, id); },
+    async version() { const r = load(); return r && storedSnapshot(r).version; },
     objectVersions(refs, snapshot) {
       return versioning === 'object' ? objectVersionsOf(snapshot, refs) : baseVersions(refs, snapshot);
     },
-    async history() { return read()?.raw.changelog ?? []; },
+    async history() { return load()?.raw.changelog ?? []; },
     async apply(ops, { expect, baseVersion = null, check } = {}) {
       if (!docs && Array.isArray(ops) && ops.some(o => o?.op === 'putDoc')) throw docsUnsupported();
       const verify = (base: FolderBase<Ctx> | null) => {
         if (expect) {
           const conflicts = checkExpect(c.objectVersions(Object.keys(expect), base), expect);
-          if (conflicts.length) throw objectConflictError(conflicts);
+          if (conflicts.length) throw objectConflictError(conflicts, base);
           return;
         }
         const now = contentVersion(base);
         if (now !== baseVersion) throw conflictError(baseVersion, now);
+      };
+      /** The files of `cur` with nothing changed; none when the format refuses it as it is: these ops may be what repairs it. */
+      const asItIs = (cur: FolderBase<Ctx>): FileChanges => {
+        try { return new Map(contents(applyOps(cur, []), cur, [])); } catch (e) {
+          if (!(e as CodedError).code?.startsWith('E_STORE_')) throw e;
+          return new Map();
+        }
       };
       /** One write over the base as it is now; BaseMoved, with nothing written, when another process wrote it meanwhile. */
       const attempt = (): ApplyResult => {
@@ -156,25 +169,29 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
         verify(cur);
         const next = applyOps(cur, ops);
         const refused = check?.(cur, next) ?? [];
-        if (refused.length) throw objectConflictError(refused);
+        if (refused.length) throw objectConflictError(refused, cur);
         const changes: FileChanges = new Map();
-        for (const [rel, text] of contents(next, cur)) {
+        const before = cur ? asItIs(cur) : new Map();
+        for (const [rel, text] of contents(next, cur, ops)) {
           const path = join(dir, rel);
           const exists = existsSync(path);
+          if (exists && text !== null && before.get(rel) === text) continue;
           if (text === null ? exists : !(exists && readFileSync(path, 'utf8') === text)) changes.set(rel, text);
         }
         const verifyDocs = (base: FolderBase<Ctx> | null) => {
           if (!docs || !cur || !base) return;
           const refs = [...new Set([...(cur.ctx as WithPages).pages, ...(base.ctx as WithPages).pages].filter(([, p]) => changes.has(p.rel)).map(([id]) => `doc:${id}`))];
           const conflicts = checkExpect(objectVersionsOf(base, refs), Object.fromEntries(objectVersionsOf(cur, refs)));
-          if (conflicts.length) throw objectConflictError(conflicts);
+          if (conflicts.length) throw objectConflictError(conflicts, base);
         };
         writeFilesAtomically(dir, changes, { check: () => {
           const base = load();
+          const moved = !isDeepStrictEqual(written(base), written(cur));
+          if (!moved && isDeepStrictEqual(base?.docs, cur?.docs)) return; // checked already
           verify(base);
           verifyDocs(base);
           // Another apply wrote objects this one does not touch: the files made from the older base would undo it.
-          if (!isDeepStrictEqual(written(base), written(cur))) throw new BaseMoved();
+          if (moved) throw new BaseMoved();
         } });
         after?.(next);
         return { version: contentVersion(next), preserved: preserved?.() ?? [], entry: appendedEntry(next, ops) };
@@ -182,7 +199,7 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
       for (let n = 0; n <= RESTARTS; n++) {
         try { return attempt(); } catch (e) { if (!(e instanceof BaseMoved)) throw e; }
       }
-      throw storeError('E_STORE_CONFLICT', `a base mudou durante a gravação ${RESTARTS + 1} vezes seguidas (outros applies gravando ao mesmo tempo); nada foi gravado. Rode o apply de novo`);
+      throw storeError('E_STORE_CONFLICT', `a base mudou durante a gravação ${RESTARTS + 1} vezes seguidas (outros applies gravando ao mesmo tempo); nada foi gravado. Rode o apply de novo`, { now: contentVersion(load()) });
     },
   };
   return c;

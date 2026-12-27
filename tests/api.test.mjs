@@ -14,7 +14,7 @@ import { subgraphOf } from '../scripts/lib/store/snapshot.ts';
 import { fileURLToPath } from 'node:url';
 import { resolveBase, openStore } from '../scripts/lib/store/index.ts';
 import { asBase } from './helpers.mjs';
-import { memoryBase } from './memory-connector.mjs';
+import { memoryBase, memoryConnector } from './memory-connector.mjs';
 
 const shop = () => asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url))));
 const SRC = { kind: 'prompt', ref: 'rodada 1', date: '2026-10-01' };
@@ -346,6 +346,47 @@ test('apply words a conflict raised by the connector itself like a stale plan', 
   const { plan: p } = await plan(store, addCache(), TODAY);
   const racing = { ...store, apply: () => { throw conflictError(p.storeVersion, 'sha256:abc'); } };
   await assert.rejects(() => apply(racing, p), e => e.code === 'E_STORE_CONFLICT' && /a base mudou depois do plano \(/.test(e.message));
+});
+
+test('apply não lê a base por fora do conector', async () => {
+  for (const store of [memoryBase(shop()), memoryConnector({ raw: shop(), notes: {} })]) {
+    const { plan: p } = await plan(store, addCache(), TODAY);
+    store.calls.length = 0;
+    assert.equal((await apply(store, p)).entry.summary, 'teste');
+    assert.deepEqual(store.calls, ['apply']);
+  }
+});
+
+test('conflito: os nomes vêm da base que o conector viu, sem outra leitura', async () => {
+  const other = shop();
+  find(other, 'loja').name = 'Loja Outra';
+  const { plan: p } = await plan(memoryConnector({ raw: shop(), notes: {} }), addCache(), TODAY);
+  p.objects = { ...p.objects, ...Object.fromEntries(memoryConnector(null).objectVersions(['element:loja'], { raw: shop() })) };
+  const store = memoryConnector({ raw: other, notes: {} });
+  await assert.rejects(() => apply(store, p), e => {
+    assert.equal(e.code, 'E_STORE_CONFLICT');
+    assert.match(e.message, /em 1 objeto\(s\) que ele lê ou grava: "Loja Outra" \(loja\): alterado depois do plano; nada foi gravado/);
+    assert.ok(!Object.keys(e).includes('base'), 'a base não vai junto para log nem resposta');
+    return true;
+  });
+  assert.deepEqual(store.calls, ['apply']);
+  const base = memoryBase(other);
+  const { plan: whole } = await plan(memoryBase(shop()), addCache(), TODAY);
+  await assert.rejects(() => apply(base, whole), new RegExp(`a base mudou depois do plano \\(${whole.storeVersion.slice(7, 19)} → ${contentVersion({ raw: other }).slice(7, 19)}\\)`));
+  assert.deepEqual(base.calls, ['apply']);
+});
+
+test('conflito e possível duplicata juntos aparecem na mesma mensagem', async () => {
+  const { plan: p } = await plan(memoryConnector({ raw: shop(), notes: {} }), addCache(), TODAY);
+  p.objects = { ...p.objects, ...Object.fromEntries(memoryConnector(null).objectVersions(['element:loja'], { raw: shop() })) };
+  const other = shop();
+  find(other, 'loja').name = 'Loja Outra';
+  other.model.elements.push({ ...find(other, 'loja.api'), id: 'loja.cache2', name: 'Cache' });
+  await assert.rejects(() => apply(memoryConnector({ raw: other, notes: {} }), p), e => {
+    assert.match(e.message, /em 2 objeto\(s\) que ele lê ou grava: "Loja Outra" \(loja\): alterado depois do plano; "Cache" \(loja\.cache\): possível duplicata de "Cache" \(loja\.cache2\), que não estava na base do plano; nada foi gravado/);
+    assert.equal(e.conflicts.length, 2);
+    return true;
+  });
 });
 
 test('the preview of a final plan has its changes and no pending questions', async () => {

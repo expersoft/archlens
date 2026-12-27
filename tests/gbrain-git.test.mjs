@@ -7,6 +7,8 @@ import { join, relative } from 'node:path';
 import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
 import { gbrainGitConnector, gitEnvFor } from '../scripts/lib/store/gbrain-git.ts';
 import { initBase, validateStore } from '../scripts/lib/store/config.ts';
+import { parseGbrainPage } from '../scripts/lib/store/gbrain-layout.ts';
+import { pageCache } from '../scripts/lib/store/page-cache.ts';
 import { diffRaw, contentVersion } from '../scripts/lib/store/ops.ts';
 import { plan, apply } from '../scripts/lib/api.ts';
 import { setOutputs } from './helpers.mjs';
@@ -595,4 +597,45 @@ test('apply devolve o commit gravado', async () => {
   const res = await apply(a.store(), await finalPlan(a.store(), addVendas()));
   assert.match(res.commit, /^[0-9a-f]{40}$/);
   assert.equal(res.commit, sh(w.remote, 'rev-parse', 'main'));
+});
+
+test('reler não interpreta nada, e um apply interpreta cada página uma vez', async () => {
+  const w = world();
+  const a = w.user('a');
+  await seed(a.store());
+  const pages = pageCache(parseGbrainPage);
+  const store = a.store({ pages });
+  const p = await finalPlan(a.store(), addVendas());
+  await apply(store, p);
+  assert.equal(pages.parsed, 4);
+  const { raw } = await store.read();
+  assert.equal(pages.parsed, 6, 'só a página nova e a do pai dela');
+  raw.model.elements[0].name = 'Estragado';
+  assert.notEqual((await store.read()).raw.model.elements[0].name, 'Estragado');
+  assert.equal(pages.parsed, 6);
+});
+
+test('o commit só traz as páginas tocadas', async () => {
+  const w = world();
+  const a = w.user('a');
+  await seed(a.store());
+  const view = key => ({ op: 'putView', view: { key, title: key.toUpperCase(), notation: 'c4', level: 'landscape' } });
+  await a.store().apply([view('v1'), view('v2'), view('v3')], { expect: {} });
+  // the page of rh and the view v2, in another format, sent by a person
+  const byHand = { 'archlens/application-component/rh.md': t => t.replace('title: Recursos Humanos', 'title:   "Recursos Humanos"'), 'archlens/views/v2.md': t => t.replace('Visão c4', 'Uma visão') };
+  sh(a.clone, 'pull', '-q');
+  for (const [path, edit] of Object.entries(byHand)) {
+    const text = readFileSync(join(a.clone, path), 'utf8');
+    assert.notEqual(edit(text), text, path);
+    writeFileSync(join(a.clone, path), edit(text));
+  }
+  sh(a.clone, 'commit', '-qam', 'à mão');
+  sh(a.clone, 'push', '-q');
+  const changed = () => sh(w.remote, 'show', '--name-only', '--format=', 'main').split('\n').sort();
+  await apply(a.store(), await finalPlan(a.store(), delta({ elements: [{ id: 'vendas.api', type: 'application-component', description: 'Nova.' }] })));
+  assert.deepEqual(changed(), ['archlens/application-component/vendas.api.md', 'archlens/changelog.md']);
+  for (const [path, edit] of Object.entries(byHand)) assert.equal(w.show(path), edit(w.show(path)), path);
+  await a.store().apply([{ op: 'removeView', key: 'v1' }], { expect: {} });
+  assert.deepEqual(changed(), ['archlens/views/v1.md', 'archlens/views/v2.md', 'archlens/views/v3.md'], 'a posição das seguintes muda');
+  assert.deepEqual((await a.store().read()).raw.views.map(v => v.key), ['v2', 'v3']);
 });
