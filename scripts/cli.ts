@@ -5,11 +5,12 @@ import { dirname, basename, extname, join, resolve, relative } from 'node:path';
 import { spawn } from 'node:child_process';
 import { normalizeModel, c4KindOf } from './lib/model.ts';
 import { validateModel } from './lib/validate.ts';
-import { generateDoc } from './lib/doc.ts';
 import { resolveView } from './lib/query.ts';
 import { suggestViews } from './lib/suggest.ts';
 import { renderViews, deliverHtml, buildDiagrams } from './lib/build.ts';
-import { applyAndDocument, assertDocOwned as docOwned, writeDocument, docSource } from './lib/apply-flow.ts';
+import { applyAndDocument, assertDocOwned as docOwned, writeDocument } from './lib/apply-flow.ts';
+import { outputStates } from './lib/outputs.ts';
+import type { OutputState, SavedFile } from './lib/outputs.ts';
 import { mergeError, canonicalJson, relationshipIds } from './lib/merge.ts';
 import { plan as planOf, finalize, apply as applyPlanTo, answersOf, isFinal, preview as previewOf, show as showPlan, query as queryBase } from './lib/api.ts';
 import { formatPlanReport } from './lib/merge-report.ts';
@@ -205,6 +206,9 @@ function atomicWrite(path: string, content: string): void {
   writeFileSync(tmp, content);
   renameSync(tmp, path);
 }
+
+/** The revision a saved file came from, as the CLI says it. */
+const revisionName = (f: SavedFile) => (f.revision === null ? 'revisão desconhecida' : `revisão ${f.revision}`);
 
 function printIssues(list: Finding[], label: string): void {
   for (const i of list) console.log(`  ${label} ${i.code}  ${i.message}\n      em ${i.path} — ${i.hint}`);
@@ -767,17 +771,26 @@ async function main() {
     }
     case 'check': {
       assertWritable(store!);
-      const { raw, notes, docs } = base!;
-      const { errors } = validateModel(raw);
-      const docPath = store!.locator.docPath!;
-      const lf = (t: string) => t.replace(/\r\n/g, '\n');
-      const stale = !errors.length && (!existsSync(docPath)
-        || lf(readFileSync(docPath, 'utf8')) !== lf(generateDoc(raw, { notes, docs, source: docSource(store!) })));
-      if (args.json) console.log(JSON.stringify({ ok: !errors.length && !stale, errors, stale }, null, 2));
-      else {
+      const { errors } = validateModel(base!.raw);
+      let states: OutputState[] = [];
+      try { if (!errors.length) states = outputStates(store!, base as Snapshot); } catch (e) {
+        if ((e as CodedError).code !== 'E_STORE_CONFIG') throw e;
+        errors.push({ code: 'E_STORE_CONFIG', path: MANIFEST, message: (e as Error).message, hint: 'corrija a opção ou tire-a' });
+      }
+      const behind = states.filter(s => !s.current);
+      const stale = behind.some(s => s.kept);
+      if (args.json) {
+        console.log(JSON.stringify({ ok: !errors.length && !stale, errors, stale,
+          behind: behind.map(({ output, path, revision, kept, missing }) => ({ output, path: relPath(path), revision, kept, missing })) }, null, 2));
+      } else {
         printIssues(errors, 'ERRO');
-        if (stale) console.log(`✗ ${relPath(docPath)} desatualizado: rode "archlens build" (a base, a documentação de um nó ou as notas mudaram, ou o arquivo foi editado à mão).`);
-        else if (!errors.length) console.log(`✓ ${relPath(docPath)} em dia com ${store!.describe()}`);
+        for (const s of behind) {
+          const run = `rode "archlens ${s.output === 'document' ? 'doc' : 'build'} ${relPath(store!.locator.path)}"`;
+          const what = s.missing ? `${relPath(s.path)} não existe: ${run}` : `${relPath(s.path)} desatualizado (${revisionName(s)}): ${run} (a base mudou depois dele, ou ele foi editado à mão)`;
+          console.log(s.kept ? `✗ ${what}` : `  aviso: ${what}; a base não o mantém em dia ("outputs" em ${MANIFEST})`);
+        }
+        for (const s of states) if (s.current) console.log(`✓ ${relPath(s.path)} em dia com ${store!.describe()}`);
+        if (!errors.length && !states.length) console.log(`✓ ${store!.describe()} válida; nenhum arquivo salvo`);
       }
       process.exitCode = errors.length || stale ? 1 : 0;
       break;

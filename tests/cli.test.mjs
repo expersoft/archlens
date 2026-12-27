@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, spawnSync as sp } from 'node:child_process';
-import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, chmodSync, statSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, chmodSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { saveFolder, loadFolder } from '../scripts/lib/store/folder.ts';
 import { hashRaw } from '../scripts/lib/merge.ts';
 import { contentVersion } from '../scripts/lib/store/ops.ts';
-import { asBase } from './helpers.mjs';
+import { asBase, setOutputs } from './helpers.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));
 const run = (args, cwd) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8' });
@@ -401,14 +401,16 @@ test('migrate writes nothing when the 1.x base is invalid', () => {
 
 test('check: 0 when the document is current, 1 when it was edited by hand or the model is invalid', () => {
   const dir = setup();
+  setOutputs(join(dir, 'architecture'), ['document']);
   assert.equal(run(['check'], dir).status, 0);
   const md = join(dir, 'ARCHITECTURE.md');
   writeFileSync(md, readFileSync(md, 'utf8').replace('# Loja Mini', '# Loja Mini editada'));
   const stale = run(['check', 'architecture'], dir);
   assert.equal(stale.status, 1);
-  assert.match(stale.stdout, /desatualizado: rode "archlens build"/);
+  assert.match(stale.stdout, /✗ ARCHITECTURE\.md desatualizado \(revisão 0\): rode "archlens doc architecture"/);
   const j = run(['check', '--json'], dir);
-  assert.deepEqual(JSON.parse(j.stdout), { ok: false, errors: [], stale: true });
+  assert.deepEqual(JSON.parse(j.stdout), { ok: false, errors: [], stale: true,
+    behind: [{ output: 'document', path: 'ARCHITECTURE.md', revision: 0, kept: true, missing: false }] });
   run(['doc', 'architecture'], dir);
   const m = JSON.parse(readFileSync(join(dir, 'architecture', 'model.json'), 'utf8'));
   m.relationships.push({ from: 'loja', to: 'nada' });
@@ -1123,14 +1125,16 @@ test('serve --llm --env-file: sobe, cita o arquivo e nunca a chave', { timeout: 
 test('check de um vault: editar o texto de uma página pede archlens build; build deixa em dia', () => {
   const dir = setup();
   const arch = join(dir, 'architecture');
+  setOutputs(arch, ['document', 'diagrams']);
+  assert.ok([0, 3].includes(run(['build', 'architecture'], dir).status));
   assert.equal(run(['store', 'convert', 'architecture', '--to', 'markdown'], dir).status, 0);
   assert.equal(run(['check', 'architecture'], dir).status, 0);
   const page = join(arch, 'application-component', 'loja.api.md');
   writeFileSync(page, readFileSync(page, 'utf8').trimEnd() + '\n\nTexto escrito à mão.\n');
   const c = run(['check', 'architecture'], dir);
   assert.equal(c.status, 1);
-  assert.match(c.stdout, /rode "archlens build"/);
-  assert.doesNotMatch(c.stdout, /foi editado à mão ou falta/);
+  assert.match(c.stdout, /architecture\.html desatualizado[^\n]*rode "archlens build architecture"/);
+  assert.match(c.stdout, /ARCHITECTURE\.md desatualizado/);
   const b = run(['build', 'architecture'], dir);
   assert.ok([0, 3].includes(b.status), b.stderr);
   assert.match(readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8'), /Texto escrito à mão\./);
@@ -1212,5 +1216,31 @@ test('CLI build: visão resumida avisa e sai com 0 ou 3, como hoje', () => {
     assert.equal(full.status, 0, full.stderr);
     assert.doesNotMatch(full.stderr, /Mapa resumido/);
     assert.match(readFileSync(out, 'utf8'), /data-node="s159"/, args[0]);
+  }
+});
+
+test('check: cada arquivo só falha na base que o mantém; nas outras é aviso', () => {
+  const page = v => `<!doctype html><head><meta name="archlens-source" content="revision=0 version=${v}"></head>`;
+  const cases = [
+    { what: 'sem opção e sem arquivos', doc: null, status: 0, out: /✓/ },
+    { what: 'sem opção, documento diferente', doc: 'velho', status: 0, out: /aviso: ARCHITECTURE\.md desatualizado[^\n]*"archlens doc architecture"/ },
+    { what: 'sem opção, HTML antigo', html: page('sha256:0'), status: 0, out: /aviso: architecture\/diagrams\/architecture\.html desatualizado[^\n]*"archlens build architecture"/ },
+    { what: 'document, falta', outputs: ['document'], doc: null, status: 1, out: /✗ ARCHITECTURE\.md não existe[^\n]*"archlens doc architecture"/ },
+    { what: 'document, difere', outputs: ['document'], doc: 'velho', status: 1, out: /✗ ARCHITECTURE\.md desatualizado/ },
+    { what: 'diagrams, falta', outputs: ['diagrams'], status: 1, out: /✗ architecture\/diagrams\/architecture\.html não existe[^\n]*"archlens build architecture"/ },
+    { what: 'diagrams, sem marca', outputs: ['diagrams'], html: '<!doctype html>', status: 1, out: /✗ [^\n]*desatualizado \(revisão desconhecida\)/ },
+    { what: 'diagrams, marca antiga', outputs: ['diagrams'], html: page('sha256:0'), status: 1, out: /✗ [^\n]*desatualizado \(revisão 0\)/ },
+    { what: 'valor desconhecido', outputs: ['pdf'], status: 1, out: /ERRO[^\n]*pdf/ },
+  ];
+  for (const { what, outputs, doc, html, status, out } of cases) {
+    const dir = setup();
+    const md = join(dir, 'ARCHITECTURE.md');
+    setOutputs(join(dir, 'architecture'), outputs);
+    if (doc === null) rmSync(md); else if (doc) writeFileSync(md, readFileSync(md, 'utf8') + doc);
+    if (html) { mkdirSync(join(dir, 'architecture', 'diagrams')); writeFileSync(join(dir, 'architecture', 'diagrams', 'architecture.html'), html); }
+    const r = run(['check', 'architecture'], dir);
+    assert.equal(r.status, status, `${what}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stdout + r.stderr, out, what);
+    if (outputs?.[0] === 'pdf') assert.match(JSON.parse(run(['check', 'architecture', '--json'], dir).stdout).errors[0].message, /pdf/);
   }
 });

@@ -1,14 +1,14 @@
 // The `outputs` option of archlens.json: read, checked and kept by every connector, and never part of the content.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
 import { convertFolder } from '../scripts/lib/store/convert.ts';
 import { apply, plan as planOf } from '../scripts/lib/api.ts';
-import { pageVersion, readOutputs } from '../scripts/lib/outputs.ts';
+import { head, outputStates, pageVersion, readOutputs, savedFiles } from '../scripts/lib/outputs.ts';
 import { setOutputs } from './helpers.mjs';
 
 const EXAMPLES = fileURLToPath(new URL('../examples/', import.meta.url));
@@ -23,6 +23,13 @@ const storeAt = dir => openStore(resolveBase(dir));
 const manifest = dir => JSON.parse(readFileSync(join(dir, 'archlens.json'), 'utf8'));
 const delta = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'r', date: '2026-12-27' }, summary: 'xisto',
   model: { elements: [{ id: 'zz-xisto', type: 'node', name: 'Xisto Quartzo' }] } };
+const docAt = dir => join(dir, '..', 'ARCHITECTURE.md');
+const htmlAt = dir => join(dir, 'diagrams', 'architecture.html');
+/** A saved page of the base in `dir` as far as its mark goes; without `version`, one of before the mark. */
+const putPage = (dir, revision, version) => {
+  mkdirSync(join(dir, 'diagrams'), { recursive: true });
+  writeFileSync(htmlAt(dir), `<!doctype html>\n<head>${version ? `<meta name="archlens-source" content="revision=${revision} version=${version}">` : ''}</head>`);
+};
 const finalPlan = store => {
   const { plan } = planOf(store, delta, { today: '2026-12-27' });
   assert.equal(plan.state, 'final');
@@ -96,4 +103,48 @@ test('pageVersion: muda com o que o diagrama mostra, não com notas nem com a or
   assert.equal(changed(r => { r.model.elements.reverse(); }), v);
   assert.equal(pageVersion({ raw, docs: {} }), v);
   assert.equal(pageVersion({ raw, notes: { overview: 'x' } }), v);
+});
+
+test('savedFiles: só os que existem, com a revisão que o arquivo diz', () => {
+  const dir = copy();
+  const store = storeAt(dir);
+  putPage(dir, 7, 'sha256:x');
+  assert.deepEqual(savedFiles(store), [{ output: 'document', path: store.locator.docPath, revision: 1 }, { output: 'diagrams', path: htmlAt(dir), revision: 7 }]);
+  putPage(dir);
+  assert.equal(savedFiles(store)[1].revision, null);
+  rmSync(htmlAt(dir));
+  writeFileSync(docAt(dir), '# Documento de outra origem\n');
+  assert.deepEqual(savedFiles(store), []);
+});
+
+test('savedFiles lê só o começo de um arquivo grande', () => {
+  const dir = copy();
+  appendFileSync(docAt(dir), 'x'.repeat(50 * 1024 * 1024));
+  assert.equal(savedFiles(storeAt(dir)).find(f => f.output === 'document').revision, 1);
+  assert.equal(head(docAt(dir)).length <= 65536, true);
+  assert.equal(head(docAt(dir), 3), '---');
+});
+
+test('outputStates: o documento pelo texto, os diagramas pela marca', () => {
+  const dir = copy('loja-online-vault', ['diagrams']);
+  const store = storeAt(dir);
+  const state = output => outputStates(store, store.read()).find(s => s.output === output);
+  putPage(dir, 1, pageVersion(store.read()));
+  assert.deepEqual(state('diagrams'), { output: 'diagrams', path: htmlAt(dir), revision: 1, kept: true, missing: false, current: true });
+  assert.deepEqual(state('document'), { output: 'document', path: store.locator.docPath, revision: 1, kept: false, missing: false, current: true });
+  // a note: only the document shows it
+  mkdirSync(join(dir, 'notes'), { recursive: true });
+  writeFileSync(join(dir, 'notes', 'overview.md'), 'Outro texto.\n');
+  assert.equal(state('diagrams').current, true);
+  assert.equal(state('document').current, false);
+  // the documentation of a node, edited in its page: the revision stays, the mark does not
+  appendFileSync(join(dir, 'application-component', 'loja.pedidos.md'), '\nTexto à mão.\n');
+  assert.equal(state('diagrams').current, false);
+  putPage(dir);
+  assert.equal(state('diagrams').current, false);
+  rmSync(htmlAt(dir));
+  assert.deepEqual(state('diagrams'), { output: 'diagrams', path: htmlAt(dir), revision: null, kept: true, missing: true, current: false });
+  setOutputs(dir, []);
+  rmSync(docAt(dir));
+  assert.deepEqual(outputStates(store, store.read()), []);
 });

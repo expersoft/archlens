@@ -1,14 +1,18 @@
 // The saved outputs of a base: the document (ARCHITECTURE.md) and the diagrams (diagrams/architecture.html). The option
 // `outputs` of archlens.json names the ones each write keeps up to date; without it they come out only when asked.
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { MANIFEST, readJson } from './store/folder.ts';
+import { frontmatterSource } from './store/index.ts';
 import { storeError } from './store/errors.ts';
 import { contentVersion } from './store/ops.ts';
 import { canonicalJson } from './merge.ts';
+import { generateDoc } from './doc.ts';
 import type { RawModel } from './formats.ts';
 import type { Docs } from './node-doc.ts';
+import type { Connector, Locator } from './store/contract.ts';
+import type { Snapshot } from './store/ops.ts';
 
 export type OutputName = 'document' | 'diagrams';
 export const OUTPUT_NAMES: readonly OutputName[] = ['document', 'diagrams'];
@@ -28,4 +32,61 @@ export function readOutputs(dir: string): OutputName[] {
 /** Hash of what a diagram page depends on: model, views, history and node docs; not the notes. */
 export function pageVersion({ raw, docs = {} }: { raw: RawModel; docs?: Docs }): string {
   return `sha256:${createHash('sha256').update(`${contentVersion({ raw, notes: {} })}\n${canonicalJson(docs)}`).digest('hex')}`;
+}
+
+/** The first `bytes` of a file as text: where a saved output says what it came from (the document of a large base has hundreds of MB). */
+export function head(path: string, bytes = 65536): string {
+  const fd = openSync(path, 'r');
+  try {
+    const buf = Buffer.alloc(bytes);
+    return buf.toString('utf8', 0, readSync(fd, buf, 0, bytes, 0));
+  } finally { closeSync(fd); }
+}
+
+/** The `source:` value of the document at `out`: the folder base relative to it, with a trailing slash. */
+export const docSource = (store: Pick<Connector, 'locator'>, out: string = store.locator.docPath!): string =>
+  `${relative(dirname(resolve(out)), store.locator.path).split(sep).join('/') || '.'}/`;
+
+/** Whether the document at `path` was generated from this base: its `source:` points to the folder. */
+export function ownsDocument(store: Pick<Connector, 'locator'>, path: string): boolean {
+  const src = frontmatterSource(head(path));
+  return !!src && resolve(dirname(resolve(path)), src) === resolve(store.locator.path);
+}
+
+/** The folder of the saved diagrams of a base, and the name of their page (buildDiagrams writes there by default). */
+export const diagramsDir = (loc: Locator): string => (loc.kind === 'folder' && loc.exists ? join(loc.path, 'diagrams') : dirname(loc.path));
+export const pageName = (loc: Locator): string => (loc.kind === 'folder' ? 'architecture'
+  : basename(loc.path).replace(/\.(json|md)$/i, '').replace(/^ARCHITECTURE$/i, 'architecture').replace(/\.model$/, ''));
+
+/** A saved file: `revision` null when it does not say (a page made before the pages said it). */
+export interface SavedFile { output: OutputName; path: string; revision: number | null }
+const pathOf = (locator: Locator, output: OutputName) => (output === 'document' ? locator.docPath! : join(diagramsDir(locator), `${pageName(locator)}.html`));
+const PAGE_MARK = /<meta name="archlens-source" content="revision=(\d+) version=([^"]+)">/;
+const revisionIn = (match: RegExpExecArray | null) => (match ? Number(match[1]) : null);
+
+/** The saved files that exist, in OUTPUT_NAMES order. A document this base does not own is left out. */
+export function savedFiles(store: Pick<Connector, 'locator'>): SavedFile[] {
+  return OUTPUT_NAMES.flatMap((output): SavedFile[] => {
+    const path = pathOf(store.locator, output);
+    if (!existsSync(path) || (output === 'document' && !ownsDocument(store, path))) return [];
+    return [{ output, path, revision: revisionIn((output === 'document' ? /^revision: (\d+)\r?$/m : PAGE_MARK).exec(head(path))) }];
+  });
+}
+
+export interface OutputState extends SavedFile { kept: boolean; missing: boolean; current: boolean }
+/** Each output the base keeps or that exists, compared with it: the document by its text, the diagrams by their mark. */
+export function outputStates(store: Pick<Connector, 'locator'>, base: Snapshot): OutputState[] {
+  const kept = readOutputs(store.locator.path);
+  const saved = savedFiles(store);
+  const lf = (t: string) => t.replace(/\r\n/g, '\n');
+  const current = ({ output, path }: SavedFile) => (output === 'document'
+    ? lf(readFileSync(path, 'utf8')) === lf(generateDoc(base.raw, { notes: base.notes, docs: base.docs, source: docSource(store) }))
+    : PAGE_MARK.exec(head(path))?.[2] === pageVersion(base));
+  return OUTPUT_NAMES.flatMap((output): OutputState[] => {
+    const file = saved.find(f => f.output === output);
+    if (file) return [{ ...file, kept: kept.includes(output), missing: false, current: current(file) }];
+    const path = pathOf(store.locator, output);
+    // a document of another origin where the base should keep its own is out of date, not missing
+    return kept.includes(output) ? [{ output, path, revision: null, kept: true, missing: !existsSync(path), current: false }] : [];
+  });
 }
