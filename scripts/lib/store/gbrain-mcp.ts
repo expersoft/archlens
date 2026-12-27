@@ -585,11 +585,11 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
     const snapshot = cur.base && { raw: cur.base.raw, notes: cur.base.notes, docs: cur.base.docs, revisions: revs };
     if (expect) {
       const conflicts = checkExpect(c.objectVersions(Object.keys(expect), snapshot), expect);
-      if (conflicts.length) throw objectConflictError(conflicts);
+      if (conflicts.length) throw objectConflictError(conflicts, snapshot);
     } else if (contentVersion(snapshot) !== baseVersion) throw conflictError(baseVersion, contentVersion(snapshot));
     const next = applyOps(snapshot, ops);
     const refused = check?.(snapshot, next) ?? [];
-    if (refused.length) throw objectConflictError(refused);
+    if (refused.length) throw objectConflictError(refused, snapshot);
     assertGbrainIds(next.raw);
     const writes = writesOf(cur, next);
     const written = new Set(writes.map(w => w.slug));
@@ -639,7 +639,7 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
         for (const ref of refs.length ? refs : [`page:${slug}`]) conflicts.push({ ref, planned, current });
       });
       rmSync(pendingPath('read-check'), { force: true });
-      if (conflicts.length) throw objectConflictError(conflicts);
+      if (conflicts.length) throw objectConflictError(conflicts, snapshot);
     }
     const entry = appendedEntry(next, ops);
     if (!writes.length) return { version: contentVersion(next), entry, preserved: [] };

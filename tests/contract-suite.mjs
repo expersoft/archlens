@@ -169,6 +169,15 @@ export function contractSuite(name, open) {
     assert.deepEqual([await store.version(), files?.()], before);
   });
 
+  test(`[${name}] um plano que deixaria a base inválida é recusado, e nada muda`, async () => {
+    const { store, files } = await open(sample());
+    const before = [await store.version(), files?.()];
+    const plan = await renamePlan(store, 'pagamentos', 'A');
+    const bad = { ...plan, ops: [...plan.ops, { op: 'upsertRelationship', relationship: { id: 'solta', from: 'pagamentos', to: 'nao-existe', type: 'serving' } }] };
+    await assert.rejects(() => apply(store, bad), e => e.code === 'E_MERGE_INVALID' && e.errors.length > 0);
+    assert.deepEqual([await store.version(), files?.()], before);
+  });
+
   test(`[${name}] dois planos que se cruzam ao mesmo tempo: um grava, o outro é recusado`, async () => {
     const { store, reopen } = await open(sample());
     const [a, b] = [await renamePlan(store, 'pagamentos', 'A'), await renamePlan(store, 'pagamentos', 'B')];

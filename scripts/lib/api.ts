@@ -37,7 +37,8 @@ import type { Notes } from './doc.ts';
 /** A plan with nothing left to answer and the ops that write it. A plan without `objects` or `knownCandidates` was made by an older version. */
 export interface FinalPlan extends Plan { state: 'final'; ops: StoreOp[]; objects?: ExpectedVersions; knownCandidates?: Record<string, string[]> }
 /** What a connector throws when the base changed; `conflicts` only when it checked object by object. */
-type Conflict = CodedError & { conflicts?: PlanConflict[] };
+/** What a connector's E_STORE_CONFLICT carries: the objects and the base they were found in, or (`now`) the version of the whole base. */
+type Conflict = CodedError & { conflicts?: PlanConflict[]; base?: MaybeEmpty | null; now?: string | null };
 type PlanConflict = ObjectConflict | DuplicateConflict;
 /** The round written, or (`request`) what the agent has to send for a gbrain in MCP mode. */
 export type Applied = { version: string | null; entry: RawChangelogEntry | null; preserved: string[]; commit?: string; request?: undefined; apply?: undefined }
@@ -238,41 +239,31 @@ export async function apply(store: OpenedStore, plan: Plan, { readCheck }: { rea
   const changed = (conflicts: PlanConflict[], raw: RawModel | null | undefined) => storeError('E_STORE_CONFLICT', `a base mudou depois do plano em ${conflicts.length} objeto(s) `
     + `que ele lê ou grava: ${conflictLabels(conflicts, raw, plan)}; nada foi gravado. `
     + `Refaça o plano reaproveitando as respostas: ${redo}`, { conflicts });
-  const loaded = await store.read();
-  // Checked here too: against another base the model errors below would mislead.
   const expect = store.versioning === 'object' && plan.objects ? plan.objects : null;
   // The version of the whole base ignores the documentation: without `objects`, a text edited since would go unnoticed.
   if (!expect && store.supportsDocs && plan.ops.some(o => o?.op === 'putDoc')) {
     throw mergeError('E_PLAN_SCHEMA', `o plano grava documentação, mas não traz "objects"; refaça-o: ${redo}`);
   }
-  if (expect) {
-    const conflicts = [...checkExpect(store.objectVersions(Object.keys(expect), loaded), expect), ...parallelDuplicates(loaded, plan)];
-    if (conflicts.length) throw changed(conflicts, loaded?.raw);
-  } else {
-    const version = loaded?.version ?? null;
-    if (version !== (plan.storeVersion ?? null)) throw stale(version);
-  }
-  const next = applyOps(loaded, plan.ops);
-  const assertValid = (raw: RawModel) => {
-    const { errors } = validateModel(raw);
-    if (errors.length) throw mergeError('E_MERGE_INVALID', `o resultado do plano é inválido (${errors.length} erro(s)); nada foi gravado`, { errors });
-  };
-  assertValid(next.raw);
-  // On a base another apply wrote meanwhile: its conflicts first (the model errors would mislead), then the model both leave.
+  // The connector runs it on the base it writes over, once what the plan read still holds: the conflicts first (the model
+  // errors would mislead), then the model the write would leave.
   const check = (base: Snapshot | null, made: Snapshot) => {
-    const duplicates = parallelDuplicates(base, plan);
-    if (!duplicates.length) assertValid(made.raw);
-    return duplicates;
+    const duplicates = expect ? parallelDuplicates(base, plan) : [];
+    if (duplicates.length) return duplicates;
+    const { errors } = validateModel(made.raw);
+    if (errors.length) throw mergeError('E_MERGE_INVALID', `o resultado do plano é inválido (${errors.length} erro(s)); nada foi gravado`, { errors });
+    return [];
   };
   try {
-    // A connector that redoes the write over a newer base (files, gbrain git after a rejected push) checks both again there.
-    const res = await store.apply(plan.ops, { ...(expect ? { expect, check } : { baseVersion: plan.storeVersion ?? null }),
+    const res = await store.apply(plan.ops, { ...(expect ? { expect } : { baseVersion: plan.storeVersion ?? null }), check,
       plan, ...(readCheck ? { readCheck } : {}) });
     if (res.request) return { request: res.request, apply: res.apply ?? null, entry: res.entry ?? null, version: null, preserved: [] };
-    return { version: res.version, entry: res.entry ?? appendedEntry(next, plan.ops) ?? plan.entry!, preserved: res.preserved, ...(res.commit ? { commit: res.commit } : {}) };
+    return { version: res.version, entry: res.entry ?? plan.entry!, preserved: res.preserved, ...(res.commit ? { commit: res.commit } : {}) };
   } catch (e) {
-    if ((e as Conflict).code !== 'E_STORE_CONFLICT') throw e;
-    throw (e as Conflict).conflicts ? changed((e as Conflict).conflicts!, (await store.read())?.raw) : stale(await store.version()); // changed between the read and the write
+    const { code, conflicts, base, now } = e as Conflict;
+    if (code !== 'E_STORE_CONFLICT' || (!conflicts && now === undefined)) throw e;
+    if (!conflicts) throw stale(now!);
+    // What changed since the plan comes first from the connector: the duplicates created meanwhile are told with it.
+    throw changed(conflicts.some(c => c.reason) ? conflicts : [...conflicts, ...parallelDuplicates(base?.raw ? base : null, plan)], base?.raw);
   }
 }
 

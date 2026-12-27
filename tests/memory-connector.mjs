@@ -40,7 +40,7 @@ function connect(box, options) {
   const verify = (base, { expect, baseVersion = null }) => {
     if (expect) {
       const conflicts = checkExpect(objectVersions(Object.keys(expect), base), expect);
-      if (conflicts.length) throw objectConflictError(conflicts);
+      if (conflicts.length) throw objectConflictError(conflicts, base);
     } else if (contentVersion(base) !== baseVersion) throw conflictError(baseVersion, contentVersion(base));
   };
 
@@ -51,7 +51,7 @@ function connect(box, options) {
       verify(cur, opts);
       const next = applyOps(cur, ops);
       const refused = opts.check?.(cur, next) ?? [];
-      if (refused.length) throw objectConflictError(refused);
+      if (refused.length) throw objectConflictError(refused, cur);
       await during?.();
       // From here to the write nothing waits: what is checked is what gets written over.
       if (!careless && box.writes !== writes) {
@@ -62,7 +62,7 @@ function connect(box, options) {
       box.writes++;
       return { version: contentVersion(next), preserved: [], entry: appendedEntry(next, ops) };
     }
-    throw storeError('E_STORE_CONFLICT', 'a base mudou a cada tentativa; nada foi gravado');
+    throw storeError('E_STORE_CONFLICT', 'a base mudou a cada tentativa; nada foi gravado', { now: contentVersion(box.cur) });
   };
 
   return checkConnector({

@@ -58,16 +58,18 @@ Os erros saem de `storeError(código, mensagem)`, com um código da lista de [`e
 
 1. **Tudo ou nada.** Numa recusa ou falha, o store fica como estava, sem sobras.
 2. **Só sobre o que o plano leu.** `opts.expect` traz a versão de cada objeto que o plano leu ou grava; sem ele, `opts.baseVersion` traz a da base
-   inteira. Se algo mudou, recuse com `objectConflictError` ou `conflictError` (`E_STORE_CONFLICT`).
+   inteira. Se algo mudou, recuse com `objectConflictError(conflitos, base)` ou `conflictError(esperada, atual)` (`E_STORE_CONFLICT`): a mensagem para a
+   pessoa tira daí os nomes e a versão, sem ler a base outra vez.
 3. **`opts.check(base, next)`** é a conferência de quem chama: duplicatas criadas em paralelo, resultado inválido. Chame-a uma vez por tentativa,
-   depois da sua e antes de gravar. Conflitos que ela devolver também são recusa. Ela é síncrona.
+   depois da sua e antes de gravar. Conflitos que ela devolver também são recusa. Ela é síncrona. **Não é opcional:** ninguém confere o resultado antes
+   de você, e um conector que não a chama grava uma base inválida.
 
 ```js
   /** Throws when what the plan read (`expect`, or `baseVersion`) is no longer what is there. */
   const verify = (base, { expect, baseVersion = null }) => {
     if (expect) {
       const conflicts = checkExpect(objectVersions(Object.keys(expect), base), expect);
-      if (conflicts.length) throw objectConflictError(conflicts);
+      if (conflicts.length) throw objectConflictError(conflicts, base);
     } else if (contentVersion(base) !== baseVersion) throw conflictError(baseVersion, contentVersion(base));
   };
 ```

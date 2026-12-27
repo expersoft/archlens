@@ -276,7 +276,7 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
         }
         if (expect) {
           const conflicts = checkExpect(objectVersionsOf(base, Object.keys(expect)), expect);
-          if (conflicts.length) throw objectConflictError(conflicts);
+          if (conflicts.length) throw objectConflictError(conflicts, base);
           return;
         }
         const now = contentVersion(base);
@@ -289,7 +289,7 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
           verify(cur.base, cur.files);
           const next = applyOps(cur.base, ops);
           const refused = check?.(cur.base, next) ?? [];
-          if (refused.length) throw objectConflictError(refused);
+          if (refused.length) throw objectConflictError(refused, cur.base);
           assertGbrainIds(next.raw);
           const { out, preserved } = changes(cur, next, carry);
           const result = { version: contentVersion(next), preserved, entry: appendedEntry(next, ops) };

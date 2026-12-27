@@ -94,11 +94,14 @@ export const baseVersions = (refs: Iterable<string>, snapshot: MaybeEmpty | null
 export const short = (v: string | null | undefined): string => (v ? String(v).replace(/^sha256:/, '').slice(0, 12) : 'base inexistente');
 export const conflictError = (baseVersion: string | null, now: string | null) => storeError('E_STORE_CONFLICT',
   `a base mudou depois que as mudanças foram calculadas (${short(baseVersion)} → ${short(now)}); nada foi gravado. `
-  + 'Gere o plano de novo com "archlens merge --plan"');
-/** Objects of the plan (`conflicts`: [{ ref, planned, current }]) that changed since it was made. */
-export const objectConflictError = (conflicts: (ObjectConflict | DuplicateConflict)[]) => storeError('E_STORE_CONFLICT',
+  + 'Gere o plano de novo com "archlens merge --plan"', { now });
+/**
+ * Objects of the plan (`conflicts`: [{ ref, planned, current }]) that changed since it was made. `base`: the one they were
+ * found in, to name them; not enumerable, so the error is logged or sent without the whole base.
+ */
+export const objectConflictError = (conflicts: (ObjectConflict | DuplicateConflict)[], base?: MaybeEmpty | null) => Object.defineProperty(storeError('E_STORE_CONFLICT',
   `${conflicts.length} objeto(s) do plano mudaram depois que as mudanças foram calculadas (${conflicts.map(c => c.ref).join(', ')}); nada foi gravado. `
-  + 'Gere o plano de novo com "archlens plan --answers"', { conflicts });
+  + 'Gere o plano de novo com "archlens plan --answers"', { conflicts }), 'base', { value: base });
 
 /** The round the ops appended, as written (its id is the one given when written), or null. */
 export const appendedEntry = (next: Snapshot, ops: StoreOp[]): RawChangelogEntry | null => (ops.some(o => o?.op === 'appendHistory') ? next.raw.changelog?.at(-1) ?? null : null);
@@ -144,7 +147,7 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
       const verify = (base: FolderBase<Ctx> | null) => {
         if (expect) {
           const conflicts = checkExpect(c.objectVersions(Object.keys(expect), base), expect);
-          if (conflicts.length) throw objectConflictError(conflicts);
+          if (conflicts.length) throw objectConflictError(conflicts, base);
           return;
         }
         const now = contentVersion(base);
@@ -156,7 +159,7 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
         verify(cur);
         const next = applyOps(cur, ops);
         const refused = check?.(cur, next) ?? [];
-        if (refused.length) throw objectConflictError(refused);
+        if (refused.length) throw objectConflictError(refused, cur);
         const changes: FileChanges = new Map();
         for (const [rel, text] of contents(next, cur)) {
           const path = join(dir, rel);
@@ -167,14 +170,16 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
           if (!docs || !cur || !base) return;
           const refs = [...new Set([...(cur.ctx as WithPages).pages, ...(base.ctx as WithPages).pages].filter(([, p]) => changes.has(p.rel)).map(([id]) => `doc:${id}`))];
           const conflicts = checkExpect(objectVersionsOf(base, refs), Object.fromEntries(objectVersionsOf(cur, refs)));
-          if (conflicts.length) throw objectConflictError(conflicts);
+          if (conflicts.length) throw objectConflictError(conflicts, base);
         };
         writeFilesAtomically(dir, changes, { check: () => {
           const base = load();
+          const moved = !isDeepStrictEqual(written(base), written(cur));
+          if (!moved && isDeepStrictEqual(base?.docs, cur?.docs)) return; // checked already
           verify(base);
           verifyDocs(base);
           // Another apply wrote objects this one does not touch: the files made from the older base would undo it.
-          if (!isDeepStrictEqual(written(base), written(cur))) throw new BaseMoved();
+          if (moved) throw new BaseMoved();
         } });
         after?.(next);
         return { version: contentVersion(next), preserved: preserved?.() ?? [], entry: appendedEntry(next, ops) };
@@ -182,7 +187,7 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
       for (let n = 0; n <= RESTARTS; n++) {
         try { return attempt(); } catch (e) { if (!(e instanceof BaseMoved)) throw e; }
       }
-      throw storeError('E_STORE_CONFLICT', `a base mudou durante a gravação ${RESTARTS + 1} vezes seguidas (outros applies gravando ao mesmo tempo); nada foi gravado. Rode o apply de novo`);
+      throw storeError('E_STORE_CONFLICT', `a base mudou durante a gravação ${RESTARTS + 1} vezes seguidas (outros applies gravando ao mesmo tempo); nada foi gravado. Rode o apply de novo`, { now: contentVersion(load()) });
     },
   };
   return c;
