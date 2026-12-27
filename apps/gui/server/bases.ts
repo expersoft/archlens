@@ -8,7 +8,7 @@ import {
   openStore, resolveBase, MANIFEST, readJson, contentVersion, subgraphOf, normalizeModel, c4KindOf,
   CORE_WORKER_ARGV,
 } from '../../../scripts/lib/index.ts';
-import { hideMachinePaths } from './redact.mjs';
+import { hideMachinePaths } from './redact.ts';
 
 const guiError = (message) => Object.assign(new Error(message), { code: 'E_GUI_BASE' });
 
@@ -105,10 +105,10 @@ function connectorOf(locator) {
   return { store, settings: existsSync(manifest) ? JSON.stringify(readJson(manifest).store) : undefined };
 }
 
-/** A read in a worker thread (see bases-worker.mjs): `data` is { locator, known } or { locator, doc }. */
+/** A read in a worker thread (see bases-worker.ts): `data` is { locator, known } or { locator, doc }. */
 function readOffThread(data, workers) {
   return new Promise((done, fail) => {
-    const w = new Worker(new URL('./bases-worker.mjs', import.meta.url), { workerData: data, execArgv: CORE_WORKER_ARGV });
+    const w = new Worker(new URL('./bases-worker.ts', import.meta.url), { workerData: data, execArgv: CORE_WORKER_ARGV });
     workers.add(w);
     w.once('message', m => (m.error ? fail(Object.assign(new Error(m.error.message), { code: m.error.code })) : done(m)));
     w.once('error', fail);

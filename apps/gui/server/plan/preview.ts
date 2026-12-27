@@ -4,13 +4,13 @@ import {
   relationshipIds, preview as previewOf, show, query, previewSummary, annotateView, normalizeModel, resolveView,
   emptyViewMessage, lineDiff, ELEMENT_TYPES, subgraphOf,
 } from '../../../../scripts/lib/index.ts';
-import { navHelpers } from '../bases.mjs';
-import { labelsOf } from '../catalog.mjs';
-import { hideMachinePaths } from '../redact.mjs';
-import { drawResolved } from '../views.mjs';
-import { abortError, raceAbort } from '../ask/abort.mjs';
-import { originOf } from './edits.mjs';
-import { actionsFor, currentOf, flipSpec, titleFor } from '../navigation.mjs';
+import { navHelpers } from '../bases.ts';
+import { labelsOf } from '../catalog.ts';
+import { hideMachinePaths } from '../redact.ts';
+import { drawResolved } from '../views.ts';
+import { abortError, raceAbort } from '../ask/abort.ts';
+import { originOf } from './edits.ts';
+import { actionsFor, currentOf, flipSpec, titleFor } from '../navigation.ts';
 
 const TOUCHED = new Set(['added', 'changed', 'removed', 'retired']);
 /** The drawing broke, not the spec. */

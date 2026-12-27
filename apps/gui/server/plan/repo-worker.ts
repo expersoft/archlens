@@ -4,7 +4,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { readdirSync, lstatSync, readFileSync } from 'node:fs';
 import { join, relative, sep, basename } from 'node:path';
 import { normalizeRepoUrl, scanDir } from '../../../../scripts/lib/index.ts';
-import { isSecretPath } from './repo.mjs';
+import { isSecretPath } from './repo.ts';
 
 const GREP_FILE_MAX = 1024 * 1024;
 const LINE_MAX = 300;

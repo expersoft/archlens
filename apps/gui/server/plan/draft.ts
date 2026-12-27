@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { plan as planDelta, answersOf, isFinal } from '../../../../scripts/lib/index.ts';
-import { checkEdits, composeDelta, screenAnswers, screenConflicts, findDeltaElement } from './edits.mjs';
+import { checkEdits, composeDelta, screenAnswers, screenConflicts, findDeltaElement } from './edits.ts';
 
 export const DRAFT_VERSION = '1.0';
 export const DRAFT_MAX_BYTES = 2_000_000;

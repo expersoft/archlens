@@ -7,9 +7,9 @@ import { mkdtempSync, cpSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startServer } from './app.mjs';
-import { scripted } from './ask/scripted.mjs';
-import { PLAN_TOOLS } from './plan/tools.mjs';
+import { startServer } from './app.ts';
+import { scripted } from './ask/scripted.ts';
+import { PLAN_TOOLS } from './plan/tools.ts';
 import { folderHash, runPlanLimits } from '../eval/run.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');

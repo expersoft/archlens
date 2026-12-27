@@ -4,11 +4,11 @@ import { mkdtempSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBaseRegistry } from './bases.mjs';
+import { createBaseRegistry } from './bases.ts';
 import { resolveView } from '../../../scripts/lib/query.ts';
-import { ALL_TOOLS, QUERY_TOOLS, FINAL_TOOLS, DOC_LLM_MAX, drawHere, runTool, finalize } from './ask/tools.mjs';
-import { runPlanTool } from './plan/tools.mjs';
-import { chainBase, PANORAMA, PERTO, viewError } from './test-bases.mjs';
+import { ALL_TOOLS, QUERY_TOOLS, FINAL_TOOLS, DOC_LLM_MAX, drawHere, runTool, finalize } from './ask/tools.ts';
+import { runPlanTool } from './plan/tools.ts';
+import { chainBase, PANORAMA, PERTO, viewError } from './test-bases.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const open = () => {

@@ -8,9 +8,9 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startServer, DIST_DIR } from '../server/index.mjs';
+import { startServer, DIST_DIR } from '../server/index.ts';
 import { abrirPanorama } from './panorama.mjs';
-import { scripted } from '../server/ask/scripted.mjs';
+import { scripted } from '../server/ask/scripted.ts';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');

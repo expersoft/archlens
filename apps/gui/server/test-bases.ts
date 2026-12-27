@@ -2,7 +2,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createViewPool } from './view-pool.mjs';
+import { createViewPool } from './view-pool.ts';
 import { asBase } from '../../../tests/helpers.mjs';
 import { initBase } from '../../../scripts/lib/store/config.ts';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';

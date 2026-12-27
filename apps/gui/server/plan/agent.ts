@@ -1,10 +1,10 @@
 // The planning agent: drives a provider through the planning tools until a final reply, within round/token/time ceilings.
 import { openQuestions } from '../../../../scripts/lib/index.ts';
-import { compactCatalog } from '../ask/context.mjs';
-import { combine, raceAbort } from '../ask/abort.mjs';
-import { loadPlanPrompt } from './prompt.mjs';
-import { PLAN_TOOLS, runPlanTool, external } from './tools.mjs';
-import { replanDraft } from './draft.mjs';
+import { compactCatalog } from '../ask/context.ts';
+import { combine, raceAbort } from '../ask/abort.ts';
+import { loadPlanPrompt } from './prompt.ts';
+import { PLAN_TOOLS, runPlanTool, external } from './tools.ts';
+import { replanDraft } from './draft.ts';
 
 const REMINDER = 'Responda chamando reply, ask_user, ask_decision ou draft_notes.';
 const HISTORY_LIMIT = 12;

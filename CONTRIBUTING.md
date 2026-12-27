@@ -104,7 +104,7 @@ abaixo de 50 ms nas duas medições não contam). Ficam de fora os gestos que de
 `apply` que só aparece em base maior não é pega pelo CI. Os JSON sobem como artefato. Como a medição no runner compartilhado tem ruído, uma regressão
 na primeira comparação só falha o job se uma segunda medição (base e PR de novo, `--confirmar`) a confirmar. O job não é
 check obrigatório da proteção de branch. O bench importa módulos internos da árvore medida (`scripts/lib/query.ts`,
-`scripts/lib/model.ts`, `scripts/lib/store/index.ts`, `apps/gui/server/ask/scripted.mjs`, `apps/gui/server/plan/draft.mjs` e a assinatura de
+`scripts/lib/model.ts`, `scripts/lib/store/index.ts`, `apps/gui/server/ask/scripted.ts`, `apps/gui/server/plan/draft.ts` e a assinatura de
 `startServer`): um PR que os renomeia ou muda deve esperar gestos ausentes no lado da base do `desempenho`.
 
 Na `next` rodam mais dois jobs: `Correções da 0.x incorporadas` (seção acima) e `Base compatível com a 0.x`, em que a CLI da

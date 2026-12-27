@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkEdits, composeDelta, screenConflicts, screenAnswers, applyEdit, originOf, findDeltaElement } from './plan/edits.mjs';
+import { checkEdits, composeDelta, screenConflicts, screenAnswers, applyEdit, originOf, findDeltaElement } from './plan/edits.ts';
 
 const rejects = (fn, re) => assert.throws(fn, e => e.code === 'E_GUI_DRAFT' && re.test(e.message));
 const agent = (elements = [], extra = {}) => ({ 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'chat' }, model: { elements, relationships: [] }, ...extra });

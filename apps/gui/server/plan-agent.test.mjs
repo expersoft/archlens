@@ -4,11 +4,11 @@ import { mkdtempSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBaseRegistry } from './bases.mjs';
-import { newDraft } from './plan/draft.mjs';
-import { runPlan } from './plan/agent.mjs';
-import { scripted } from './ask/scripted.mjs';
-import { drawHere } from './ask/tools.mjs';
+import { createBaseRegistry } from './bases.ts';
+import { newDraft } from './plan/draft.ts';
+import { runPlan } from './plan/agent.ts';
+import { scripted } from './ask/scripted.ts';
+import { drawHere } from './ask/tools.ts';
 import { openQuestions } from '../../../scripts/lib/merge.ts';
 import { plan as planDelta } from '../../../scripts/lib/api.ts';
 

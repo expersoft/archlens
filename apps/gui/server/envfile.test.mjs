@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { parseEnv, loadEnv, envFileWarning } from './envfile.mjs';
+import { parseEnv, loadEnv, envFileWarning } from './envfile.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'archlens-env-'));
 

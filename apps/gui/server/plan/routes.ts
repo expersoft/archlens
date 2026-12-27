@@ -3,17 +3,17 @@
 // plan, then the document and the diagrams) and /plan/notes (the interpretation notes).
 import { dirname, relative, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { newDraft, checkDraft, replanDraft, draftOpsHash, draftBytes, DRAFT_MAX_BYTES, TOO_BIG } from './draft.mjs';
-import { applyEdit, screenConflicts, findDeltaElement } from './edits.mjs';
-import { runPlan } from './agent.mjs';
-import { hideMachinePaths } from '../redact.mjs';
-import { checkRepo, scrubCredentials } from './repo.mjs';
-import { ONE_REPO } from './tools.mjs';
+import { newDraft, checkDraft, replanDraft, draftOpsHash, draftBytes, DRAFT_MAX_BYTES, TOO_BIG } from './draft.ts';
+import { applyEdit, screenConflicts, findDeltaElement } from './edits.ts';
+import { runPlan } from './agent.ts';
+import { hideMachinePaths } from '../redact.ts';
+import { checkRepo, scrubCredentials } from './repo.ts';
+import { ONE_REPO } from './tools.ts';
 import {
   normalizeRepoUrl, applyAndDocument, writeNotes, buildDiagrams, openQuestions, describeItem, checkDocText,
   plainWikilinks, docsUnsupported, CORE_WORKER_ARGV,
 } from '../../../../scripts/lib/index.ts';
-import { buildPreview, previewActions, previewFlip, previewElement } from './preview.mjs';
+import { buildPreview, previewActions, previewFlip, previewElement } from './preview.ts';
 
 const MESSAGE_MAX = 20000;
 const HISTORY_MAX = 40;
@@ -47,11 +47,11 @@ function guiWrite(fn) {
   try { return fn(); } catch (e) { throw guiRefusal(e); }
 }
 
-const APPLY_WORKER = new URL('./apply-worker.mjs', import.meta.url);
+const APPLY_WORKER = new URL('./apply-worker.ts', import.meta.url);
 const NO_VISUAL_CHECK = 'checagem visual indisponível';
 
 /**
- * applyAndDocument in a worker thread (see apply-worker.mjs), `data` = { path, plan }: `onStep` gets each step it posts;
+ * applyAndDocument in a worker thread (see apply-worker.ts), `data` = { path, plan }: `onStep` gets each step it posts;
  * resolves to its result, with `docError` as { code, message }. An exit before the result is an error.
  */
 function applyOffThread(url, data, onStep) {
@@ -150,8 +150,8 @@ const NOTATIONS = new Set(['archimate', 'c4']);
 
 /**
  * Route table entries, to be mounted only when planning is on.
- * `h` brings the server's helpers (readJson, httpError, streaming headers) so this file does not import app.mjs. `pool` calculates
- * the views (view-pool.mjs).
+ * `h` brings the server's helpers (readJson, httpError, streaming headers) so this file does not import app.ts. `pool` calculates
+ * the views (view-pool.ts).
  */
 export function planRoutes({ registry, provider, config, telemetry, h, applyWorker = APPLY_WORKER, pool }) {
   const { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS } = h;

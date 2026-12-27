@@ -1,7 +1,7 @@
 // What the GUI lists for a base: its views (saved and suggested) and its elements; plus search by name.
 import { suggestViews, filterByStatus, similarity, groupOf, ELEMENT_TYPES, C4_LABELS } from '../../../scripts/lib/index.ts';
-import { traversalSpec } from './navigation.mjs';
-import { membersOf, unitsOf } from './units.mjs';
+import { traversalSpec } from './navigation.ts';
+import { membersOf, unitsOf } from './units.ts';
 
 /**
  * Display labels of an element, from the same core tables the diagram uses: the ArchiMate type name

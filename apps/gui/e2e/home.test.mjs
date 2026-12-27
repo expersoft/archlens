@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startServer, DIST_DIR } from '../server/index.mjs';
+import { startServer, DIST_DIR } from '../server/index.ts';
 import { gravarBase } from '../../../bench/base.mjs';
 import { abrirPanorama } from './panorama.mjs';
 

@@ -4,19 +4,19 @@ import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve, sep, extname } from 'node:path';
 import { query, resolveFilled, viewAnswer, formatViewAnswer, plainWikilinks } from '../../../scripts/lib/index.ts';
-import { createBaseRegistry } from './bases.mjs';
-import { catalog, findElements, labelsOf } from './catalog.mjs';
-import { createViews, MODES } from './views.mjs';
-import { createViewPool } from './view-pool.mjs';
-import { actionsFor, crossing, currentOf, flipSpec, folderView } from './navigation.mjs';
-import { createProvider } from './ask/providers.mjs';
-import { DEFAULT_MAX_HISTORY } from './ask/context.mjs';
-import { runAsk } from './ask/agent.mjs';
-import { createTelemetry, summarize } from './ask/telemetry.mjs';
-import { planRoutes } from './plan/routes.mjs';
-import { configError, LOGO_MAX } from './config.mjs';
-import { SAFE_HEADERS } from './headers.mjs';
-import { hideMachinePaths } from './redact.mjs';
+import { createBaseRegistry } from './bases.ts';
+import { catalog, findElements, labelsOf } from './catalog.ts';
+import { createViews, MODES } from './views.ts';
+import { createViewPool } from './view-pool.ts';
+import { actionsFor, crossing, currentOf, flipSpec, folderView } from './navigation.ts';
+import { createProvider } from './ask/providers.ts';
+import { DEFAULT_MAX_HISTORY } from './ask/context.ts';
+import { runAsk } from './ask/agent.ts';
+import { createTelemetry, summarize } from './ask/telemetry.ts';
+import { planRoutes } from './plan/routes.ts';
+import { configError, LOGO_MAX } from './config.ts';
+import { SAFE_HEADERS } from './headers.ts';
+import { hideMachinePaths } from './redact.ts';
 
 const BODY_LIMIT = 1024 * 1024;
 const QUESTION_MAX = 2000;
@@ -152,7 +152,7 @@ async function chromiumUsable() {
   } catch { return false; }
 }
 
-/** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.mjs. */
+/** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.ts. */
 export async function startServer({ config, staticDir, registry, provider, applyWorker, pool = createViewPool(), viewWaitMs } = {}) {
   // Throws E_GUI_CONFIG (no key) before anything listens; a test/e2e provider replaces the configured one.
   // A missing key for an `llm` from the config file only turns the search off (`askOff`): the diagrams stay usable.

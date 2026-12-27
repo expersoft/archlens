@@ -5,10 +5,10 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBaseRegistry } from './bases.mjs';
-import { newDraft, DRAFT_MAX_BYTES } from './plan/draft.mjs';
-import { PLAN_TOOLS, runPlanTool, external } from './plan/tools.mjs';
-import { drawHere } from './ask/tools.mjs';
+import { createBaseRegistry } from './bases.ts';
+import { newDraft, DRAFT_MAX_BYTES } from './plan/draft.ts';
+import { PLAN_TOOLS, runPlanTool, external } from './plan/tools.ts';
+import { drawHere } from './ask/tools.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const SPEC = { notation: 'archimate', viewpoint: 'layered', anchor: 'bp-checkout', traverse: { mode: 'supporters' }, granularity: 'container' };

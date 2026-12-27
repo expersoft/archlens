@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { startServer } from './app.mjs';
-import { createBaseRegistry } from './bases.mjs';
-import { rebuild } from './plan/routes.mjs';
-import { scripted } from './ask/scripted.mjs';
-import { newDraft, hashOps } from './plan/draft.mjs';
-import { poolWith } from './test-bases.mjs';
+import { startServer } from './app.ts';
+import { createBaseRegistry } from './bases.ts';
+import { rebuild } from './plan/routes.ts';
+import { scripted } from './ask/scripted.ts';
+import { newDraft, hashOps } from './plan/draft.ts';
+import { poolWith } from './test-bases.ts';
 import { openStore, resolveBase, storeError } from '../../../scripts/lib/store/index.ts';
 import { plan as planDelta } from '../../../scripts/lib/api.ts';
 import { applyAndDocument } from '../../../scripts/lib/apply-flow.ts';
@@ -90,7 +90,7 @@ test('apply com build indisponível', () => withPlan(async (url, dir) => {
 }));
 
 // --- Apply as a stream of steps (stream: true), written in a worker. ---
-const REAL_WORKER = new URL('./plan/apply-worker.mjs', import.meta.url).href;
+const REAL_WORKER = new URL('./plan/apply-worker.ts', import.meta.url).href;
 const LIB = new URL('../../../scripts/lib/', import.meta.url).href;
 /** A worker that runs `before` (code over workerData, parentPort) and then the real apply worker. */
 function wrapWorker(before) {

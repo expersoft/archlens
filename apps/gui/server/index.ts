@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Entry point. Importing this module only exposes the API; the CLI runs when the file is executed directly:
-//   node apps/gui/server/index.mjs [--config gui.json | --base <dir>] [--port N] [--host H]
+//   node apps/gui/server/index.ts [--config gui.json | --base <dir>] [--port N] [--host H]
 import { parseArgs } from 'node:util';
 import { dirname, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { loadConfig } from './config.mjs';
-import { startServer } from './app.mjs';
-import { envFileWarning } from './envfile.mjs';
+import { loadConfig } from './config.ts';
+import { startServer } from './app.ts';
+import { envFileWarning } from './envfile.ts';
 
 export { startServer, loadConfig, envFileWarning };
 /** Where the built front lives (apps/gui/dist). */

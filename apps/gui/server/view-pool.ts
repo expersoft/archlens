@@ -2,7 +2,7 @@
 // interrupted, so a time limit or a cancellation ends the worker, and the next job that needs one creates another.
 import { Worker } from 'node:worker_threads';
 import { CORE_WORKER_ARGV } from '../../../scripts/lib/index.ts';
-import { canonical } from './views.mjs';
+import { canonical } from './views.ts';
 
 // The sentences the user reads. The original error, which may name paths of this machine, goes in `cause`, for the log.
 const MESSAGES = {
@@ -42,7 +42,7 @@ function deferred() {
  */
 export function createViewPool({
   interactive = 2, heavy = 1, timeoutMs = 30_000, fullTimeoutMs = 300_000, graceMs = 10_000, memoryMb = 2048,
-  workerUrl = new URL('./view-worker.mjs', import.meta.url), onMapError = e => console.error('archlens: o mapa resumido falhou:', e),
+  workerUrl = new URL('./view-worker.ts', import.meta.url), onMapError = e => console.error('archlens: o mapa resumido falhou:', e),
 } = {}) {
   const lane = size => ({ size, slots: new Set(), queue: [] });
   const lanes = { interactive: lane(interactive), heavy: lane(heavy), layout: lane(1) };

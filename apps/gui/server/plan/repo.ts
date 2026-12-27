@@ -8,8 +8,8 @@ import { readdir, lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, sep, isAbsolute } from 'node:path';
 import { normalizeRepoUrl, CORE_WORKER_ARGV } from '../../../../scripts/lib/index.ts';
-import { cleanRepoUrl } from './draft.mjs';
-import { assertCloneHost, httpsProxied } from './netguard.mjs';
+import { cleanRepoUrl } from './draft.ts';
+import { assertCloneHost, httpsProxied } from './netguard.ts';
 
 export const SECRET_FILES = ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', 'id_rsa*', 'id_ed25519*', '.npmrc', '.pypirc', '.netrc', '.git/'];
 export const READ_MAX = 200 * 1024;
@@ -187,10 +187,10 @@ function git(args, { cwd, env, deadline, watch, maxBytes, late, big }) {
 
 const lastLine = s => s.trim().split('\n').at(-1) ?? '';
 
-/** One job of repo-worker.mjs; past `ms` the worker is stopped and `late` is the error. */
+/** One job of repo-worker.ts; past `ms` the worker is stopped and `late` is the error. */
 function inWorker(data, ms, late) {
   return new Promise((done, fail) => {
-    const w = new Worker(new URL('./repo-worker.mjs', import.meta.url), { workerData: data, env: machineEnv(), execArgv: CORE_WORKER_ARGV });
+    const w = new Worker(new URL('./repo-worker.ts', import.meta.url), { workerData: data, env: machineEnv(), execArgv: CORE_WORKER_ARGV });
     let settled = false;
     const end = (fn, v) => { if (!settled) { settled = true; clearTimeout(timer); fn(v); } };
     const timer = setTimeout(() => { end(fail, repoError(late)); void w.terminate(); }, ms);
@@ -268,7 +268,7 @@ export async function openRepo(target, opts = {}) {
   const hit = entries.get(latest.get(id));
   if (hit) return hit.repo;
   if (pending.has(id)) return pending.get(id);
-  // Every clone of the GUI passes here: no clone to the server's own network (see netguard.mjs).
+  // Every clone of the GUI passes here: no clone to the server's own network (see netguard.ts).
   const { scheme, host } = partsOf(url);
   if (scheme !== 'file') {
     await assertCloneHost(host, { gitHosts: opts.plan?.gitHosts, trusted: opts.plan?.gitTokenHosts, proxied: scheme === 'https' && httpsProxied(machineEnv()), lookup: opts.lookup });

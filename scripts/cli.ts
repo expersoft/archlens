@@ -57,7 +57,7 @@ type Args = { _: string[] } & { [K in Option]?: string | true };
 /** How the messages name the base and the plan of the command line. */
 interface Names { base: string; plan: string }
 type BuildPreview = PlanPreview & { label: string; name: string };
-/** What "serve" uses of the server of the GUI (apps/gui/server/index.mjs and bases.mjs), which has no types yet. */
+/** What "serve" uses of the server of the GUI (apps/gui/server/index.ts and bases.ts), which has no types yet. */
 interface GuiConfig {
   bases: unknown[]; host?: string; plan?: unknown; envFile?: string | null; llm?: { provider: string; apiKeyEnv?: string; auth?: string | { header: string } };
 }
@@ -496,8 +496,8 @@ async function main() {
   switch (cmd) {
     case 'serve': {
       // import() takes a URL; its type only takes a string
-      const gui = await import(new URL('../apps/gui/server/index.mjs', import.meta.url) as unknown as string) as Gui;
-      const { createBaseRegistry } = await import(new URL('../apps/gui/server/bases.mjs', import.meta.url) as unknown as string) as { createBaseRegistry(config: GuiConfig): GuiRegistry };
+      const gui = await import(new URL('../apps/gui/server/index.ts', import.meta.url) as unknown as string) as Gui;
+      const { createBaseRegistry } = await import(new URL('../apps/gui/server/bases.ts', import.meta.url) as unknown as string) as { createBaseRegistry(config: GuiConfig): GuiRegistry };
       const dist = process.env.ARCHLENS_GUI_DIST ?? gui.DIST_DIR;
       if (!existsSync(join(dist, 'index.html'))) fail('a GUI não está construída; rode "npm run gui:build" na raiz do archlens');
       const str = (v: string | true | undefined) => (v && v !== true ? v : undefined);

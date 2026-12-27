@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hideMachinePaths } from './redact.mjs';
+import { hideMachinePaths } from './redact.ts';
 
 test('hideMachinePaths: caminho absoluto vira só o nome do arquivo', () => {
   assert.equal(hideMachinePaths('E_STORE_JSON: /srv/bases/loja/architecture/model.json: JSON inválido na linha 3'), 'E_STORE_JSON: model.json: JSON inválido na linha 3');

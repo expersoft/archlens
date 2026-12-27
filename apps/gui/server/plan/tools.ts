@@ -4,9 +4,9 @@ import {
   plan as planDelta, show, openQuestions, validResolution, resolutionKind, describeItem, summarize, formatSummary,
   toDelta, normalizeRepoUrl, c4KindOf, docsUnsupported,
 } from '../../../../scripts/lib/index.ts';
-import { QUERY_TOOLS, docForCard, findTool, cardTool, relationsTool, tryViewTool } from '../ask/tools.mjs';
-import { replanDraft, draftBytes, DRAFT_MAX_BYTES } from './draft.mjs';
-import { openRepo, readRepoFile, grepRepo, checkRepo, READ_MAX, GREP_MAX } from './repo.mjs';
+import { QUERY_TOOLS, docForCard, findTool, cardTool, relationsTool, tryViewTool } from '../ask/tools.ts';
+import { replanDraft, draftBytes, DRAFT_MAX_BYTES } from './draft.ts';
+import { openRepo, readRepoFile, grepRepo, checkRepo, READ_MAX, GREP_MAX } from './repo.ts';
 
 const str = { type: 'string' };
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });

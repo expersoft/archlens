@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBaseRegistry } from './bases.mjs';
-import { nestState } from './nesting.mjs';
-import { renderSpec, createViewCache } from './views.mjs';
+import { createBaseRegistry } from './bases.ts';
+import { nestState } from './nesting.ts';
+import { renderSpec, createViewCache } from './views.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja', path: join(root, 'examples', 'loja-online', 'architecture') }] }, { pollMs: 100000 });

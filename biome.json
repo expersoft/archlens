@@ -45,7 +45,7 @@
       "linter": { "rules": { "suspicious": { "noExplicitAny": "error" } } }
     },
     {
-      "includes": ["apps/gui/**", "!apps/gui/**/*.test.*", "!apps/gui/e2e/**", "!apps/gui/eval/**", "!apps/gui/server/test-bases.mjs"],
+      "includes": ["apps/gui/**", "!apps/gui/**/*.test.*", "!apps/gui/e2e/**", "!apps/gui/eval/**", "!apps/gui/server/test-bases.ts"],
       "linter": {
         "rules": {
           "style": {

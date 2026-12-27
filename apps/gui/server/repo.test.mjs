@@ -6,12 +6,12 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { startServer } from './app.mjs';
-import { createBaseRegistry } from './bases.mjs';
-import { scripted } from './ask/scripted.mjs';
-import { newDraft, DRAFT_MAX_BYTES } from './plan/draft.mjs';
-import { PLAN_TOOLS, runPlanTool } from './plan/tools.mjs';
-import { openRepo, closeRepos, gitEnv, isSecretPath, scrub, scrubCredentials, checkRepo, hidePaths, grepRepo } from './plan/repo.mjs';
+import { startServer } from './app.ts';
+import { createBaseRegistry } from './bases.ts';
+import { scripted } from './ask/scripted.ts';
+import { newDraft, DRAFT_MAX_BYTES } from './plan/draft.ts';
+import { PLAN_TOOLS, runPlanTool } from './plan/tools.ts';
+import { openRepo, closeRepos, gitEnv, isSecretPath, scrub, scrubCredentials, checkRepo, hidePaths, grepRepo } from './plan/repo.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const USAGE = { input: 1, output: 1, cacheRead: 0 };

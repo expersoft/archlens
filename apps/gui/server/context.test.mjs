@@ -4,9 +4,9 @@ import { mkdtempSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBaseRegistry } from './bases.mjs';
-import { compactCatalog, relationsDigest, userMessage, loadPrompt } from './ask/context.mjs';
-import { runTool } from './ask/tools.mjs';
+import { createBaseRegistry } from './bases.ts';
+import { compactCatalog, relationsDigest, userMessage, loadPrompt } from './ask/context.ts';
+import { runTool } from './ask/tools.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const open = () => {

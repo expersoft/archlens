@@ -3,10 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createBaseRegistry } from './bases.mjs';
-import { createViewPool } from './view-pool.mjs';
-import { createViews, WAIT_MS } from './views.mjs';
-import { chainBase, viewError } from './test-bases.mjs';
+import { createBaseRegistry } from './bases.ts';
+import { createViewPool } from './view-pool.ts';
+import { createViews, WAIT_MS } from './views.ts';
+import { chainBase, viewError } from './test-bases.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] }, { pollMs: 100000 });
