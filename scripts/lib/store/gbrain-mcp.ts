@@ -13,12 +13,14 @@ import { docOf } from '../node-doc.ts';
 import { ELEMENT_TYPES } from '../registry.ts';
 import { applyOps, contentVersion, relationshipsById } from './ops.ts';
 import { writeSetOf, checkExpect } from './versions.ts';
-import { subgraphOf, conflictError, objectConflictError, appendedEntry } from './contract.ts';
+import { conflictError, objectConflictError, appendedEntry } from './contract.ts';
+import { changedSince, storedSnapshot } from './snapshot.ts';
 import { writeFilesAtomically } from './atomic.ts';
 import { storeError } from './errors.ts';
 import { readVaultFiles, vaultFiles } from './markdown.ts';
 import { toGbrainFiles, fromGbrainFiles, assertGbrainIds, unseal, COMMON_TAG, GBRAIN_FRONTMATTER_KEYS } from './gbrain-layout.ts';
 import { prefixOf } from './gbrain-git.ts';
+import type { StoredSnapshot } from './snapshot.ts';
 import type { ElementType } from '../registry.ts';
 import type { NoteName } from '../doc.ts';
 import type { RawChangelogEntry } from '../formats.ts';
@@ -122,9 +124,9 @@ export interface GbrainRemote {
 }
 export interface GbrainMcpConnector extends Connector<ApplyResult | Issued> {
   kind: 'gbrain'; mode: 'mcp'; remote: GbrainRemote;
-  vault(): VaultView | null;
+  vault(): Promise<VaultView | null>;
   assertWrite(): void;
-  apply(ops: StoreOp[], opts?: ApplyOptions): ApplyResult | Issued;
+  apply(ops: StoreOp[], opts?: ApplyOptions): Promise<ApplyResult | Issued>;
   create(cur: Snapshot, opts?: { carry?: Carry; convert?: ConvertInfo }): Issued & { apply: string; pages: number };
 }
 
@@ -246,7 +248,7 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
     const flat = fromGbrainFiles(files, { prefix });
     return { files, flat, base: readVaultFiles(flat) };
   }
-  const read = () => { const { base } = load(); return base && { raw: base.raw, notes: base.notes, docs: base.docs }; };
+  const read = () => { const { base } = load(); return base && storedSnapshot({ raw: base.raw, notes: base.notes, docs: base.docs, revisions: revisions() }); };
 
   // The request in flight of each flow (pull, check): a response must answer it, and a new request replaces it.
   const pendingPath = (flow: Flow) => join(dir, REMOTE, `${flow}.json`);
@@ -572,19 +574,22 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
   }
 
   /**
-   * The apply of `ops` over the mirror, checked against `expect` (or `baseVersion`) and `recheck`: the read-check request
+   * The apply of `ops` over the mirror, checked against `expect` (or `baseVersion`) and the caller's `check`: the read-check request
    * first (the pages the plan only read), then, with its response (`readCheck`), the apply request; the journal opens
    * with it. { request, apply?: journal id, entry? }.
    */
-  function apply(ops: StoreOp[], { expect, baseVersion = null, recheck, plan, readCheck }: ApplyOptions = {}): ApplyResult | Issued {
+  function apply(ops: StoreOp[], { expect, baseVersion = null, check, plan, readCheck }: ApplyOptions = {}): ApplyResult | Issued {
     assertWrite();
     const cur = load();
-    const snapshot = cur.base && { raw: cur.base.raw, notes: cur.base.notes, docs: cur.base.docs };
+    const revs = revisions();
+    const snapshot = cur.base && { raw: cur.base.raw, notes: cur.base.notes, docs: cur.base.docs, revisions: revs };
     if (expect) {
-      const conflicts = [...checkExpect(c.objectVersions(Object.keys(expect), snapshot), expect), ...(recheck?.(snapshot) ?? [])];
+      const conflicts = checkExpect(c.objectVersions(Object.keys(expect), snapshot), expect);
       if (conflicts.length) throw objectConflictError(conflicts);
     } else if (contentVersion(snapshot) !== baseVersion) throw conflictError(baseVersion, contentVersion(snapshot));
     const next = applyOps(snapshot, ops);
+    const refused = check?.(snapshot, next) ?? [];
+    if (refused.length) throw objectConflictError(refused);
     assertGbrainIds(next.raw);
     const writes = writesOf(cur, next);
     const written = new Set(writes.map(w => w.slug));
@@ -597,7 +602,6 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
       const slug = writeSet.has(ref) ? null : pageOf(ref, snapshot, prefix);
       if (slug && !written.has(slug)) readSet.set(slug, [...(readSet.get(slug) ?? []), ref]);
     }
-    const revs = revisions();
     const writeCheck = new Map<string | null, string[]>(); // slug → the refs of the plan on that page (an object the plan creates: its page in `next`)
     if (expect) {
       for (const w of writes) if (w.slug !== historySlug) writeCheck.set(w.slug, []);
@@ -1025,24 +1029,20 @@ export function gbrainMcpConnector(locator: Locator, store: McpStore, { describe
   const c: GbrainMcpConnector = {
     kind: 'gbrain', mode: 'mcp', writable: true, locator, versioning: 'object', supportsDocs: true, remote,
     describe: () => describe,
-    read,
-    readDoc: id => docOf(read()?.docs, id),
-    readSubgraph(query) {
-      const r = read();
-      if (!r) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${describe}`);
-      return subgraphOf(r.raw, query);
-    },
-    version: () => contentVersion(read()),
-    /** The gbrain revision of each object's page in the mirror (null when the object is not in the base). */
-    objectVersions(refs, snapshot = read()) {
-      const revs = revisions();
+    read: async () => read(),
+    readIfChanged: async stamp => changedSince(stamp, read()),
+    readDoc: async id => docOf(read()?.docs, id),
+    version: async () => read()?.version ?? null,
+    /** The gbrain revision of each object's page as read with `snapshot` (null when the object is not in the base). */
+    objectVersions(refs, snapshot) {
+      const revs = (snapshot as Partial<StoredSnapshot> | null)?.revisions ?? {};
       return new Map([...refs].map(ref => { const slug = pageOf(ref, snapshot, prefix); return [ref, slug ? revs[slug] ?? null : null]; }));
     },
-    history: () => read()?.raw.changelog ?? [],
+    history: async () => read()?.raw.changelog ?? [],
     /** The mirror's base as the vault reads it ({ base: { raw, notes, ctx }, files }), with the text people wrote; null when none. */
-    vault() { const { base, flat } = load(); return base && { base, files: flat }; },
+    async vault() { const { base, flat } = load(); return base && { base, files: flat }; },
     assertWrite: () => assertWrite(),
-    apply,
+    apply: async (ops, opts) => apply(ops, opts),
     create,
   };
   return c;

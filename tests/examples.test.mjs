@@ -13,11 +13,11 @@ import { resolveView } from '../scripts/lib/query.ts';
 import { validateModel } from '../scripts/lib/validate.ts';
 
 for (const ex of ['loja-online', 'telemedicina', 'repos', 'loja-online-vault']) {
-  test(`example ${ex}: the folder is valid, every view resolves and ARCHITECTURE.md is current`, () => {
+  test(`example ${ex}: the folder is valid, every view resolves and ARCHITECTURE.md is current`, async () => {
     const dir = fileURLToPath(new URL(`../examples/${ex}/`, import.meta.url));
     const store = openStore(resolveBase('ARCHITECTURE.md', { cwd: dir }));
     assert.equal(store.kind, ex.endsWith('-vault') ? 'markdown' : 'json');
-    const { raw, notes, docs } = store.read();
+    const { raw, notes, docs } = await store.read();
     assert.deepEqual(validateModel(raw).errors, []);
     const model = normalizeModel(raw);
     for (const v of model.views) assert.ok(resolveView(model, v).nodes.length, v.key);
@@ -26,14 +26,14 @@ for (const ex of ['loja-online', 'telemedicina', 'repos', 'loja-online-vault']) 
     assert.deepEqual(readOutputs(join(dir, 'architecture')), ['document']);
     const html = readFileSync(join(dir, 'architecture/diagrams/architecture.html'), 'utf8');
     assert.ok(html.includes(`name="archlens-source"`), 'HTML salvo sem a marca de origem');
-    assert.ok(html.includes(pageVersion(store.read())), 'HTML salvo de outra versão da base');
+    assert.ok(html.includes(pageVersion(await store.read())), 'HTML salvo de outra versão da base');
   });
 }
 
-test('example loja-online-vault: documented nodes carry a squad and reach every saved output', () => {
+test('example loja-online-vault: documented nodes carry a squad and reach every saved output', async () => {
   const dir = fileURLToPath(new URL('../examples/loja-online-vault/', import.meta.url));
   const store = openStore(resolveBase('ARCHITECTURE.md', { cwd: dir }));
-  const { raw, docs } = store.read();
+  const { raw, docs } = await store.read();
   const doc = readFileSync(store.locator.docPath, 'utf8');
   const html = readFileSync(join(dir, 'architecture/diagrams/architecture.html'), 'utf8');
   const element = id => raw.model.elements.find(e => e.id === id);

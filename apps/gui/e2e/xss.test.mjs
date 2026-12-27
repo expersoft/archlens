@@ -30,7 +30,7 @@ before(async () => {
   const dir = join(top, 'architecture');
   execFileSync(process.execPath, [CLI, 'init', dir, '--store', 'markdown', '--name', 'XSS'], { encoding: 'utf8', stdio: 'pipe' });
   const store = openStore(resolveBase(dir));
-  store.apply(xssOps(), { baseVersion: store.version() });
+  await store.apply(xssOps(), { baseVersion: await store.version() });
   file = join(top, 'xss.html');
   execFileSync(process.execPath, [CLI, 'render', dir, '--out', file], { encoding: 'utf8', stdio: 'pipe' });
   srv = await startServer({ config: { port: 0, host: '127.0.0.1', bases: [{ id: 'xss', path: dir }] }, staticDir: DIST_DIR });

@@ -20,6 +20,10 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   de cerca de 200 para 90 ms num exemplo pequeno.
 - **O núcleo e a CLI passaram a TypeScript, rodado direto pelo Node.** Nada muda no uso nem na instalação: `archlens` e
   `scripts/archlens.mjs` seguem iguais. A primeira execução grava um cache na pasta temporária; `NODE_DISABLE_COMPILE_CACHE=1` o desliga.
+- **O contrato dos conectores é assíncrono,** para caber um banco de dados ou outro store pela rede. Nada muda na CLI nem na GUI. Muda para quem
+  importa o núcleo: `read`, `version`, `history`, `readDoc` e `apply` devolvem promise, assim como `plan`, `finalize`, `preview`, `show`, `query` e
+  `apply` da API; `readSubgraph` deixou de ser método do conector e virou função; `recheck` virou `check(base, next)`; `objectVersions` pede o
+  retrato. O novo guia [`docs/escrever-um-conector.md`](docs/escrever-um-conector.md) explica o contrato e traz os testes para conferir um conector.
 
 ## [1.0.0-alpha.0] — 2026-12-25
 

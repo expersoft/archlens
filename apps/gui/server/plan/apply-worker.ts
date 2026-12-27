@@ -1,4 +1,4 @@
-// Applies a confirmed plan off the GUI's main thread: applyAndDocument is synchronous (git included, with spawnSync), so
+// Applies a confirmed plan off the GUI's main thread: the connectors do their work in one go (git included, with spawnSync), so
 // on the main thread its steps would arrive together, already done, and every request would wait meanwhile. Without a plan,
 // only regenerates the document of the base, which in a large one takes as long.
 // workerData: ApplyJob. Posts ApplyMessage: { step } at each step of a plan, then { result } or { error }.
@@ -16,15 +16,15 @@ export type ApplyMessage = { step: ApplyStep; result?: undefined; error?: undefi
   | { step?: undefined; result?: undefined; error: { message: string; code?: string } };
 
 /** The plan written, its `docError` as plain data. */
-function written(store: OpenedStore, plan: Plan): WrittenRound {
-  const { docError, ...rest } = applyAndDocument(store, plan, { onStep: step => parentPort!.postMessage({ step } satisfies ApplyMessage) });
+async function written(store: OpenedStore, plan: Plan): Promise<WrittenRound> {
+  const { docError, ...rest } = await applyAndDocument(store, plan, { onStep: step => parentPort!.postMessage({ step } satisfies ApplyMessage) });
   return { ...rest, ...(docError ? { docError: { code: (docError as CodedError).code, message: (docError as CodedError).message } } : {}) } as WrittenRound;
 }
 
 try {
   const { path, plan } = workerData as ApplyJob;
   const store = openStore(resolveBase(path));
-  parentPort!.postMessage({ result: plan ? written(store, plan) : { doc: refreshDocument(store) } } satisfies ApplyMessage);
+  parentPort!.postMessage({ result: plan ? await written(store, plan) : { doc: await refreshDocument(store) } } satisfies ApplyMessage);
 } catch (e) {
   parentPort!.postMessage({ error: { message: (e as CodedError).message, code: (e as CodedError).code } } satisfies ApplyMessage);
 }

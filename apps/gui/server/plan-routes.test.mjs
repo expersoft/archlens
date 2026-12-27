@@ -39,8 +39,9 @@ async function withPlan(fn, { provider = scripted([]), registry, config = {}, po
 }
 const post = (url, path, body, headers = json) => fetch(`${url}/api/bases/loja/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
 const draftWith = async (url, delta) => (await (await post(url, 'plan/open', { draft: { ...newDraft({ id: 'loja', version: '' }), delta } })).json()).draft;
-const ctxOf = dir => {
+const ctxOf = async dir => {
   const reg = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000 });
+  await reg.ready;
   return { ctx: reg.get('loja'), close: () => reg.close() };
 };
 
@@ -100,7 +101,7 @@ test('plan/preview padrão traz a visão do que muda e as salvas afetadas', () =
   const saved = views.slice(1);
   assert.ok(saved.every(v => v.kind === 'saved'));
   // Every saved view whose result holds loja.pedidos, and no other.
-  const { ctx, close } = ctxOf(dir);
+  const { ctx, close } = await ctxOf(dir);
   const expected = ctx.model.views.filter(v => resolveView(ctx.model, v).nodes.some(n => n.id === 'loja.pedidos')).map(v => v.key);
   close();
   assert.ok(expected.length > 0);
@@ -204,7 +205,7 @@ test('plan/preview com specs traz as visões pedidas, desenhadas com o delta', (
 
 test('defaultPreviewSpecs: ids tocados viram o foco da visão do que muda', () => withPlan(async (url, _srv, dir) => {
   const draft = await draftWith(url, ALTER);
-  const { ctx, close } = ctxOf(dir);
+  const { ctx, close } = await ctxOf(dir);
   const specs = defaultPreviewSpecs(ctx, draft);
   close();
   assert.equal(specs[0].key, 'delta');
@@ -221,7 +222,7 @@ test('plan/preview: delta só de relação foca as duas pontas e lista as salvas
   assert.equal(views[0].kind, 'change');
   assert.ok(views[0].viewData.nodes['loja.bff'] && views[0].viewData.nodes['loja.cache']);
   assert.ok(views[0].viewData.edges.some(e => e.change === 'added'));
-  const { ctx, close } = ctxOf(dir);
+  const { ctx, close } = await ctxOf(dir);
   const expected = ctx.model.views.filter(v => { const ids = resolveView(ctx.model, v).nodes.map(n => n.id); return ids.includes('loja.bff') || ids.includes('loja.cache'); }).map(v => v.key);
   close();
   assert.ok(expected.length > 0);
@@ -263,10 +264,11 @@ test('POST sem Origin da própria GUI é recusado', () => withPlan(async url => 
   assert.equal((await post(url, 'plan/open', {}, { 'content-type': 'text/plain' })).status, 415);
 }));
 
-test('base MCP → 409 E_GUI_PLAN_MCP', () => {
+test('base MCP → 409 E_GUI_PLAN_MCP', async () => {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-proutes-')), 'arch');
   cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
   const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000 });
+  await real.ready;
   const registry = { list: () => real.list(), close: () => real.close(), inTurn: (id, fn) => real.inTurn(id, fn), get: id => ({ ...real.get(id), store: { ...real.get(id).store, remote: {} } }) };
   return withPlan(async url => {
     for (const p of ['plan', 'plan/open', 'plan/preview', 'plan/actions', 'plan/flip', 'plan/apply', 'plan/notes', 'plan/outputs', 'plan/edit', 'plan/element']) {
@@ -277,6 +279,35 @@ test('base MCP → 409 E_GUI_PLAN_MCP', () => {
       assert.equal(e.error, 'planejar ainda não funciona numa base gbrain no modo MCP; use a skill archlens-plan');
     }
   }, { registry });
+});
+
+test('a base só é lida quando o rascunho tem algo a planejar', async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'archlens-proutes-')), 'arch');
+  cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
+  const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000 });
+  await real.ready;
+  let reads = 0, down = false;
+  const counted = ctx => ({ ...ctx, store: { ...ctx.store, read: async () => { reads++; if (down) throw Object.assign(new Error('E_STORE_GIT: sem rede'), { code: 'E_STORE_GIT' }); return ctx.store.read(); } } });
+  const registry = { list: () => real.list(), close: () => real.close(), reload: id => real.reload(id), inTurn: (id, fn) => real.inTurn(id, fn), get: id => counted(real.get(id)) };
+  const empty = newDraft({ id: 'loja', version: '' });
+  await withPlan(async url => {
+    down = true; // a remote that does not answer: nothing below needs it
+    const evs = await lines(await post(url, 'plan', { message: 'oi', history: [] }));
+    assert.equal(evs.find(e => e.type === 'result').reply.text, 'ok');
+    for (const draft of [null, empty]) assert.equal((await post(url, 'plan/element', { draft, id: 'loja.pedidos' })).status, 200);
+    assert.equal((await post(url, 'plan/open', { draft: empty })).status, 200);
+    const bad = await post(url, 'plan/edit', { draft: null, edit: { op: 'nada', id: 'loja.pedidos' } });
+    assert.equal((await bad.json()).code, 'E_GUI_DRAFT');
+    assert.equal(reads, 0);
+    down = false;
+    assert.equal((await post(url, 'plan/open', { draft: { ...empty, delta: ALTER } })).status, 200);
+    assert.equal(reads, 1);
+    const edited = await (await post(url, 'plan/edit', { draft: null, edit: { op: 'properties', id: 'loja.pedidos', properties: { dono: 'x' } } })).json();
+    assert.ok(edited.draft.plan);
+    assert.equal(reads, 2);
+    assert.equal((await post(url, 'plan/edit', { draft: { ...empty, delta: ALTER }, edit: { op: 'properties', id: 'loja.pedidos', properties: { dono: 'x' } } })).status, 200);
+    assert.equal(reads, 3);
+  }, { registry, provider: scripted([turn([['reply', { text: 'ok' }]])]) });
 });
 
 test('plan desligado: as rotas /plan* respondem 404', async () => {
@@ -467,10 +498,10 @@ test('prévia: visão que não cabe vem com summary; a que falha não derruba as
     assert.equal(late.summary.reason, 'tempo');
     assert.ok(fine.html && !fine.summary && !fine.error);
     assert.equal((await previewOf(url, { draft, specs: [{ ...PERTO, focus: ['nao-existe'] }] })).status, 400, 'spec inválida continua recusada');
-  }, { base: chainBase(), pool });
+  }, { base: await chainBase(), pool });
 });
 
-test('prévia: dois rascunhos da mesma base não se misturam, nem com a base', () => withPlan(async url => {
+test('prévia: dois rascunhos da mesma base não se misturam, nem com a base', async () => withPlan(async url => {
   const seen = [];
   for (const name of ['Primeiro Nome', 'Segundo Nome']) {
     const draft = await draftWith(url, delta({ elements: [{ id: 'novo', name, type: 'application-component', c4: { kind: 'softwareSystem' } }], relationships: [{ from: 's0', to: 'novo', type: 'serving' }] }));
@@ -480,7 +511,7 @@ test('prévia: dois rascunhos da mesma base não se misturam, nem com a base', (
     assert.equal(base.data.nodes.novo, undefined);
   }
   assert.deepEqual(seen, ['Primeiro Nome', 'Segundo Nome']);
-}, { base: chainBase({ n: 6 }) }));
+}, { base: await chainBase({ n: 6 }) }));
 
 test('prévia: quem fecha a conexão não deixa as visões seguintes na fila', async () => {
   let started;
@@ -496,7 +527,7 @@ test('prévia: quem fecha a conexão não deixa as visões seguintes na fila', a
     await assert.rejects(r, { name: 'AbortError' });
     await (await fetch(`${url}/api/info`)).json();
     assert.equal(drawn, 1);
-  }, { base: chainBase({ n: 6 }), pool });
+  }, { base: await chainBase({ n: 6 }), pool });
 });
 
 test('prévia com specs: visão cujo mapa também para por tempo ou memória volta com error, e as outras seguem', async () => {
@@ -508,7 +539,7 @@ test('prévia com specs: visão cujo mapa também para por tempo ou memória vol
     const { status, body } = await previewOf(url, { draft, specs });
     assert.equal(status, 200, JSON.stringify(body));
     assert.deepEqual(body.views.map(v => [v.key, v.error, !!v.html]), [['tempo', 'falhou: E_VIEW_TIMEOUT', false], ['memoria', 'falhou: E_VIEW_MEMORY', false], ['boa', undefined, true]]);
-  }, { base: chainBase({ n: 6 }), pool });
+  }, { base: await chainBase({ n: 6 }), pool });
 });
 
 const RETITLE = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'teste' }, model: { elements: [], relationships: [] },

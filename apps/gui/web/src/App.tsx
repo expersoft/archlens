@@ -310,7 +310,7 @@ export function App() {
     let dead = false;
     const gen = ++baseGen.current;
     const stale = () => dead || gen !== baseGen.current;
-    (async () => {
+    void (async () => {
       try {
         const all = await getBases();
         if (stale()) return;

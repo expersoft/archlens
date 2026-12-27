@@ -98,7 +98,7 @@ async function noDaVisao(gesto, spec, alvos, caminhoBase, raiz) {
   const { openStore, resolveBase } = await importarNucleo(raiz, 'store/index');
   const { normalizeModel } = await importarNucleo(raiz, 'model');
   const { resolveView } = await importarNucleo(raiz, 'query');
-  const model = normalizeModel(openStore(resolveBase(caminhoBase)).read().raw);
+  const model = normalizeModel((await openStore(resolveBase(caminhoBase)).read()).raw);
   const [primeiro] = resolveView(model, spec).nodes;
   if (!primeiro) throw new Error(`${gesto}: a visão não tem nós`);
   return primeiro.id;
@@ -254,7 +254,7 @@ export async function gestosNavegador({ caminhoBase, raiz, faixa, alvos, repetic
   try {
     if (!gestos.length) return [];
     const { openStore, resolveBase } = await importarNucleo(raiz, 'store/index');
-    const salvas = new Map(openStore(resolveBase(caminhoBase)).read().raw.views.map((v) => [v.key, v]));
+    const salvas = new Map((await openStore(resolveBase(caminhoBase)).read()).raw.views.map((v) => [v.key, v]));
     const [unidade] = alvos.unidades;
     const chaveDe = { 'visao-comum': 'contexto-comum', 'visao-central': 'contexto-central', unidade: `unidade-${unidade}`, interseccao: 'interseccao' };
     const resultados = [];

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import {
-  openStore, resolveBase, MANIFEST, readJson, contentVersion, subgraphOf, normalizeModel, c4KindOf,
+  openStore, resolveBase, MANIFEST, readJson, normalizeModel, c4KindOf,
   CORE_WORKER_ARGV,
 } from '../../../scripts/lib/index.ts';
 import { hideMachinePaths } from './redact.ts';
@@ -17,7 +17,6 @@ interface NavHelpers { kind(el: ModelElement | null | undefined): C4Kind | null;
 /** One snapshot of a base, as the routes use it (see contextOf). */
 export interface BaseContext extends NavHelpers {
   id: string; name: string; store: OpenedStore; raw: RawModel; model: Model; version: string | null;
-  snapshot: Pick<Connector, 'read' | 'readSubgraph' | 'history' | 'readDoc'>;
   readDoc(id: string): Promise<string | null>;
   readDocInTurn(id: string): Promise<string | null>;
 }
@@ -72,22 +71,15 @@ function contextOf(slot: OpenSlot, raw: RawModel | null | undefined, version: st
   const fmt = (model.issues ?? []).find(i => i.code === 'E_STORE_FORMAT');
   if (fmt) throw Object.assign(new Error(fmt.message), { code: 'E_STORE_FORMAT' });
   const { kind, systemOf } = navHelpers(model);
-  // The reads of `query --element` over this snapshot: the card matches the views and never goes back to the connector.
-  // The documentation is the exception: it is not in `raw`, so `readDoc` asks the connector for the current text, and on a
-  // remote one that runs git on this thread (`ctx.readDoc` does not).
-  const snapshot: BaseContext['snapshot'] = { read: () => ({ raw }), readSubgraph: q => subgraphOf(raw, q), history: () => raw.changelog ?? [], readDoc: id => store.readDoc(id) };
-  const readDocInTurn = async (id: string) => (isRemote(store) ? readRemoteDoc(id) : snapshot.readDoc(id));
+  const readDocInTurn = async (id: string) => (isRemote(store) ? readRemoteDoc(id) : store.readDoc(id));
   const readDoc = (id: string) => (isRemote(store) ? inTurn(slot, () => readDocInTurn(id)) : readDocInTurn(id));
-  return { id: entry.id, name: entry.name ?? model.name ?? entry.id, store, raw, model, version, kind, systemOf, snapshot, readDoc, readDocInTurn };
+  return { id: entry.id, name: entry.name ?? model.name ?? entry.id, store, raw, model, version, kind, systemOf, readDoc, readDocInTurn };
 }
 
 /** One read of the store: the version is that of the same snapshot. */
-function readStore(store: Connector) {
-  const snap = store.read();
-  if (typeof (snap as { then?: unknown } | null)?.then === 'function') {
-    throw Object.assign(new Error('conector assíncrono ainda não suportado pela GUI'), { code: 'E_GUI_BASE' });
-  }
-  return { raw: snap?.raw ?? null, version: contentVersion(snap) };
+async function readStore(store: Connector) {
+  const snap = await store.read();
+  return { raw: snap?.raw ?? null, version: snap?.version ?? null };
 }
 
 // Folders people's tools keep inside a base and change all the time: no connector reads from them.
@@ -164,22 +156,22 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
   const slots = new Map<string, Slot>(); // by id
   const workers = new Set<Worker>();
   let closed = false;
-  for (const entry of config.bases) slots.set(entry.id, { entry, remote: false });
+  for (const entry of config.bases) slots.set(entry.id, { entry, remote: false, error: 'ainda carregando' });
 
   const remoteDoc = (slot: Slot) => async (id: string) => (await readOffThread<ReadDoc>({ locator: slot.store!.locator, doc: id }, workers)).text;
 
-  const load = (slot: Slot) => {
+  const load = async (slot: Slot) => {
     try {
       Object.assign(slot, connectorOf(resolveBase(slot.entry.path)));
       slot.remote = isRemote(slot.store!);
-      const { raw, version } = readStore(slot.store!);
+      const { raw, version } = await readStore(slot.store!);
       slot.ctx = contextOf(slot as OpenSlot, raw, version, remoteDoc(slot));
       slot.error = undefined;
     } catch (e) { slot.ctx = undefined; slot.error = describe(e as CodedError); }
   };
 
-  // The first load is synchronous (a remote one included), so list()/get() work right after creation.
-  for (const slot of slots.values()) load(slot);
+  // The first load reads on this thread, a remote base included. Meanwhile the slot is busy: a check in between waits for it.
+  const ready = Promise.all([...slots.values()].map(slot => (slot.busy = load(slot).finally(() => { slot.busy = null; })))).then(() => {});
 
   const check = async (slot: Slot) => {
     if (!slot.store) return load(slot);
@@ -207,12 +199,14 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
   const refresh = (pick: (slot: Slot) => boolean = () => true) => Promise.all([...slots.values()].filter(pick).map(refreshSlot)).then(() => {});
 
   const timers = [
-    setInterval(() => { refresh(s => !s.remote); }, pollMs),
-    setInterval(() => { refresh(s => s.remote); }, remotePollMs),
+    setInterval(() => { void refresh(s => !s.remote); }, pollMs),
+    setInterval(() => { void refresh(s => s.remote); }, remotePollMs),
   ];
   for (const t of timers) t.unref();
 
   return {
+    /** Every base loaded, or with its error; never rejects. Until then `list` and `get` answer that the base is still loading. */
+    ready,
     refresh: () => refresh(),
     /** Runs `fn` in the turn of the base (see inTurn): the GUI's writes, and its reads on this thread that a plan depends on. */
     async inTurn<T>(id: string, fn: () => T | Promise<T>): Promise<T> {

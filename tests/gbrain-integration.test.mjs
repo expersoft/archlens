@@ -38,8 +38,8 @@ const sh = (cwd, ...args) => {
   return r.stdout.trim();
 };
 const head = src => sh(src.repoBare, 'rev-parse', 'refs/heads/main');
-const refused = (fn, code) => {
-  try { fn(); } catch (e) { assert.equal(e.code, code, e.message); return e; }
+const refused = async (fn, code) => {
+  try { await fn(); } catch (e) { assert.equal(e.code, code, e.message); return e; }
   assert.fail(`deveria falhar com ${code}`);
 };
 /** A page of the gbrain source `src` as gbrain keeps it (get_page with its content), or null when gbrain has none. */
@@ -81,7 +81,7 @@ const base = () => ({
   },
   notes: { overview: 'Visão geral da empresa.' },
 });
-const seed = (s, b = base()) => s.apply(diffRaw(s.read(), b), { baseVersion: s.version() });
+const seed = async (s, b = base()) => s.apply(diffRaw(await s.read(), b), { baseVersion: await s.version() });
 const delta = (model, extra = {}) => ({ 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'r' }, summary: 's',
   model: { elements: [], relationships: [], ...model }, ...extra });
 const container = (id, name, parent) => ({ id, type: 'application-component', name, parent, c4: { kind: 'container' } });
@@ -89,15 +89,15 @@ const addVendas = () => delta({ elements: [container('vendas.cache', 'Cache de P
 const addRh = () => delta({ elements: [container('rh.portal', 'Portal do Colaborador', 'rh')] });
 
 /** The final plan of `d`, answering its questions with `answers` (key → resolution; ops default to yes). */
-function finalPlan(store, d, answers = {}) {
-  const { plan: p } = plan(store, d, TODAY);
+async function finalPlan(store, d, answers = {}) {
+  const { plan: p } = await plan(store, d, TODAY);
   if (p.state === 'final') return p;
   const given = new Map(p.items.filter(i => 'resolution' in i).map(i => [i.key, answers[i.key] ?? i.resolution ?? (i.class === 'op' ? 'yes' : null)]));
-  const { plan: f } = plan(store, d, { ...TODAY, answers: given });
+  const { plan: f } = await plan(store, d, { ...TODAY, answers: given });
   assert.equal(f.state, 'final', JSON.stringify(f.items.filter(i => 'resolution' in i && i.resolution == null)));
   return f;
 }
-const ids = s => s.read().raw.model.elements.map(e => e.id);
+const ids = async s => (await s.read()).raw.model.elements.map(e => e.id);
 
 // The vault reads elements by id and gives each relationship an id; the json base keeps file order and bare ones.
 const norm = ({ raw }) => {
@@ -156,16 +156,16 @@ async function session(src) {
 async function mcpBase(s, src, b = base()) {
   const dir = join(env.root, `mcp-${++n}`, 'architecture');
   initBase(dir, { name: 'Empresa', store: { kind: 'json' } });
-  seed(openStore(resolveBase(dir)), b);
+  await seed(openStore(resolveBase(dir)), b);
   const loc = resolveBase(dir);
   const store = { ...MCP, sourceId: src.id };
   const checker = gbrainMcpConnector(loc, { ...store, prefix: 'archlens' });
   const sess = checker.remote.checkIngest([await agent(s, checker.remote.check())]);
   assert.equal(sess.write, true, JSON.stringify(sess));
-  const res = convertToGbrain(loc, store);
+  const res = await convertToGbrain(loc, store);
   const out = checker.remote.receipts([await agent(s, res.request)]);
   if (out.state === 'committed') {
-    finishConvertToMcp(loc);
+    await finishConvertToMcp(loc);
     await pull(openStore(resolveBase(dir)), s);
   }
   return { dir, loc, out, store: () => openStore(resolveBase(dir)) };
@@ -181,35 +181,35 @@ describe('gbrain real', { skip }, () => {
 
   // ---- git mode ----------------------------------------------------------------------------------------------------
 
-  test('criterion 1: plans on disjoint domains made on the same version both apply, and gbrain syncs both', () => {
+  test('criterion 1: plans on disjoint domains made on the same version both apply, and gbrain syncs both', async () => {
     const src = env.addSource('c1');
     const a = user('a', src);
     const b = user('b', src);
-    seed(a.store());
+    await seed(a.store());
     env.sync(src.id);
     const start = head(src);
-    const pa = finalPlan(a.store(), addVendas());
-    const pb = finalPlan(b.store(), addRh());
-    apply(a.store(), pa);
-    apply(b.store(), pb);
+    const pa = await finalPlan(a.store(), addVendas());
+    const pb = await finalPlan(b.store(), addRh());
+    await apply(a.store(), pa);
+    await apply(b.store(), pb);
     assert.equal(sh(src.repoBare, 'rev-list', '--count', `${start}..main`), '2');
     env.sync(src.id);
     assert.equal(gbrainPage(src, 'archlens/application-component/vendas.cache').title, 'Cache de Pedidos');
     assert.equal(gbrainPage(src, 'archlens/application-component/rh.portal').title, 'Portal do Colaborador');
     assert.match(gbrainPage(src, 'archlens/changelog').content, /2026-10-17-02/);
-    assert.deepEqual(a.store().history().map(e => e.id), ['2026-10-01-01', '2026-10-17-01', '2026-10-17-02']);
+    assert.deepEqual((await a.store().history()).map(e => e.id), ['2026-10-01-01', '2026-10-17-01', '2026-10-17-02']);
   });
 
-  test('criterion 2: a plan that writes what another wrote, or relies on what another removed, is refused and nothing is written', () => {
+  test('criterion 2: a plan that writes what another wrote, or relies on what another removed, is refused and nothing is written', async () => {
     const src = env.addSource('c2');
     const a = user('a', src);
     const b = user('b', src);
-    seed(a.store());
-    const pa = finalPlan(a.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh.folha', type: 'serving' }] }));
-    const pb = finalPlan(b.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh', type: 'flow' }] }));
-    apply(a.store(), pa);
+    await seed(a.store());
+    const pa = await finalPlan(a.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh.folha', type: 'serving' }] }));
+    const pb = await finalPlan(b.store(), delta({ relationships: [{ from: 'vendas.api', to: 'rh', type: 'flow' }] }));
+    await apply(a.store(), pa);
     let at = head(src);
-    let e = refused(() => apply(b.store(), pb), 'E_STORE_CONFLICT');
+    let e = await refused(() => apply(b.store(), pb), 'E_STORE_CONFLICT');
     assert.ok(e.conflicts.some(c => c.ref === 'element:vendas.api'), JSON.stringify(e.conflicts));
     assert.match(e.message, /API de Vendas/);
     assert.match(e.message, /--answers/);
@@ -219,27 +219,27 @@ describe('gbrain real', { skip }, () => {
     assert.deepEqual(api.serving, ['[[archlens/application-component/rh.folha|Folha de Pagamento]]']);
     assert.equal(api.flow, undefined);
 
-    const pc = finalPlan(b.store(), delta({ relationships: [{ from: 'vendas', to: 'rh.folha', type: 'flow' }] }));
-    apply(a.store(), finalPlan(a.store(), delta({}, { ops: [{ op: 'remove', id: 'rh.folha' }] })));
+    const pc = await finalPlan(b.store(), delta({ relationships: [{ from: 'vendas', to: 'rh.folha', type: 'flow' }] }));
+    await apply(a.store(), await finalPlan(a.store(), delta({}, { ops: [{ op: 'remove', id: 'rh.folha' }] })));
     at = head(src);
-    e = refused(() => apply(b.store(), pc), 'E_STORE_CONFLICT');
+    e = await refused(() => apply(b.store(), pc), 'E_STORE_CONFLICT');
     assert.ok(e.conflicts.some(c => c.ref === 'element:rh.folha' && c.current === null), JSON.stringify(e.conflicts));
     assert.equal(head(src), at);
     env.sync(src.id);
     assert.equal(gbrainPage(src, 'archlens/application-component/rh.folha'), null);
   });
 
-  test('criterion 3: an apply is one commit, and a failure before the push leaves the remote (and gbrain) unchanged', () => {
+  test('criterion 3: an apply is one commit, and a failure before the push leaves the remote (and gbrain) unchanged', async () => {
     const src = env.addSource('c3');
     const a = user('a', src);
-    seed(a.store());
+    await seed(a.store());
     const at = head(src);
     const hook = join(src.repoBare, 'hooks', 'pre-receive');
     writeFileSync(hook, '#!/bin/sh\necho "sem permissao de escrita" >&2\nexit 1\n');
     chmodSync(hook, 0o755);
-    const pa = finalPlan(a.store(), addVendas());
+    const pa = await finalPlan(a.store(), addVendas());
     try {
-      const e = refused(() => apply(a.store(), pa), 'E_STORE_GIT');
+      const e = await refused(() => apply(a.store(), pa), 'E_STORE_GIT');
       assert.match(e.message, /sem permissao de escrita/);
       assert.equal(head(src), at);
     } finally {
@@ -247,7 +247,7 @@ describe('gbrain real', { skip }, () => {
     }
     env.sync(src.id);
     assert.equal(gbrainPage(src, 'archlens/application-component/vendas.cache'), null);
-    apply(a.store(), pa);
+    await apply(a.store(), pa);
     assert.equal(sh(src.repoBare, 'rev-list', '--count', `${at}..main`), '1');
     assert.equal(sh(src.repoBare, 'log', '-1', '--format=%s', 'main'), 'docs(arquitetura): cache de pedidos');
     env.sync(src.id);
@@ -259,13 +259,13 @@ describe('gbrain real', { skip }, () => {
   });
 
   for (const [ex, back] of [['loja-online', 'json'], ['telemedicina', 'json'], ['repos', 'markdown'], ['loja-online-vault', 'markdown']]) {
-    test(`criterion 5: ${ex} goes to the gbrain (git mode) and back unchanged, and gbrain syncs every page`, () => {
+    test(`criterion 5: ${ex} goes to the gbrain (git mode) and back unchanged, and gbrain syncs every page`, async () => {
       const src = env.addSource(`c5-${ex}`);
       const dir = localCopy(ex);
-      const before = openStore(resolveBase(dir)).read();
+      const before = await openStore(resolveBase(dir)).read();
       const { clone } = user('conv', src);
-      const res = convertToGbrain(resolveBase(dir), { kind: 'gbrain', mode: 'git', repo: relative(dir, clone) });
-      const there = openStore(resolveBase(dir)).read();
+      const res = await convertToGbrain(resolveBase(dir), { kind: 'gbrain', mode: 'git', repo: relative(dir, clone) });
+      const there = await openStore(resolveBase(dir)).read();
       assert.equal(norm(there), norm(before));
       assert.equal(contentVersion(there), contentVersion(before));
       env.sync(src.id);
@@ -282,22 +282,22 @@ describe('gbrain real', { skip }, () => {
         cursor = { updated_after: r.value.at(-1).updated_at_iso, updated_after_slug: r.value.at(-1).slug };
       }
       assert.equal(listed, res.pages - 1);
-      convertFromGbrain(resolveBase(dir), back);
+      await convertFromGbrain(resolveBase(dir), back);
       const after = openStore(resolveBase(dir));
       assert.equal(after.kind, back);
-      assert.equal(norm(after.read()), norm(before));
-      assert.equal(contentVersion(after.read()), contentVersion(before));
-      assert.deepEqual(after.read().notes, before.notes);
+      assert.equal(norm(await after.read()), norm(before));
+      assert.equal(contentVersion(await after.read()), contentVersion(before));
+      assert.deepEqual((await after.read()).notes, before.notes);
     });
   }
 
-  test('criterion 6: after the sync, traverse_graph from a container gives its neighbours with ArchiMate types; list_pages lists manifest, views, notes and history', () => {
+  test('criterion 6: after the sync, traverse_graph from a container gives its neighbours with ArchiMate types; list_pages lists manifest, views, notes and history', async () => {
     const src = env.addSource('c6');
     const dir = localCopy('loja-online');
     mkdirSync(join(dir, 'notes'), { recursive: true });
     writeFileSync(join(dir, 'notes', 'overview.md'), 'A loja online e o back-office.\n');
     const { clone } = user('c6', src);
-    convertToGbrain(resolveBase(dir), { kind: 'gbrain', mode: 'git', repo: relative(dir, clone) });
+    await convertToGbrain(resolveBase(dir), { kind: 'gbrain', mode: 'git', repo: relative(dir, clone) });
     // The schema pack archlens writes next to the pages, active in this gbrain (`gbrain schema use`, the environment's job).
     env.schemaUse(sh(src.repoBare, 'show', 'main:archlens/gbrain-pack.yaml'));
     env.sync(src.id);
@@ -322,26 +322,26 @@ describe('gbrain real', { skip }, () => {
 
   // gbrain's managed sync also keeps the tags a page had (src/core/persistence/sync-prepare.ts:717): archlens reads its
   // base from git and stays right; what gbrain shows for the page is recorded here.
-  test('git mode: a tag taken off an element, as gbrain shows it after the sync', () => {
+  test('git mode: a tag taken off an element, as gbrain shows it after the sync', async () => {
     const src = env.addSource('c7');
     const a = user('a', src);
     const tagged = base();
     tagged.raw.model.elements.find(e => e.id === 'rh').tags = ['legado'];
-    seed(a.store(), tagged);
+    await seed(a.store(), tagged);
     env.sync(src.id);
     const slug = 'archlens/application-component/rh';
     assert.ok(gbrainPage(src, slug).tags.includes('archlens/tag/legado'));
     const s = a.store();
-    const { tags, ...untagged } = s.read().raw.model.elements.find(e => e.id === 'rh');
-    s.apply([{ op: 'upsertElement', element: untagged }], { baseVersion: s.version() });
-    assert.equal(a.store().read().raw.model.elements.find(e => e.id === 'rh').tags, undefined); // the base, read from git
+    const { tags, ...untagged } = (await s.read()).raw.model.elements.find(e => e.id === 'rh');
+    await s.apply([{ op: 'upsertElement', element: untagged }], { baseVersion: await s.version() });
+    assert.equal((await a.store().read()).raw.model.elements.find(e => e.id === 'rh').tags, undefined); // the base, read from git
     env.sync(src.id);
     const after = gbrainPage(src, slug);
     // gbrain keeps the tag on its page (its tag index goes stale; the base, read from git, does not): to be documented.
     assert.ok(after.tags.includes('archlens/tag/legado'), JSON.stringify(after.tags));
     assert.ok(frontmatterOf(after.content).tags.includes('archlens/tag/legado'));
     // A later apply and sync still go through.
-    apply(a.store(), finalPlan(a.store(), addVendas()));
+    await apply(a.store(), await finalPlan(a.store(), addVendas()));
     env.sync(src.id);
     assert.equal(gbrainPage(src, 'archlens/application-component/vendas.cache').title, 'Cache de Pedidos');
   });
@@ -359,18 +359,18 @@ describe('gbrain real', { skip }, () => {
         + '\n## History\n\n- 2026-10-01 o cliente ligou\n- 2026-10-02 retorno\n');
       const pageBefore = readFileSync(page, 'utf8');
       const loc = resolveBase(dir);
-      const before = openStore(loc).read();
+      const before = await openStore(loc).read();
       assert.equal(before.raw.model.elements.find(e => e.id === 'cliente').desde, '2026-10-18');
       const store = { ...MCP, sourceId: src.id };
       const checker = gbrainMcpConnector(loc, { ...store, prefix: 'archlens' });
       const sess = checker.remote.checkIngest([await agent(s, checker.remote.check())]);
       assert.equal(sess.write, true, JSON.stringify(sess));
       assert.equal(sess.identity.transport, 'stdio');
-      const res = convertToGbrain(loc, store);
+      const res = await convertToGbrain(loc, store);
       const answer = await agent(s, res.request);
       const done = checker.remote.receipts([answer]);
       assert.equal(done.state, 'committed', JSON.stringify(answer.results).slice(0, 4000));
-      finishConvertToMcp(loc);
+      await finishConvertToMcp(loc);
       // gbrain stamps its own keys into what it keeps.
       const got = await value(s, 'get_page', { slug: 'archlens/business-actor/cliente', include_content: true, content_only: true, source_id: src.id });
       const stamped = frontmatterOf(got.content);
@@ -380,12 +380,12 @@ describe('gbrain real', { skip }, () => {
       const mcpStore = openStore(resolveBase(dir));
       const pulled = await pull(mcpStore, s);
       assert.equal(pulled.done.fetched.length, res.pages);
-      const there = mcpStore.read();
+      const there = await mcpStore.read();
       assert.equal(norm(there), norm(before));
       assert.equal(contentVersion(there), contentVersion(before));
-      assert.match(mcpStore.vault().base.ctx.pages.get('cliente').userText, /## History\n\n- 2026-10-01 o cliente ligou\n- 2026-10-02 retorno\n$/);
+      assert.match((await mcpStore.vault()).base.ctx.pages.get('cliente').userText, /## History\n\n- 2026-10-01 o cliente ligou\n- 2026-10-02 retorno\n$/);
       // And back to a vault, byte for byte.
-      convertFromGbrain(resolveBase(dir), 'markdown');
+      await convertFromGbrain(resolveBase(dir), 'markdown');
       assert.equal(readFileSync(page, 'utf8'), pageBefore);
     } finally {
       await s.close();
@@ -398,29 +398,29 @@ describe('gbrain real', { skip }, () => {
     try {
       const b = await mcpBase(s, src);
       const st = b.store();
-      const original = contentVersion(st.read());
+      const original = contentVersion(await st.read());
       const cacheDelta = () => delta({ elements: [container('vendas.cache', 'Cache de Pedidos', 'vendas')],
         relationships: [{ from: 'vendas.cache', to: 'rh', type: 'serving' }] }, { summary: 'cache' });
-      const p = finalPlan(st, cacheDelta());
-      const expected = contentVersion(applyOps(st.read(), p.ops));
+      const p = await finalPlan(st, cacheDelta());
+      const expected = contentVersion(applyOps(await st.read(), p.ops));
       // A page the plan only read changed in gbrain after the plan: refused at the read-check, nothing asked to write.
-      const first = apply(st, p);
+      const first = await apply(st, p);
       assert.equal(first.request.step, 'read-check');
       assert.ok(first.request.calls.some(c => c.arguments.slug === 'archlens/application-component/rh'));
       const rh = await value(s, 'get_page', { slug: 'archlens/application-component/rh', include_content: true, content_only: true, source_id: src.id });
       const edited = rh.content.replace(/<!-- archlens:end -->\n?$/, '<!-- archlens:end -->\n\nNota escrita direto no gbrain.\n');
       const put = await value(s, 'put_pages', { request_id: randomUUID(), source_id: src.id, pages: [{ slug: rh.slug, content: edited, expected_revision: rh.revision }] });
       assert.equal(put.state, 'committed', JSON.stringify(put));
-      const e = await (async () => { try { apply(st, p, { readCheck: [await agent(s, first.request)] }); } catch (x) { return x; } return null; })();
+      const e = await (async () => { try { await apply(st, p, { readCheck: [await agent(s, first.request)] }); } catch (x) { return x; } return null; })();
       assert.equal(e?.code, 'E_STORE_CONFLICT', e?.message);
       assert.ok(e.conflicts.some(c => c.ref === 'element:rh' && c.current === put.pages[0].revision), JSON.stringify(e.conflicts));
       // Pulled again (the edit is free text after the archlens block: the base is the same), the plan goes through.
       await pull(st, s);
-      assert.equal(contentVersion(st.read()), original);
-      assert.match(st.vault().base.ctx.pages.get('rh').userText, /Nota escrita direto no gbrain\./);
-      const p2 = finalPlan(st, cacheDelta());
-      const rc = apply(st, p2);
-      const req = apply(st, p2, { readCheck: [await agent(s, rc.request)] });
+      assert.equal(contentVersion(await st.read()), original);
+      assert.match((await st.vault()).base.ctx.pages.get('rh').userText, /Nota escrita direto no gbrain\./);
+      const p2 = await finalPlan(st, cacheDelta());
+      const rc = await apply(st, p2);
+      const req = await apply(st, p2, { readCheck: [await agent(s, rc.request)] });
       assert.equal(req.request.step, 'apply');
       assert.ok(req.request.calls.length >= 2, JSON.stringify(req.request.calls.map(c => c.tool)));
       // The agent stops after the first call: the history (the last call) is never sent.
@@ -434,11 +434,11 @@ describe('gbrain real', { skip }, () => {
       const done = st.remote.receipts([await agent(s, resumed.request)]);
       assert.equal(done.state, 'committed', JSON.stringify(done));
       assert.equal(done.entry.id, '2026-10-17-01');
-      assert.equal(contentVersion(st.read()), expected);
+      assert.equal(contentVersion(await st.read()), expected);
       await pull(st, s);
-      assert.equal(contentVersion(st.read()), expected);
-      assert.ok(ids(st).includes('vendas.cache'));
-      assert.match(st.vault().base.ctx.pages.get('rh').userText, /Nota escrita direto no gbrain\./);
+      assert.equal(contentVersion(await st.read()), expected);
+      assert.ok((await ids(st)).includes('vendas.cache'));
+      assert.match((await st.vault()).base.ctx.pages.get('rh').userText, /Nota escrita direto no gbrain\./);
     } finally {
       await s.close();
     }
@@ -450,11 +450,11 @@ describe('gbrain real', { skip }, () => {
     try {
       const b = await mcpBase(s, src);
       const st = b.store();
-      const original = contentVersion(st.read());
+      const original = contentVersion(await st.read());
       // Removing rh.folha: its page is deleted, rh's page (its children) rewritten, the history appended.
-      const p = finalPlan(st, delta({}, { ops: [{ op: 'remove', id: 'rh.folha' }] }));
-      let req = apply(st, p);
-      if (req.request.step === 'read-check') req = apply(st, p, { readCheck: [await agent(s, req.request)] });
+      const p = await finalPlan(st, delta({}, { ops: [{ op: 'remove', id: 'rh.folha' }] }));
+      let req = await apply(st, p);
+      if (req.request.step === 'read-check') req = await apply(st, p, { readCheck: [await agent(s, req.request)] });
       const tools = req.request.calls.map(c => c.tool);
       assert.ok(tools.includes('delete_page'), tools.join(', '));
       const partial = st.remote.receipts([await agent(s, req.request, { stopAfter: tools.length - 1 })]);
@@ -468,10 +468,10 @@ describe('gbrain real', { skip }, () => {
       assert.ok(undo.request.calls.some(c => c.tool === 'restore_page'), JSON.stringify(undo.request.calls.map(c => c.tool)));
       const done = st.remote.receipts([await agent(s, undo.request)]);
       assert.equal(done.state, 'undone', JSON.stringify(done));
-      assert.equal(contentVersion(st.read()), original);
+      assert.equal(contentVersion(await st.read()), original);
       await pull(st, s);
-      assert.equal(contentVersion(st.read()), original);
-      assert.ok(ids(st).includes('rh.folha'));
+      assert.equal(contentVersion(await st.read()), original);
+      assert.ok((await ids(st)).includes('rh.folha'));
     } finally {
       await s.close();
     }
@@ -486,12 +486,12 @@ describe('gbrain real', { skip }, () => {
       // frontmatter id and content (src/core/import-identity.ts), so the pages that come out identical are not written.
       const dir = join(env.root, `mcp-${++n}`, 'architecture');
       initBase(dir, { name: 'Empresa', store: { kind: 'json' } });
-      seed(openStore(resolveBase(dir)));
+      await seed(openStore(resolveBase(dir)));
       const loc = resolveBase(dir);
       const store = { ...MCP, sourceId: src.id, prefix: 'outra' };
       const checker = gbrainMcpConnector(loc, store);
       checker.remote.checkIngest([await agent(s, checker.remote.check())]);
-      const out = checker.remote.receipts([await agent(s, convertToGbrain(loc, store).request)]);
+      const out = checker.remote.receipts([await agent(s, (await convertToGbrain(loc, store)).request)]);
       assert.equal(out.state, 'partial', JSON.stringify(out));
       assert.ok(out.pending.includes('outra/application-component/rh.folha'), JSON.stringify(out));
       assert.ok(out.duplicates.some(d => d.slug === 'outra/application-component/rh.folha' && d.of === 'archlens/application-component/rh.folha'), JSON.stringify(out));
@@ -510,16 +510,16 @@ describe('gbrain real', { skip }, () => {
     const tagCalls = req => (req?.calls ?? []).filter(c => c.tool === 'remove_tag' || c.tool === 'add_tag');
     /** --receipts of the agent's answer to `req`, then of each follow-up request: the summaries. */
     const settle = async (st, req) => { const out = []; for (let r = req; r;) { const res = st.remote.receipts([await agent(s, r)]); out.push(res); r = res.request; } return out; };
-    const rhTags = st => [...(st.read().raw.model.elements.find(e => e.id === 'rh').tags ?? [])].sort(); // gbrain gives them back sorted
+    const rhTags = async st => [...((await st.read()).raw.model.elements.find(e => e.id === 'rh').tags ?? [])].sort(); // gbrain gives them back sorted
     const RH = 'archlens/application-component/rh';
     try {
       const tagged = base();
       tagged.raw.model.elements.find(e => e.id === 'rh').tags = ['legado', 'erp'];
       const st = (await mcpBase(s, src, tagged)).store();
-      assert.deepEqual(rhTags(st), ['erp', 'legado']);
-      const original = contentVersion(st.read());
-      const retag = tags => st.apply([{ op: 'upsertElement', element: { ...st.read().raw.model.elements.find(e => e.id === 'rh'), tags } }], { baseVersion: st.version() });
-      const req = retag(['erp']);
+      assert.deepEqual(await rhTags(st), ['erp', 'legado']);
+      const original = contentVersion(await st.read());
+      const retag = async tags => st.apply([{ op: 'upsertElement', element: { ...(await st.read()).raw.model.elements.find(e => e.id === 'rh'), tags } }], { baseVersion: await st.version() });
+      const req = await retag(['erp']);
       assert.deepEqual(tagCalls(req.request), []); // never with the page writes
       const steps = await settle(st, req.request);
       assert.equal(steps.at(-1).state, 'committed', JSON.stringify(steps));
@@ -527,15 +527,15 @@ describe('gbrain real', { skip }, () => {
       const page = await value(s, 'get_page', { slug: RH, source_id: src.id });
       assert.ok(!page.tags.includes('archlens/tag/legado'), JSON.stringify(page.tags));
       await pull(st, s);
-      assert.deepEqual(rhTags(st), ['erp']);
+      assert.deepEqual(await rhTags(st), ['erp']);
       const undoSteps = await settle(st, st.remote.undo().request);
       assert.equal(undoSteps.at(-1).state, 'undone', JSON.stringify(undoSteps));
       await pull(st, s);
-      assert.equal(contentVersion(st.read()), original);
-      assert.deepEqual(rhTags(st), ['erp', 'legado']);
+      assert.equal(contentVersion(await st.read()), original);
+      assert.deepEqual(await rhTags(st), ['erp', 'legado']);
 
       // Someone writes the page between archlens's put and its remove_tag: gbrain refuses the guarded call.
-      const race = retag(['legado']);
+      const race = await retag(['legado']);
       const first = st.remote.receipts([await agent(s, race.request)]);
       assert.equal(tagCalls(first.request).length, 1);
       const cur = await value(s, 'get_page', { slug: RH, include_content: true, content_only: true, source_id: src.id });

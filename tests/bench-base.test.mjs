@@ -33,12 +33,12 @@ test('json e markdown guardam o mesmo modelo e passam no validate', () => {
       assert.ok(existsSync(join(tmp, 'j', 'delta.json')));
       assert.deepEqual(JSON.parse(readFileSync(join(tmp, 'm', 'delta.json'), 'utf8')), m.delta);
       for (const p of [pj, pm]) execFileSync(process.execPath, [CLI, 'validate', p]); // lança se inválida
-      const ler = (p) => normalizar(openStore(resolveBase(p)).read().raw);
-      const a = ler(pj);
+      const ler = async (p) => normalizar((await openStore(resolveBase(p)).read()).raw);
+      const a = await ler(pj);
       assert.equal(a.elements.length, m.elementos.length);
       assert.equal(a.views.length, m.visoes.length);
       assert.equal(a.relationships.length, m.relacoes.length);
-      assert.deepEqual(ler(pm), a);
+      assert.deepEqual(await ler(pm), a);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

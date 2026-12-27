@@ -9,7 +9,8 @@ import { ELEMENT_TYPES } from '../registry.ts';
 import { docOf } from '../node-doc.ts';
 import { applyOps, contentVersion } from './ops.ts';
 import { objectVersionsOf, checkExpect } from './versions.ts';
-import { subgraphOf, conflictError, objectConflictError, appendedEntry } from './contract.ts';
+import { conflictError, objectConflictError, appendedEntry } from './contract.ts';
+import { changedSince, storedSnapshot } from './snapshot.ts';
 import { storeError } from './errors.ts';
 import { readVaultFiles, vaultFiles, REMOVED } from './markdown.ts';
 import { toGbrainFiles, fromGbrainFiles, assertGbrainIds } from './gbrain-layout.ts';
@@ -31,8 +32,8 @@ export interface Carry { base: VaultBase; removed: FileMap }
 export interface VaultView { base: VaultBase; files: FileMap }
 export interface GbrainGitConnector extends Connector<ApplyResult> {
   kind: 'gbrain';
-  vault(): VaultView | null;
-  apply(ops: StoreOp[], opts?: ApplyOptions & { carry?: Carry; fresh?: boolean }): ApplyResult;
+  vault(): Promise<VaultView | null>;
+  apply(ops: StoreOp[], opts?: ApplyOptions & { carry?: Carry; fresh?: boolean }): Promise<ApplyResult>;
 }
 /** The tip as loaded; without `files` when the branch does not exist and nothing will be written. */
 type Tip = { sha: string | null; files: FileMap; flat: FileMap; base: VaultBase | null } | { sha: null; files?: undefined; flat?: undefined; base: null };
@@ -43,19 +44,19 @@ const RETRIES = 3; // pushes redone after a rejection
 // Variables that would point git at another repository than the one given with -C (set when run from a git hook).
 const FOREIGN = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_PREFIX'];
 
-function baseEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+function baseEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...from, GIT_TERMINAL_PROMPT: '0' };
   for (const k of FOREIGN) delete env[k];
   return env;
 }
 const spawnGit = (cwd: string, args: string[], opts: GitOptions = {}): GitRun => spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 120000, env: baseEnv(), ...opts });
 
 /**
- * The environment of every git the connector runs for the clone `repo`: never prompts; ssh in batch mode (no password
+ * The environment of every git the connector runs for the clone `repo`, made from `from`: never prompts; ssh in batch mode (no password
  * prompt) unless the user chose how git runs ssh (GIT_SSH_COMMAND, GIT_SSH or core.sshCommand), which then stays as is.
  */
-export function gitEnvFor(repo: string): NodeJS.ProcessEnv {
-  const env = baseEnv();
+export function gitEnvFor(repo: string, from?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env = baseEnv(from);
   const own = env.GIT_SSH_COMMAND || env.GIT_SSH || spawnGit(repo, ['config', 'core.sshCommand'], { env }).stdout?.trim();
   if (!own) env.GIT_SSH_COMMAND = 'ssh -o BatchMode=yes';
   return env;
@@ -98,8 +99,9 @@ const subject = (entry: RawChangelogEntry | null) => `docs(arquitetura): ${Strin
 /**
  * `store` is the validated `store` of archlens.json ({ kind: 'gbrain', mode: 'git', repo, remote, branch, prefix }, `repo`
  * relative to the base folder). `beforePush()` runs right before each push (tests use it to push in between).
+ * `env`: the environment git runs in, process.env by default.
  */
-export function gbrainGitConnector(locator: Locator, store: GitStore, { describe = `${relative(process.cwd(), locator.path) || '.'}/ (gbrain git)`, beforePush }: { describe?: string; beforePush?: () => void } = {}): GbrainGitConnector {
+export function gbrainGitConnector(locator: Locator, store: GitStore, { describe = `${relative(process.cwd(), locator.path) || '.'}/ (gbrain git)`, beforePush, env: given }: { describe?: string; beforePush?: () => void; env?: NodeJS.ProcessEnv } = {}): GbrainGitConnector {
   const repo = resolve(locator.path, store.repo);
   const { remote, branch } = store;
   const prefix = prefixOf(store.prefix);
@@ -107,8 +109,8 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
   const hasTip = () => existsSync(join(tip, '.git'));
   const where = `${remote}/${branch}`;
   let env: NodeJS.ProcessEnv | undefined;
-  const run = (cwd: string, args: string[], opts?: GitOptions) => spawnGit(cwd, args, { env: (env ??= gitEnvFor(repo)), ...opts });
-  const git = (cwd: string, args: string[], what: string, opts?: GitOptions) => gitOut(cwd, args, what, { env: (env ??= gitEnvFor(repo)), ...opts });
+  const run = (cwd: string, args: string[], opts?: GitOptions) => spawnGit(cwd, args, { env: (env ??= gitEnvFor(repo, given)), ...opts });
+  const git = (cwd: string, args: string[], what: string, opts?: GitOptions) => gitOut(cwd, args, what, { env: (env ??= gitEnvFor(repo, given)), ...opts });
 
   /** A commit of `tree` over `parent` (none when null), with the identity the user's git has; never one made up. */
   function commitTree(cwd: string, tree: string, parent: string | null, message: string): string {
@@ -177,7 +179,7 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
     return { sha, files, flat, base: readVaultFiles(flat) };
   }
 
-  const read = () => { const { base } = load(); return base && { raw: base.raw, notes: base.notes, docs: base.docs }; };
+  const read = () => { const { base } = load(); return base && storedSnapshot({ raw: base.raw, notes: base.notes, docs: base.docs }); };
   /** A page of the layout under the prefix (manifest, history, views, notes, elements), base or not. */
   const layoutPage = (path: string) => {
     const r = path.slice(prefix.length + 1);
@@ -253,32 +255,27 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
   const c: GbrainGitConnector = {
     kind: 'gbrain', writable: true, locator, versioning: 'object', supportsDocs: true,
     describe: () => describe,
-    read,
-    readDoc: (id: string) => docOf(read()?.docs, id),
-    readSubgraph(query) {
-      const r = read();
-      if (!r) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${describe}`);
-      return subgraphOf(r.raw, query);
-    },
-    version: () => contentVersion(read()),
-    objectVersions: (refs, snapshot = read()) => objectVersionsOf(snapshot, refs),
-    history: () => read()?.raw.changelog ?? [],
+    read: async () => read(),
+    readIfChanged: async stamp => changedSince(stamp, read()),
+    readDoc: async (id: string) => docOf(read()?.docs, id),
+    version: async () => read()?.version ?? null,
+    objectVersions: (refs, snapshot) => objectVersionsOf(snapshot, refs),
+    history: async () => read()?.raw.changelog ?? [],
     /** The tip's base as the vault reads it ({ base: { raw, notes, ctx }, files }), with the text people wrote in the pages; null when none. */
-    vault() { const { base, flat } = load(); return base && { base, files: flat }; },
+    async vault() { const { base, flat } = load(); return base && { base, files: flat }; },
     /**
-     * fetch → check (`expect`, or `baseVersion`, and `recheck(base)`, more conflicts the caller finds) → the ops over the
-     * tip → one commit → push; a rejected push starts over from the fetch (up to RETRIES times). Anything that fails
+     * fetch → check (`expect`, or `baseVersion`) → the ops over the tip → the caller's `check` → one commit → push; a rejected push starts over from the fetch (up to RETRIES times). Anything that fails
      * before the push leaves the remote as it was and the worktree back at the tip. `fresh` (store convert): the prefix
      * must hold no page of the layout at all, base or not (E_STORE_EXISTS, `pages` listed).
      */
-    apply(ops, { expect, baseVersion = null, recheck, carry, fresh = false } = {}) {
+    async apply(ops, { expect, baseVersion = null, check, carry, fresh = false } = {}) {
       const verify = (base: VaultBase | null, files: FileMap | undefined) => {
         if (fresh) {
           const found = [...(files?.keys() ?? [])].filter(layoutPage).sort();
           if (found.length) throw storeError('E_STORE_EXISTS', `${where} já tem páginas do archlens em ${prefix}/: ${found.slice(0, 5).join(', ')}${found.length > 5 ? ` e mais ${found.length - 5}` : ''}`, { pages: found });
         }
         if (expect) {
-          const conflicts = [...checkExpect(objectVersionsOf(base, Object.keys(expect)), expect), ...(recheck?.(base) ?? [])];
+          const conflicts = checkExpect(objectVersionsOf(base, Object.keys(expect)), expect);
           if (conflicts.length) throw objectConflictError(conflicts);
           return;
         }
@@ -291,6 +288,8 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
         try {
           verify(cur.base, cur.files);
           const next = applyOps(cur.base, ops);
+          const refused = check?.(cur.base, next) ?? [];
+          if (refused.length) throw objectConflictError(refused);
           assertGbrainIds(next.raw);
           const { out, preserved } = changes(cur, next, carry);
           const result = { version: contentVersion(next), preserved, entry: appendedEntry(next, ops) };

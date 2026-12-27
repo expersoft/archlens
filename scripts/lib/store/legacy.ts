@@ -4,8 +4,8 @@ import { extname } from 'node:path';
 import { extractModel, NOTE_NAMES, noteDefaults } from '../doc.ts';
 import { storeError } from './errors.ts';
 import { isCanonicalFormat, FORMAT } from '../canonical.ts';
-import { subgraphOf, baseVersions } from './contract.ts';
-import { contentVersion } from './ops.ts';
+import { baseVersions } from './contract.ts';
+import { changedSince, storedSnapshot } from './snapshot.ts';
 import type { RawModel } from '../formats.ts';
 import type { Notes } from '../doc.ts';
 import type { CodedError } from '../coded-error.ts';
@@ -63,16 +63,16 @@ export function legacyNotes(raw: RawModel, keeps: Map<string, string>): Notes {
 
 /** The old single-file base, read only: apply refuses with `error()`. */
 export function legacyConnector(locator: Locator, { describe, error }: { describe: string; error: () => Error }): Connector<never> {
-  const read = (opts?: ReadOptions) => { const { raw, keeps } = loadLegacy(locator.path, opts); return { raw, notes: legacyNotes(raw, keeps) }; };
+  const read = (opts?: ReadOptions) => { const { raw, keeps } = loadLegacy(locator.path, opts); return storedSnapshot({ raw, notes: legacyNotes(raw, keeps) }); };
   return {
     kind: 'legacy', writable: false, locator, versioning: 'base', supportsDocs: false,
     describe: () => describe,
-    read,
-    readDoc: () => null,
-    readSubgraph: query => subgraphOf(read().raw, query),
-    version: () => contentVersion(read()),
-    objectVersions: (refs, snapshot = read()) => baseVersions(refs, snapshot),
-    history: () => read().raw.changelog ?? [],
-    apply() { throw error(); },
+    read: async opts => read(opts),
+    readIfChanged: async stamp => changedSince(stamp, read()),
+    readDoc: async () => null,
+    version: async () => read().version,
+    objectVersions: baseVersions,
+    history: async () => read().raw.changelog ?? [],
+    async apply() { throw error(); },
   };
 }

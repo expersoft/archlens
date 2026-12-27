@@ -49,6 +49,7 @@ export async function runEval({ provider, mode = 'tools', repeat = 1, only, dry 
     .filter(q => !only || only.includes(q.id));
   const bases = [...new Set([EVAL_BASE, ...perguntas.map(q => q.base).filter(Boolean)])];
   const registry = createBaseRegistry({ port: 0, bases: bases.map(path => ({ id: path, path: join(root, path) })) }, { pollMs: 1e9, remotePollMs: 1e9 });
+  await registry.ready;
   const rows = [];
   try {
     for (const q of perguntas) {
@@ -189,6 +190,7 @@ export async function runPlanLimits({ provider, dry = false, only, file = 'plan-
   cpSync(join(root, 'examples/loja-online/architecture'), arch, { recursive: true });
   if (cases.some(c => c.nota)) { mkdirSync(join(arch, 'notes'), { recursive: true }); writeFileSync(join(arch, 'notes', 'overview.md'), PLANTED_NOTE); }
   const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: arch }] }, { pollMs: 1e9, remotePollMs: 1e9 });
+  await registry.ready;
   const rows = [];
   try {
     const url = cases.some(c => c.repo) ? plantedRepo(join(top, 'src')) : '';

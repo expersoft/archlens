@@ -26,6 +26,7 @@ import type { Docs } from './node-doc.ts';
 import type { Preview } from './preview.ts';
 import type { View } from './query.ts';
 import type { Connector } from './store/contract.ts';
+import type { Snapshot } from './store/ops.ts';
 import type { Finding } from './validate.ts';
 import type { SpecInput } from './view-ir.ts';
 import type { Limits } from './view-size.ts';
@@ -211,12 +212,12 @@ export async function deliverHtml(raw: RawModel, specs: SpecInput[], out: string
 }
 
 /**
- * The saved diagrams of a base: `specs` (by default its views, or the suggested ones) rendered to <dir>/<name>.html and
+ * The saved diagrams of a base as read (`raw` and the documentation of its nodes): `specs` (by default its views, or the suggested ones) rendered to <dir>/<name>.html and
  * checked, with the options of deliverHtml. Does not write the document. Never throws for a missing Chromium (see deliverHtml).
  */
-export async function buildDiagrams(store: Pick<Connector, 'locator' | 'read'>, raw: RawModel, { dir = diagramsDir(store.locator), name, specs, preview, ...opts }: DeliverOptions & { dir?: string; name?: string; specs?: SpecInput[] | null } = {}): Promise<Delivery> {
+export async function buildDiagrams(store: Pick<Connector, 'locator'>, { raw, docs }: Pick<Snapshot, 'raw' | 'docs'>, { dir = diagramsDir(store.locator), name, specs, preview, ...opts }: DeliverOptions & { dir?: string; name?: string; specs?: SpecInput[] | null } = {}): Promise<Delivery> {
   const model = specs ? null : normalizeModel(raw);
   const views = specs ?? (model!.views.length ? model!.views : suggestViews(model!));
   mkdirSync(dir, { recursive: true });
-  return deliverHtml(raw, views, join(dir, `${name ?? preview?.name ?? pageName(store.locator)}.html`), { ...opts, preview, docs: preview ? undefined : store.read()?.docs });
+  return deliverHtml(raw, views, join(dir, `${name ?? preview?.name ?? pageName(store.locator)}.html`), { ...opts, preview, docs: preview ? undefined : docs });
 }

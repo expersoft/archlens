@@ -16,7 +16,8 @@ export type { C4Kind, ElementType, Layer, RelationshipType, Status } from './reg
 export type { SpecInput } from './view-ir.ts';
 export type { OpenedStore } from './store/index.ts';
 export type { Connector, Locator, ObjectConflict } from './store/contract.ts';
-export type { Snapshot, StoreOp } from './store/ops.ts';
+export type { StoreOp } from './store/ops.ts';
+export type { StoredSnapshot } from './store/snapshot.ts';
 export type { View } from './query.ts';
 export type { ArchimateView, MatrixRow } from './query-archimate.ts';
 export type { C4View } from './query-c4.ts';
@@ -28,8 +29,6 @@ export type { LaidView } from './layout.ts';
 // base and store
 export { MANIFEST, openStore, resolveBase } from './store/index.ts';
 export { readJson } from './store/folder.ts';
-export { contentVersion } from './store/ops.ts';
-export { subgraphOf } from './store/contract.ts';
 export { docsUnsupported } from './store/errors.ts';
 
 // model
@@ -55,7 +54,7 @@ export { summarizeView, tooLargeNote } from './view-summary.ts';
 export { buildDiagrams } from './build.ts';
 
 // plan and apply
-export { answersOf, isFinal, plan, preview, query, show } from './api.ts';
+export { answersOf, isFinal, planOn, previewOn, queryOn, showOn } from './api.ts';
 export { applyAndDocument, refreshDocument, writeNotes } from './apply-flow.ts';
 export { behindAfter, readOutputs, savedFiles } from './outputs.ts';
 export { openQuestions, relationshipIds, resolutionKind, validResolution } from './merge.ts';

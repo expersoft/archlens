@@ -57,15 +57,15 @@ function pagesWithHumanText(dir: string): string[] {
   return [...readVault(dir).ctx.pages.entries()].filter(([, p]) => (p.userText ?? '').trim()).map(([id, p]) => p.rel ?? id);
 }
 
-export function convertFolder(locator: Locator, to: string, { force = false }: { force?: boolean } = {}): Converted {
+export async function convertFolder(locator: Locator, to: string, { force = false }: { force?: boolean } = {}): Promise<Converted> {
   if (!['json', 'markdown'].includes(to)) throw storeError('E_STORE_CONVERT', `conector de destino desconhecido "${to}"; use json ou markdown`);
   const source = openStore(locator);
-  if (!source.writable) source.apply([]);
+  if (!source.writable) await source.apply([]);
   if (source.kind === 'gbrain') return convertFromGbrain(locator, to, { force });
   if (source.kind === to) throw storeError('E_STORE_CONVERT', `${source.describe()} já usa o conector ${to}`);
-  const cur = source.read();
+  const cur = await source.read();
   if (!cur) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${source.describe()}`);
-  const before = contentVersion(cur);
+  const before = cur.version;
   const dropped = source.kind === 'markdown' && to === 'json' ? pagesWithHumanText(locator.path) : [];
   if (dropped.length && !force) {
     const shown = dropped.slice(0, 10).join(', ') + (dropped.length > 10 ? ` e mais ${dropped.length - 10}` : '');
@@ -83,8 +83,8 @@ export function convertFolder(locator: Locator, to: string, { force = false }: {
     const { store, layout, ...top } = readJson(join(tmp, MANIFEST)) as ManifestFile;
     writeFileSync(join(tmp, MANIFEST), JSON.stringify({ ...top, ...(to === 'markdown' ? { store: { kind: 'markdown' } } : {}) }, null, 2) + '\n');
     const target = to === 'markdown' ? markdownConnector({ ...locator, path: tmp }, tmp) : jsonConnector({ ...locator, path: tmp }, tmp);
-    target.apply(diffRaw(target.read(), modelOf(cur)), { baseVersion: target.version() });
-    if (contentVersion(target.read()) !== before) throw storeError('E_STORE_CONVERT', 'a base gravada pelo conector novo não reproduz a original; nada foi trocado');
+    await target.apply(diffRaw(await target.read(), modelOf(cur)), { baseVersion: await target.version() });
+    if ((await target.read())?.version !== before) throw storeError('E_STORE_CONVERT', 'a base gravada pelo conector novo não reproduz a original; nada foi trocado');
     renameSync(dir, old);
     renameSync(tmp, dir);
   } catch (e) {
@@ -137,15 +137,15 @@ function dropEmptied(dir: string, rels: string[]): void {
  * the archlens exists under the prefix (E_STORE_EXISTS). Only then the local folder changes: archlens.json becomes the
  * configuration one and the old model files go; notes/, diagrams/ and files the base does not own stay.
  */
-export function convertToGbrain(locator: Locator, store: Record<string, unknown>): Converted | ConvertRequested {
+export async function convertToGbrain(locator: Locator, store: Record<string, unknown>): Promise<Converted | ConvertRequested> {
   const valid = validateStore(store);
   if (valid.kind !== 'gbrain') throw storeError('E_STORE_CONVERT', 'o destino de "store convert" para o gbrain é --to gbrain --mode git --repo R ou --mode mcp --server S');
   if (valid.mode === 'mcp') return convertToGbrainMcp(locator, valid);
   const dir = locator.path;
   const source = openStore(locator);
   if (source.kind === 'gbrain') throw storeError('E_STORE_CONVERT', `${source.describe()} já usa o conector gbrain`);
-  if (!source.writable) source.apply([]);
-  const cur = source.read();
+  if (!source.writable) await source.apply([]);
+  const cur = await source.read();
   if (!cur) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${source.describe()}`);
   assertGbrainIds(cur.raw); // before anything is written
   const warnings = probeGitRepo({ ...valid, repo: resolve(dir, valid.repo) });
@@ -156,7 +156,7 @@ export function convertToGbrain(locator: Locator, store: Record<string, unknown>
   const ops = diffRaw(null, modelOf(cur));
   const expect = Object.fromEntries([...writeSetOf(ops)].map(ref => [ref, null]));
   try {
-    target.apply(ops, { expect, carry, fresh: true });
+    await target.apply(ops, { expect, carry, fresh: true });
   } catch (e) {
     if ((e as ApplyError).code === 'E_STORE_CONFLICT' || (e as ApplyError).code === 'E_STORE_EXISTS') {
       const found = (e as ApplyError).pages ?? ((e as ApplyError).conflicts ?? []).map(c => c.ref);
@@ -165,7 +165,7 @@ export function convertToGbrain(locator: Locator, store: Record<string, unknown>
     }
     throw e;
   }
-  if (contentVersion(target.read()) !== contentVersion(cur)) throw storeError('E_STORE_CONVERT', 'a base lida do gbrain não reproduz a original; a pasta local não foi alterada (confira o commit enviado)');
+  if ((await target.read())?.version !== cur.version) throw storeError('E_STORE_CONVERT', 'a base lida do gbrain não reproduz a original; a pasta local não foi alterada (confira o commit enviado)');
   const tip = join(dir, TIP);
   const commit = spawnSync('git', ['-C', tip, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const listed = spawnSync('git', ['-C', tip, 'ls-tree', '-r', '--name-only', 'HEAD', '--', valid.prefix], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
@@ -174,7 +174,7 @@ export function convertToGbrain(locator: Locator, store: Record<string, unknown>
   ignoreMirror(dir);
   for (const rel of own) rmSync(join(dir, rel), { force: true });
   dropEmptied(dir, own);
-  return { pages: listed.length, commit, warnings, from: source.kind, to: 'gbrain', version: contentVersion(cur), leftover: null, dropped: [] };
+  return { pages: listed.length, commit, warnings, from: source.kind, to: 'gbrain', version: cur.version, leftover: null, dropped: [] };
 }
 
 /** The journals of the applies in `dir` (oldest first). */
@@ -201,12 +201,12 @@ export function pendingConvertToMcp(locator: Locator): PendingConvert | null {
  * journal; nothing local changes until finishConvertToMcp, after all the receipts are in. The text people wrote in the
  * pages of a vault, and notes/removidos/**, travel in the pages like in git mode.
  */
-function convertToGbrainMcp(locator: Locator, valid: McpStore): ConvertRequested {
+async function convertToGbrainMcp(locator: Locator, valid: McpStore): Promise<ConvertRequested> {
   const dir = locator.path;
   const source = openStore(locator);
   if (source.kind === 'gbrain') throw storeError('E_STORE_CONVERT', `${source.describe()} já usa o conector gbrain`);
-  if (!source.writable) source.apply([]);
-  const cur = source.read();
+  if (!source.writable) await source.apply([]);
+  const cur = await source.read();
   if (!cur) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${source.describe()}`);
   const open = pendingConvertToMcp(locator);
   if (open && ['requested', 'partial', 'committed'].includes(open.state)) {
@@ -216,8 +216,8 @@ function convertToGbrainMcp(locator: Locator, valid: McpStore): ConvertRequested
   const connector = gbrainMcpConnector(locator, valid);
   const carry: Carry | undefined = source.kind === 'markdown' ? { base: readVault(dir), removed: removedFiles(dir) } : undefined;
   const own = [...new Set([...ownFiles(dir, source.kind), 'views.json', 'changelog.json'])];
-  const made = connector.create(cur, { carry, convert: { store: valid, from: source.kind, version: contentVersion(cur), own } });
-  return { ...made, mode: 'mcp', connector, from: source.kind, to: 'gbrain', version: contentVersion(cur), dropped: [] };
+  const made = connector.create(cur, { carry, convert: { store: valid, from: source.kind, version: cur.version, own } });
+  return { ...made, mode: 'mcp', connector, from: source.kind, to: 'gbrain', version: cur.version, dropped: [] };
 }
 
 /**
@@ -225,18 +225,18 @@ function convertToGbrainMcp(locator: Locator, valid: McpStore): ConvertRequested
  * as the original base, which has to be the one the request was made from; only then archlens.json becomes the
  * configuration one and the model files go (notes/, diagrams/ and files the base does not own stay).
  */
-export function finishConvertToMcp(locator: Locator): Converted {
+export async function finishConvertToMcp(locator: Locator): Promise<Converted> {
   const dir = locator.path;
   const pend = pendingConvertToMcp(locator);
   const j = pend && appliesOf(dir).find(x => x.id === pend.id) as ConvertJournal | null | undefined;
   if (!j || j.state !== 'committed') {
     throw storeError('E_STORE_CONVERT', `a conversão para o gbrain ainda não terminou (${j ? `apply ${j.id} "${j.state}"` : 'nenhum pedido'}); a pasta local não foi alterada`);
   }
-  const there = pend!.connector.read();
-  if (!there || contentVersion(there) !== j.convert.version) throw storeError('E_STORE_CONVERT', 'a base lida do espelho não reproduz a original; a pasta local não foi alterada (confira as páginas gravadas no gbrain)');
+  const there = await pend!.connector.read();
+  if (!there || there.version !== j.convert.version) throw storeError('E_STORE_CONVERT', 'a base lida do espelho não reproduz a original; a pasta local não foi alterada (confira as páginas gravadas no gbrain)');
   const source = openStore(locator);
-  const cur = source.read()!;
-  if (contentVersion(cur) !== j.convert.version) {
+  const cur = (await source.read())!;
+  if (cur.version !== j.convert.version) {
     throw storeError('E_STORE_CONVERT', 'a base local mudou depois do pedido de conversão; a pasta local não foi alterada. Desfaça o apply com --undo e converta de novo');
   }
   writeAtomic(join(dir, MANIFEST), JSON.stringify({ archlens: cur.raw.archlens ?? FORMAT, name: cur.raw.name, ...localOutputs(dir), store: j.convert.store }, null, 2) + '\n');
@@ -291,15 +291,15 @@ function dropTip(dir: string, store: GitStore | McpStore): void {
  * Brings a gbrain (git) base back to the folder as json or markdown: the base is written to a temporary folder, read back
  * and checked, and its files go over the folder (archlens.json last), which keeps its notes/, diagrams/ and other files.
  */
-export function convertFromGbrain(locator: Locator, to: string, { force = false }: { force?: boolean } = {}): Converted {
+export async function convertFromGbrain(locator: Locator, to: string, { force = false }: { force?: boolean } = {}): Promise<Converted> {
   if (!['json', 'markdown'].includes(to)) throw storeError('E_STORE_CONVERT', `conector de destino desconhecido "${to}"; use json ou markdown`);
   const dir = locator.path;
   const source = openStore(locator);
   if (source.kind !== 'gbrain') throw storeError('E_STORE_CONVERT', `${source.describe()} não usa o conector gbrain`);
-  const cur = source.read();
+  const cur = await source.read();
   if (!cur) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${source.describe()}`);
-  const before = contentVersion(cur);
-  const vault = source.vault!()!; // read again: in git mode, a base removed from the remote since the read above would be null
+  const before = cur.version;
+  const vault = (await source.vault!())!; // read again: in git mode, a base removed from the remote since the read above would be null
   // A vault keeps the text people wrote in the pages (and the text of removed elements); the json connector has nowhere to.
   const dropped = to === 'json' ? [...vault.base.ctx.pages.entries()].filter(([, p]) => (p.userText ?? '').trim()).map(([id]) => id) : [];
   if (dropped.length && !force) {
@@ -326,9 +326,9 @@ export function convertFromGbrain(locator: Locator, to: string, { force = false 
       }
     } else {
       target = jsonConnector({ ...locator, path: tmp }, tmp);
-      target.apply(diffRaw(target.read(), modelOf(cur)), { baseVersion: target.version() });
+      await target.apply(diffRaw(await target.read(), modelOf(cur)), { baseVersion: await target.version() });
     }
-    if (contentVersion(target.read()) !== before) throw storeError('E_STORE_CONVERT', 'a base gravada pelo conector novo não reproduz a original; nada foi trocado');
+    if ((await target.read())?.version !== before) throw storeError('E_STORE_CONVERT', 'a base gravada pelo conector novo não reproduz a original; nada foi trocado');
     const files = filesUnder(tmp).sort((a, b) => (a === MANIFEST ? 1 : b === MANIFEST ? -1 : 0));
     for (const rel of files) {
       mkdirSync(dirname(join(dir, rel)), { recursive: true });

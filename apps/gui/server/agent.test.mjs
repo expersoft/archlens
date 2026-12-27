@@ -8,8 +8,9 @@ import { runAsk } from './ask/agent.ts';
 import { drawHere } from './ask/tools.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const open = () => {
+const open = async () => {
   const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] }, { pollMs: 1e6 });
+  await registry.ready;
   return { registry, ctx: registry.get('loja') };
 };
 const USAGE = { input: 1, output: 1, cacheRead: 0 };
@@ -18,7 +19,7 @@ const text = t => ({ text: t, calls: [], ms: 1, usage: USAGE });
 const SUPORTE = { notation: 'archimate', viewpoint: 'layered', anchor: 'bp-checkout', traverse: { mode: 'supporters' }, granularity: 'container' };
 const REQ = { question: 'o que suporta o checkout?' };
 const run = async (turns, opts = {}, scriptOpts) => {
-  const { registry, ctx } = open();
+  const { registry, ctx } = await open();
   try {
     const provider = opts.provider ?? scripted(turns, scriptOpts);
     const events = [];
@@ -28,7 +29,7 @@ const run = async (turns, opts = {}, scriptOpts) => {
 };
 
 test('a failure carries what was spent so far', async () => {
-  const { registry, ctx } = open();
+  const { registry, ctx } = await open();
   try {
     const provider = scripted([turn([['find_elements', { query: 'pedidos' }]]), new Error('provedor caiu')]);
     await assert.rejects(runAsk(ctx, REQ, { provider, draw: drawHere }), e => {

@@ -4,6 +4,14 @@
 
 **Spec:** [2026-12-27](../specs/2026-12-27-store-assincrono-design.md), aprovado em 2026-12-27. **Plano do ciclo 1:** [2026-12-27](../plans/2026-12-27-store-assincrono-ciclo-1.md), aprovado em 2026-12-27.
 
+**Andamento:**
+
+- **Perda de edição em gravações simultâneas:** corrigida na 0.x (#86) e trazida para a `next` (#87).
+- **Ciclo 1 (contrato):** implementado. Contrato v3 assíncrono em todos os conectores, no núcleo, na CLI e na GUI, sem mudar a saída da CLI; o teste de
+  contrato roda também contra um conector em memória que espera; guia em [`docs/escrever-um-conector.md`](../../escrever-um-conector.md).
+  Na base grande, ler, planejar e aplicar levam o mesmo tempo de antes.
+- **Ciclos 2 (sem releituras) e 3 (worker por base):** falta o plano.
+
 ## Objetivo
 
 O contrato do store aceita conectores que fazem E/S assíncrona (rede, banco), e a GUI deixa de bloquear o servidor

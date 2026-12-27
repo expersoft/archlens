@@ -2,9 +2,9 @@
 // and restored by the user.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { plan as planDelta, answersOf, isFinal } from '../../../../scripts/lib/index.ts';
+import { planOn, answersOf, isFinal } from '../../../../scripts/lib/index.ts';
 import { checkEdits, composeDelta, screenAnswers, screenConflicts, findDeltaElement } from './edits.ts';
-import type { Answers, Delta, Plan, StoreOp } from '../../../../scripts/lib/index.ts';
+import type { Answers, Delta, Plan, StoredSnapshot, StoreOp } from '../../../../scripts/lib/index.ts';
 import type { BaseContext } from '../bases.ts';
 import type { Edits, Kept } from './edits.ts';
 
@@ -48,8 +48,8 @@ export function cleanRepoUrl(url: unknown): string {
   return u;
 }
 
-/** Validates a draft read from a file against the open base; the plan is kept only for its answers (replanDraft redoes it). */
-export function checkDraft(obj: unknown, ctx: DraftContext): Draft & { edits: Edits; kept: Kept[] } {
+/** Validates a draft read from a file against the open base (`base`: its snapshot, read by whoever calls); the plan is kept only for its answers (replanDraft redoes it). */
+export function checkDraft(obj: unknown, ctx: DraftContext, base: StoredSnapshot | null): Draft & { edits: Edits; kept: Kept[] } {
   if (!isObject(obj)) throw draftError('o arquivo não é um rascunho do archlens');
   if (draftBytes(obj) > DRAFT_MAX_BYTES) throw draftError(TOO_BIG);
   if (obj['archlens-draft'] !== DRAFT_VERSION) throw draftError(`versão de rascunho desconhecida: ${obj['archlens-draft']}`);
@@ -61,7 +61,7 @@ export function checkDraft(obj: unknown, ctx: DraftContext): Draft & { edits: Ed
   if (typeof obj.note !== 'string') throw draftError('a nota do rascunho precisa ser texto');
   if (obj.delta !== null) {
     if (!isObject(obj.delta)) throw draftError('o delta do rascunho é inválido');
-    try { planDelta(ctx.store, obj.delta as unknown as Delta); } catch (e) { throw draftError(`o delta do rascunho é inválido: ${(e as Error).message}`); }
+    try { planOn(ctx.store, base, obj.delta as unknown as Delta); } catch (e) { throw draftError(`o delta do rascunho é inválido: ${(e as Error).message}`); }
   }
   const { edits, kept } = checkEdits(obj.edits, obj.kept);
   if (obj.plan !== null) {
@@ -86,12 +86,12 @@ export function checkDraft(obj: unknown, ctx: DraftContext): Draft & { edits: Ed
  * Ids whose screen edits are dropped: nodes the agent's delta removes (from its plan, cascade included) and nodes that
  * are neither in the base nor in the agent's delta (new nodes the chat stopped proposing).
  */
-function removedIds(ctx: DraftContext, delta: Delta | null, edits: Edits, answers: Answers): Set<string> {
+function removedIds(ctx: DraftContext, base: StoredSnapshot | null, delta: Delta | null, edits: Edits, answers: Answers): Set<string> {
   const out = new Set<string>();
   const ids = Object.keys(edits);
   if (!ids.length) return out;
   if (delta?.ops?.some(o => o?.op === 'remove')) {
-    for (const it of planDelta(ctx.store, delta, { answers }).plan.items) {
+    for (const it of planOn(ctx.store, base, delta, { answers }).plan.items) {
       if (it.class !== 'op' || it.op !== 'remove' || it.resolution === 'no') continue;
       for (const id of it.cascade?.elements?.length ? it.cascade.elements : [it.target]) out.add(id);
     }
@@ -103,21 +103,21 @@ function removedIds(ctx: DraftContext, delta: Delta | null, edits: Edits, answer
 }
 
 /**
- * Plans the agent's delta with the screen edits on top again over the current base, with the answers it already has
+ * Plans the agent's delta with the screen edits on top again over `base`, the current one, with the answers it already has
  * plus `take` for the questions an edit answers; `warning` when the base changed.
  */
-export function replanDraft(ctx: DraftContext, draft: Draft): { draft: Draft; warning?: string } {
+export function replanDraft(ctx: DraftContext, draft: Draft, base: StoredSnapshot | null): { draft: Draft; warning?: string } {
   const warning = draft.base.version !== ctx.version
     ? 'a base mudou desde este rascunho; o plano foi refeito contra a base atual' : undefined;
-  const base = { id: ctx.id, version: ctx.version };
+  const from = { id: ctx.id, version: ctx.version };
   const edits = draft.edits ?? {};
   const answers = draft.plan ? answersOf(draft.plan, draft.delta as Delta).answers : new Map<string, unknown>();
-  const delta = composeDelta(draft.delta, edits, removedIds(ctx, draft.delta, edits, answers));
-  if (delta === null) return { draft: { ...draft, base, plan: null }, warning };
-  let { plan } = planDelta(ctx.store, delta, { answers });
+  const delta = composeDelta(draft.delta, edits, removedIds(ctx, base, draft.delta, edits, answers));
+  if (delta === null) return { draft: { ...draft, base: from, plan: null }, warning };
+  let { plan } = planOn(ctx.store, base, delta, { answers });
   const screen = Object.entries(screenAnswers(plan, edits)).filter(([k, r]) => answers.get(k) !== r);
-  if (screen.length) ({ plan } = planDelta(ctx.store, delta, { answers: new Map([...answers, ...screen]) }));
-  return { draft: { ...draft, base, plan }, warning };
+  if (screen.length) ({ plan } = planOn(ctx.store, base, delta, { answers: new Map([...answers, ...screen]) }));
+  return { draft: { ...draft, base: from, plan }, warning };
 }
 
 /** The ops hash the user confirms before the apply: null while a question or a chat × screen conflict is pending. */

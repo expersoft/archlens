@@ -235,12 +235,12 @@ test('diagrama isolado: a janela de documentação abre, edita, pede confirmaç�
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-e2e-doc-')), 'architecture');
   execFileSync(process.execPath, [resolve(ROOT, 'scripts/archlens.mjs'), 'init', dir, '--store', 'markdown', '--name', 'Doc'], { encoding: 'utf8' });
   const store = openStore(resolveBase(dir));
-  store.apply([
+  await store.apply([
     { op: 'upsertElement', element: { id: 's1', type: 'application-component', name: 'Sistema Um', c4: { kind: 'softwareSystem' } } },
     { op: 'upsertElement', element: { id: 's2', type: 'application-component', name: 'Sistema Dois', c4: { kind: 'softwareSystem' } } },
     { op: 'upsertRelationship', relationship: { id: 's1-s2', from: 's1', to: 's2', type: 'serving' } },
     { op: 'putDoc', id: 's1', text: '## Visão geral\n\nTexto original do nó.' },
-  ], { baseVersion: store.version() });
+  ], { baseVersion: await store.version() });
   const own = await startServer({
     config: { port: 0, host: '127.0.0.1', bases: [{ id: 'doc', path: dir }], llm: { provider: 'anthropic' }, plan: { maxRounds: 8, timeoutMs: 30000, maxTokens: 100000 } },
     staticDir: DIST_DIR, provider: scripted([]),

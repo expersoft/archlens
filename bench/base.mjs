@@ -21,11 +21,11 @@ export async function gravarBase(dir, modelo, { conector, raiz = RAIZ_PADRAO, no
   execFileSync(process.execPath, [join(raiz, 'scripts/archlens.mjs'), 'init', base, '--store', conector, '--name', `Bench ${nome}`], { encoding: 'utf8' });
   const { openStore, resolveBase } = await importarNucleo(raiz, 'store/index');
   const store = openStore(resolveBase(base));
-  store.apply([
+  await store.apply([
     ...modelo.elementos.map((element) => ({ op: 'upsertElement', element })),
     ...modelo.relacoes.map((relationship) => ({ op: 'upsertRelationship', relationship })),
     ...modelo.visoes.map((view) => ({ op: 'putView', view })),
-  ], { baseVersion: store.version() });
+  ], { baseVersion: await store.version() });
   writeFileSync(join(projeto, 'delta.json'), JSON.stringify(modelo.delta, null, 2) + '\n');
   return base;
 }

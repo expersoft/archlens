@@ -110,10 +110,12 @@ Uma edição direta só chega ao `ARCHITECTURE.md` e aos HTML salvos em `diagram
 
 ## Conectores
 
-A base é lida e gravada por um **conector**; o CLI só usa o contrato dele: `read` (a base inteira), `readSubgraph`
-(um recorte), `version`, `objectVersions(refs)` (a versão de cada objeto; veja *Versão por objeto* em
-`references/merge.md`), `apply(ops, { expect | baseVersion })` e `history`, mais `readDoc(id)` (a documentação de um nó,
-`null` sem texto) e `supportsDocs` (se ele guarda documentação). Cada conector declara `versioning`: `base`
+A base é lida e gravada por um **conector**; o CLI só usa o contrato dele: `read` (a base inteira, com a versão da mesma
+leitura), `readIfChanged(stamp)` (a base, se mudou desde outra leitura), `readDoc(id)` (a documentação de um nó, `null` sem
+texto), `version`, `history`, `objectVersions(refs, retrato)` (a versão de cada objeto num retrato lido; veja *Versão por
+objeto* em `references/merge.md`) e `apply(ops, { expect | baseVersion })`, mais `supportsDocs` (se ele guarda documentação).
+O que lê ou grava é assíncrono, e todo erro rejeita a promise. Um recorte da base (`readSubgraph`) é função do núcleo, que usa
+a leitura parcial do conector que a tiver. Para escrever um conector: `docs/escrever-um-conector.md`. Cada conector declara `versioning`: `base`
 (`json`: a versão da base inteira vale para todo objeto) ou `object` (`markdown`, `gbrain`). A gravação é por operações, todas ou nenhuma. São
 dez: `setManifest`, `upsertElement`, `removeElement`, `upsertRelationship`, `removeRelationship`, `putView`,
 `removeView`, `putNote`, `putDoc` e `appendHistory`. Operação desconhecida ou malformada dá `E_STORE_OP` e nada é gravado. Não

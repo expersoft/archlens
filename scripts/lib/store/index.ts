@@ -1,5 +1,5 @@
 // Where the knowledge base lives and how to read and write it. Only this module and its adapters touch base
-// files. Each adapter is a connector (contract.ts): describe(), read(), readSubgraph(), version(), apply(), history().
+// files. Each adapter is a connector (contract.ts): describe(), read(), readIfChanged(), version(), apply()…
 import { existsSync, statSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve, relative, basename, extname } from 'node:path';
 import { jsonConnector, readJson, storeKind, MANIFEST } from './folder.ts';
@@ -89,19 +89,22 @@ function folderKind(dir: string) {
   return existsSync(p) ? storeKind(readJson(p) as ManifestFile, rel(p)) : 'json';
 }
 
-export function openStore(locator: Locator): OpenedStore {
+/** `env`: the environment of the git a connector runs, process.env by default. */
+export interface StoreContext { env?: NodeJS.ProcessEnv }
+
+export function openStore(locator: Locator, { env }: StoreContext = {}): OpenedStore {
   if (locator.kind !== 'folder') return legacyConnector(locator, { describe: `${rel(locator.path)} (formato antigo)`, error: legacyError(locator) });
   const kind = folderKind(locator.path);
   if (kind === 'markdown') return markdownConnector(locator, `${rel(locator.path)}/ (markdown)`);
   if (kind === 'gbrain') {
     const store = validateStore((readJson(join(locator.path, MANIFEST)) as ManifestFile).store) as GitStore | McpStore;
     const describe = `${rel(locator.path)}/ (gbrain ${store.mode})`;
-    return store.mode === 'mcp' ? gbrainMcpConnector(locator, store, { describe }) : gbrainGitConnector(locator, store, { describe });
+    return store.mode === 'mcp' ? gbrainMcpConnector(locator, store, { describe }) : gbrainGitConnector(locator, store, { describe, env });
   }
   return jsonConnector(locator, `${rel(locator.path)}/`);
 }
 
-/** Throws the connector's own refusal when it cannot write (the old .md base). */
-export function assertWritable(store: Connector): void {
-  if (!store.writable) store.apply([]);
+/** Rejects with the connector's own refusal when it cannot write (the old .md base). */
+export async function assertWritable(store: Connector): Promise<void> {
+  if (!store.writable) await store.apply([]);
 }

@@ -21,7 +21,7 @@ export const chainLinks = (n: number, reach = n > 100 ? 3 : 1) => Array.from({ l
  * A base on disk with `n` systems in two units (or none), linked by chainLinks, and two saved views: with the default `n`,
  * PANORAMA does not fit; PERTO always does. Returns its folder.
  */
-export function chainBase({ n = 151, units = true } = {}) {
+export async function chainBase({ n = 151, units = true } = {}): Promise<string> {
   const { raw } = toCanonical({ name: 'Cadeia', model: {
     elements: [
       ...(units ? [{ id: 'u0', type: 'grouping', name: 'Vendas' }, { id: 'u1', type: 'grouping', name: 'Frete' }] as DeltaElement[] : []),
@@ -32,7 +32,7 @@ export function chainBase({ n = 151, units = true } = {}) {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-chain-')), 'architecture');
   initBase(dir, { name: 'Cadeia', store: { kind: 'json' } });
   const store = openStore(resolveBase(dir));
-  store.apply(diffRaw(store.read(), { notes: {}, raw }), { baseVersion: store.version() });
+  await store.apply(diffRaw(await store.read(), { notes: {}, raw }), { baseVersion: await store.version() });
   return dir;
 }
 

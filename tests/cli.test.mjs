@@ -775,7 +775,7 @@ test('merge --apply takes the plan version from the same read as the content it 
   // the version comes from the api's single read (plan), never from a second look at the store
   const src = readFileSync(fileURLToPath(new URL('../scripts/lib/api.ts', import.meta.url)), 'utf8');
   assert.ok(!/storeVersion = store\.version\(\)/.test(src));
-  assert.match(src, /storeVersion = contentVersion\(loaded\)/);
+  assert.match(src, /storeVersion = loaded\.version/);
 });
 
 test('store convert to json refuses a vault with human text after the archlens block, unless --force', () => {

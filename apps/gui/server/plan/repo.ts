@@ -201,7 +201,7 @@ function git(args: string[], { cwd, env, deadline, watch, maxBytes, late, big }:
     const poll = setInterval(() => {
       if (polling) return;
       polling = true;
-      sizeOf(watch).then(n => { if (n > maxBytes) kill(big); }).finally(() => { polling = false; });
+      void sizeOf(watch).then(n => { if (n > maxBytes) kill(big); }).finally(() => { polling = false; });
     }, SIZE_POLL);
     const stop = () => { clearTimeout(timer); clearInterval(poll); };
     child.once('error', e => { stop(); fail(repoError(`git indisponível: ${e.message}`)); });
