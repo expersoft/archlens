@@ -18,7 +18,7 @@ dão os tipos, das folhas para as rotas. O `tsc` da raiz verifica o núcleo e o 
 - **A GUI importa do núcleo só `scripts/lib/index.ts`,** tipos inclusive. Falta um tipo? Exporte-o lá com `export type`, por nome.
 - **Testes continuam `.mjs`** (`*.test.mjs`, `e2e/`, `eval/`): mudam só os caminhos de import. `apps/gui/scripts/gen-prompt.mjs` também.
 - **Fora do escopo:** os tipos escritos à mão no front (`web/src/api.ts`) e qualquer mudança em rota, mensagem ou formato de resposta.
-- **Em todo PR:** `npm run ci`, `npm run gui:test`, `npm --prefix apps/gui run test:e2e`, `npm --prefix apps/gui run prompt:check`, `npm run examples` e `npm run ask` sem
+- **Em todo PR:** `npm run ci`, `npm run gui:test`, o build da GUI (`npm --prefix apps/gui run build`), `npm --prefix apps/gui run test:e2e`, `npm --prefix apps/gui run prompt:check`, `npm run examples` e `npm run ask` sem
   alterar arquivo versionado, `forward-merge --check` verde, "archlens-ask: sem impacto" e revisão independente antes de abrir.
 
 ## Review Focus
@@ -51,16 +51,16 @@ Renomeados e com os imports trocados, os 513 testes do servidor passam sem outra
 
 **Interfaces:** Produces: `apps/gui/server/**/*.ts`, cada um com `// @ts-nocheck` na primeira linha (depois do `#!`, em `index.ts`), e `tests/fixtures/servidor-sem-tipos.json`.
 
-- [ ] **Step 1: Renomear num commit só,** com `git mv` e a troca dos caminhos (`import`, `new URL`, documentação). Nada mais muda nele.
-- [ ] **Step 2: Cache.** Teste em `tests/`: com o Node 22, abrir o servidor grava no cache uma entrada para `apps/gui/server/app.ts`. Veja falhar; faça `ts-cache.mjs`
+- [x] **Step 1: Renomear num commit só,** com `git mv` e a troca dos caminhos (`import`, `new URL`, documentação). Nada mais muda nele.
+- [x] **Step 2: Cache.** Teste em `tests/`: com o Node 22, abrir o servidor grava no cache uma entrada para `apps/gui/server/app.ts`. Veja falhar; faça `ts-cache.mjs`
   aceitar também `apps/gui/server/`.
-- [ ] **Step 3: Benchmark.** `importarNucleo` ganha uma irmã para o servidor, que procura `.ts` e depois `.mjs`, com o mesmo erro quando não acha. Teste: uma raiz com cada extensão.
-- [ ] **Step 4: Testes de fronteira.** `core-boundary.test.mjs` lê os `.ts` do servidor. Prove: um import profundo num `.ts` reprova o lint; um worker sem `CORE_WORKER_ARGV` reprova o teste.
-- [ ] **Step 5: Catraca.** `tsconfig.json` inclui `apps/gui/server/**/*.ts`. O teste confere que a lista de arquivos com `@ts-nocheck` é a do arquivo JSON e que não há `.mjs`
+- [x] **Step 3: Benchmark.** `importarNucleo` ganha uma irmã para o servidor, que procura `.ts` e depois `.mjs`, com o mesmo erro quando não acha. Teste: uma raiz com cada extensão.
+- [x] **Step 4: Testes de fronteira.** `core-boundary.test.mjs` lê os `.ts` do servidor. Prove: um import profundo num `.ts` reprova o lint; um worker sem `CORE_WORKER_ARGV` reprova o teste.
+- [x] **Step 5: Catraca.** `tsconfig.json` inclui `apps/gui/server/**/*.ts`. O teste confere que a lista de arquivos com `@ts-nocheck` é a do arquivo JSON e que não há `.mjs`
   além dos testes. `same-js` passa a cobrir o servidor, comparando com o `.mjs` do mesmo nome quando o `.ts` não existe na referência.
-- [ ] **Step 6: Verificar.** O que vale em todo PR; `npm run same-js` com os 34 arquivos iguais, a menos dos caminhos trocados; tempo de abrir o servidor e um worker, no Node 22.18 e no 24,
+- [x] **Step 6: Verificar.** O que vale em todo PR; `npm run same-js` com os 34 arquivos iguais, a menos dos caminhos trocados; tempo de abrir o servidor e um worker, no Node 22.18 e no 24,
   dentro de 25% da `next`.
-- [ ] **Step 7: Documentação, revisão independente e PR 11.**
+- [x] **Step 7: Documentação, revisão independente e PR 11.**
 
 ### Task 2: Bases e visões (PR 12)
 
