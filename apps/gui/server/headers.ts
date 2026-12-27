@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Security headers of every response of the GUI server.
 import { CLIENT_SCRIPT_HASH } from '../../../scripts/lib/index.ts';
 

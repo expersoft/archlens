@@ -1,15 +1,18 @@
-// @ts-nocheck
 // .env support without dependencies (Node 18 has no process.loadEnvFile). Never touches process.env.
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, basename, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import type { CodedError } from '../../../scripts/lib/index.ts';
 
-const configError = message => Object.assign(new Error(message), { code: 'E_GUI_CONFIG' });
+/** The variables an LLM provider or a clone may read: the process ones over those of the .env file. */
+export type Env = Record<string, string>;
+
+const configError = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_CONFIG' });
 const LINE = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/;
-const ESC = { n: '\n', '"': '"', '\\': '\\' };
+const ESC: Record<string, string> = { n: '\n', '"': '"', '\\': '\\' };
 
 // The value after `=`; null when malformed (quote not closed, junk after it).
-function valueOf(raw) {
+function valueOf(raw: string): string | null {
   const s = raw.trimStart();
   const q = s[0];
   if (q === "'") {
@@ -30,16 +33,16 @@ function valueOf(raw) {
   return (hash < 0 ? s : s.slice(0, hash)).trim();
 }
 
-/** @returns {Record<string,string>} one `KEY=value` per line; an invalid line names its number, never its text. */
-export function parseEnv(text) {
-  const env = {};
+/** One `KEY=value` per line; an invalid line names its number, never its text. */
+export function parseEnv(text: unknown): Env {
+  const env: Env = {};
   String(text).split('\n').forEach((raw, i) => {
     const line = raw.replace(/\r$/, '').trim();
     if (!line || line.startsWith('#')) return;
     const m = LINE.exec(line);
     const v = m ? valueOf(m[2]) : null;
     if (v === null) throw configError(`arquivo .env: linha ${i + 1} inválida (esperado CHAVE=valor)`);
-    env[m[1]] = v;
+    env[m![1]] = v; // without a match, `v` is null
   });
   return env;
 }
@@ -47,25 +50,25 @@ export function parseEnv(text) {
 /**
  * The environment for the LLM provider: the .env file (`envFile`, or `<dir>/.env` when present) under the process
  * environment, which wins (dotenv convention; an empty variable counts as unset).
- * @returns {{ env: Record<string,string>, file: string | null }}
+ * `file`: the .env file read, null when there is none.
  */
-export function loadEnv({ envFile, dir = process.cwd() } = {}) {
-  let file = null;
+export function loadEnv({ envFile, dir = process.cwd() }: { envFile?: string; dir?: string } = {}): { env: Env; file: string | null } {
+  let file: string | null = null;
   if (envFile) {
     file = resolve(dir, envFile);
     if (!existsSync(file)) throw configError(`arquivo .env não encontrado: ${file}`);
   } else if (existsSync(join(dir, '.env'))) file = join(dir, '.env');
-  let env = {};
+  let env: Env = {};
   if (file) {
     try { env = parseEnv(readFileSync(file, 'utf8')); }
-    catch (e) { throw configError(e.code === 'E_GUI_CONFIG' ? `${file}: ${e.message}` : `não foi possível ler ${file}`); }
+    catch (e) { throw configError((e as CodedError).code === 'E_GUI_CONFIG' ? `${file}: ${(e as Error).message}` : `não foi possível ler ${file}`); }
   }
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && v !== '') env[k] = v;
   return { env, file };
 }
 
 /** Warning when the file sits in a git repository that does not ignore it; null otherwise (or without git). */
-export function envFileWarning(file) {
+export function envFileWarning(file: string): string | null {
   const r = spawnSync('git', ['check-ignore', '-q', basename(file)], { cwd: dirname(resolve(file)), stdio: 'ignore' });
   return r.status === 1 ? `${file} não está no .gitignore; a chave pode ir para o repositório` : null;
 }

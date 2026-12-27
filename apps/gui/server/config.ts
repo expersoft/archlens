@@ -1,15 +1,47 @@
-// @ts-nocheck
 // GUI configuration: a JSON file listing the bases, or a single base given on the command line.
 import { readFileSync, realpathSync, statSync } from 'node:fs';
+import type { Stats } from 'node:fs';
 import { basename, dirname, extname, resolve, sep } from 'node:path';
 import { loadEnv } from './envfile.ts';
+import type { Env } from './envfile.ts';
+
+/** A base to serve: `id` names it in the routes. */
+export interface BaseEntry { id: string; name?: string; path: string }
+export interface LlmConfig {
+  provider: 'anthropic' | 'openai'; model?: string; endpoint?: string; apiKeyEnv?: string;
+  auth?: 'x-api-key' | 'bearer' | 'none' | { header: string };
+  headers?: Record<string, string>; headersEnv?: Record<string, string>; query?: Record<string, string>;
+  tools?: boolean; effort?: string; maxRounds?: number; maxHistory?: number; timeoutMs?: number;
+}
+export interface PlanConfig {
+  maxRounds: number; timeoutMs: number; maxTokens: number;
+  gitTokenEnv?: string; gitTokenHosts?: string[]; gitHosts?: string[]; gitUser: string;
+  cloneTimeoutMs: number; cloneMaxMb: number; allowFileUrls: boolean;
+}
+export interface TelemetryConfig { file?: string; questions?: boolean }
+/** `logo` and `logoDark`: the real paths of the files. */
+export interface BrandConfig { logo: string; logoDark?: string; name?: string }
+type Source = 'cli' | 'file';
+/** `llm` brings `llmSource`, `env` and `envFile` (null: no .env file read); `plan` brings `planSource`. */
+interface LlmPart { llm?: LlmConfig; llmSource?: Source; env?: Env; envFile?: string | null }
+interface PlanPart { plan?: PlanConfig; planSource?: Source }
+export interface GuiConfig extends LlmPart, PlanPart {
+  port: number; host?: string; bases: BaseEntry[]; brand?: BrandConfig; telemetry?: TelemetryConfig;
+}
+export interface ConfigOptions {
+  file?: string; base?: string; port?: number; host?: string; envFile?: string; plan?: boolean;
+  /** From the command line, checked here like the one of the file. */
+  llm?: object;
+}
+/** An object of the config file: nothing in it is checked yet. */
+type Unread = Record<string, unknown>;
 
 export const DEFAULT_PORT = 5180;
 
-export const configError = message => Object.assign(new Error(message), { code: 'E_GUI_CONFIG' });
+export const configError = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_CONFIG' });
 
 /** Each base needs a non-empty string id and path; ids are unique. */
-function checkBases(list, file) {
+function checkBases(list: unknown, file: string) {
   if (!Array.isArray(list)) throw configError(`${file}: "bases" deve ser uma lista`);
   const seen = new Set();
   list.forEach((b, i) => {
@@ -23,44 +55,44 @@ function checkBases(list, file) {
   });
 }
 
-const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
-const textMap = v => isObj(v) && Object.values(v).every(x => typeof x === 'string');
+const isObj = (v: unknown): v is Unread => (v && typeof v === 'object' && !Array.isArray(v)) as boolean;
+const textMap = (v: unknown) => isObj(v) && Object.values(v).every(x => typeof x === 'string');
 
 /** The `llm` block: provider, model, auth and limits checked; the API key itself is never a field. */
-function checkLlm(llm) {
+function checkLlm(llm: unknown): LlmConfig {
   if (!isObj(llm)) throw configError('llm deve ser um objeto');
-  const bad = what => { throw configError(`llm: ${what}`); };
-  if (!['anthropic', 'openai'].includes(llm.provider)) bad('provider deve ser "anthropic" ou "openai"');
+  const bad = (what: string) => { throw configError(`llm: ${what}`); };
+  if (!['anthropic', 'openai'].includes(llm.provider as string)) bad('provider deve ser "anthropic" ou "openai"');
   if (llm.provider === 'openai' && (typeof llm.model !== 'string' || !llm.model)) bad('o provedor openai exige model');
   if (llm.model !== undefined && typeof llm.model !== 'string') bad('model deve ser texto');
   if (llm.endpoint !== undefined && typeof llm.endpoint !== 'string') bad('endpoint deve ser texto');
   if (llm.apiKeyEnv !== undefined && typeof llm.apiKeyEnv !== 'string') bad('apiKeyEnv deve ser texto');
   const a = llm.auth;
-  if (a !== undefined && !['x-api-key', 'bearer', 'none'].includes(a) && !(isObj(a) && typeof a.header === 'string' && a.header)) {
+  if (a !== undefined && !['x-api-key', 'bearer', 'none'].includes(a as string) && !(isObj(a) && typeof a.header === 'string' && a.header)) {
     bad('auth deve ser "x-api-key", "bearer", "none" ou { header }');
   }
   for (const k of ['headers', 'headersEnv', 'query']) if (llm[k] !== undefined && !textMap(llm[k])) bad(`${k} deve ser um objeto de textos`);
   if (llm.tools !== undefined && typeof llm.tools !== 'boolean') bad('tools deve ser verdadeiro ou falso');
   if (llm.effort !== undefined && (typeof llm.effort !== 'string' || !llm.effort)) bad('effort deve ser texto (ex.: "low", "medium", "high")');
-  if (llm.maxRounds !== undefined && !(Number.isInteger(llm.maxRounds) && llm.maxRounds >= 1 && llm.maxRounds <= 10)) bad('maxRounds deve ser um inteiro de 1 a 10');
-  if (llm.maxHistory !== undefined && !(Number.isInteger(llm.maxHistory) && llm.maxHistory >= 0 && llm.maxHistory <= 50)) bad('maxHistory deve ser um inteiro de 0 a 50');
-  if (llm.timeoutMs !== undefined && !(Number.isInteger(llm.timeoutMs) && llm.timeoutMs >= 1000 && llm.timeoutMs <= 300000)) bad('timeoutMs deve ser um inteiro de 1000 a 300000');
-  return llm;
+  if (llm.maxRounds !== undefined && !(Number.isInteger(llm.maxRounds) && (llm.maxRounds as number) >= 1 && (llm.maxRounds as number) <= 10)) bad('maxRounds deve ser um inteiro de 1 a 10');
+  if (llm.maxHistory !== undefined && !(Number.isInteger(llm.maxHistory) && (llm.maxHistory as number) >= 0 && (llm.maxHistory as number) <= 50)) bad('maxHistory deve ser um inteiro de 0 a 50');
+  if (llm.timeoutMs !== undefined && !(Number.isInteger(llm.timeoutMs) && (llm.timeoutMs as number) >= 1000 && (llm.timeoutMs as number) <= 300000)) bad('timeoutMs deve ser um inteiro de 1000 a 300000');
+  return llm as unknown as LlmConfig; // every field was checked above
 }
 
 const HOSTNAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
-const inRange = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+const inRange = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 
 /** The `plan` block (`true` or an object): defaults filled, ranges checked; it needs an `llm`. Returns null when off. */
-function checkPlan(plan, hasLlm) {
+function checkPlan(plan: unknown, hasLlm: boolean): PlanConfig | null {
   if (plan === undefined || plan === false) return null;
   if (plan !== true && !isObj(plan)) throw configError('plan deve ser verdadeiro ou um objeto');
-  const p = plan === true ? {} : plan;
-  const bad = what => { throw configError(`plan: ${what}`); };
+  const p: { [K in keyof PlanConfig]?: unknown } = plan === true ? {} : plan;
+  const bad = (what: string) => { throw configError(`plan: ${what}`); };
   if (!hasLlm) bad('plan exige llm (configure "llm" ou use --llm)');
   if (p.maxRounds !== undefined && !inRange(p.maxRounds, 1, 100)) bad('maxRounds deve ser um inteiro de 1 a 100');
   if (p.timeoutMs !== undefined && !inRange(p.timeoutMs, 10000, 1800000)) bad('timeoutMs deve ser um inteiro de 10000 a 1800000');
-  if (p.maxTokens !== undefined && !(Number.isInteger(p.maxTokens) && p.maxTokens >= 1)) bad('maxTokens deve ser um inteiro positivo');
+  if (p.maxTokens !== undefined && !(Number.isInteger(p.maxTokens) && (p.maxTokens as number) >= 1)) bad('maxTokens deve ser um inteiro positivo');
   if (p.gitTokenEnv !== undefined && (typeof p.gitTokenEnv !== 'string' || !p.gitTokenEnv)) bad('gitTokenEnv deve ser texto (nome da variável de ambiente)');
   if (p.gitUser !== undefined && (typeof p.gitUser !== 'string' || !p.gitUser.trim())) bad('gitUser deve ser texto não vazio');
   if (p.cloneTimeoutMs !== undefined && !inRange(p.cloneTimeoutMs, 1000, 1800000)) bad('cloneTimeoutMs deve ser um inteiro de 1000 a 1800000');
@@ -74,7 +106,7 @@ function checkPlan(plan, hasLlm) {
   if (p.gitHosts !== undefined && !(Array.isArray(p.gitHosts) && p.gitHosts.length && p.gitHosts.every(h => typeof h === 'string' && HOSTNAME.test(h)))) {
     bad('gitHosts deve ser uma lista de nomes de host (minúsculos, sem esquema), como ["github.com", "git.interno"]');
   }
-  if (p.gitHosts !== undefined && (p.gitTokenHosts ?? []).some(h => !p.gitHosts.includes(h))) throw configError('plan.gitTokenHosts deve estar contido em plan.gitHosts');
+  if (p.gitHosts !== undefined && ((p.gitTokenHosts ?? []) as string[]).some(h => !(p.gitHosts as string[]).includes(h))) throw configError('plan.gitTokenHosts deve estar contido em plan.gitHosts');
   if (p.allowFileUrls !== undefined && typeof p.allowFileUrls !== 'boolean') bad('allowFileUrls deve ser verdadeiro ou falso');
   return {
     maxRounds: p.maxRounds ?? 40, timeoutMs: p.timeoutMs ?? 600000, maxTokens: p.maxTokens ?? 400000,
@@ -82,16 +114,16 @@ function checkPlan(plan, hasLlm) {
     gitUser: p.gitUser ?? 'x-access-token', cloneTimeoutMs: p.cloneTimeoutMs ?? 120000, cloneMaxMb: p.cloneMaxMb ?? 200,
     allowFileUrls: p.allowFileUrls ?? false,
     ...(p.gitHosts !== undefined ? { gitHosts: p.gitHosts } : {}),
-  };
+  } as PlanConfig; // every field was checked above
 }
 
 /** The plan part: `plan` + where it came from, only when planning is on. */
-function planPart(plan, llmCfg, source) {
+function planPart(plan: unknown, llmCfg: LlmPart, source: Source): PlanPart {
   const checked = checkPlan(plan, !!llmCfg.llm);
   return checked ? { plan: checked, planSource: source } : {};
 }
 
-function checkTelemetry(t, dir) {
+function checkTelemetry(t: unknown, dir: string): TelemetryConfig {
   if (!isObj(t)) throw configError('telemetry deve ser um objeto');
   if (t.file !== undefined && (typeof t.file !== 'string' || !t.file)) throw configError('telemetry.file deve ser texto');
   if (t.questions !== undefined && typeof t.questions !== 'boolean') throw configError('telemetry.questions deve ser verdadeiro ou falso');
@@ -102,19 +134,19 @@ const LOGO_EXT = new Set(['.svg', '.png', '.webp']);
 export const LOGO_MAX = 1024 * 1024;
 
 /** The `brand` block: company logo (and an optional dark-theme one) inside the config file's folder; absolute paths out. */
-function checkBrand(brand, dir) {
+function checkBrand(brand: unknown, dir: string): BrandConfig {
   if (!isObj(brand)) throw configError('brand deve ser um objeto');
   if (brand.name !== undefined && (typeof brand.name !== 'string' || !brand.name.trim())) throw configError('brand.name deve ser texto não vazio');
-  const one = (key, required) => {
+  const one = (key: 'logo' | 'logoDark', required: boolean) => {
     const v = brand[key];
     if (v === undefined && !required) return undefined;
     if (typeof v !== 'string' || !v.trim()) throw configError(required ? `brand.${key} é obrigatório` : `brand.${key}, se informado, precisa ser um caminho`);
     const lexical = resolve(dir, v);
-    const inside = (p, root) => p.startsWith(root.endsWith(sep) ? root : root + sep);
+    const inside = (p: string, root: string) => p.startsWith(root.endsWith(sep) ? root : root + sep);
     if (!inside(lexical, resolve(dir))) throw configError(`brand.${key} precisa ficar dentro da pasta do archlens-gui.json`);
     const abs = lexical;
     if (!LOGO_EXT.has(extname(abs).toLowerCase())) throw configError(`brand.${key}: use .svg, .png ou .webp`);
-    let real, st;
+    let real: string, st: Stats;
     try { real = realpathSync(abs); st = statSync(real); } catch { throw configError(`brand.${key}: arquivo não encontrado: ${abs}`); }
     if (!st.isFile()) throw configError(`brand.${key}: arquivo não encontrado: ${abs}`);
     // A link inside the folder must not lead out of it.
@@ -124,7 +156,7 @@ function checkBrand(brand, dir) {
     if (st.size > LOGO_MAX) throw configError(`brand.${key} passa de 1 MB`);
     return real;
   };
-  const logo = one('logo', true);
+  const logo = one('logo', true)!; // required: never undefined
   const logoDark = one('logoDark', false);
   return { logo, ...(logoDark ? { logoDark } : {}), ...(brand.name ? { name: brand.name } : {}) };
 }
@@ -133,20 +165,21 @@ function checkBrand(brand, dir) {
  * The LLM part: `llm` + the environment for the provider (process env over the .env file). Without `llm` nothing is
  * read: the text search is opt-in.
  */
-function llmPart(llm, envFile, dir, source) {
+function llmPart(llm: unknown, envFile: string | undefined, dir: string, source: Source): LlmPart {
   if (!llm) return {};
   const { env, file } = loadEnv({ envFile, dir });
   return { llm: checkLlm(llm), llmSource: source, env, envFile: file };
 }
 
-/** @returns {{ port: number, bases: { id: string, name?: string, path: string }[], llm?: object, llmSource?: 'cli'|'file', plan?: object, planSource?: 'cli'|'file', env?: object, envFile?: string|null, telemetry?: object }} */
-export function loadConfig({ file, base, port, host, llm, envFile, plan } = {}) {
+/** The configuration, from `file` or from the options of the command line, which win over it. */
+export function loadConfig({ file, base, port, host, llm, envFile, plan }: ConfigOptions = {}): GuiConfig {
   if (file) {
     const abs = resolve(file);
     const dir = dirname(abs);
-    const cfg = JSON.parse(readFileSync(abs, 'utf8'));
+    // `port` and `host` are used as written; everything else is checked here
+    const cfg = JSON.parse(readFileSync(abs, 'utf8')) as Unread & { port?: number; host?: string };
     checkBases(cfg.bases ?? [], file);
-    const bases = (cfg.bases ?? []).map(b => ({
+    const bases = ((cfg.bases ?? []) as BaseEntry[]).map(b => ({
       id: b.id,
       ...(b.name ? { name: b.name } : {}),
       path: resolve(dir, b.path),

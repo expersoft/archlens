@@ -46,15 +46,11 @@
         "apps/gui/server/ask/agent.ts",
         "apps/gui/server/ask/providers.ts",
         "apps/gui/server/ask/tools.ts",
-        "apps/gui/server/config.ts",
-        "apps/gui/server/navigation.ts",
         "apps/gui/server/plan/agent.ts",
         "apps/gui/server/plan/edits.ts",
         "apps/gui/server/plan/netguard.ts",
         "apps/gui/server/plan/repo.ts",
-        "apps/gui/server/plan/routes.ts",
-        "apps/gui/server/view-worker.ts",
-        "apps/gui/server/views.ts"
+        "apps/gui/server/plan/routes.ts"
       ],
       "linter": { "rules": { "suspicious": { "noImplicitAnyLet": "warn" } } }
     },

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Calculates views off the GUI's main thread, one job at a time (view-pool.ts is the other side).
 // Receives { id, kind: 'view', baseId, version, raw?, spec, force } (`raw` only when this worker does not have that version of
 // the base yet), { id, kind: 'draw', view, title, subtitle } or { id, kind: 'layout', view }.
@@ -10,12 +9,16 @@ import {
   isHeavy, tooLargeNote,
 } from '../../../scripts/lib/index.ts';
 import { ranOut } from './view-pool.ts';
+import type { BuiltView, CodedError, Model, RawModel } from '../../../scripts/lib/index.ts';
+import type { DrawnView, DrawRequest, JobRequest, LayoutRequest, MapMessage, PlainError, ViewRequest } from './view-pool.ts';
 
-const bases = new Map(); // baseId → { raw } until the first use, then { model }: only the last version received
+type SendMap = (message: MapMessage) => void;
 
-function modelOf({ baseId, raw }) {
+const bases = new Map<string, { raw?: RawModel; model?: Model }>(); // baseId → { raw } until the first use, then { model }: only the last version received
+
+function modelOf({ baseId, raw }: ViewRequest): Model {
   if (raw !== undefined) bases.set(baseId, { raw });
-  const base = bases.get(baseId);
+  const base = bases.get(baseId)!;
   if (!base.model) {
     base.model = normalizeModel(base.raw);
     delete base.raw;
@@ -24,19 +27,19 @@ function modelOf({ baseId, raw }) {
 }
 
 /** An error as plain data, which crosses to the other thread. */
-const plain = e => ({ name: e?.name, message: e?.message ?? String(e), code: e?.code, hint: e?.hint, stack: e?.stack });
+const plain = (e: Partial<CodedError> | null | undefined): PlainError => ({ name: e?.name, message: e?.message ?? String(e), code: e?.code, hint: e?.hint, stack: e?.stack });
 
 const RUN = {
-  async view(job, sendMap) {
+  async view(job: ViewRequest, sendMap: SendMap): Promise<BuiltView> {
     const model = modelOf(job);
     const t = performance.now();
     const view = resolveFilled(model, job.spec);
     const resolve = Math.round(performance.now() - t);
-    const timed = r => ({ ...r, ms: { resolve, ...r.ms } });
-    let map = null, mapError;
+    const timed = (r: BuiltView): BuiltView => ({ ...r, ms: { resolve, ...r.ms } });
+    let map: BuiltView | null = null, mapError: PlainError | undefined;
     if (isHeavy(view)) {
       try { map = timed(await drawSummary(model, view, job.spec)); } catch (e) {
-        mapError = plain(e);
+        mapError = plain(e as CodedError);
         if (ranOut(mapError.message)) throw e;
       }
     }
@@ -46,18 +49,18 @@ const RUN = {
     }
     return timed(await drawWhole(model, view));
   },
-  async draw({ view, title, subtitle }) {
+  async draw({ view, title, subtitle }: DrawRequest): Promise<DrawnView> {
     const laid = await layoutView(view);
     return { html: renderHtml({ title, subtitle, views: [laid], embed: true }), data: viewData(laid), alertInfo: viewAlertInfo(view, laid) };
   },
-  layout: ({ view }) => layoutView(view),
+  layout: ({ view }: LayoutRequest) => layoutView(view),
 };
 
-parentPort.on('message', async job => {
+parentPort!.on('message', async (job: JobRequest & { id: number }) => {
   const { id } = job;
   try {
-    parentPort.postMessage({ id, result: await RUN[job.kind](job, message => parentPort.postMessage({ id, ...message })) });
+    parentPort!.postMessage({ id, result: await (RUN[job.kind] as (job: JobRequest, sendMap: SendMap) => Promise<unknown>)(job, message => parentPort!.postMessage({ id, ...message })) });
   } catch (e) {
-    parentPort.postMessage({ id, error: plain(e) });
+    parentPort!.postMessage({ id, error: plain(e as CodedError) });
   }
 });
