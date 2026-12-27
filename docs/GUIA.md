@@ -72,8 +72,8 @@ Sem o Chromium, tudo funciona, exceto os screenshots e a medição de largura e 
 ## Usando com o Claude
 
 **Onde a base mora.** O modelo fica na pasta `architecture/` (manifesto, `model.json`, `views.json`,
-`changelog.json`, notas em `notes/`). O `ARCHITECTURE.md` é o documento legível gerado dela: não se edita; o texto
-autoral vai em `architecture/notes/*.md`. `archlens check` confere se o documento está em dia (útil no CI) e
+`changelog.json`, notas em `notes/`). O `ARCHITECTURE.md` é o documento legível gerado dela quando você pede: não se edita; o texto
+autoral vai em `architecture/notes/*.md`. `archlens check` confere a base e os arquivos salvos (útil no CI) e
 `archlens migrate` converte uma base antiga (formato 1.x): a pasta no mesmo lugar, ou o modelo que vivia dentro do `.md`.
 A base guarda o **formato 2.0** (tipos ArchiMate, perfil C4 em `c4.kind`, hierarquia por `parent`, só relações
 ArchiMate); uma base 1.x é recusada por todos os comandos com `E_STORE_FORMAT` até ser migrada. Deltas e prompts
@@ -86,11 +86,11 @@ e cria o `archlens.json` com `archlens init`.
 Há **três skills**, cada uma com um papel:
 
 - **`archlens-plan`** recebe informação nova e monta o plano, sem gravar nada;
-- **`archlens-apply`** grava um plano final e regenera documento e diagramas;
+- **`archlens-apply`** grava um plano final e, se você quiser, gera ou atualiza o documento e os diagramas;
 - **`archlens-query`** consulta a base e responde com diagramas ou markdown, sem gravar.
 
-O fluxo é `plan` → `plan --answers` → `apply` → `build`, com `show` para ler o plano e `query` para consultar
-(veja "Evoluindo a base" e "Consultando"). As skills são acionadas por pedidos como:
+O fluxo é `plan` → `plan --answers` → `apply`, com `build` quando você quer o documento e os diagramas salvos, `show`
+para ler o plano e `query` para consultar (veja "Evoluindo a base" e "Consultando"). As skills são acionadas por pedidos como:
 
 > Tenho esta arquitetura: *(texto)*. Gere o C4 de contexto e containers, e um ArchiMate com tudo que
 > sustenta a oferta "Teleconsulta".
@@ -107,7 +107,7 @@ O Claude:
 1. monta um delta (marcando o que inferiu e anotando premissas) e roda o merge, perguntando o que for conflito
    (a validação acontece dentro do merge: um plano com erros sai bloqueado e o apply não grava nada inválido);
 2. escreve as visões pedidas;
-3. roda `build`, que regenera o `ARCHITECTURE.md` e gera o HTML (em `architecture/diagrams/`) e os screenshots;
+3. roda `build`, já que você pediu os diagramas: gera o `ARCHITECTURE.md`, o HTML (em `architecture/diagrams/`) e os screenshots;
 4. lê o relatório de qualidade e divide visões grandes demais;
 5. escreve a interpretação em `architecture/notes/`.
 
@@ -123,7 +123,7 @@ A base cresce por rodadas. A cada informação nova, diga ao Claude o que mudou:
 
 O Claude escreve um **delta**, roda `archlens plan`, mostra o que é novo e pergunta, **um item por vez**,
 só o que exige decisão: conflitos ("a base diz Java, você disse Kotlin"), possíveis duplicatas ("'API Agendamento' é
-a mesma 'API de Agendamento'?"), remoções e desativações. Depois grava com `archlens apply`, e o `ARCHITECTURE.md` ganha:
+a mesma 'API de Agendamento'?"), remoções e desativações. Depois grava com `archlens apply` e pergunta se você quer atualizar os arquivos salvos; o `ARCHITECTURE.md` ganha:
 
 - a coluna **Fontes** e a seção **Fontes** (de onde veio cada fato);
 - a seção **Ciclo de vida** (`planned`, `deprecated`, `retired`) e visões as-is/to-be;
@@ -152,7 +152,7 @@ archlens merge architecture/ delta.json --plan plano.json   # relatório + plano
 # responda primeiro as possíveis duplicatas (same | different); se alguma for "same", replaneje com as respostas:
 archlens merge architecture/ delta.json --plan plano2.json --answers plano.json
 # edite "resolution" nos itens pendentes: keep | take | value:<x> | same | different | yes | no
-archlens merge architecture/ --apply plano2.json           # grava, regenera e registra
+archlens merge architecture/ --apply plano2.json           # grava e registra
 ```
 
 Aplicar de novo um delta que já entrou não muda nada: o apply imprime `= nada mudou; a base não foi regravada`.
@@ -207,8 +207,8 @@ topo ganha **Navegar | Planejar**. O fluxo é o da `archlens-plan` e da `archlen
    sobre a base com o delta: dá para abrir o contexto ou as dependências de um elemento que o delta ainda vai criar.
 4. **Aplique.** O botão **Aplicar** só fica ativo com o plano final. Ele abre a confirmação (resumo `+N ~N −N` e visões
    afetadas); o servidor refaz o plano contra a base de agora e só grava se for o plano que você confirmou, senão mostra
-   o plano novo. Depois regenera o `ARCHITECTURE.md` e os diagramas (precisa do Chromium no servidor) e o agente
-   rascunha as **notas de interpretação** da rodada, que você revisa antes de salvar.
+   o plano novo. Se o `ARCHITECTURE.md` ou os diagramas salvos ficaram para trás, a GUI diz quais e oferece
+   **Atualizar arquivos salvos**. O agente rascunha as **notas de interpretação** da rodada, que você revisa antes de salvar.
 
 O chat só planeja mudanças desta base: não escreve código, não responde perguntas gerais e **nunca aplica por conta
 própria**; pedir "aplique" no chat só leva a uma explicação de que aplicar é o botão.
@@ -245,7 +245,7 @@ archlens validate examples/loja-online/architecture
 archlens views    examples/loja-online/architecture               # visões definidas + sugestões
 archlens doc      examples/loja-online/architecture               # regenera o ARCHITECTURE.md
 archlens build    examples/loja-online/architecture
-archlens check    examples/loja-online/architecture               # modelo válido e ARCHITECTURE.md em dia (CI)
+archlens check    examples/loja-online/architecture               # modelo válido e arquivos salvos em dia (CI)
 archlens migrate  examples/loja-online/architecture               # base 1.x → 2.0, no mesmo lugar
 archlens migrate  ARCHITECTURE.md                                 # modelo dentro do .md → architecture/ (formato 2.0)
 archlens deliver  examples/loja-online/architecture --view impacto-api-pedidos --out out/impacto.html --open
@@ -258,7 +258,7 @@ archlens resolve  architecture/ --view containers --json        # IR da visão (
 | `validate` | erros (`E_*`) e avisos (`W_*`) com caminho e dica |
 | `doc` | regenera o `ARCHITECTURE.md` a partir da pasta |
 | `migrate` | converte uma base 1.x para o formato 2.0 (pasta no mesmo lugar, após copiá-la; ou o `.md`/`.json` antigo para uma pasta nova) e confere que o modelo não muda de sentido (`E_MIGRATE_EQUIV`). Planos feitos antes deixam de valer |
-| `check` | valida o modelo e confere se o `ARCHITECTURE.md` está em dia; código 1 se não (CI, pre-commit) |
+| `check` | valida o modelo e compara os arquivos salvos com a base; código 1 se um que a base mantém em dia (`outputs`) está atrasado (CI, pre-commit) |
 | `extract` | imprime o modelo canônico (JSON) da base |
 | `views` | lista as visões definidas e sugere outras (contexto por sistema, suporte por produto, impacto por aplicação…) |
 | `render` | HTML, sem checagem. `--full` desenha por inteiro também a visão grande demais (vale para `deliver` e `build`) |
@@ -267,7 +267,7 @@ archlens resolve  architecture/ --view containers --json        # IR da visão (
 | `init` | cria a base (`archlens.json`) no repositório escolhido: `--store json\|markdown\|gbrain` |
 | `remote … pull` / `remote … check` | base gbrain no modo MCP: atualiza o espelho local / confere a sessão do MCP (o Claude faz as chamadas) |
 | `merge … --plan p.json [--answers antigo.json]` | compara um delta com a base e grava o plano com as perguntas; `--answers` reaproveita as respostas de um plano anterior |
-| `merge … --apply p.json` | aplica o plano respondido: valida, grava `architecture/`, regenera o `ARCHITECTURE.md` e registra o histórico |
+| `merge … --apply p.json` | aplica o plano respondido: valida, grava `architecture/` e registra o histórico; refaz só o que `outputs` pede |
 
 Todos aceitam a pasta, o `ARCHITECTURE.md` gerado ou nada (procura a partir do diretório atual); bases 1.x são
 recusadas (`E_STORE_FORMAT`) até o `migrate`. O `migrate` é a exceção: recebe a pasta 1.x, o `.md` antigo ou um
@@ -306,7 +306,7 @@ bin/archlens store convert architecture --to markdown   # volta com --to json
 A pasta passa a ter uma subpasta por tipo ArchiMate e um `.md` por elemento (`application-component/loja.pedidos.md`),
 com as relações como wikilinks. Abra `architecture/` como vault no Obsidian; o `gbrain-pack.yaml` da pasta é o schema pack
 para o gbrain (`gbrain schema use`). A versão da base não muda, o
-`ARCHITECTURE.md` é regenerado e `notes/`, `diagrams/`, `.obsidian/` e anexos ficam onde estão. Edite à vontade o texto
+`ARCHITECTURE.md` só é refeito se a base o mantém em dia, e `notes/`, `diagrams/`, `.obsidian/` e anexos ficam onde estão. Edite à vontade o texto
 depois do bloco `archlens:end` de cada página; o resto é regravado pelo archlens. Esse texto sobrevive a toda gravação (se o elemento sai da base, a página sai e o texto vai para `notes/removidos/<tipo>/<id>.md`, e o `merge --apply` mostra o caminho), mas o `json` não tem onde guardá-lo: `store convert --to json` recusa (`E_STORE_CONVERT`, listando as páginas) enquanto houver texto das pessoas, e só com `--force` converte, descartando-o e avisando quais páginas o perderam. Exemplo pronto:
 `examples/loja-online-vault/`.
 
@@ -450,7 +450,7 @@ pedido recusa com `E_STORE_DOC` (`archlens store convert` troca o conector).
   é revisado antes do apply. Trocar ou limpar um texto existente abre uma pergunta, com a diferença à vista; o texto
   antigo fica só no git da base.
 - **Direto no markdown**, em dois passos: edite só o trecho depois do bloco e rode `archlens build`. Até o build, o
-  `ARCHITECTURE.md` e os HTML salvos ficam com o texto antigo e o `archlens check` falha. Essa edição não entra no
+  `ARCHITECTURE.md` e os HTML salvos ficam com o texto antigo, e o `archlens check` avisa (ou falha, se a base os mantém em dia). Essa edição não entra no
   histórico.
 
 **Para ler:**
@@ -464,6 +464,18 @@ Para filtrar uma visão por valor de propriedade, use `where` (`references/views
 O exemplo `examples/loja-online-vault` traz nós documentados. Detalhes em `references/base.md` e `references/merge.md`.
 
 ## Manter o ARCHITECTURE.md em dia
+
+Gravar a base não mexe no `ARCHITECTURE.md` nem nos diagramas salvos: eles saem quando você pede (`archlens doc` e
+`archlens build`) e, se já existem, o apply diz quais ficaram para trás. Se o documento é versionado, ligue a opção
+`outputs` no topo do `architecture/archlens.json`, e toda gravação passa a refazê-lo:
+
+```json
+"outputs": ["document"]
+```
+
+`"diagrams"` faz o mesmo com `architecture/diagrams/`, ao custo de desenhar todas as visões a cada gravação. O `check` só
+**falha** pelos arquivos dessa lista; sem ela, avisa e termina com código 0, então ligue a opção antes de contar com ele
+no CI:
 
 ```bash
 # .git/hooks/pre-commit

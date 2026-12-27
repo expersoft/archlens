@@ -72,4 +72,12 @@ describe('draftStore', () => {
     expect(load('b')).toBeNull();
     expect(() => clear('b')).not.toThrow();
   });
+
+  it('conversa salva: `behind` malformado sai da mensagem, que continua; o bom fica', () => {
+    const behind = [{ output: 'diagrams', name: 'x.html', revision: null }];
+    for (const bad of ['x', 3, [], [null], [{ output: 'pdf', name: 'a', revision: 1 }], [{ output: 'document', name: 2, revision: 1 }], [{ output: 'document', name: 'a', revision: 'um' }]]) {
+      localStorage.setItem('archlens-gui-chat:b', JSON.stringify([{ id: 1, role: 'assistant', text: 'a', behind: bad }, { id: 2, role: 'assistant', text: 'b', behind }]));
+      expect(load('b')?.chat).toEqual([{ id: 1, role: 'assistant', text: 'a' }, { id: 2, role: 'assistant', text: 'b', behind }]);
+    }
+  });
 });

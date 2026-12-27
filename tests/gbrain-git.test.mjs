@@ -9,6 +9,7 @@ import { gbrainGitConnector, gitEnvFor } from '../scripts/lib/store/gbrain-git.t
 import { initBase, validateStore } from '../scripts/lib/store/config.ts';
 import { diffRaw, contentVersion } from '../scripts/lib/store/ops.ts';
 import { plan, apply } from '../scripts/lib/api.ts';
+import { setOutputs } from './helpers.mjs';
 import { convertToGbrain, convertFromGbrain, convertFolder } from '../scripts/lib/store/convert.ts';
 import { canonicalJson } from '../scripts/lib/merge.ts';
 
@@ -350,12 +351,14 @@ for (const [ex, back] of [['loja-online', 'json'], ['telemedicina', 'json'], ['r
   test(`${ex} goes to the gbrain and back unchanged`, () => {
     const w = world();
     const { dir, loc, gbrain } = localBase(w, ex);
+    setOutputs(dir, ['document']);
     const before = openStore(loc).read();
     const res = convertToGbrain(loc, gbrain);
     assert.ok(res.pages > 0);
     assert.ok(w.head());
     const manifest = JSON.parse(readFileSync(join(dir, 'archlens.json'), 'utf8'));
-    assert.deepEqual(manifest, { archlens: '2.0', name: before.raw.name, store: { ...gbrain, remote: 'origin', branch: 'main', prefix: 'archlens' } });
+    assert.deepEqual(manifest, { archlens: '2.0', name: before.raw.name, outputs: ['document'], store: { ...gbrain, remote: 'origin', branch: 'main', prefix: 'archlens' } });
+    assert.doesNotMatch(readFileSync(join(dir, '.archlens', 'tip', 'archlens', 'manifest.md'), 'utf8'), /outputs/); // of this folder, not of the shared base
     for (const f of ['model.json', 'views.json', 'changelog.json', 'gbrain-pack.yaml', 'business-actor']) assert.equal(existsSync(join(dir, f)), false, f);
     assert.ok(existsSync(join(dir, 'diagrams')) || ex === 'repos');
     assert.equal(readFileSync(join(dir, 'minha-nota.txt'), 'utf8'), 'meu\n');
@@ -369,6 +372,7 @@ for (const [ex, back] of [['loja-online', 'json'], ['telemedicina', 'json'], ['r
     assert.equal(existsSync(join(dir, '.archlens', 'tip')), false);
     const after = openStore(resolveBase(dir)).read();
     assert.equal(openStore(resolveBase(dir)).kind, back);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'archlens.json'), 'utf8')).outputs, ['document']);
     assert.equal(norm(after), norm(before));
     assert.equal(contentVersion(after), contentVersion(before));
     assert.deepEqual(after.notes, before.notes);
@@ -544,6 +548,7 @@ test('store convert to and from gbrain carries the text as it was, and to json d
 test('the CLI converts a vault with text to the gbrain: ARCHITECTURE.md keeps the node documentation and check passes', () => {
   const w = world();
   const { dir, gbrain } = localBase(w, 'loja-online-vault');
+  setOutputs(dir, ['document']);
   const page = join(dir, 'business-actor', 'cliente.md');
   writeFileSync(page, readFileSync(page, 'utf8').replace(/\n*$/, '\n') + '\nO cliente ligou ontem.\n');
   const cli = (...a) => {

@@ -11,7 +11,7 @@
 - **Revisão de 2026-11-14 (segunda rodada):** cinco requisitos novos avaliados em `79d14f2` (seção 2.6) e a decisão
   de abrir uma **linha v1.0.0** numa branch paralela, com `develop-v2` mantendo as versões 0.x (seção 3)
 
-Este documento traz a análise e a ordem. Cada plano (`P00`…`P20`) é um arquivo próprio nesta pasta, escrito para ser
+Este documento traz a análise e a ordem. Cada plano (`P00`…`P21`) é um arquivo próprio nesta pasta, escrito para ser
 entregue a outro modelo como **entrada de um ciclo de SDD separado** (brainstorm → spec → plano → execução). Eles são
 briefs, não planos de implementação: dizem o problema, a evidência, o escopo, os critérios de aceite e as decisões que
 o ciclo precisa fechar.
@@ -272,6 +272,7 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
 | [P18](P18-saas-multi-tenant.md) | depois da 1.0 | Tenants, SSO corporativo, isolamento, cobrança | todos | G |
 | [P19](P19-identidade-visual-da-gui.md) | v0 (corte 1, feito) e v1 (corte 2) | Identidade visual da GUI: moldura neutra, âmbar como lente, diagrama com mais espaço | P07; P03 no corte 2 | M |
 | [P20](P20-arvore-da-arquitetura-e-tela-inicial.md) | v0 | Abrir a base sem o panorama; aba com a árvore da arquitetura e gráficos a partir do nó | P05 (medição), P19 corte 1 | M |
+| [P21](P21-documento-e-diagramas-sob-demanda.md) | v1 | Aplicar só grava a base; `ARCHITECTURE.md` e diagramas salvos passam a ser gerados sob demanda | P02 | P |
 
 **Ordem sugerida.**
 
@@ -294,7 +295,10 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
       *Feito (2026-12-25):* [0.7.0](https://github.com/expersoft/archlens/releases/tag/v0.7.0).
 2. **Abertura da v1:** P00 (branch, forward-merge, política). *Feito (2026-12-25):*
    [spec](../specs/2026-12-25-linhas-v0-e-v1-design.md).
-3. **Fase 1, fundação da v1:** P02 → P04 → P03, com o corte 2 do P19 (lente no diagrama) logo depois do P03.
+3. **Fase 1, fundação da v1:** P02 (feito em 2026-12-27) → P21 → P04 → P03, com o corte 2 do P19 (lente no diagrama) logo depois do P03.
+   *Decidido pelo dono (2026-12-27):* o P21 entra antes do P04 porque os dois mexem no fluxo de gravação; o relatório abre
+   o P11; as saídas mantidas em dia sozinhas ficam no P16. No P04, o contrato vira assíncrono e as leituras repetidas da
+   base acabam; a leitura parcial fica como capacidade opcional do conector, implementada primeiro no PostgreSQL (P12).
 4. **Fase 2, servidor central:** P06 → P17 → P08, com P09 em seguida.
 5. **Fase 3, funcional:** P10 (visões novas), P11, P15, P12 → P16, P13.
 6. **1.0.0** quando as fases 1 a 3 estiverem estáveis (critério no P00).

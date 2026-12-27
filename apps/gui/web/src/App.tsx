@@ -980,7 +980,7 @@ export function App() {
         </>
       )}
     >
-      {planEnabled && base && planOpened && <div className="plan-host" hidden={!planning}><PlanView key={base} theme={diagramTheme} onThemeChange={setDiagramTheme} base={base} active={planning} onNav={setPlanNav} onBusy={onPlanBusy} reload={planReload} focusNode={planFocus?.base === base ? planFocus : undefined} onUnsaved={onPlanUnsaved} externalLock={browseWriting === base} canBuild={info?.plan?.enabled ? info.plan.build !== false : true} onApplied={() => { void refreshBase(base); }} /></div>}
+      {planEnabled && base && planOpened && <div className="plan-host" hidden={!planning}><PlanView key={base} theme={diagramTheme} onThemeChange={setDiagramTheme} base={base} active={planning} onNav={setPlanNav} onBusy={onPlanBusy} reload={planReload} focusNode={planFocus?.base === base ? planFocus : undefined} onUnsaved={onPlanUnsaved} externalLock={browseWriting === base} onApplied={() => { void refreshBase(base); }} /></div>}
       {planning ? null : view ? (
         <div className="browse-pane" ref={pane}>
           {summary && (

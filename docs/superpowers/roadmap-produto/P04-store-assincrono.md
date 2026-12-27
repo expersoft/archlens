@@ -44,6 +44,18 @@ Escrever conectores novos (P12). Mudar o formato 2.0 da base.
 - `apply` concorrente de dois planos que se cruzam: um é recusado com `E_STORE_CONFLICT`, nada fica gravado pela metade.
 - Saída da CLI inalterada nos exemplos.
 
+## Decidido pelo dono (2026-12-27)
+
+- **Contrato novo, sem leituras repetidas da base.** O conector altera só o que as operações citam, e o teste de contrato
+  confere isso.
+- **Leitura parcial:** capacidade opcional, que cada conector declara ou não. O PostgreSQL (P12) é o primeiro a tê-la.
+  Markdown e gbrain só a ganham se a medição mostrar que compensa; a meta de 2 s para gravar neles não é deste plano.
+- **O [P21](P21-documento-e-diagramas-sob-demanda.md) vem antes** e tira o documento e os diagramas do fluxo de gravação.
+
+Achado do levantamento: os workers da GUI que leem e gravam a base continuam necessários. Numa base markdown grande, o que
+pesa é interpretar as páginas, não esperar o disco. Cabem aqui a primeira carga em segundo plano e refazer o plano sem
+prender a thread que atende.
+
 ## Decisões a fechar no brainstorm
 
 - Tudo assíncrono, ou contrato duplo (síncrono para arquivo, assíncrono para remoto) com um adaptador.

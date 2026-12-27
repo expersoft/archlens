@@ -2,6 +2,9 @@
   "archlens": "2.0",
   "name": "Teleconsulta — Clínica Vida",
   "description": "Modelo extraído de texto livre (ver entrada.md). Itens marcados como inferidos não foram ditos explicitamente e precisam de confirmação.",
+  "outputs": [
+    "document"
+  ],
   "assumptions": [
     "\"Paga com cartão\" implica um gateway de pagamento externo; o fornecedor não foi informado.",
     "O worker de notificações foi inferido a partir de \"lembretes por WhatsApp\"; pode ser parte da própria API.",

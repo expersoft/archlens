@@ -35,7 +35,7 @@ bin/archlens build examples/loja-online/architecture
 | Skill | Faz | Grava a base? |
 |---|---|---|
 | `archlens-plan` | transforma informação nova (texto, documento, DSL JSON, repositório) em delta, pergunta cada decisão e termina com um plano final revisado e uma prévia em HTML (`plan`, `plan --answers`, `show`) | não |
-| `archlens-apply` | cria a base (`init`), grava o plano final, regenera o `ARCHITECTURE.md` e os diagramas, escreve as notas; também `check`, `migrate` e `store convert` (`apply`, `build`; no modo MCP, `--read-check`, `--receipts`, `--resume`, `--undo`) | sim |
+| `archlens-apply` | cria a base (`init`), grava o plano final, gera ou atualiza o `ARCHITECTURE.md` e os diagramas quando você pede, escreve as notas; também `check`, `migrate` e `store convert` (`apply`, `build`; no modo MCP, `--read-check`, `--receipts`, `--resume`, `--undo`) | sim |
 | `archlens-query` | responde com diagramas (C4, ArchiMate) ou markdown/JSON, incluindo o cartão de um elemento (`query`, `render`, `deliver`) | não |
 
 O fluxo: (`init`) → `plan` → responder os itens → `plan --answers` → `apply` → `build`. Numa base gbrain no modo MCP, as

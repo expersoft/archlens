@@ -97,6 +97,12 @@ export function convertFolder(locator: Locator, to: string, { force = false }: {
   return { from: source.kind, to, version: before, leftover, dropped };
 }
 
+/** The `outputs` option of the folder as written ({} without it): it stays with the folder whatever the connector. */
+function localOutputs(dir: string): { outputs?: unknown } {
+  const { outputs } = readJson(join(dir, MANIFEST)) as { outputs?: unknown };
+  return outputs === undefined ? {} : { outputs };
+}
+
 /** Writes `text` over `path` through a temporary file next to it. */
 function writeAtomic(path: string, text: string): void {
   const tmp = `${path}.tmp-${process.pid}`;
@@ -164,7 +170,7 @@ export function convertToGbrain(locator: Locator, store: Record<string, unknown>
   const commit = spawnSync('git', ['-C', tip, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const listed = spawnSync('git', ['-C', tip, 'ls-tree', '-r', '--name-only', 'HEAD', '--', valid.prefix], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
   // The gbrain has the base; now the folder follows.
-  writeAtomic(join(dir, MANIFEST), JSON.stringify({ archlens: cur.raw.archlens ?? FORMAT, name: cur.raw.name, store: valid }, null, 2) + '\n');
+  writeAtomic(join(dir, MANIFEST), JSON.stringify({ archlens: cur.raw.archlens ?? FORMAT, name: cur.raw.name, ...localOutputs(dir), store: valid }, null, 2) + '\n');
   ignoreMirror(dir);
   for (const rel of own) rmSync(join(dir, rel), { force: true });
   dropEmptied(dir, own);
@@ -233,7 +239,7 @@ export function finishConvertToMcp(locator: Locator): Converted {
   if (contentVersion(cur) !== j.convert.version) {
     throw storeError('E_STORE_CONVERT', 'a base local mudou depois do pedido de conversão; a pasta local não foi alterada. Desfaça o apply com --undo e converta de novo');
   }
-  writeAtomic(join(dir, MANIFEST), JSON.stringify({ archlens: cur.raw.archlens ?? FORMAT, name: cur.raw.name, store: j.convert.store }, null, 2) + '\n');
+  writeAtomic(join(dir, MANIFEST), JSON.stringify({ archlens: cur.raw.archlens ?? FORMAT, name: cur.raw.name, ...localOutputs(dir), store: j.convert.store }, null, 2) + '\n');
   ignoreMirror(dir);
   for (const rel of j.convert.own) rmSync(join(dir, rel), { force: true });
   dropEmptied(dir, j.convert.own);
@@ -303,12 +309,12 @@ export function convertFromGbrain(locator: Locator, to: string, { force = false 
   const tmp = `${dir}.convert-${process.pid}`;
   try {
     mkdirSync(tmp, { recursive: true });
-    writeFileSync(join(tmp, MANIFEST), JSON.stringify({ archlens: cur.raw.archlens ?? FORMAT, name: cur.raw.name, ...(to === 'markdown' ? { store: { kind: 'markdown' } } : {}) }, null, 2) + '\n');
+    writeFileSync(join(tmp, MANIFEST), JSON.stringify({ archlens: cur.raw.archlens ?? FORMAT, name: cur.raw.name, ...localOutputs(dir), ...(to === 'markdown' ? { store: { kind: 'markdown' } } : {}) }, null, 2) + '\n');
     let target: Connector;
     if (to === 'markdown') {
       // The vault's pages are rendered over the gbrain's, so what people wrote in them comes along.
       target = markdownConnector({ ...locator, path: tmp }, tmp);
-      for (const [rel, text] of vaultFiles(cur, vault.base, { read: rel => vault.files.get(rel) })) {
+      for (const [rel, text] of vaultFiles(cur, { ctx: { ...vault.base.ctx, ...localOutputs(dir) } }, { read: rel => vault.files.get(rel) })) {
         if (text === null) continue;
         mkdirSync(dirname(join(tmp, rel)), { recursive: true });
         writeFileSync(join(tmp, rel), text);

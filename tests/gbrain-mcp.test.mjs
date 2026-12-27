@@ -14,6 +14,7 @@ import { contentVersion, applyOps, diffRaw } from '../scripts/lib/store/ops.ts';
 import { checkConnector } from '../scripts/lib/store/contract.ts';
 import { plan, apply } from '../scripts/lib/api.ts';
 import { fakeGbrain } from './helpers/fake-gbrain.mjs';
+import { setOutputs } from './helpers.mjs';
 import { convertToGbrain, convertFromGbrain, convertFolder, finishConvertToMcp, pendingConvertToMcp } from '../scripts/lib/store/convert.ts';
 import { gbrainMcpConnector } from '../scripts/lib/store/gbrain-mcp.ts';
 import { canonicalJson } from '../scripts/lib/merge.ts';
@@ -733,6 +734,7 @@ test('archlens apply in MCP mode through the CLI: read-check, receipts, resume a
   const w = world();
   w.gbrain.write(pagesOf(base()));
   const cwd = join(w.dir, '..');
+  setOutputs(w.dir, ['document']);
   pull(w.store(), w.gbrain);
   const { plan: p } = plan(w.store(), deltaOf([cache], [cacheToRh]), { today: '2026-10-18' });
   writeFileSync(join(cwd, 'p.json'), JSON.stringify(p));
@@ -772,6 +774,7 @@ test('archlens apply in MCP mode through the CLI: read-check, receipts, resume a
   r = cli(['apply', 'architecture', '--receipts', 'desfaz.json'], cwd);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /desfeito/);
+  assert.doesNotMatch(readFileSync(join(cwd, 'ARCHITECTURE.md'), 'utf8'), /Cache de Pedidos/);
   assert.equal(contentVersion(w.store().read()), contentVersion(base()));
   // --receipts and friends only apply to a base in gbrain's MCP mode.
   const other = mkdtempSync(join(tmpdir(), 'archlens-json-'));
@@ -1150,6 +1153,7 @@ const finish = (w, res) => {
 for (const [ex, back] of [['loja-online', 'json'], ['telemedicina', 'json'], ['repos', 'markdown']]) {
   test(`a local base goes to the fake gbrain and back unchanged (${ex})`, () => {
     const w = convWorld(ex);
+    setOutputs(w.dir, ['document']);
     const before = openStore(w.loc).read();
     const manifestBefore = readFileSync(join(w.dir, 'archlens.json'), 'utf8');
     const res = convertToGbrain(w.loc, w.store);
@@ -1167,7 +1171,8 @@ for (const [ex, back] of [['loja-online', 'json'], ['telemedicina', 'json'], ['r
     assert.equal(out.state, 'committed');
     finishConvertToMcp(w.loc);
     assert.deepEqual(JSON.parse(readFileSync(join(w.dir, 'archlens.json'), 'utf8')),
-      { archlens: '2.0', name: before.raw.name, store: { ...MCP, prefix: 'archlens' } });
+      { archlens: '2.0', name: before.raw.name, outputs: ['document'], store: { ...MCP, prefix: 'archlens' } });
+    assert.doesNotMatch(JSON.stringify(sent), /outputs/);
     for (const f of ['model.json', 'views.json', 'changelog.json', 'gbrain-pack.yaml', 'business-actor']) assert.equal(existsSync(join(w.dir, f)), false, f);
     assert.equal(readFileSync(join(w.dir, 'minha-nota.txt'), 'utf8'), 'meu\n');
     const there = openStore(resolveBase(w.dir)).read();
@@ -1180,6 +1185,7 @@ for (const [ex, back] of [['loja-online', 'json'], ['telemedicina', 'json'], ['r
     assert.equal(done.to, back);
     const after = openStore(resolveBase(w.dir));
     assert.equal(after.kind, back);
+    assert.deepEqual(JSON.parse(readFileSync(join(w.dir, 'archlens.json'), 'utf8')).outputs, ['document']);
     assert.equal(norm(after.read()), norm(before));
     assert.equal(contentVersion(after.read()), contentVersion(before));
     assert.deepEqual(after.read().notes, before.notes);
@@ -1250,6 +1256,7 @@ test('human text and notes/removidos of a vault survive markdown -> gbrain (MCP)
 test('the CLI converts to the gbrain in MCP mode, completes with --receipts and converts back', () => {
   const w = convWorld('loja-online');
   const cwd = join(w.dir, '..');
+  setOutputs(w.dir, ['document']);
   const r = cli(['store', 'convert', 'architecture', '--to', 'gbrain', '--mode', 'mcp', '--server', 'gbrain'], cwd);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /apply-request\.json/);
@@ -1536,4 +1543,34 @@ test('editing a field of a page in MCP mode keeps the text written in gbrain', (
   assert.equal(done.state, 'committed');
   assert.equal(store.readDoc('vendas'), 'Texto de uma pessoa.');
   assert.match(w.gbrain.content(VENDAS), /Texto de uma pessoa\./);
+});
+
+test('apply --receipts without the option writes no document and says what fell behind; an invalid option stops before the request', () => {
+  const w = ready();
+  const cwd = join(w.dir, '..');
+  const { plan: p } = plan(w.store, deltaOf([cache]), { today: '2026-10-18' });
+  writeFileSync(join(cwd, 'p.json'), JSON.stringify(p));
+  assert.equal(cli(['doc', 'architecture'], cwd).status, 0);
+  const md = readFileSync(join(cwd, 'ARCHITECTURE.md'), 'utf8');
+  setOutputs(w.dir, ['pdf']);
+  let r = cli(['apply', 'architecture', 'p.json'], cwd);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /E_STORE_CONFIG/);
+  setOutputs(w.dir);
+  const answer = (step, out) => writeFileSync(join(cwd, out), JSON.stringify(w.gbrain.run(JSON.parse(readFileSync(join(w.dir, '.archlens', 'remote', `${step}-request.json`), 'utf8')))));
+  assert.equal(cli(['apply', 'architecture', 'p.json'], cwd).status, 0);
+  answer('read-check', 'rc.json');
+  assert.equal(cli(['apply', 'architecture', 'p.json', '--read-check', 'rc.json'], cwd).status, 0);
+  answer('apply', 'recibos.json');
+  r = cli(['apply', 'architecture', '--receipts', 'recibos.json'], cwd);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ficaram para trás: ARCHITECTURE\.md \(revisão \d+\)\n {2}para atualizar: archlens doc architecture/);
+  assert.equal(readFileSync(join(cwd, 'ARCHITECTURE.md'), 'utf8'), md);
+  assert.equal(cli(['apply', 'architecture', '--undo'], cwd).status, 0);
+  answer('undo', 'desfaz.json');
+  rmSync(join(cwd, 'ARCHITECTURE.md'));
+  r = cli(['apply', 'architecture', '--receipts', 'desfaz.json'], cwd);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /desfeito/);
+  assert.ok(!existsSync(join(cwd, 'ARCHITECTURE.md')));
 });

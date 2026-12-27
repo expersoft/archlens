@@ -2,6 +2,7 @@
 // "archlens plan --answers" + "archlens apply" + "archlens build", leave the same folder and the same document.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setOutputs } from '../../../tests/helpers.mjs';
 import { mkdtempSync, cpSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname, relative } from 'node:path';
@@ -29,6 +30,7 @@ function copy() {
   const top = mkdtempSync(join(tmpdir(), 'archlens-sync-'));
   cpSync(join(root, 'examples/loja-online/architecture'), join(top, 'architecture'), { recursive: true });
   cpSync(join(root, 'examples/loja-online/ARCHITECTURE.md'), join(top, 'ARCHITECTURE.md'));
+  setOutputs(join(top, 'architecture'), ['document', 'diagrams']);
   return top;
 }
 const answered = plan => ({ ...plan, items: plan.items.map(i => (Object.hasOwn(ANSWERS, i.key) ? { ...i, resolution: ANSWERS[i.key] } : i)) });

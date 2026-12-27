@@ -25,11 +25,11 @@ import type { StoredRelationship } from './ops.ts';
 /** Relative path → text. */
 export type FileMap = Map<string, string>;
 /** A base as a vault gives it, with the text people wrote in its pages. */
-export type VaultBase = FolderBase<{ pages: VaultPages }> & { notes: Notes; docs: Docs };
+export type VaultBase = FolderBase<{ pages: VaultPages; outputs?: unknown }> & { notes: Notes; docs: Docs };
 /** What the vault files are made from. */
 interface VaultContent { raw: RawModel; notes?: Notes; docChanges?: Docs }
-/** The base there before: only its pages are read. */
-type PriorPages = { ctx: { pages: VaultPages } } | null | undefined;
+/** The base there before: only its pages and the `outputs` of its folder are read. */
+type PriorPages = { ctx: { pages: VaultPages; outputs?: unknown } } | null | undefined;
 interface VaultOptions {
   exists?: (rel: string) => boolean; read?: (rel: string) => string | undefined;
   linkPrefix?: string; extraTags?: string[]; gbrain?: boolean;
@@ -64,7 +64,7 @@ export function readVaultFiles(files: FileMap, { anyFormat = false, where = '' }
     if (!files.has(rel)) throw storeError('E_STORE_JSON', `${at(rel)}: JSON inválido: arquivo ausente`, { file: at(rel) });
     return parseJson(files.get(rel)!, at(rel));
   };
-  const { store, layout, ...top } = requireObject(json(MANIFEST), at(MANIFEST)) as Omit<RawModel, 'model'>;
+  const { store, layout, outputs, ...top } = requireObject(json(MANIFEST), at(MANIFEST)) as Omit<RawModel, 'model'>;
   if (!anyFormat && !isCanonicalFormat(top.archlens)) {
     throw storeError('E_STORE_FORMAT', `${where || 'a base'} está no formato ${top.archlens ?? '1.x'}; o archlens lê só o formato ${FORMAT}`);
   }
@@ -89,7 +89,7 @@ export function readVaultFiles(files: FileMap, { anyFormat = false, where = '' }
   const notes: Notes = {};
   for (const name of NOTE_NAMES) if (files.has(`notes/${name}.md`)) notes[name] = files.get(`notes/${name}.md`)!.replace(/\n$/, '');
   const docs = Object.fromEntries([...pages].map(([id, p]) => [id, docOfUserText(p.userText)]).filter(([, text]) => text));
-  return { raw, notes, docs, ctx: { pages } };
+  return { raw, notes, docs, ctx: { pages, outputs } };
 }
 
 /** The files of the vault for `raw`, from the file system of `dir`; see vaultFiles. */
@@ -107,7 +107,8 @@ export function vaultContents(dir: string, base: VaultContent, cur: PriorPages):
 export function vaultFiles({ raw, notes, docChanges = {} }: VaultContent, cur: PriorPages, { exists, read = () => undefined, linkPrefix = '', extraTags = [], gbrain = false }: VaultOptions = {}): FileChanges {
   exists ??= rel => read(rel) !== undefined;
   const { model, views, changelog, ...top } = raw;
-  const files: FileChanges = new Map<string, string | null>([[MANIFEST, json({ ...top, store: { kind: 'markdown' } })]]);
+  const outputs = cur?.ctx.outputs;
+  const files: FileChanges = new Map<string, string | null>([[MANIFEST, json({ ...top, ...(outputs !== undefined ? { outputs } : {}), store: { kind: 'markdown' } })]]);
   if (views !== undefined) files.set('views.json', json(views));
   if (changelog !== undefined) files.set('changelog.json', json(changelog));
   for (const [rel, text] of noteFiles(null, notes, read)) files.set(rel, text);

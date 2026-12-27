@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, spawnSync as sp } from 'node:child_process';
-import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, chmodSync, statSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, chmodSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { saveFolder, loadFolder } from '../scripts/lib/store/folder.ts';
 import { hashRaw } from '../scripts/lib/merge.ts';
 import { contentVersion } from '../scripts/lib/store/ops.ts';
-import { asBase } from './helpers.mjs';
+import { asBase, setOutputs } from './helpers.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));
 const run = (args, cwd) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8' });
@@ -42,6 +42,7 @@ const previewDelta = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: '
 
 test('merge --plan lists pending decisions and --apply refuses until they are answered', () => {
   const dir = setup();
+  setOutputs(join(dir, 'architecture'), ['document']);
   writeFileSync(join(dir, 'delta.json'), JSON.stringify({
     'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'rodada 1' }, summary: 'API migra para Kotlin',
     model: {
@@ -79,7 +80,8 @@ test('merge creates a missing base; the same delta again changes nothing', () =>
   }));
   assert.equal(run(['merge', 'ARCHITECTURE.md', 'delta.json', '--plan', 'p.json'], dir).status, 0);
   assert.equal(run(['merge', 'ARCHITECTURE.md', '--apply', 'p.json'], dir).status, 0);
-  assert.ok(existsSync(join(dir, 'ARCHITECTURE.md')));
+  assert.ok(!existsSync(join(dir, 'ARCHITECTURE.md')), 'the document comes out when asked');
+  assert.equal(run(['doc', 'architecture'], dir).status, 0);
   assert.ok(existsSync(join(dir, 'architecture', 'archlens.json')));
   assert.doesNotMatch(readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8'), /archlens-json/);
   const again = run(['merge', 'ARCHITECTURE.md', 'delta.json', '--plan', 'p2.json', '--json'], dir);
@@ -401,14 +403,16 @@ test('migrate writes nothing when the 1.x base is invalid', () => {
 
 test('check: 0 when the document is current, 1 when it was edited by hand or the model is invalid', () => {
   const dir = setup();
+  setOutputs(join(dir, 'architecture'), ['document']);
   assert.equal(run(['check'], dir).status, 0);
   const md = join(dir, 'ARCHITECTURE.md');
   writeFileSync(md, readFileSync(md, 'utf8').replace('# Loja Mini', '# Loja Mini editada'));
   const stale = run(['check', 'architecture'], dir);
   assert.equal(stale.status, 1);
-  assert.match(stale.stdout, /desatualizado: rode "archlens build"/);
+  assert.match(stale.stdout, /✗ ARCHITECTURE\.md desatualizado \(revisão 0\): rode "archlens doc architecture"/);
   const j = run(['check', '--json'], dir);
-  assert.deepEqual(JSON.parse(j.stdout), { ok: false, errors: [], stale: true });
+  assert.deepEqual(JSON.parse(j.stdout), { ok: false, errors: [], stale: true,
+    behind: [{ output: 'document', path: 'ARCHITECTURE.md', revision: 0, kept: true, missing: false }] });
   run(['doc', 'architecture'], dir);
   const m = JSON.parse(readFileSync(join(dir, 'architecture', 'model.json'), 'utf8'));
   m.relationships.push({ from: 'loja', to: 'nada' });
@@ -426,11 +430,17 @@ test('a hand-written ARCHITECTURE.md is never overwritten: merge --apply, doc an
   const p = run(['merge', 'architecture/', 'delta.json', '--plan', 'p.json'], dir);
   assert.equal(p.status, 0, p.stderr);
   const a = run(['merge', 'architecture/', '--apply', 'p.json'], dir);
-  assert.equal(a.status, 1);
-  assert.match(a.stderr, /E_STORE_DOC_FOREIGN[\s\S]*source:[\s\S]*--out/);
+  assert.equal(a.status, 0, a.stderr); // the base does not keep the document: nothing to replace
+  assert.doesNotMatch(a.stdout, /ARCHITECTURE\.md/);
   assert.equal(readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8'), PROSE);
-  assert.ok(!existsSync(join(dir, 'architecture', 'archlens.json')), 'the base is not written either');
   saveFolder(join(dir, 'architecture'), asBase(shop()));
+  setOutputs(join(dir, 'architecture'), ['document']);
+  planned(dir);
+  const before = snapshot(dir);
+  const kept = run(['merge', 'architecture/', '--apply', 'xp.json'], dir);
+  assert.equal(kept.status, 1);
+  assert.match(kept.stderr, /E_STORE_DOC_FOREIGN[\s\S]*source:[\s\S]*--out/);
+  assert.deepEqual(snapshot(dir), before, 'the base is not written either');
   for (const args of [['doc', 'architecture'], ['build', 'architecture']]) {
     const r = run(args, dir);
     assert.equal(r.status, 1, args.join(' '));
@@ -865,6 +875,7 @@ test('plan then apply writes the base and the document', () => {
 
 test('apply imprime as etapas em ordem', () => {
   const dir = setup();
+  setOutputs(join(dir, 'architecture'), ['document']);
   addDelta(dir);
   assert.equal(run(['plan', 'architecture', 'd.json', '--out', 'p.json'], dir).status, 0);
   const r = run(['apply', 'architecture', 'p.json'], dir);
@@ -970,7 +981,7 @@ test('plan and apply create a missing base', () => {
   const a = run(['apply', 'architecture', 'p.json'], dir);
   assert.equal(a.status, 0, a.stderr);
   assert.ok(existsSync(join(dir, 'architecture', 'archlens.json')));
-  assert.ok(existsSync(join(dir, 'ARCHITECTURE.md')));
+  assert.ok(!existsSync(join(dir, 'ARCHITECTURE.md')), 'the document comes out when asked');
 });
 
 test('plan and apply work on a markdown base', () => {
@@ -1123,14 +1134,16 @@ test('serve --llm --env-file: sobe, cita o arquivo e nunca a chave', { timeout: 
 test('check de um vault: editar o texto de uma página pede archlens build; build deixa em dia', () => {
   const dir = setup();
   const arch = join(dir, 'architecture');
+  setOutputs(arch, ['document', 'diagrams']);
+  assert.ok([0, 3].includes(run(['build', 'architecture'], dir).status));
   assert.equal(run(['store', 'convert', 'architecture', '--to', 'markdown'], dir).status, 0);
   assert.equal(run(['check', 'architecture'], dir).status, 0);
   const page = join(arch, 'application-component', 'loja.api.md');
   writeFileSync(page, readFileSync(page, 'utf8').trimEnd() + '\n\nTexto escrito à mão.\n');
   const c = run(['check', 'architecture'], dir);
   assert.equal(c.status, 1);
-  assert.match(c.stdout, /rode "archlens build"/);
-  assert.doesNotMatch(c.stdout, /foi editado à mão ou falta/);
+  assert.match(c.stdout, /architecture\.html desatualizado[^\n]*rode "archlens build architecture"/);
+  assert.match(c.stdout, /ARCHITECTURE\.md desatualizado/);
   const b = run(['build', 'architecture'], dir);
   assert.ok([0, 3].includes(b.status), b.stderr);
   assert.match(readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8'), /Texto escrito à mão\./);
@@ -1213,4 +1226,158 @@ test('CLI build: visão resumida avisa e sai com 0 ou 3, como hoje', () => {
     assert.doesNotMatch(full.stderr, /Mapa resumido/);
     assert.match(readFileSync(out, 'utf8'), /data-node="s159"/, args[0]);
   }
+});
+
+test('check: cada arquivo só falha na base que o mantém; nas outras é aviso', () => {
+  const page = v => `<!doctype html><head><meta name="archlens-source" content="revision=0 version=${v}"></head>`;
+  const cases = [
+    { what: 'sem opção e sem arquivos', doc: null, status: 0, out: /✓/ },
+    { what: 'sem opção, documento diferente', doc: 'velho', status: 0, out: /aviso: ARCHITECTURE\.md desatualizado[^\n]*"archlens doc architecture"/ },
+    { what: 'sem opção, HTML antigo', html: page('sha256:0'), status: 0, out: /aviso: architecture\/diagrams\/architecture\.html desatualizado[^\n]*"archlens build architecture"/ },
+    { what: 'document, falta', outputs: ['document'], doc: null, status: 1, out: /✗ ARCHITECTURE\.md não existe[^\n]*"archlens doc architecture"/ },
+    { what: 'document, difere', outputs: ['document'], doc: 'velho', status: 1, out: /✗ ARCHITECTURE\.md desatualizado/ },
+    { what: 'diagrams, falta', outputs: ['diagrams'], status: 1, out: /✗ architecture\/diagrams\/architecture\.html não existe[^\n]*"archlens build architecture"/ },
+    { what: 'diagrams, sem marca', outputs: ['diagrams'], html: '<!doctype html>', status: 1, out: /✗ [^\n]*desatualizado \(revisão desconhecida\)/ },
+    { what: 'diagrams, marca antiga', outputs: ['diagrams'], html: page('sha256:0'), status: 1, out: /✗ [^\n]*desatualizado \(revisão 0\)/ },
+    { what: 'valor desconhecido', outputs: ['pdf'], status: 1, out: /ERRO[^\n]*pdf/ },
+  ];
+  for (const { what, outputs, doc, html, status, out } of cases) {
+    const dir = setup();
+    const md = join(dir, 'ARCHITECTURE.md');
+    setOutputs(join(dir, 'architecture'), outputs);
+    if (doc === null) rmSync(md); else if (doc) writeFileSync(md, readFileSync(md, 'utf8') + doc);
+    if (html) { mkdirSync(join(dir, 'architecture', 'diagrams')); writeFileSync(join(dir, 'architecture', 'diagrams', 'architecture.html'), html); }
+    const r = run(['check', 'architecture'], dir);
+    assert.equal(r.status, status, `${what}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stdout + r.stderr, out, what);
+    if (outputs?.[0] === 'pdf') assert.match(JSON.parse(run(['check', 'architecture', '--json'], dir).stdout).errors[0].message, /pdf/);
+  }
+});
+
+const planned = (dir, id = 'zz-xisto', name = 'Xisto Quartzo') => {
+  writeFileSync(join(dir, 'x.json'), JSON.stringify({ 'archlens-delta': '1.0', source: { kind: 'manual', ref: 'x' }, summary: 'xisto',
+    model: { elements: [{ id, type: 'node', name }] } }));
+  assert.equal(run(['plan', 'architecture', 'x.json', '--out', 'xp.json'], dir).status, 0);
+};
+
+test('documento fora do lugar padrão: o comando sugerido é o que o atualiza', () => {
+  const dir = setup();
+  mkdirSync(join(dir, 'docs'));
+  assert.equal(run(['doc', 'architecture', '--out', 'docs/ARQ.md'], dir).status, 0);
+  rmSync(join(dir, 'ARCHITECTURE.md'));
+  planned(dir);
+  assert.match(run(['apply', 'docs/ARQ.md', 'xp.json'], dir).stdout, /ficaram para trás: docs\/ARQ\.md \(revisão 0\)\n {2}para atualizar: archlens doc docs\/ARQ\.md\n/);
+  assert.match(run(['check', 'docs/ARQ.md'], dir).stdout, /rode "archlens doc docs\/ARQ\.md"/);
+  assert.equal(run(['doc', 'docs/ARQ.md'], dir).status, 0);
+  assert.match(run(['check', 'docs/ARQ.md'], dir).stdout, /✓ docs\/ARQ\.md em dia/);
+  assert.ok(!existsSync(join(dir, 'ARCHITECTURE.md')));
+});
+
+test('base nova: um architecture.html alheio ao lado dela não é citado', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'archlens-cli-'));
+  writeFileSync(join(dir, 'architecture.html'), '<!doctype html>');
+  writeFileSync(join(dir, 'x.json'), JSON.stringify({ 'archlens-delta': '1.0', source: { kind: 'manual', ref: 'x' }, summary: 'xisto',
+    model: { elements: [{ id: 'zz-xisto', type: 'node', name: 'Xisto Quartzo' }] } }));
+  assert.equal(run(['merge', 'architecture', 'x.json', '--plan', 'xp.json'], dir).status, 0);
+  const r = run(['merge', 'architecture', '--apply', 'xp.json'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(existsSync(join(dir, 'architecture', 'archlens.json')));
+  assert.doesNotMatch(r.stdout, /para trás/);
+});
+
+test('apply sem a opção grava só a base e diz o que ficou para trás', () => {
+  for (const how of [['apply', 'architecture', 'xp.json'], ['merge', 'architecture', '--apply', 'xp.json']]) {
+    const dir = setup();
+    const md = readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8');
+    const html = join(dir, 'architecture', 'diagrams', 'architecture.html');
+    planned(dir);
+    let r = run(how, dir);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /ficaram para trás: ARCHITECTURE\.md \(revisão 0\)\n {2}para atualizar: archlens doc architecture\n/);
+    assert.match(r.stdout, /git add architecture && git commit/);
+    assert.doesNotMatch(r.stdout, /Gerando o ARCHITECTURE/);
+    assert.equal(readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8'), md);
+    assert.ok(!existsSync(html));
+
+    mkdirSync(join(dir, 'architecture', 'diagrams'));
+    writeFileSync(html, '<!doctype html>');
+    planned(dir, 'zz-gnaisse', 'Gnaisse Feldspato');
+    r = run(how, dir);
+    assert.match(r.stdout, /ficaram para trás: ARCHITECTURE\.md \(revisão 0\), architecture\/diagrams\/architecture\.html \(revisão desconhecida\)\n {2}para atualizar: archlens build architecture\n/);
+    assert.equal(readFileSync(html, 'utf8'), '<!doctype html>');
+
+    rmSync(html); rmSync(join(dir, 'ARCHITECTURE.md'));
+    planned(dir, 'zz-basalto', 'Olivina');
+    r = run(how, dir);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, /para trás|para atualizar/);
+    assert.ok(!existsSync(join(dir, 'ARCHITECTURE.md')));
+  }
+});
+
+test('apply com a opção gera os mesmos arquivos do build, mesmo sem Chromium', () => {
+  const dir = setup();
+  setOutputs(join(dir, 'architecture'), ['document', 'diagrams']);
+  planned(dir);
+  const files = () => [join(dir, 'ARCHITECTURE.md'), join(dir, 'architecture', 'diagrams', 'architecture.html')].map(f => readFileSync(f, 'utf8'));
+  const r = runNoBrowser(['apply', 'architecture', 'xp.json'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /checagem visual pulada/);
+  assert.doesNotMatch(r.stdout, /para trás/);
+  assert.match(r.stdout, /git add architecture ARCHITECTURE\.md &&/);
+  const applied = files();
+  assert.match(applied[1], /revisão 1 · /);
+  assert.equal(runNoBrowser(['build', 'architecture'], dir).status, 0);
+  assert.deepEqual(files(), applied);
+  assert.equal(run(['check', 'architecture'], dir).status, 0);
+});
+
+test('apply: diagramas que falham não escondem a gravação', () => {
+  const dir = setup();
+  setOutputs(join(dir, 'architecture'), ['diagrams']);
+  writeFileSync(join(dir, 'architecture', 'diagrams'), 'não é uma pasta');
+  planned(dir);
+  const r = runNoBrowser(['apply', 'architecture', 'xp.json'], dir);
+  assert.equal(r.status, 1);
+  assert.equal(changelog(dir).length, 1);
+  assert.match(r.stderr, /a base foi gravada, mas[^\n]*diagramas[^]*archlens build architecture/);
+});
+
+test('apply e store convert com opção inválida não gravam nada', () => {
+  const dir = setup();
+  planned(dir);
+  setOutputs(join(dir, 'architecture'), ['pdf']);
+  const before = snapshot(dir);
+  for (const args of [['apply', 'architecture', 'xp.json'], ['store', 'convert', 'architecture', '--to', 'markdown']]) {
+    const r = run(args, dir);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /E_STORE_CONFIG[^]*pdf/);
+    assert.deepEqual(snapshot(dir), before);
+  }
+  assert.equal(run(['query', 'architecture', '--element', 'loja'], dir).status, 0);
+});
+
+test('store convert sem a opção não toca o documento, e só avisa do que ficou diferente', () => {
+  const dir = setup();
+  const md = readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8');
+  const r = run(['store', 'convert', 'architecture', '--to', 'markdown'], dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8'), md);
+  const same = !/desatualizado/.test(run(['check', 'architecture'], dir).stdout);
+  assert.equal(/para trás/.test(r.stdout), !same);
+});
+
+test('apply com a opção: alerta de legibilidade nas visões é avisado e não muda o código de saída', t => {
+  // the same crowded view on which build exits 3
+  const elements = Array.from({ length: 60 }, (_, i) => ({ id: `s${i}`, type: 'application-component', name: `Sistema de nome comprido ${i}`, c4: { kind: 'softwareSystem' } }));
+  const relationships = [1, 7].flatMap(step => Array.from({ length: 60 - step }, (_, i) => ({ id: `r${i}-${step}`, from: `s${i + step}`, to: `s${i}`, type: 'serving', description: 'consulta' })));
+  const dir = buildSetup({ name: 'Cheia', model: { elements, relationships } }, [{ key: 'tudo', notation: 'c4', level: 'landscape' }]);
+  const built = run(['build', 'architecture'], dir);
+  if (/checagem visual pulada/.test(built.stderr + built.stdout)) return t.skip('sem Chromium'); // it runs in the CI job that has the browser
+  assert.equal(built.status, 3);
+  setOutputs(join(dir, 'architecture'), ['diagrams']);
+  planned(dir);
+  const r = run(['apply', 'architecture', 'xp.json'], dir);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(changelog(dir).length, 1);
 });

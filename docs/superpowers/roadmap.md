@@ -32,14 +32,14 @@ Cada item tem o próprio spec e o próprio plano (`docs/superpowers/specs/`, `do
 | g.3 | Documentação do nó: texto em markdown por elemento, na base, no HTML gerado e na GUI | feito | [spec](specs/2026-11-04-documentacao-do-no-design.md) · [plano](plans/2026-11-04-documentacao-do-no.md) | PR #34 → `develop-v2` |
 | g.4 | Painel do nó e edição pela tela (propriedades e documentação), no Planejar e no Navegar; logo e avisos | feito | specs [painel](specs/2026-11-09-painel-do-no-e-edicao-no-planejar-design.md) e [navegar editável](specs/2026-11-09-navegar-editavel-logo-avisos-design.md) · planos [painel](plans/2026-11-09-painel-do-no-e-edicao-no-planejar.md) e [navegar editável](plans/2026-11-10-navegar-editavel-logo-avisos.md) | PR #36 → `develop-v2` |
 | g.5 | GUI: Agrupar na barra, notação estável, espera por visão e etapas do Aplicar | feito | [spec](specs/2026-11-10-gui-notacao-carregamento-aplicar-design.md) · [plano](plans/2026-11-10-gui-notacao-carregamento-aplicar.md) | PR #37 → `develop-v2` |
-| h | Roadmap de produto: análise de arquitetura, segurança e manutenção, e os planos P00 a P20 | em andamento | [análise e ordem](roadmap-produto/README.md) | PRs #38 e #39 → `develop-v2`; andamento na seção abaixo |
+| h | Roadmap de produto: análise de arquitetura, segurança e manutenção, e os planos P00 a P21 | em andamento | [análise e ordem](roadmap-produto/README.md) | PRs #38 e #39 → `develop-v2`; andamento na seção abaixo |
 
 Débitos técnicos registrados:
 
 - [Latência dos diagramas](specs/2026-10-28-diagram-latency-tech-debt.md) (medição de outubro; as propostas entram no P05).
 - [Exigir o Node 24 na v1](specs/2026-12-26-node-24-tech-debt.md) e apagar o cache próprio que mantém o Node 22 rápido (até abril de 2027).
 
-## Roadmap de produto (P00 a P20)
+## Roadmap de produto (P00 a P21)
 
 O que vem depois dos itens acima está em [`roadmap-produto/`](roadmap-produto/README.md): a análise, a ordem
 sugerida e um brief por plano. Andamento:
@@ -59,6 +59,7 @@ sugerida e um brief por plano. Andamento:
 | [P02](roadmap-produto/P02-nucleo-typescript-e-fronteira.md), plano 1 | Node 22.18, fronteira pública do núcleo e renomeação para TypeScript | feito | [spec](specs/2026-12-26-nucleo-typescript-design.md) · [plano 1](plans/2026-12-26-nucleo-typescript-1.md) | PRs #62, #63 e #64 → `next` |
 | [P02](roadmap-produto/P02-nucleo-typescript-e-fronteira.md), plano 2 | Tipos no núcleo e na CLI | feito | [plano 2](plans/2026-12-26-nucleo-typescript-2.md) | PRs #65, #67, #68, #70, #73, #74 e #75 → `next` |
 | [P02](roadmap-produto/P02-nucleo-typescript-e-fronteira.md), plano 3 | Tipos no servidor da GUI; conclui o P02 | feito | [plano 3](plans/2026-12-27-nucleo-typescript-3.md) | PRs #78, #79, #80 e #82 → `next` |
+| [P21](roadmap-produto/P21-documento-e-diagramas-sob-demanda.md) | Documento e diagramas sob demanda; antes do P04 ([medição 4](../desempenho/medicao-4.md)) | implementado; falta o PR para a `next` | [spec](specs/2026-12-27-documento-e-diagramas-sob-demanda-design.md) · [plano](plans/2026-12-27-documento-e-diagramas-sob-demanda.md) | — |
 | P03, P04, P06, P08, P09, P10 (visões novas), P11 a P13, P15 a P18, P19 (corte 2) | Linha v1 e depois | não iniciados | [ordem e dependências](roadmap-produto/README.md) | — |
 
 ## Pendências registradas

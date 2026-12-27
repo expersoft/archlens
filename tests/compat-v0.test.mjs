@@ -48,6 +48,12 @@ test('checkCompat: campo novo no topo do model.json é apontado', () => {
   assert.deepEqual(markdown.lost, []);
 });
 
+test('checkCompat: a opção da v1 no archlens.json entra na conferência', () => {
+  const seen = {};
+  checkCompat({ v1: ROOT, v0: ROOT, tamper: (dir, store) => { seen[store] = snapshot(dir)['archlens.json'].outputs; } });
+  assert.deepEqual(seen, { json: ['document'], markdown: ['document'] });
+});
+
 test('checkCompat: um comando que falha derruba a checagem com a saída dele', () => {
   const tamper = (dir, store) => { if (store === 'json') writeFileSync(join(dir, 'model.json'), '{'); };
   assert.throws(() => checkCompat({ v1: ROOT, v0: ROOT, tamper }), /json.*0\.x.*validate/s);

@@ -63,7 +63,10 @@ replicando para um gbrain (git ou MCP).
 - Replicar operações (pequeno, exige ordem e idempotência) ou o retrato inteiro (simples, pesado em base grande).
 - Garantia: eventual é suficiente, ou algum consumidor precisa saber que está lendo uma versão exata.
 - O que replica além do modelo: notas, visões salvas, changelog, diagramas gerados.
-- Se "réplica" e "exportação agendada" (P11) são o mesmo mecanismo com destinos diferentes.
+- Se "réplica" e "exportação agendada" (P11) são o mesmo mecanismo com destinos diferentes. *Direção do dono
+  (2026-12-27):* `ARCHITECTURE.md`, HTML e relatórios são **saídas derivadas**, ligadas a esta sincronização. Diferem da
+  réplica por nunca serem lidas de volta: são só geradas de novo, com a mesma fila e o mesmo controle de atraso. A opção
+  por base do [P21](P21-documento-e-diagramas-sob-demanda.md) é o primeiro passo.
 - **Qualquer conector como primário (D2):** no SaaS o tenant escolhe entre o banco do serviço e o próprio
   repositório. A replicação não pode supor que o primário é o PostgreSQL: precisa funcionar de git/gbrain para
   PostgreSQL e no sentido contrário, sempre em sentido único por base.

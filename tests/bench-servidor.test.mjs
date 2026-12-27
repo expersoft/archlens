@@ -1,9 +1,10 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setOutputs } from './helpers.mjs';
 import { gerarModelo } from '../bench/gerar.mjs';
 import { gravarBase } from '../bench/base.mjs';
 import { medir } from '../bench/medir.mjs';
@@ -61,7 +62,10 @@ test('gestos do servidor: frio sem cache, quente com cache, recorte menor que a 
   assert.equal(gestos[3].orcamento, 2000);
 });
 
-test('editar-aplicar: tempo total e das etapas check, write e views', async () => {
+test('editar-aplicar: tempo total e das etapas; views só na base que mantém os diagramas', async () => {
+  const comDiagramas = join(tmp, 'leve-diagramas');
+  cpSync(baseLeve, comDiagramas, { recursive: true });
+  setOutputs(comDiagramas, ['diagrams']);
   const [g, gravar] = await gestosServidor({ caminhoBase: baseLeve, raiz: ROOT, faixa: 'pequena', alvos, repeticoes: 1, aquecimento: 0, gestos: ['editar-aplicar'] });
   assert.equal(g.gesto, 'editar-aplicar');
   assert.ok(!g.frio.erro, g.frio.erro);
@@ -70,7 +74,10 @@ test('editar-aplicar: tempo total e das etapas check, write e views', async () =
   assert.deepEqual([gravar.gesto, gravar.orcamento, gravar.frio.n], ['editar-gravar', 2000, 1]);
   assert.ok(gravar.frio.mediana < g.frio.mediana);
   assert.ok(Math.abs(gravar.frio.mediana - g.passos.check - g.passos.write) < 1);
-  assert.ok(g.passos.check >= 0 && g.passos.write >= 0 && g.passos.views >= 0);
+  assert.deepEqual(Object.keys(g.passos), ['check', 'write']);
+  assert.ok(g.passos.check >= 0 && g.passos.write >= 0);
+  const [com] = await gestosServidor({ caminhoBase: comDiagramas, raiz: ROOT, faixa: 'pequena', alvos, repeticoes: 1, aquecimento: 0, gestos: ['editar-aplicar'] });
+  assert.ok(com.passos.views >= 0, com.frio.erro);
 });
 
 test('gesto desconhecido é recusado', async () => {

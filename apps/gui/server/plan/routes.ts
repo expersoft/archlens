@@ -1,6 +1,7 @@
 // The planning routes: /plan (the agent, as NDJSON), /plan/open (restore a draft), /plan/preview (draw it),
 // /plan/edit (an edit made on screen), /plan/element (a node as the draft leaves it), /plan/apply (write the confirmed
-// plan, then the document and the diagrams) and /plan/notes (the interpretation notes).
+// plan, then what the base keeps up to date), /plan/notes (the interpretation notes) and /plan/outputs (the saved
+// document and diagrams, brought up to date).
 import { dirname, relative, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { newDraft, checkDraft, replanDraft, draftOpsHash, draftBytes, DRAFT_MAX_BYTES, TOO_BIG } from './draft.ts';
@@ -11,12 +12,12 @@ import { checkRepo, scrubCredentials } from './repo.ts';
 import { ONE_REPO } from './tools.ts';
 import {
   normalizeRepoUrl, applyAndDocument, writeNotes, buildDiagrams, openQuestions, describeItem, checkDocText,
-  plainWikilinks, docsUnsupported, CORE_WORKER_ARGV,
+  plainWikilinks, docsUnsupported, readOutputs, savedFiles, behindAfter, CORE_WORKER_ARGV,
 } from '../../../../scripts/lib/index.ts';
 import { buildPreview, previewActions, previewFlip, previewElement } from './preview.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type {
-  ApplyStep, BuildError, CodedError, DeliverOptions, Delivery, Documented, OpenedStore, Plan, SpecInput,
+  ApplyStep, BuildError, CodedError, DeliverOptions, Delivery, Documented, OpenedStore, OutputName, Plan, SavedFile, SpecInput,
 } from '../../../../scripts/lib/index.ts';
 import type { AgentMetrics } from '../ask/agent.ts';
 import type { Provider } from '../ask/providers.ts';
@@ -25,7 +26,7 @@ import type { BaseContext, Registry } from '../bases.ts';
 import type { GuiConfig, PlanConfig } from '../config.ts';
 import type { ViewPool } from '../view-pool.ts';
 import type { AppliedRound, PlanAnswer, PlanRunError, Turn } from './agent.ts';
-import type { ApplyJob, ApplyMessage, WrittenRound } from './apply-worker.ts';
+import type { ApplyJob, ApplyMessage, RefreshedDocument, WrittenRound } from './apply-worker.ts';
 import type { Draft } from './draft.ts';
 import type { Edit } from './edits.ts';
 import type { PreviewOptions } from './preview.ts';
@@ -51,6 +52,8 @@ export interface PlanRoutesOptions {
 /** What became of the diagrams after a write. `error`: none was rebuilt. */
 export type Rebuilt = Pick<Delivery, 'available' | 'problems' | 'summarized' | 'failed' | 'reason'>
   & { results: Omit<Delivery['results'][number], 'shot'>[]; error?: string; code?: string };
+/** A saved file that is behind the base; `name`: relative to the folder that holds it. */
+export interface Behind { output: OutputName; name: string; revision: number | null }
 
 const MESSAGE_MAX = 20000;
 const HISTORY_MAX = 40;
@@ -58,7 +61,8 @@ const SPECS_MAX = 20;
 // A draft (its cap leaves out the plan, about 2.5× the delta) plus the message and the history.
 const BODY_MAX = 4 * DRAFT_MAX_BYTES + 256 * 1024;
 const APPLIED_LIST_MAX = 5000;
-const DOC_FAILED = 'a base foi gravada, mas o ARCHITECTURE.md não foi regenerado; rode "archlens doc" na base';
+const DOC_FAILED = 'o ARCHITECTURE.md não foi regenerado; rode "archlens doc" na base';
+const DOC_FAILED_AFTER_WRITE = `a base foi gravada, mas ${DOC_FAILED}`;
 const NOTE_MAX = 200_000;
 const NOTE_FIELDS = ['overview', 'notes'];
 // The write refusals the user solves by planning again (or by moving the document away): 409, with a GUI message (the
@@ -68,6 +72,7 @@ const REFUSALS: Record<string, string> = {
   E_STORE_CONFLICT: CHANGED_WHILE_APPLYING,
   E_PLAN_STALE: CHANGED_WHILE_APPLYING,
   E_STORE_DOC_FOREIGN: 'o ARCHITECTURE.md desta base não foi gerado por ela; mova-o ou gere em outro lugar antes de gravar',
+  E_STORE_CONFIG: 'a opção "outputs" do archlens.json desta base é inválida; corrija-a antes de gravar',
 };
 const NO_CHROMIUM = 'Chromium indisponível no servidor; rode "npx playwright install chromium" na máquina do servidor';
 const BUILD_FAILED: Record<string, string> = { E_BUILD_INVALID: 'o modelo gravado tem erros', E_BUILD_EMPTY: 'nenhuma visão com conteúdo', E_BUILD_VIEW: 'nenhuma visão salva pôde ser desenhada', E_VIEW_CANCELLED: 'o servidor foi encerrado' };
@@ -88,15 +93,17 @@ const APPLY_WORKER = new URL('./apply-worker.ts', import.meta.url);
 const NO_VISUAL_CHECK = 'checagem visual indisponível';
 
 /**
- * applyAndDocument in a worker thread (see apply-worker.ts): `onStep` gets each step it posts;
- * resolves to its result, with `docError` as { code, message }. An exit before the result is an error.
+ * A job of apply-worker.ts in a worker thread: `onStep` gets each step it posts; resolves to its result, with `docError` as
+ * { code, message }. An exit before the result is an error.
  */
-function applyOffThread(url: URL, data: ApplyJob, onStep: (step: ApplyStep) => void): Promise<WrittenRound> {
+function offThread(url: URL, data: ApplyJob & { plan: Plan }, onStep: (step: ApplyStep) => void): Promise<WrittenRound>;
+function offThread(url: URL, data: { path: string }): Promise<RefreshedDocument>;
+function offThread(url: URL, data: ApplyJob, onStep?: (step: ApplyStep) => void): Promise<WrittenRound | RefreshedDocument> {
   return new Promise((done, fail) => {
     const w = new Worker(url, { workerData: data, execArgv: CORE_WORKER_ARGV });
     let settled = false;
     w.on('message', (m: ApplyMessage) => {
-      if (m.step) return void onStep(m.step);
+      if (m.step) return void onStep?.(m.step);
       settled = true;
       if (m.error) fail(Object.assign(new Error(m.error.message), m.error.code ? { code: m.error.code } : {}));
       else done(m.result);
@@ -120,6 +127,12 @@ function draftFrom(ctx: BaseContext, raw: unknown) {
 
 /** The document's path as the user knows it: relative to the folder that holds the base. */
 const docName = (store: OpenedStore, doc: string) => relative(dirname(store.locator.path), doc).split(sep).join('/');
+
+/** The saved files a write left behind (`fresh`: those just generated), as the browser gets them. */
+const behindOf = (store: OpenedStore, fresh: OutputName[], by?: 'notes'): Behind[] =>
+  behindAfter(store, fresh, by).map(({ output, path, revision }: SavedFile) => ({ output, name: docName(store, path), revision }));
+/** The outputs just generated: the document when it came out, the diagrams when their build did. */
+const freshOf = (doc: unknown, build: Rebuilt | null): OutputName[] => [...(doc ? ['document' as const] : []), ...(build && !build.error ? ['diagrams' as const] : [])];
 
 /** The chat × screen conflicts of a draft still waiting for the user's answer. */
 const conflictsOf = (draft: Draft) => screenConflicts(draft.delta, draft.edits ?? {}, draft.kept ?? []);
@@ -204,6 +217,17 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
    */
   const replan = (b: string, draftOf: (ctx: BaseContext) => unknown) => inTurnOf(b, ctx => ({ ctx, out: draftFrom(ctx, draftOf(ctx)) }));
 
+  /** Sends events as NDJSON lines, while the browser is there. */
+  const sender = (res: ServerResponse) => (ev: object): void => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
+  /** The saved diagrams rebuilt, in the turn of the base, told as the `views` step and its checks. */
+  async function rebuildStep(store: OpenedStore, send: (ev: object) => void): Promise<Rebuilt> {
+    send({ type: 'step', step: 'views', state: 'start' });
+    const build = await rebuild(store, undefined, { draw: pool.layout, onCheck: ({ done, total, key }) => send({ type: 'check', done, total, key }) });
+    // a build that failed is told by the result (build.error), as a document that failed is
+    if (!build.error) send({ type: 'step', step: 'views', state: 'done', ...(build.available ? {} : { detail: NO_VISUAL_CHECK }) });
+    return build;
+  }
+
   async function plan(req: IncomingMessage, res: ServerResponse, b: string) {
     const body = await read(req);
     const message = typeof body.message === 'string' ? scrubCredentials(body.message.trim()) : undefined;
@@ -228,7 +252,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
 
     const ctl = abortOnClose(res);
     res.writeHead(200, NDJSON_HEADERS);
-    const write = (ev: object) => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
+    const write = sender(res);
     const t0 = Date.now();
     let metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: { input: 0, output: 0, cacheRead: 0 } };
     let outcome: string = 'error';
@@ -262,15 +286,16 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
   }
 
   /** The applied plan as the user sees it: the document by its name, its failure without the machine's paths. */
-  const appliedResult = (store: OpenedStore, res: Extract<Documented | WrittenRound, { doc: unknown }>, build: Rebuilt) => ({
-    entry: res.entry, doc: res.docError ? { error: DOC_FAILED } : docName(store, res.doc!), build, preserved: res.preserved, notesDraftNeeded: true,
+  const appliedResult = (store: OpenedStore, res: Extract<Documented | WrittenRound, { doc: unknown }>, build: Rebuilt | null) => ({
+    entry: res.entry, doc: res.docError ? { error: DOC_FAILED_AFTER_WRITE } : res.doc && docName(store, res.doc), build,
+    behind: behindOf(store, freshOf(res.doc, build)), preserved: res.preserved, notesDraftNeeded: true,
     ...(res.commit ? { commit: res.commit } : {}),
   });
-  const NOTHING = { entry: null, doc: null, build: null, preserved: [], notesDraftNeeded: false };
+  const NOTHING = { entry: null, doc: null, build: null, behind: [], preserved: [], notesDraftNeeded: false };
 
   /**
    * Plans the draft again over the base as it is now; writes only when its ops are the ones the user confirmed. With
-   * `stream: true`, answers NDJSON: the steps (check, write, doc, views, and the checks of the views) and then the result,
+   * `stream: true`, answers NDJSON: the steps (check, write, and doc and views when the base keeps them, with the checks of the views) and then the result,
    * the write running in a worker. A refusal before the stream is an HTTP error, as without it.
    */
   async function apply(req: IncomingMessage, res: ServerResponse, b: string) {
@@ -292,6 +317,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
           extra: { draft: replanned.draft, opsHash, questions: questionsOf(planned), screenConflicts: conflicts, ...(replanned.warning ? { warning: replanned.warning } : {}) },
         });
       }
+      if (planned!.ops?.length) guiWrite(() => readOutputs(ctx.store.locator.path)); // an invalid option is refused before the stream opens
       return planned!;
     };
     if (!stream) {
@@ -300,10 +326,10 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       if (!out.entry) return NOTHING;
       await registry.reload(b);
       // the base is written: a document that failed is reported, not thrown (the core's error names the machine's paths)
-      return appliedResult(store, out, await registry.inTurn(b, () => rebuild(store, undefined, { draw: pool.layout })));
+      return appliedResult(store, out, out.outputs.includes('diagrams') ? await registry.inTurn(b, () => rebuild(store, undefined, { draw: pool.layout })) : null);
     }
 
-    const send = (ev: object) => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
+    const send = sender(res);
     let written = false;
     try {
       // Still one turn from the check to the write, which runs in a worker: nothing on this thread waits for it, and no
@@ -313,7 +339,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
         const planned = confirmed(ctx);
         res.writeHead(200, NDJSON_HEADERS);
         send({ type: 'step', step: 'check', state: 'done' });
-        const result = await applyOffThread(applyWorker, { path, plan: planned }, step => {
+        const result = await offThread(applyWorker, { path, plan: planned }, step => {
           if (step.step === 'write' && step.state === 'done') written = true;
           send({ type: 'step', ...step });
         });
@@ -322,10 +348,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       if (!out.entry) send({ type: 'result', ...NOTHING });
       else {
         await registry.reload(b);
-        send({ type: 'step', step: 'views', state: 'start' });
-        const build = await registry.inTurn(b, () => rebuild(store, undefined, { draw: pool.layout, onCheck: ({ done, total, key }) => send({ type: 'check', done, total, key }) }));
-        // a build that failed is told by the result (build.error), as a document that failed is
-        if (!build.error) send({ type: 'step', step: 'views', state: 'done', ...(build.available ? {} : { detail: NO_VISUAL_CHECK }) });
+        const build = out.outputs.includes('diagrams') ? await registry.inTurn(b, () => rebuildStep(store, send)) : null;
         send({ type: 'result', ...appliedResult(store, out, build) });
       }
     } catch (e) {
@@ -395,12 +418,48 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       if (typeof body[k] !== 'string') throw httpError(400, `${k} deve ser texto`);
       if ((body[k] as string).length > NOTE_MAX) throw httpError(400, `${k} passa de ${NOTE_MAX} caracteres`);
     }
-    const doc = await inTurnOf(b, ctx => {
+    const out = await inTurnOf(b, ctx => {
       assertLocal(ctx);
-      return docName(ctx.store, guiWrite(() => writeNotes(ctx.store, Object.fromEntries(given.map(k => [k, body[k]])))).doc);
+      const { doc, docError } = guiWrite(() => writeNotes(ctx.store, Object.fromEntries(given.map(k => [k, body[k]]))));
+      return { doc: docError ? { error: DOC_FAILED_AFTER_WRITE } : doc && docName(ctx.store, doc), behind: behindOf(ctx.store, freshOf(doc, null), 'notes') };
     });
     await registry.reload(b);
-    return { doc };
+    return out;
+  }
+
+  /**
+   * The saved document and diagrams that exist, brought up to date with the base, which is not touched: NDJSON with the
+   * steps (doc, views, and the checks of the views) and then the result. What to update comes from the folder, never from
+   * the request. One that fails is told in the result and does not stop the other.
+   */
+  async function outputs(req: IncomingMessage, res: ServerResponse, b: string) {
+    await read(req);
+    assertLocal(registry.get(b));
+    const send = sender(res);
+    try {
+      await inTurnOf(b, async ({ store }) => {
+        const saved = savedFiles(store).map(f => f.output);
+        res.writeHead(200, NDJSON_HEADERS);
+        let doc: string | { error: string } | null = null;
+        if (saved.includes('document')) {
+          send({ type: 'step', step: 'doc', state: 'start' });
+          try {
+            doc = docName(store, (await offThread(applyWorker, { path: store.locator.path })).doc);
+            send({ type: 'step', step: 'doc', state: 'done' });
+          } catch (e) {
+            console.error('archlens: o ARCHITECTURE.md não foi regenerado:', e);
+            doc = { error: DOC_FAILED };
+          }
+        }
+        const build = saved.includes('diagrams') ? await rebuildStep(store, send) : null;
+        send({ type: 'result', doc, build, behind: behindOf(store, freshOf(typeof doc === 'string', build)) });
+      });
+    } catch (e) {
+      if (!res.headersSent) throw e;
+      send({ type: 'error', ...clientError(e) });
+    }
+    res.end();
+    return STREAMED;
   }
 
   return [
@@ -437,5 +496,6 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/element$/, async (req, [b]) => element(req, b)],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/apply$/, (req, [b], _url, res) => apply(req, res, b)],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/notes$/, async (req, [b]) => notes(req, b)],
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/outputs$/, (req, [b], _url, res) => outputs(req, res, b)],
   ];
 }

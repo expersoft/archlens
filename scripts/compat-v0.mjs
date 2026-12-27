@@ -3,7 +3,7 @@
 // to that base, lose nothing. A PR of the v1 that adds a field to the format adds it to tests/fixtures/compat-v0/delta-v1.json.
 //   node scripts/compat-v0.mjs --v0 <checkout da develop-v2>
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,7 +55,7 @@ export function snapshot(dir) {
 }
 
 /**
- * For each store: the v1 creates a base, the 0.x validates it and writes to it, the v1 reads it back. `v1` and `v0` are
+ * For each store: the v1 creates a base, with the options of manifest-v1.json in its archlens.json, the 0.x validates it and writes to it, the v1 reads it back. `v1` and `v0` are
  * checkouts; `tamper(dir, store)` changes the base between the two (tests only). Returns `[{ store, lost }]`.
  */
 export function checkCompat({ v1, v0, tamper = () => {} }) {
@@ -74,6 +74,10 @@ export function checkCompat({ v1, v0, tamper = () => {} }) {
       };
       run('v1', v1, 'init', base, '--store', store, '--name', 'Compatibilidade');
       write('v1', v1, 'delta-v1.json');
+      // the options of the v1 in archlens.json, which a person writes there
+      const manifest = join(base, 'archlens.json');
+      const read = file => JSON.parse(readFileSync(file, 'utf8'));
+      writeFileSync(manifest, `${JSON.stringify({ ...read(manifest), ...read(join(FIXTURES, 'manifest-v1.json')) }, null, 2)}\n`);
       // the free text a person writes in the page that delta-v0 makes the 0.x rewrite
       if (store === 'markdown') appendFileSync(join(base, 'application-component/pedidos.md'), '\n## Notas\n\nTexto livre da equipe.\n');
       tamper(base, store);

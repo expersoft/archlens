@@ -1,7 +1,7 @@
 // Rendering of a base's views to one HTML page and its visual check: what "archlens build", "deliver" and "render" print
 // comes back as data (warnings, quality results); refusals are errors with a code.
 import { mkdirSync, writeFileSync, renameSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { normalizeModel } from './model.ts';
 import { validateModel } from './validate.ts';
 import { resolveView } from './query.ts';
@@ -15,6 +15,8 @@ import { suggestViews } from './suggest.ts';
 import { annotateView } from './preview.ts';
 import { inspectHtml } from './deliver.ts';
 import { docToHtml } from './node-doc.ts';
+import { revisionOf } from './doc.ts';
+import { diagramsDir, PARTIAL, pageName, pageVersion } from './outputs.ts';
 import type { CodedError } from './coded-error.ts';
 import type { Check, InspectOptions } from './deliver.ts';
 import type { RawModel } from './formats.ts';
@@ -23,7 +25,7 @@ import type { Model } from './model.ts';
 import type { Docs } from './node-doc.ts';
 import type { Preview } from './preview.ts';
 import type { View } from './query.ts';
-import type { Connector, Locator } from './store/contract.ts';
+import type { Connector } from './store/contract.ts';
 import type { Finding } from './validate.ts';
 import type { SpecInput } from './view-ir.ts';
 import type { Limits } from './view-size.ts';
@@ -157,7 +159,11 @@ export async function renderViews(raw: RawModel, specs: SpecInput[], { title, pr
       failWith(key, viewTitle, e);
     }
   }
-  const page = (views: LaidView[]) => renderHtml({
+  // a view that failed or came out empty still counts: only a page asked for with fewer views is partial
+  const asked = new Set(specs.map(s => s.key));
+  const whole = model.views.every(v => asked.has(v.key));
+  const source = preview ? undefined : { ...revisionOf(raw), version: whole ? pageVersion({ raw, docs }) : PARTIAL };
+  const page = (views: LaidView[]) => renderHtml({ source,
     title: title ?? model.name, subtitle: `${views.length} visão(ões) · archlens${preview ? ' · prévia' : ''}`, views, failed,
     docs: preview ? undefined : docsHtml(docs, views), ...(preview ? { preview: { label: preview.label } } : {}),
   });
@@ -203,11 +209,6 @@ export async function deliverHtml(raw: RawModel, specs: SpecInput[], out: string
   renameSync(tmp, out);
   return res;
 }
-
-/** Where "archlens build" saves the page of a base: its diagrams/ folder, or next to an old single-file base. */
-const diagramsDir = (loc: Locator) => (loc.kind === 'folder' && loc.exists ? join(loc.path, 'diagrams') : dirname(loc.path));
-const pageName = (loc: Locator) => (loc.kind === 'folder' ? 'architecture'
-  : basename(loc.path).replace(/\.(json|md)$/i, '').replace(/^ARCHITECTURE$/i, 'architecture').replace(/\.model$/, ''));
 
 /**
  * The saved diagrams of a base: `specs` (by default its views, or the suggested ones) rendered to <dir>/<name>.html and

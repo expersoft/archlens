@@ -11,6 +11,15 @@ import type { RawModel } from './formats.ts';
 import type { CodedError } from './coded-error.ts';
 import type { Docs } from './node-doc.ts';
 
+/** The rounds of the history. Whatever is not a round is left out: validation reports it. */
+const roundsOf = (raw: RawModel) => (Array.isArray(raw.changelog) ? raw.changelog : []).filter(e => e && typeof e === 'object');
+
+/** The revision of a base: how many rounds its history has, and the date of the last one. */
+export function revisionOf(raw: RawModel): { revision: number; updated?: string } {
+  const rounds = roundsOf(raw);
+  return { revision: rounds.length, ...(rounds.length ? { updated: rounds.at(-1)!.date } : {}) };
+}
+
 export type NoteName = 'overview' | 'notes' | 'assumptions';
 /** Hand-written notes that are there, by name. */
 export type Notes = { [name in NoteName]?: string };
@@ -99,10 +108,10 @@ export function generateDoc(raw: RawModel, { notes = {}, source = 'architecture/
   out.push(`archlens: "${raw.archlens ?? '1.0'}"`);
   out.push(`name: ${JSON.stringify(model.name)}`);
   out.push(`source: ${src}`);
-  // Whatever is not a round is left out: validation reports it.
-  const changelog = (Array.isArray(raw.changelog) ? raw.changelog : []).filter(e => e && typeof e === 'object');
-  out.push(`revision: ${changelog.length}`);
-  if (changelog.length) out.push(`updated: ${changelog.at(-1)!.date}`);
+  const changelog = roundsOf(raw);
+  const { revision, updated } = revisionOf(raw);
+  out.push(`revision: ${revision}`);
+  if (revision) out.push(`updated: ${updated}`);
   out.push(`notations: [${[hasC4 && 'c4', hasArchimate && 'archimate'].filter(Boolean).join(', ')}]`);
   out.push(`elements: ${els.length}`);
   out.push(`relationships: ${model.relationships.length}`);

@@ -1,4 +1,5 @@
-import type { Draft, PlanItem } from '../api';
+import type { Behind, Draft, PlanItem } from '../api';
+import { isBehind } from './behind';
 import type { CallLog } from '../CallFooter';
 
 /** One message of the planning conversation. `text` is what goes back to the agent in `history`. */
@@ -16,9 +17,14 @@ export interface ChatMsg {
   /** The agent's draft of the interpretation notes; `notesState` once the user decided. */
   notes?: { overview: string; notes: string };
   notesState?: 'saved' | 'skipped';
+  /** The saved files behind the base: the message offers to update them, until they are. */
+  behind?: Behind[];
   /** Start, end and tokens of the agent's call behind this message. */
   call?: CallLog;
 }
+
+/** A message without its notice of the files left behind. */
+export const withoutBehind = ({ behind: _behind, ...m }: ChatMsg): ChatMsg => m;
 
 const draftKey = (b: string) => `archlens-gui-draft:${b}`;
 const chatKey = (b: string) => `archlens-gui-chat:${b}`;
@@ -38,7 +44,7 @@ export function load(base: string): { draft: Draft | null; chat: ChatMsg[] } | n
     let chat: ChatMsg[] = [];
     try {
       const parsed: unknown = JSON.parse(localStorage.getItem(chatKey(base)) ?? '[]');
-      if (Array.isArray(parsed)) chat = parsed as ChatMsg[];
+      if (Array.isArray(parsed)) chat = (parsed as ChatMsg[]).map((m) => (m && 'behind' in m && !isBehind(m.behind) ? withoutBehind(m) : m));
     } catch { /* conversa ilegível: fica só o rascunho */ }
     return draft || chat.length ? { draft, chat } : null;
   } catch { return null; }

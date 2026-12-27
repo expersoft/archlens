@@ -2,7 +2,7 @@
 
 Arquitetura como **modelo**, diagramas como **consultas**. O modelo (metamodelo ArchiMate, com perfil C4
 por cima) mora na pasta `architecture/`, a base de conhecimento (manifesto, `model.json`, `views.json`,
-`changelog.json`, `notes/`). O `ARCHITECTURE.md` é o documento legível gerado a partir dela: nunca o edite.
+`changelog.json`, `notes/`). O `ARCHITECTURE.md` é o documento legível gerado a partir dela, quando pedido: nunca o edite.
 A base **evolui por rodadas**: cada informação nova (prompt, texto, documento, repositório) vira um
 **delta**, que passa por `plan` → perguntas ao usuário → `plan --answers` → `apply`, com proveniência,
 ciclo de vida e histórico. Cada diagrama é uma *view spec* resolvida sobre a base e renderizada em HTML
@@ -170,7 +170,7 @@ elemento, então só existe em base `markdown` ou `gbrain`.
   sempre pergunta ao usuário, com a diferença à vista; o texto antigo fica só no git da base.
 - **Direto no markdown:** dois passos, editar só esse trecho e rodar `archlens build <base>` (skill archlens-apply). A
   edição não entra no histórico. A GUI, a consulta e a busca leem o texto atual; o `ARCHITECTURE.md` e os HTML salvos só
-  mudam no `build`, e até lá o `archlens check` falha indicando-o.
+  mudam no `build`; até lá o `archlens check` avisa, ou falha se a base os mantém em dia (`outputs`).
 - **Conflito:** um plano que escreve a documentação de um nó cujo texto mudou depois da revisão é recusado com
   `E_STORE_CONFLICT`, sem gravar nada. Planos que só mexem em campos ou relações preservam o texto.
 - **Leitura:** cartão Documentação no painel do nó da GUI e aba Documentação no HTML gerado, seção Documentação em `archlens query <base> --element <id>`
@@ -180,7 +180,8 @@ elemento, então só existe em base `markdown` ou `gbrain`.
 ## Erros comuns (todas as skills)
 
 - **Editar o `ARCHITECTURE.md`**: é gerado e será sobrescrito. Texto autoral vai em `architecture/notes/*.md`; o
-  modelo muda por delta. Recomende `archlens check` no CI ou no pre-commit.
+  modelo muda por delta. Recomende `archlens check` no CI ou no pre-commit, com `"outputs": ["document"]`
+  no `archlens.json` se o documento é versionado.
 - **Ids instáveis**: ids são a chave da base de conhecimento. Não os renomeie sem necessidade; use
   `sistema.container.componente`.
 - **Base no formato antigo (1.x)**: todos os comandos recusam com `E_STORE_FORMAT`. Rode `archlens migrate <base>`

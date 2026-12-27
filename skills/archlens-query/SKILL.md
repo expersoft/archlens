@@ -39,7 +39,7 @@ Esta skill **nunca grava a base**: `views`, `query`, `resolve`, `render` e `deli
 6. **Leia o relatório de qualidade** e aja (seção *Alertas*). Olhe ao menos um screenshot por visão nova.
 7. **Visão que o usuário quer manter**: monte o delta
    `{"archlens-delta":"1.0","source":{"kind":"prompt","ref":…},"summary":…,"views":[<spec com key e title>]}` e passe
-   à skill archlens-plan (que segue até o apply, e o build gera o diagrama salvo).
+   à skill archlens-plan (que segue até o apply; a skill archlens-apply gera o diagrama salvo, se o usuário o quiser).
 8. **Entregue**: caminhos do `.html` e/ou `.md`, as specs usadas e os alertas. Nada foi gravado na base.
 
 ## Aninhamento (ArchiMate)

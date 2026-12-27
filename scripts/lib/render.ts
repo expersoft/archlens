@@ -423,13 +423,20 @@ export function viewData(v: LaidView): ViewData {
   };
 }
 
+/** The saved base a page came from: its revision and date (shown), and the hash of what the page depends on (see outputs.ts). */
+export interface PageSource { revision: number; updated?: string; version: string }
+
 // `docs`: id -> safe HTML (node-doc.docToHtml). Kept once per node, in a block of its own after the page script (the browser
 // reaches it with the diagram already up) that is parsed only when a drawer opens, and only for nodes in some view; the
 // embed has no drawer, so it never carries them.
 // `failed` ({ title, reason }): the views left out of the page, listed in a fixed notice.
-export function renderHtml({ title, subtitle = '', views, preview, embed = false, docs, failed = [] }: {
+// `source`: shown and stamped only on a page of a saved base, never on an embed or a preview.
+export function renderHtml({ title, subtitle = '', views, preview, embed = false, docs, failed = [], source }: {
   title: string; subtitle?: string; views: LaidView[]; preview?: { label: string }; embed?: boolean; docs?: Record<string, string>; failed?: { title: string; reason: string }[];
+  source?: PageSource;
 }): string {
+  const from = embed || preview ? undefined : source;
+  const about = [subtitle, ...(from ? [`revisão ${from.revision}`, from.updated] : [])].filter(Boolean).join(' · ');
   const data = views.map(viewData);
   const inViews = new Set(views.flatMap(v => v.nodes.map(n => n.id)));
   const pageDocs = embed ? {} : Object.fromEntries(Object.entries(docs ?? {}).filter(([id, h]) => inViews.has(id) && h));
@@ -444,13 +451,13 @@ export function renderHtml({ title, subtitle = '', views, preview, embed = false
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${DIAGRAM_CSP}">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">${from ? `\n<meta name="archlens-source" content="revision=${from.revision} version=${esc(from.version)}">` : ''}
 <title>${esc(title)}</title>
 <style>${CSS}</style>${embed ? '\n<style>:root {--bar-h:0px}</style>' : ''}${views.some(v => v.summary) ? `\n<style>${SUMMARY_CSS}</style>` : ''}${views.some(v => v.pending?.length) ? `\n<style>${PENDING_CSS}</style>` : ''}${failed.length ? `\n<style>${FAILED_CSS}</style>` : ''}
 </head>
 <body${preview ? ' class="preview"' : ''}>
 ${embed ? '' : `<header class="bar">
-  <div class="brand"><strong>${esc(title)}</strong>${subtitle ? `<span>${esc(subtitle)}</span>` : ''}</div>
+  <div class="brand"><strong>${esc(title)}</strong>${about ? `<span>${esc(about)}</span>` : ''}</div>
   <nav class="views">
     <button data-act="prev" title="Visão anterior (←)">‹</button>
     <select id="viewSelect" aria-label="Visão">${options}</select>

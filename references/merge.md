@@ -3,8 +3,8 @@
 A base de conhecimento (a pasta `architecture/`, ou o `ARCHITECTURE.md` gerado, que aponta para ela; se nenhuma
 existe, o apply a cria) muda por rodadas. O agente descreve o que há de novo num **delta**; o `plan` compara com a
 base, classifica cada item e grava um **plano** com as perguntas; o usuário responde; o `plan --answers` refaz o
-plano com as respostas até ele sair **final**; o `apply` grava o plano final, regenera o documento e registra a
-rodada no **Histórico**. Nada é decidido em silêncio: conflitos, possíveis duplicatas, remoções e `retired` esperam
+plano com as respostas até ele sair **final**; o `apply` grava o plano final e registra a rodada
+no **Histórico** (o documento e os diagramas saem junto só se a base pede: `outputs`, em `knowledge-doc.md`). Nada é decidido em silêncio: conflitos, possíveis duplicatas, remoções e `retired` esperam
 resposta. `plan`, `show` e as prévias nunca gravam a base (skill archlens-plan); só o `apply` grava (skill
 archlens-apply).
 
@@ -350,8 +350,8 @@ imprime só o JSON. Os comandos de prévia exigem o arquivo da base mesmo que el
 
 - Um delta por fonte e por rodada: facilita o histórico e a revisão.
 - Reutilize ids da base (`archlens views architecture/` e as tabelas do `.md` mostram os ids).
-- Depois do apply, sugira o commit da pasta `architecture/` e do `ARCHITECTURE.md` ao usuário (a CLI imprime
-  `git add architecture ARCHITECTURE.md`).
+- Depois do apply, sugira ao usuário o commit que a CLI imprime (`git add architecture`, com o `ARCHITECTURE.md` quando
+  ele foi regenerado).
 
 ## Atalhos `merge`
 

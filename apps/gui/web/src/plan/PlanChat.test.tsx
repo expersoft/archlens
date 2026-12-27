@@ -121,3 +121,23 @@ describe('PlanChat: enviar e limpar', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 });
+
+describe('PlanChat: arquivos que ficaram para trás', () => {
+  const msg = { id: 1, role: 'assistant' as const, text: 'Plano aplicado: base gravada.', behind: [{ output: 'document' as const, name: 'ARCHITECTURE.md', revision: 3 }] };
+  const botao = () => screen.getByRole('button', { name: 'Atualizar arquivos salvos' }) as HTMLButtonElement;
+
+  it('mostra o aviso com o botão, desligado durante uma rodada ou uma gravação', async () => {
+    const u = userEvent.setup();
+    const onRefresh = vi.fn();
+    const { rerender } = render(<PlanChat chat={[msg]} onSend={noop} onAnswer={noop} onRefresh={onRefresh} />);
+    expect(screen.getByText('Ficaram para trás: ARCHITECTURE.md (revisão 3)')).toBeTruthy();
+    await u.click(botao());
+    expect(onRefresh).toHaveBeenCalledWith(msg);
+    rerender(<PlanChat chat={[msg, { id: 2, role: 'assistant', text: '', status: 'running' }]} onSend={noop} onAnswer={noop} onRefresh={onRefresh} />);
+    expect(botao().disabled).toBe(true);
+    rerender(<PlanChat chat={[msg]} onSend={noop} onAnswer={noop} onRefresh={onRefresh} locked />);
+    expect(botao().disabled).toBe(true);
+    rerender(<PlanChat chat={[{ ...msg, behind: undefined }]} onSend={noop} onAnswer={noop} onRefresh={onRefresh} />);
+    expect(screen.queryByRole('button', { name: 'Atualizar arquivos salvos' })).toBeNull();
+  });
+});

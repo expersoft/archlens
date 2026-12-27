@@ -146,7 +146,7 @@ export const getFolder = (base: string, folder: { title: string; ids: string[]; 
 
 export interface Info { brand?: { name?: string; logo: string; logoDark?: string }
   ask: { enabled: false; reason?: string } | { enabled: true; provider: string; model: string; mode: 'tools' | 'json'; /** Perguntas anteriores enviadas junto (llm.maxHistory). */ maxHistory?: number }
-  plan?: { enabled: false; reason?: string } | { enabled: true; maxRounds: number; timeoutMs: number; /** Chromium available on the server (needed to apply). */ build?: boolean } }
+  plan?: { enabled: false; reason?: string } | { enabled: true; maxRounds: number; timeoutMs: number; } }
 export const getInfo = () => call<Info>('/api/info');
 
 export interface AskOption { id: string; name: string; typeLabel?: string; c4Label?: string | null; type?: string }
@@ -324,14 +324,18 @@ export const planFlip = (base: string, draft: Draft, spec: ViewSpec) => call<{ s
 export interface QualityResult { key: string; viewport: string; fill: number | null; minFontPx: number | null; issues: string[] }
 /** Uma visão salva que não saiu inteira na página regerada. */
 export interface BuiltView { key: string; title: string; reason?: string; [k: string]: unknown }
+/** A saved file that is behind the base; `name`: relative to the folder that holds it; `revision` null when the file does not say. */
+export interface Behind { output: 'document' | 'diagrams'; name: string; revision: number | null }
 export interface PlanApplyResult {
   /** Null when the plan changed nothing. */
   entry: Record<string, unknown> | null;
-  /** The regenerated document; `{ error }` when the base was written but the document was not regenerated. */
+  /** The regenerated document; null when the base does not keep it, `{ error }` when it was not regenerated (the base was written). */
   doc: string | { error: string } | null;
   build: { available: boolean; problems: number; results: QualityResult[]; reason?: string; error?: string; code?: string;
     /** Views drawn as the summary map, and views left out of the page. */
     summarized?: BuiltView[]; failed?: BuiltView[] } | null;
+  /** The saved files this left behind. */
+  behind: Behind[];
   /** Where the text of removed nodes went, relative to the base. */
   preserved: string[];
   notesDraftNeeded: boolean;
@@ -340,7 +344,7 @@ export interface PlanApplyResult {
 }
 /** Writes the confirmed plan; `confirm` is the opsHash the user was shown. */
 export const planApply = (base: string, draft: Draft, confirm: string) => call<PlanApplyResult>(`${b(base)}/plan/apply`, { draft, confirm });
-/** A step of the apply: checking the plan, writing the base, the document, the saved views. */
+/** A step of the apply: checking the plan, writing the base and, when the base keeps them, the document and the saved views. */
 export type ApplyStepId = 'check' | 'write' | 'doc' | 'views';
 /**
  * The apply as a stream: each step starting and ending (with a detail), the checks of the saved views (k of n), and
@@ -355,4 +359,11 @@ export type ApplyEvent =
 export const planApplyStream = (base: string, draft: Draft, confirm: string, onEvent: (e: ApplyEvent) => void, signal: AbortSignal) =>
   stream<ApplyEvent>(`${b(base)}/plan/apply`, { draft, confirm, stream: true }, onEvent, signal);
 /** Writes the approved interpretation notes. */
-export const planNotes = (base: string, notes: { overview?: string; notes?: string }) => call<{ doc: string }>(`${b(base)}/plan/notes`, notes);
+export const planNotes = (base: string, notes: { overview?: string; notes?: string }) => call<Pick<PlanApplyResult, 'doc' | 'behind'>>(`${b(base)}/plan/notes`, notes);
+/** The steps of `planRefresh` and its result; a file that failed is told in the result, and stays in `behind`. */
+export type RefreshEvent = Extract<ApplyEvent, { type: 'step' | 'check' }>
+  | ({ type: 'result' } & Pick<PlanApplyResult, 'doc' | 'build' | 'behind'>)
+  | { type: 'error'; error: string; code?: string };
+/** Brings the saved document and diagrams that exist up to date with the base. */
+export const planRefresh = (base: string, onEvent: (e: RefreshEvent) => void, signal: AbortSignal) =>
+  stream<RefreshEvent>(`${b(base)}/plan/outputs`, {}, onEvent, signal);

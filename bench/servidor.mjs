@@ -287,7 +287,8 @@ async function editarAplicar(url, raiz, faixa, alvos, opcoes) {
     const fim = evs.find((e) => e.type === 'result');
     if (!fim) throw new Error('plan/apply terminou sem result');
     visoes = { mapa: fim.build?.summarized?.length ?? 0, falhou: fim.build?.failed?.length ?? 0 };
-    passos.push(tempoDasEtapas(evs, enviado, ['check', 'write', 'views']));
+    // as visões só entram na base que as mantém em dia (e, antes disso, em toda base)
+    passos.push(tempoDasEtapas(evs, enviado, ['check', 'write', ...(evs.some((e) => e.step === 'views') ? ['views'] : [])]));
   }, opcoes);
   const medidos = passos.slice(opcoes.aquecimento);
   const medianaDe = (k) => Math.round(mediana(medidos.map((p) => p[k])) * 10) / 10;
@@ -295,7 +296,7 @@ async function editarAplicar(url, raiz, faixa, alvos, opcoes) {
     gesto: 'editar-aplicar',
     frio,
     orcamento: orcamentoDe('editar-aplicar', faixa),
-    ...(frio.erro ? {} : { passos: { check: medianaDe('check'), write: medianaDe('write'), views: medianaDe('views') }, visoes }),
+    ...(frio.erro ? {} : { passos: Object.fromEntries(Object.keys(medidos[0]).map((k) => [k, medianaDe(k)])), visoes }),
   };
   return [total, gravar(frio.erro)];
 }

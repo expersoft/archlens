@@ -264,7 +264,7 @@ describe('PlanView falando com o App: aplicar, conversa e rascunho só em memór
     rerender(<PlanView theme="light" base="b" reload={1} onBusy={onBusy} />);
     await new Promise((r) => setTimeout(r, 20));
     expect(api.planOpen).toHaveBeenCalledTimes(1);
-    finish({ entry: { summary: 's', added: [], changed: [], removed: [] }, doc: 'ARCHITECTURE.md', build: null, preserved: [], notesDraftNeeded: false } as never);
+    finish({ entry: { summary: 's', added: [], changed: [], removed: [] }, doc: 'ARCHITECTURE.md', build: null, behind: [], preserved: [], notesDraftNeeded: false } as never);
     await waitFor(() => expect(api.planOpen).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.planOpen).mock.calls[1][1]).toEqual(outside);
     await waitFor(() => expect(load('b')?.draft).toEqual(replanned));

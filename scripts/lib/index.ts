@@ -7,6 +7,7 @@ export type { Answers, Plan } from './merge.ts';
 export type { DiffLine } from './node-doc.ts';
 export type { Change, ChangeKind, PendingQuestion, PlanPreview } from './preview.ts';
 export type { ApplyStep, Documented } from './apply-flow.ts';
+export type { OutputName, SavedFile } from './outputs.ts';
 export type { BuildError, DeliverOptions, Delivery } from './build.ts';
 export type { Inventory } from './scan/index.ts';
 export type { Delta, DeltaElement, DeltaRelationship, MergePlan, RawElement, RawModel, RawRelationship, RawSource, ViewSpec } from './formats.ts';
@@ -55,7 +56,8 @@ export { buildDiagrams } from './build.ts';
 
 // plan and apply
 export { answersOf, isFinal, plan, preview, query, show } from './api.ts';
-export { applyAndDocument, writeNotes } from './apply-flow.ts';
+export { applyAndDocument, refreshDocument, writeNotes } from './apply-flow.ts';
+export { behindAfter, readOutputs, savedFiles } from './outputs.ts';
 export { openQuestions, relationshipIds, resolutionKind, validResolution } from './merge.ts';
 export { describeItem } from './merge-report.ts';
 export { annotateView, previewSummary } from './preview.ts';

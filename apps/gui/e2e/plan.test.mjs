@@ -2,7 +2,7 @@
 // Rode com `npm run test:e2e` (faz o build antes). Sem navegador instalado, o teste é pulado.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, readFileSync } from 'node:fs';
+import { mkdtempSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +39,10 @@ before(async () => {
   arch = join(top, 'architecture');
   cpSync(resolve(ROOT, 'examples/loja-online/architecture'), arch, { recursive: true });
   cpSync(resolve(ROOT, 'examples/loja-online/ARCHITECTURE.md'), join(top, 'ARCHITECTURE.md'));
+  // the example keeps its document up to date; this base keeps none, the default
+  const manifest = JSON.parse(readFileSync(join(arch, 'archlens.json'), 'utf8'));
+  delete manifest.outputs;
+  writeFileSync(join(arch, 'archlens.json'), JSON.stringify(manifest, null, 2));
   srv = await startServer({
     config: { port: 0, host: '127.0.0.1', bases: [{ id: 'loja', path: arch }], llm: { provider: 'anthropic' }, plan: { maxRounds: 8, timeoutMs: 30000, maxTokens: 100000 } },
     staticDir: DIST_DIR,
@@ -128,6 +132,28 @@ test('planejar ponta a ponta', async (t) => {
     assert.ok(JSON.stringify(catalog).includes('sistema-novo'));
     // The draft is gone once applied.
     assert.equal(await page.evaluate(() => localStorage.getItem('archlens-gui-draft:loja')), null);
+  });
+
+  await t.test('6. a base não mantém os arquivos salvos: o aviso aparece, e o botão os atualiza', async () => {
+    const files = ['ARCHITECTURE.md', 'architecture/diagrams/architecture.html'].map((f) => join(arch, '..', f));
+    const contents = () => files.map((f) => readFileSync(f, 'utf8'));
+    for (const text of contents()) assert.ok(!text.includes('Sistema Novo Zeta'), 'aplicar não toca os arquivos salvos');
+    const dlg = page.getByRole('dialog');
+    const notice = /Ficaram para trás: ARCHITECTURE\.md \(revisão \d+\), architecture\/diagrams\/architecture\.html/;
+    await dlg.getByText(notice).waitFor();
+    // the GUI itself already shows the node: it draws from the base, not from the saved page
+    const card = await (await fetch(`${srv.url}/api/bases/loja/find?q=Sistema%20Novo%20Zeta`)).json();
+    assert.ok(JSON.stringify(card).includes('sistema-novo'));
+    await dlg.getByRole('button', { name: 'Atualizar arquivos salvos' }).click();
+    await page.getByRole('dialog', { name: 'Atualizando os arquivos salvos' }).getByRole('button', { name: 'Fechar' }).waitFor({ timeout: 120000 });
+    assert.equal(await page.getByText(notice).count(), 0);
+    const revision = JSON.parse(readFileSync(join(arch, 'changelog.json'), 'utf8')).length;
+    const [doc, html] = contents();
+    for (const text of [doc, html]) assert.match(text, /Sistema Novo Zeta/);
+    assert.match(doc, new RegExp(`^revision: ${revision}$`, 'm'));
+    assert.match(html, new RegExp(`<meta name="archlens-source" content="revision=${revision} `));
+    await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click();
+    await page.getByText('Sem notas por agora.').waitFor();
   });
 });
 
