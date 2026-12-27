@@ -4,7 +4,7 @@ A base é uma **pasta** (padrão `architecture/`, ao lado do `ARCHITECTURE.md`):
 
 | Arquivo | Conteúdo | Quem escreve |
 |---|---|---|
-| `archlens.json` | manifesto: `archlens` (`"2.0"`), `name`, `description`, `assumptions`, `layout`, `properties` (catálogo, opcional) | merge |
+| `archlens.json` | manifesto: `archlens` (`"2.0"`), `name`, `description`, `assumptions`, `layout`, `outputs` (*Manter em dia*), `properties` (catálogo, opcional) | merge; `layout` e `outputs`, pessoas / agente |
 | `model.json` (ou `model/*.json`) | `{ elements, relationships }` no formato 2.0 | merge |
 | `views.json` | visões salvas | merge (delta com `views`) |
 | `changelog.json` | rodadas de merge | merge |
@@ -14,7 +14,7 @@ A base é uma **pasta** (padrão `architecture/`, ao lado do `ARCHITECTURE.md`):
 | páginas de elementos, depois de `<!-- archlens:end -->` | documentação do nó (só `markdown` e `gbrain`) | pessoas / agente |
 | `diagrams/` | HTML e screenshots do `build` | build |
 
-O **`ARCHITECTURE.md` é 100% gerado** (por `apply`, `doc` e `build`): resumo, contexto, modelo C4, camadas
+O **`ARCHITECTURE.md` é 100% gerado** (por `doc` e `build`, e por `apply` quando a base o mantém em dia): resumo, contexto, modelo C4, camadas
 ArchiMate, relacionamentos, rastreabilidade, ciclo de vida, premissas, propriedades, documentação dos nós, fontes,
 visões, histórico e notas. O frontmatter traz `source:` (a pasta), e a CLI aceita o `.md` como atalho para ela. Não edite o `.md`.
 
@@ -60,9 +60,27 @@ arquivo de onde veio; elementos novos vão para o arquivo do pai ou, sem pai, pa
 
 ## Manter em dia
 
-- `archlens check` valida o modelo e confere se o `ARCHITECTURE.md` corresponde à pasta (código 1 se não). Use no CI
-  ou no pre-commit. Depois de uma edição direta da documentação de um nó, ele falha e indica o `archlens build`.
-- `archlens doc architecture/` regenera o documento depois de editar as notas.
+O `ARCHITECTURE.md` e os diagramas de `diagrams/` são extrações: saem quando alguém pede (`archlens doc`, `archlens
+build`, ou o botão **Atualizar arquivos salvos** da GUI). Para que toda gravação da base os refaça, diga quais no topo do
+`archlens.json`:
+
+```json
+{ "archlens": "2.0", "name": "Loja", "outputs": ["document"] }
+```
+
+| Valor | O que cada gravação mantém em dia |
+|---|---|
+| ausente ou `[]` | nada; ela só lista os arquivos que existem e ficaram para trás |
+| `"document"` | o `ARCHITECTURE.md` |
+| `"diagrams"` | `diagrams/architecture.html` e os screenshots: desenha todas as visões salvas, lento em base grande; as medidas e os screenshots pedem o Chromium |
+
+- É configuração da pasta: não muda a versão da base, não entra no histórico e não vai para o gbrain. Outro valor é
+  recusado com `E_STORE_CONFIG` antes de gravar; ler e consultar continuam funcionando.
+- Cada arquivo diz de que revisão saiu: o documento no cabeçalho (`revision:`), a página dos diagramas na marca
+  `archlens-source`.
+- `archlens check` valida o modelo e compara os arquivos salvos com a base. Um que `outputs` mantém e está atrasado ou
+  faltando dá código 1; nos demais, só avisa. Use no CI ou no pre-commit.
+- Depois de editar as notas, `archlens doc architecture/` refaz o documento.
 
 ## Documentação do nó
 
@@ -85,10 +103,10 @@ na rota do cartão nem na de visão.
 | `query --element --doc` | o texto como está na página, títulos e wikilinks intactos: é dele que se parte para editar. Nó sem texto: aviso, sem saída. Base `json`: `E_STORE_DOC` | na hora |
 | busca com LLM | só quando o agente abre o nó, com teto de tamanho | na hora |
 | HTML de `deliver`, `render` e `build` | aba Documentação, no próprio arquivo, uma vez por nó; montada ao abrir a aba e com HTML do texto escapado. Prévias e o HTML dentro da GUI não a levam | ao gerar |
-| `ARCHITECTURE.md` | seção `## Documentação dos nós`, por nome, com os títulos rebaixados; nós sem texto ficam de fora | no próximo `archlens build` (ou `apply`, `doc`) |
+| `ARCHITECTURE.md` | seção `## Documentação dos nós`, por nome, com os títulos rebaixados; nós sem texto ficam de fora | no próximo `archlens build` ou `doc` (ou `apply`, se `outputs` traz `"document"`) |
 
 Uma edição direta só chega ao `ARCHITECTURE.md` e aos HTML salvos em `diagrams/` no próximo `archlens build`. Até lá, o
-`check` falha com `rode "archlens build"`.
+`check` avisa, ou falha se `outputs` os mantém em dia, e diz o comando.
 
 ## Conectores
 
@@ -181,8 +199,8 @@ ligações tipadas e `traverse_graph` devolve os tipos de relação ArchiMate.
 `archlens store convert <base> --to markdown|json` grava a base com outro conector, na mesma pasta. A pasta é copiada, os
 arquivos do conector de origem saem da cópia, o conector novo grava a base, a cópia é relida e a versão conferida
 (`E_STORE_CONVERT` se diferir) e só então a cópia substitui a pasta. A versão não muda e os arquivos que a base não
-possui (`notes/`, `diagrams/`, `.obsidian/`, anexos, `model/README.md`) ficam. O `ARCHITECTURE.md` é regenerado, porque o
-vault lê os elementos em outra ordem. Converter para o conector que a base já usa dá `E_STORE_CONVERT`. Converter `markdown` → `json` com texto das pessoas depois do bloco do archlens em alguma página também dá `E_STORE_CONVERT` (lista as primeiras 10 páginas e o total) e nada é gravado; `--force` converte mesmo assim, descartando esse texto, e avisa quais páginas o perderam. Exemplo gerado:
+possui (`notes/`, `diagrams/`, `.obsidian/`, anexos, `model/README.md`) ficam. O `ARCHITECTURE.md` só é regenerado se
+`outputs` traz `"document"`; senão, a CLI avisa quando ele ficou diferente (o vault lê os elementos em outra ordem). Converter para o conector que a base já usa dá `E_STORE_CONVERT`. Converter `markdown` → `json` com texto das pessoas depois do bloco do archlens em alguma página também dá `E_STORE_CONVERT` (lista as primeiras 10 páginas e o total) e nada é gravado; `--force` converte mesmo assim, descartando esse texto, e avisa quais páginas o perderam. Exemplo gerado:
 `examples/loja-online-vault/`.
 
 ## Conector gbrain

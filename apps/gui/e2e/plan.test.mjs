@@ -2,7 +2,7 @@
 // Rode com `npm run test:e2e` (faz o build antes). Sem navegador instalado, o teste é pulado.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync, readFileSync } from 'node:fs';
+import { mkdtempSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +39,10 @@ before(async () => {
   arch = join(top, 'architecture');
   cpSync(resolve(ROOT, 'examples/loja-online/architecture'), arch, { recursive: true });
   cpSync(resolve(ROOT, 'examples/loja-online/ARCHITECTURE.md'), join(top, 'ARCHITECTURE.md'));
+  // the example keeps its document up to date; this base keeps none, the default
+  const manifest = JSON.parse(readFileSync(join(arch, 'archlens.json'), 'utf8'));
+  delete manifest.outputs;
+  writeFileSync(join(arch, 'archlens.json'), JSON.stringify(manifest, null, 2));
   srv = await startServer({
     config: { port: 0, host: '127.0.0.1', bases: [{ id: 'loja', path: arch }], llm: { provider: 'anthropic' }, plan: { maxRounds: 8, timeoutMs: 30000, maxTokens: 100000 } },
     staticDir: DIST_DIR,

@@ -1,6 +1,6 @@
 ---
 name: archlens-apply
-description: Use when the user wants to write a reviewed final archlens plan into the architecture knowledge base (architecture/ folder), regenerate ARCHITECTURE.md and the saved diagrams in architecture/diagrams/, write the interpretation notes, check the base in CI or pre-commit, migrate a 1.x base to format 2.0, or switch its store connector (json ↔ markdown, Obsidian vault, gbrain). Needs a final plan made by archlens-plan; requests to add or change something in the base without one go to archlens-plan.
+description: Use when the user wants to write a reviewed final archlens plan into the architecture knowledge base (architecture/ folder), generate or update ARCHITECTURE.md and the saved diagrams in architecture/diagrams/ on request, choose which of them every apply keeps up to date (outputs in archlens.json), write the interpretation notes, check the base in CI or pre-commit, migrate a 1.x base to format 2.0, or switch its store connector (json ↔ markdown, Obsidian vault, gbrain). Needs a final plan made by archlens-plan; requests to add or change something in the base without one go to archlens-plan.
 ---
 
 # archlens-apply
@@ -44,14 +44,15 @@ ferramentas do MCP configurado, na ordem, sem decidir nada, gravando o resultado
 
 ## Fluxo
 
-**Mostre o andamento.** Abra para o usuário um checklist com os passos 1 a 6 abaixo (Confira, Aplique, Gere, Leia o
-relatório, Escreva a interpretação, Entregue) e marque cada um ao concluir. Repasse as linhas `✓ …` e `visão k de n`
+**Mostre o andamento.** Abra para o usuário um checklist com os passos 1 a 6 abaixo (Confira, Aplique, Atualize
+ou gere, Leia o relatório, Escreva a interpretação, Entregue) e marque cada um ao concluir. Repasse as linhas `✓ …` e `visão k de n`
 que a CLI imprime, em vez de esperar o fim calado. No modo MCP do gbrain, os passos 0 a 3 entram no checklist.
 
 1. **Confira o plano**: `archlens show <base> p2.json`. O cabeçalho precisa dizer **final** e a revisão do usuário
    precisa estar feita. Aberto: volte à skill archlens-plan.
-2. **Aplique**: `archlens apply <base> p2.json`. Ele valida o resultado, grava `architecture/`, regenera o
-   `ARCHITECTURE.md`, registra a rodada no histórico e imprime a revisão e o commit sugerido. Plano sem mudanças:
+2. **Aplique**: `archlens apply <base> p2.json`. Ele valida o resultado, grava `architecture/`, registra a
+   rodada no histórico e imprime a revisão e o commit sugerido. O `ARCHITECTURE.md` e os diagramas só saem junto se a
+   base pede (`outputs`, em *Outras tarefas*); senão, ele lista os que já existem e `ficaram para trás`. Plano sem mudanças:
    `= nada mudou; a base não foi regravada`. Na base `markdown`, o texto de uma página removida vai para
    `notes/removidos/<tipo>/<id>.md`, e o apply diz onde. **Modo git do gbrain**: o apply é um commit com push no
    repositório do gbrain (`E_STORE_GIT` traz a saída do git); lembre o usuário de que o sync do gbrain indexa as páginas.
@@ -84,14 +85,17 @@ que a CLI imprime, em vez de esperar o fim calado. No modo MCP do gbrain, os pas
    | `E_STORE_GBRAIN_SLUG` / `E_STORE_GBRAIN_RESERVED` | id que não é slug do gbrain (minúsculas, sem acento) ou nome/campo reservado do gbrain: corrija o delta (skill archlens-plan) |
    | `E_MERGE_INVALID` | o resultado com as respostas é inválido: reveja as respostas (skill archlens-plan) |
    | `E_STORE_FORMAT` | base 1.x: migre (abaixo) e refaça o plano |
-3. **Gere**: `archlens build <base>` (documento + HTML das visões salvas em `architecture/diagrams/` +
-   screenshots 1920×1080 / 1280×720).
-4. **Leia o relatório de qualidade** e aja (seção *Alertas*). Olhe ao menos um screenshot por visão nova. Mudar
+3. **Atualize ou gere: pergunte.** Se o apply listou arquivos que `ficaram para trás`, cite-os e pergunte se o usuário
+   quer atualizá-los agora (o apply diz o comando). Se não há arquivo salvo, pergunte se ele quer gerar algum: `archlens doc
+   <base>` (só o `ARCHITECTURE.md`) ou `archlens build <base>` (documento + HTML das visões salvas em
+   `architecture/diagrams/` + screenshots 1920×1080 / 1280×720). Nada é obrigatório: a consulta e a GUI leem a base.
+4. **Leia o relatório de qualidade**, quando gerar diagramas, e aja (seção *Alertas*). Olhe ao menos um screenshot por visão nova. Mudar
    uma visão salva é um delta com `views`: skill archlens-plan.
 5. **Escreva a interpretação** em `architecture/notes/overview.md` (propósito, decisões, riscos) e
-   `architecture/notes/notes.md`; depois `archlens doc <base>`.
-6. **Entregue**: caminhos do `.md` e do `.html`, visões, premissas abertas, alertas e o commit sugerido (o apply
-   imprime `git add architecture ARCHITECTURE.md && git commit …`).
+   `architecture/notes/notes.md`. As notas vão para o `ARCHITECTURE.md`: se a base o mantém em dia, ou se o usuário pediu
+   o documento no passo 3, rode `archlens doc <base>` depois.
+6. **Entregue**: a rodada gravada, os arquivos gerados (`.md`, `.html`) e os que continuam para trás, premissas abertas,
+   alertas e o commit sugerido (o apply imprime `git add … && git commit …`).
 
 ## Outras tarefas
 
@@ -102,10 +106,11 @@ que a CLI imprime, em vez de esperar o fim calado. No modo MCP do gbrain, os pas
 | levar a base local ao gbrain, modo git | `archlens store convert <base> --to gbrain --mode git --repo <clone> [--remote origin] [--branch main] [--prefix archlens]` (um commit; o prefixo precisa estar vazio) |
 | levar a base local ao gbrain, modo MCP | `archlens remote <base> check --server <S>` (funciona na base local; siga o pedido), depois `archlens store convert <base> --to gbrain --mode mcp --server <S> [--source-id ID] [--prefix archlens]`: pedido só de criação; faça as chamadas e conclua com `archlens apply <base> --receipts resposta.json` (a pasta local só muda com o último recibo) |
 | trazer a base do gbrain para local | `archlens store convert <base> --to json\|markdown` (modo MCP: lê o espelho; rode o `pull` antes) |
-| editar a documentação de um nó direto no markdown (base `markdown` ou `gbrain`) | dois passos: edite só o texto depois de `<!-- archlens:end -->` na página do nó (no gbrain, antes da marca `<!-- timeline -->`) e rode `archlens build <base>` (modo MCP: `archlens remote <base> pull` antes). A GUI, a consulta e a busca leem o texto atual; `ARCHITECTURE.md` e os HTML salvos só mudam no `build`, e o `check` falha até lá. Não entra no histórico. Com plano, o texto passa pela revisão: skill archlens-plan |
+| editar a documentação de um nó direto no markdown (base `markdown` ou `gbrain`) | dois passos: edite só o texto depois de `<!-- archlens:end -->` na página do nó (no gbrain, antes da marca `<!-- timeline -->`) e rode `archlens build <base>` (modo MCP: `archlens remote <base> pull` antes). A GUI, a consulta e a busca leem o texto atual; `ARCHITECTURE.md` e os HTML salvos só mudam no `build`; até lá o `check` avisa, ou falha se a base os mantém em dia. Não entra no histórico. Com plano, o texto passa pela revisão: skill archlens-plan |
+| manter em dia o documento e/ou os diagramas a cada apply | em `architecture/archlens.json`, no topo, `"outputs": ["document"]`, `["diagrams"]` ou os dois; rode `archlens build <base>` uma vez. Com `"diagrams"`, cada apply desenha todas as visões salvas (lento em base grande). Para parar, tire o nome da lista |
 | regenerar só o documento | `archlens doc <base>` (depois de editar `architecture/notes/*.md`) |
 | regenerar documento e diagramas salvos | `archlens build <base>` |
-| conferir no CI / pre-commit | `archlens check <base>` (valida e confere se o `ARCHITECTURE.md` está em dia; depois de uma edição direta, falha e indica `archlens build`) |
+| conferir no CI / pre-commit | `archlens check <base>` (valida o modelo e compara os arquivos salvos com a base: falha se um que `outputs` mantém estiver atrasado ou faltando; nos demais, só avisa) |
 
 ## Alertas do deliver/build (e o que fazer)
 

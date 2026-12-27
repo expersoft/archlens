@@ -272,7 +272,7 @@ o acerto vem antes da velocidade.
 
 O modo **Planejar** leva o fluxo da `archlens-plan` e da `archlens-apply` para a GUI: você descreve a mudança num chat, o
 agente monta o delta e o plano, pergunta as decisões por botões, mostra a prévia (diagrama, delta e plano) e, só quando
-você clica em **Aplicar**, a base é gravada e o `ARCHITECTURE.md` e os diagramas são regenerados.
+você clica em **Aplicar**, a base é gravada.
 
 É **desligado por padrão** e exige um LLM **com ferramentas** (veja "Busca em texto"; `tools: false` não serve).
 Liga-se com `--plan` na linha de comando ou com `plan` no `archlens-gui.json`; desligado, as rotas de planejamento
@@ -325,11 +325,13 @@ planejamento é recusado com mensagem clara; use a skill `archlens-plan`.
   recarregar a página. `Salvar` grava o rascunho num arquivo e `Abrir` o restaura em outro navegador ou máquina; ao
   abrir, o servidor o valida e **replaneja** contra a base de agora. `Descartar` apaga o rascunho atual e a conversa
   (depois de confirmar), inclusive um rascunho salvo que o servidor não aceita mais.
-- **Aplicar exige Chromium no servidor.** O servidor replaneja, confere que o plano é o que você confirmou e grava; em
-  seguida regenera `ARCHITECTURE.md` e os diagramas, o que usa o Chromium (`npx playwright install chromium`, na máquina
-  do servidor). Sem ele, a **base é gravada do mesmo jeito**, o documento é regenerado e a GUI avisa que os diagramas
-  salvos não foram refeitos. Se o documento não puder ser regenerado depois da gravação, a GUI avisa que a base foi
-  gravada e pede `archlens doc`.
+- **Aplicar grava só a base.** O servidor replaneja, confere que o plano é o que você confirmou e grava. O que você vê na
+  GUI sai da base, então já aparece atualizado. Se o `ARCHITECTURE.md` ou os diagramas salvos existem e ficaram para
+  trás, a GUI diz quais e de que revisão são, e **Atualizar arquivos salvos** os refaz (nunca cria um que não existe).
+- **Arquivos sempre em dia:** com `"outputs"` no `archlens.json` da base ([guia](GUIA.md#manter-o-architecturemd-em-dia)),
+  Aplicar também refaz os que a opção pede. Se um deles falhar, a **base continua gravada** e a GUI avisa.
+- **Chromium no servidor:** só os diagramas salvos o usam, para as medidas e os screenshots (`npx playwright install
+  chromium`, na máquina do servidor).
 - **Depois de aplicar:** se o Navegar está numa visão, ela é redesenhada com a base nova, e a página inicial, a árvore e
   as visões passam a mostrar o que mudou.
 - **Aviso de host:** com o modo ligado e `--host` diferente de `localhost`/`127.0.0.1`, o terminal avisa que qualquer um

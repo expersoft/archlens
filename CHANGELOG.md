@@ -7,6 +7,13 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Mudado
 
+- **O `ARCHITECTURE.md` e os diagramas salvos saem quando você pede.** Aplicar um plano, pela CLI ou pela GUI, grava só a base, o que
+  em bases grandes é bem mais rápido, e diz quais arquivos salvos ficaram para trás. `archlens doc`, `archlens build` e o novo botão
+  **Atualizar arquivos salvos** da GUI os refazem. Para refazê-los a cada gravação, como antes, ponha no topo do `archlens.json`
+  `"outputs": ["document", "diagrams"]`, ou só um deles.
+- **`archlens check` só falha pelos arquivos que a base mantém em dia.** Quem usa o `check` no CI para garantir o `ARCHITECTURE.md`
+  precisa de `"outputs": ["document"]` no `archlens.json`; sem a opção, ele avisa e termina com código 0. Ele agora também compara os
+  diagramas salvos.
 - **A v1 exige Node 22.18 ou mais novo** (na linha 23, 23.6 ou mais novo). Antes bastava o 18, que saiu de suporte em 2025. Para atualizar:
   instale a versão LTS de <https://nodejs.org> ou aponte `ARCHLENS_NODE` para um executável mais novo. A 0.x continua aceitando o Node 18.
 - **Comandos que não desenham ficam mais rápidos.** O motor de layout só é carregado na hora de desenhar: `validate`, por exemplo, cai

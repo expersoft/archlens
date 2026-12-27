@@ -1,4 +1,7 @@
 {
   "archlens": "2.0",
-  "name": "Arquitetura"
+  "name": "Arquitetura",
+  "outputs": [
+    "document"
+  ]
 }

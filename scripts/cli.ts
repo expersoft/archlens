@@ -82,7 +82,8 @@ Aplicar (grava a base)
   init      <pasta> --store json|markdown|gbrain [--name N]   cria a base (archlens.json) com o repositório escolhido
             gbrain --mode git --repo R [--remote origin] [--branch main] [--prefix archlens]   R: clone do repositório do gbrain
             gbrain --mode mcp --server S [--source-id ID] [--prefix archlens]   S: nome do MCP configurado no Claude Code
-  apply     <base> p.json                    grava um plano final (se a base mudou, refaça o plano com --answers) e registra o histórico
+  apply     <base> p.json                    grava um plano final (se a base mudou, refaça o plano com --answers) e registra o histórico;
+            o documento e os diagramas só saem junto com "outputs": ["document", "diagrams"] no archlens.json
             base gbrain no modo mcp: grava o pedido de releitura; com --read-check resposta.json, o pedido de gravação
             <base> --receipts resposta.json…   confere os recibos do gbrain e atualiza o espelho
             <base> --resume [id] | --undo [id]   pede o que falta gravar, ou devolve as páginas ao que eram (.archlens/applies/)
@@ -106,7 +107,7 @@ Consultar (nunca grava a base)
   render    <base> --out f.html [seleção]    gera o HTML animado
   deliver   <base> --out f.html [seleção]    render + screenshots 1920×1080/1280×720 + checagens
   validate  <base>                         valida schema, referências, hierarquia C4 e regras ArchiMate
-  check     [base] [--json]               valida e confere se o ARCHITECTURE.md está em dia (CI / pre-commit)
+  check     [base] [--json]               valida e compara os arquivos salvos com a base: falha pelos que "outputs" mantém em dia, avisa dos demais (CI / pre-commit)
   extract   <base> [--out m.json]          imprime o modelo canônico em JSON
   serve     <base> [--port N] [--host H] [--open] [--llm anthropic|openai [--model M] [--endpoint URL] [--env-file PATH] [--plan]]
             abre a GUI (navegador) sobre a base; padrão 127.0.0.1:5180; --llm liga a busca em texto (chave no ambiente ou .env); --plan liga o modo Planejar (exige --llm)
