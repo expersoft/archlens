@@ -215,6 +215,14 @@ as páginas já interpretadas, e o retrato atual. A thread que atende recebe del
 - **Sem uso por 10 minutos,** o worker fecha para devolver memória e reabre quando preciso. A conferência periódica dos
   arquivos fica na thread que atende e só o chama quando algo mudou. No gbrain git, a leitura a cada 30 s o mantém aberto.
 
+**Ajustes de 2026-12-27,** depois de analisar o uso por várias pessoas e por conector:
+
+- O que o worker mais alivia é o planejamento (0,7 a 0,9 s na base grande, em qualquer conector), não a leitura. Ele não resolve concorrência: quem garante
+  que uma gravação não apaga outra é a conferência de versão do conector.
+- Há um limite de workers abertos no servidor e de bases carregando ao mesmo tempo.
+- Os trabalhos se dividem entre os que usam o conector e os que só calculam sobre o retrato. Num banco (P12), a espera da rede não trava a thread, e um
+  conector por worker impediria um pool de conexões único: lá o conector pode ficar na thread que atende, e o cálculo, nos workers.
+
 ### Primeira carga em segundo plano
 
 - O servidor abre a porta e responde logo; as bases carregam em paralelo.

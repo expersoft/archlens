@@ -20,12 +20,18 @@ os quatro pontos menores que ficaram do PR #89 (Tarefa 1).
 - **A saída da CLI não muda,** fora o `serve`, que escreve o endereço antes de carregar. Códigos `E_*` não mudam.
 - **O layout das páginas não muda.** `stamp` nunca é gravado nem mostrado. A 0.x lê e preserva o que a v1 grava.
 - Um trabalho por vez em cada base, na ordem de chegada. Desenhar visões (`view-pool.ts`) e ler o repositório anexado (`plan/repo.ts`) ficam como estão.
+- No máximo **8 workers de base abertos** no servidor, e no máximo `availableParallelism() - 1` (mínimo 1) carregando do zero ao mesmo tempo.
+- **As rotas não sabem onde um trabalho roda.** Só `base-host.ts` sabe. No P12, um conector de banco poderá ficar na thread que atende, com um pool de
+  conexões só, e o cálculo continuar nos workers, sem mexer nas rotas.
 - Sem uso por **10 minutos**, o worker fecha. Conferência dos arquivos a cada 5 s e do gbrain git a cada 30 s, como hoje.
 - Todo worker que carrega o núcleo usa `execArgv: CORE_WORKER_ARGV`. `apps/gui` importa do núcleo só `scripts/lib/index.ts`; nome novo entra lá e na
   lista de `tests/core-boundary.test.mjs`, e nome sem uso sai das duas.
 - Mensagem que chega à tela não mostra caminho da máquina (`hideMachinePaths`, `clientError`).
 - Sem `@ts-nocheck`, `@ts-ignore`, `any` sem motivo nem regra de lint rebaixada; nenhum teste pulado ou apagado. Teste que depende da peça que sai
   (`inTurn`, `applyWorker`) é adaptado e continua conferindo o mesmo comportamento.
+
+**Antes deste ciclo:** a recusa indevida de edições em elementos diferentes (o hash confirmado inclui o número provisório da rodada no histórico) existe
+nas duas linhas. Corrige-se na `develop-v2`, em PR próprio, e chega aqui por forward-merge. A Tarefa 5 só confere que o worker mantém a correção.
 
 **Mudanças de comportamento, aprovadas no spec ou consequência dele:**
 
@@ -108,6 +114,11 @@ export interface Jobs {
 export interface WorkerData { id: string; path: string; known?: { version: string | null; settings?: string } }
 export type HostMessage = { job: keyof Jobs; input: unknown };
 export type WorkerMessage = { step: ApplyStep } | { base?: BaseUpdate; result: unknown } | { base?: BaseUpdate; error: PlainError };
+/** O que um trabalho que só calcula recebe: o retrato e a descrição do conector. O tipo não deixa fazer E/S. */
+export interface BaseView { id: string; version: string | null; model: Model; snapshot: StoredSnapshot; store: StoreInfo }
+export type SnapshotJob<J extends keyof Jobs> = (base: BaseView, input: Jobs[J]['input']) => Jobs[J]['output'];
+/** O que usa o conector: só estes dependem de onde ele mora. */
+export type ConnectorJob<J extends keyof Jobs> = (base: BaseView, store: OpenedStore, input: Jobs[J]['input'], onStep: (step: ApplyStep) => void) => Promise<Jobs[J]['output']>;
 export function serveBase(port: MessagePort, data: WorkerData, deps?: { open?: typeof openStore }): void;
 
 // base-host.ts
@@ -117,8 +128,11 @@ export interface BaseHost {
   close(): Promise<void>;
 }
 export function createBaseHost(entry: { id: string; path: string }, opts: {
-  onBase(update: BaseUpdate): void; known(): WorkerData['known']; worker?: URL; idleMs?: number;
+  onBase(update: BaseUpdate): void; known(): WorkerData['known']; worker?: URL; idleMs?: number; slots?: WorkerSlots;
 }): BaseHost;
+/** As vagas de worker, divididas por todas as bases do servidor. */
+export type WorkerSlots = ReturnType<typeof createWorkerSlots>;
+export function createWorkerSlots(limits?: { open?: number; loading?: number });   // 8 e availableParallelism() - 1
 ```
 
 Regras que as assinaturas não dizem:
@@ -128,6 +142,9 @@ Regras que as assinaturas não dizem:
   `readIfChanged` com o selo do retrato. Todo trabalho que precisa do retrato faz esse `refresh` antes se ainda não há retrato.
 - **`base` acompanha a resposta** quando `version` ou `settings` diferem do que a thread já tem (`known`, ao abrir). `onBase` roda antes de a promise do
   trabalho se resolver. O retrato do worker troca sempre que o selo muda, mesmo com a mesma `version`.
+- **Vagas:** sem vaga livre, fecha o worker sem trabalho há mais tempo; se todos trabalham, o pedido espera a primeira vaga, na ordem de chegada. Um worker
+  com trabalho em curso nunca é fechado. Reabrir não muda o que a pessoa vê: o modelo da tela fica na thread que atende.
+- `refresh`, `doc`, `apply`, `writeNotes` e `document` são `ConnectorJob`; os demais, `SnapshotJob`.
 - `doc` usa `readDoc` do conector, o texto atual; `docs` usa o retrato.
 - O worker segura o processo só enquanto há trabalho em curso (`ref`/`unref`), para um script que não chama `close` terminar.
 
@@ -150,6 +167,9 @@ síncrono faz) e, em `dieIn`, grava de verdade se for `apply` e então `process.
   - worker encerrado sem trabalho em curso (`idleMs: 50` e, em outro teste, `process.exit` por um temporizador no worker de teste): o `run` seguinte
     responde (Review Focus 1);
   - com `idleMs: 50`, o worker sai depois do último trabalho, e não sai durante um trabalho de 200 ms;
+  - com `open: 1` e duas bases: o trabalho da segunda fecha o worker parado da primeira e responde; se a primeira está no meio de um trabalho de 300 ms,
+    a segunda espera e responde depois; um trabalho novo na primeira reabre o worker;
+  - com `loading: 1` e três bases, `chamadas.log` das três mostra uma primeira leitura de cada vez;
   - `close()` com `refresh` em curso termina logo; `run` depois de `close` é recusado com `status: 503`, código `E_GUI_CLOSED` e `o servidor foi encerrado`;
   - erro do conector chega com a mesma mensagem e o mesmo `code`.
 - [ ] **Step 2: rode** `node --test apps/gui/server/base-host.test.mjs`. Expected: FAIL, módulo inexistente.
@@ -163,7 +183,7 @@ síncrono faz) e, em `dieIn`, grava de verdade se for `apply` e então `process.
 **Interfaces — Consumes:** `createBaseHost`, `BaseUpdate`, `StoreView`. **Produces:**
 
 ```ts
-createBaseRegistry(config, { pollMs = 5000, remotePollMs = 30000, idleMs, worker }?: { …; idleMs?: number; worker?: URL })
+createBaseRegistry(config, { pollMs = 5000, remotePollMs = 30000, idleMs, worker, slots }?: { …; idleMs?: number; worker?: URL; slots?: WorkerSlots })
 registry.run<J extends keyof Jobs>(id: string, job: J, input: Jobs[J]['input'], opts?): Promise<{ ctx: BaseContext; out: Jobs[J]['output'] }>
 registry.building<T>(id: string, fn: () => Promise<T>): Promise<T>   // um de cada vez por base: quem regrava diagramas
 registry.close(): Promise<void>
@@ -259,6 +279,8 @@ document:   { input: null; output: { doc: string } };
   - "outra base responde durante carga, plano e gravação": duas bases, `delayMs: 2000` na primeira em todos os métodos; durante cada um dos três,
     `/api/bases` e `catalog` da segunda respondem em menos de 200 ms;
   - base editada por fora entre `plan/open` e `plan/apply`, sem conferência periódica: 409 `E_GUI_PLAN_CHANGED` com o rascunho novo, e nada gravado;
+  - dois rascunhos feitos sobre a mesma versão e aplicados juntos, em json e em markdown: em elementos diferentes, os dois gravam e o histórico tem as duas
+    rodadas; no mesmo elemento, o segundo recebe 409 `E_GUI_PLAN_CHANGED`;
   - `dieIn: 'apply'`: o stream termina em `error` com a segunda mensagem acima; `catalog` mostra o elemento gravado; um novo apply funciona;
   - `srv.close()` com `delayMs: 1000` em `apply`: quando a promise se resolve, `model.json` tem a mudança e não há temporário na pasta;
   - duas gravações seguidas com `outputs: ['diagrams']`: a página final é a da segunda rodada.
@@ -306,7 +328,9 @@ document:   { input: null; output: { doc: string } };
 - [ ] **Step 1: medir.** `node bench/run.mjs --faixa grande --nivel 1 --repeticoes 3`, com `--excluir` em todos os gestos menos `editar-aplicar`, em json e
   markdown; o "antes" é `e505ed8` (`--raiz`). Registre tempo por etapa e pico de memória do servidor em `docs/desempenho/medicao-5.md`, no formato da
   medição 4 (json 3,48 s e 557 MB; markdown 22,1 s e 952 MB), com os dados em `medicao-5-antes.json` e `medicao-5.json`, e link no roadmap. Sem meta de tempo. O retrato passa a existir em duas threads:
-  se a memória subir mais de 30%, diga o porquê no texto e no PR.
+  se a memória subir mais de 30%, diga o porquê no texto e no PR. Meça também a
+  espera do último de dez planos simultâneos na mesma base e a memória com 20 bases pequenas; são a referência para decidir, depois, se vale ter mais de um
+  worker de cálculo por base ou baratear o planejamento.
 - [ ] **Step 2: textos.** `docs/GUI.md`: carga em segundo plano, quando uma mudança feita por fora aparece no plano, fechar durante uma gravação.
   `docs/modelo-de-ameacas.md` só se citar os workers que saíram. `CHANGELOG.md`, `[Não lançado]`: "Mudado" (a GUI não trava lendo, planejando ou gravando;
   abre a porta logo; saída do `serve`) e "Corrigido" (ordem das visões no gbrain; `gbrain-pack.yaml` refeito).
@@ -330,4 +354,5 @@ document:   { input: null; output: { doc: string } };
 | Aceite: 200 ms com conector de 2 s | 5 (carga, plano, gravação) e 6 (primeira carga) |
 | Aceite: refazer o plano não chama o conector; 409 com o plano novo | 4 e 5 |
 | Medição 5, `docs/GUI.md` | 7 |
+| Fora do spec, pedido em 2026-12-27: limite de workers; trabalhos separados entre conector e cálculo | 2 |
 | Quatro pontos do PR #89 | 1 |
