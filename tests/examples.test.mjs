@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolveBase, openStore } from '../scripts/lib/store/index.ts';
 import { generateDoc } from '../scripts/lib/doc.ts';
-import { pageVersion, readOutputs, savedFiles } from '../scripts/lib/outputs.ts';
+import { pageVersion, readOutputs } from '../scripts/lib/outputs.ts';
 import { normalizeModel } from '../scripts/lib/model.ts';
 import { resolveView } from '../scripts/lib/query.ts';
 import { validateModel } from '../scripts/lib/validate.ts';

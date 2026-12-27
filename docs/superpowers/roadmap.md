@@ -59,7 +59,7 @@ sugerida e um brief por plano. Andamento:
 | [P02](roadmap-produto/P02-nucleo-typescript-e-fronteira.md), plano 1 | Node 22.18, fronteira pública do núcleo e renomeação para TypeScript | feito | [spec](specs/2026-12-26-nucleo-typescript-design.md) · [plano 1](plans/2026-12-26-nucleo-typescript-1.md) | PRs #62, #63 e #64 → `next` |
 | [P02](roadmap-produto/P02-nucleo-typescript-e-fronteira.md), plano 2 | Tipos no núcleo e na CLI | feito | [plano 2](plans/2026-12-26-nucleo-typescript-2.md) | PRs #65, #67, #68, #70, #73, #74 e #75 → `next` |
 | [P02](roadmap-produto/P02-nucleo-typescript-e-fronteira.md), plano 3 | Tipos no servidor da GUI; conclui o P02 | feito | [plano 3](plans/2026-12-27-nucleo-typescript-3.md) | PRs #78, #79, #80 e #82 → `next` |
-| [P21](roadmap-produto/P21-documento-e-diagramas-sob-demanda.md) | Documento e diagramas sob demanda; antes do P04 | plano em revisão | [spec](specs/2026-12-27-documento-e-diagramas-sob-demanda-design.md) · [plano](plans/2026-12-27-documento-e-diagramas-sob-demanda.md) | — |
+| [P21](roadmap-produto/P21-documento-e-diagramas-sob-demanda.md) | Documento e diagramas sob demanda; antes do P04 ([medição 4](../desempenho/medicao-4.md)) | implementado; falta o PR para a `next` | [spec](specs/2026-12-27-documento-e-diagramas-sob-demanda-design.md) · [plano](plans/2026-12-27-documento-e-diagramas-sob-demanda.md) | — |
 | P03, P04, P06, P08, P09, P10 (visões novas), P11 a P13, P15 a P18, P19 (corte 2) | Linha v1 e depois | não iniciados | [ordem e dependências](roadmap-produto/README.md) | — |
 
 ## Pendências registradas

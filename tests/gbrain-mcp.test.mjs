@@ -1564,7 +1564,7 @@ test('apply --receipts without the option writes no document and says what fell 
   answer('apply', 'recibos.json');
   r = cli(['apply', 'architecture', '--receipts', 'recibos.json'], cwd);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /ficaram para trás: ARCHITECTURE\.md \(revisão \d+\)\n  para atualizar: archlens doc architecture/);
+  assert.match(r.stdout, /ficaram para trás: ARCHITECTURE\.md \(revisão \d+\)\n {2}para atualizar: archlens doc architecture/);
   assert.equal(readFileSync(join(cwd, 'ARCHITECTURE.md'), 'utf8'), md);
   assert.equal(cli(['apply', 'architecture', '--undo'], cwd).status, 0);
   answer('undo', 'desfaz.json');

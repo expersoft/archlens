@@ -1268,7 +1268,7 @@ test('apply sem a opção grava só a base e diz o que ficou para trás', () => 
     planned(dir);
     let r = run(how, dir);
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /ficaram para trás: ARCHITECTURE\.md \(revisão 0\)\n  para atualizar: archlens doc architecture\n/);
+    assert.match(r.stdout, /ficaram para trás: ARCHITECTURE\.md \(revisão 0\)\n {2}para atualizar: archlens doc architecture\n/);
     assert.match(r.stdout, /git add architecture && git commit/);
     assert.doesNotMatch(r.stdout, /Gerando o ARCHITECTURE/);
     assert.equal(readFileSync(join(dir, 'ARCHITECTURE.md'), 'utf8'), md);
@@ -1278,7 +1278,7 @@ test('apply sem a opção grava só a base e diz o que ficou para trás', () => 
     writeFileSync(html, '<!doctype html>');
     planned(dir, 'zz-gnaisse', 'Gnaisse Feldspato');
     r = run(how, dir);
-    assert.match(r.stdout, /ficaram para trás: ARCHITECTURE\.md \(revisão 0\), architecture\/diagrams\/architecture\.html \(revisão desconhecida\)\n  para atualizar: archlens build architecture\n/);
+    assert.match(r.stdout, /ficaram para trás: ARCHITECTURE\.md \(revisão 0\), architecture\/diagrams\/architecture\.html \(revisão desconhecida\)\n {2}para atualizar: archlens build architecture\n/);
     assert.equal(readFileSync(html, 'utf8'), '<!doctype html>');
 
     rmSync(html); rmSync(join(dir, 'ARCHITECTURE.md'));

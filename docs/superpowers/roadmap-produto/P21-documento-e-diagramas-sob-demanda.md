@@ -3,6 +3,9 @@
 **Linha:** v1 · **Tamanho:** P · **Depende de:** P02 (feito) · **Entra antes de:** P04 · **Desbloqueia:** relatório do P11 e
 saídas derivadas do P16
 
+**Situação:** implementado em 2026-12-27 · [spec](../specs/2026-12-27-documento-e-diagramas-sob-demanda-design.md) ·
+[plano](../plans/2026-12-27-documento-e-diagramas-sob-demanda.md) · [medição 4](../../desempenho/medicao-4.md)
+
 ## Objetivo
 
 Gravar a base deixa de arrastar a geração do `ARCHITECTURE.md` e dos diagramas salvos. Os dois passam a ser saídas,
