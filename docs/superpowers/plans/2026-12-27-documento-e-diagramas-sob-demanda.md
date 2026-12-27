@@ -73,7 +73,7 @@ export function readOutputs(dir: string): OutputName[];
 - [ ] **Step 3: rode** `node --test tests/outputs.test.mjs tests/gbrain-git.test.mjs tests/gbrain-mcp.test.mjs`. Expected: FAIL nos casos novos.
 - [ ] **Step 4: implemente.** `loadFolder` e `readVaultFiles` tiram `outputs` do topo junto de `store` e `layout` e o levam em `ctx.outputs` (`unknown`, como
   escrito: um valor inválido volta igual). `folderContents` e `vaultFiles` o regravam a partir do contexto. A leitura do gbrain descarta o campo antes de
-  montar o contexto. No `convert.ts`, os quatro pontos que reescrevem o `archlens.json` (linhas 25, 108, 177 e 247) copiam `outputs` do arquivo local atual.
+  montar o contexto. No `convert.ts`, os quatro pontos que reescrevem o `archlens.json` (linhas 84, 167, 236 e 306) copiam `outputs` do arquivo local atual.
 - [ ] **Step 5: compatibilidade com a 0.x.** `tests/fixtures/compat-v0/manifest-v1.json` = `{ "outputs": ["document"] }`. Em `checkCompat`, depois do
   `write('v1', …)`, os campos dessa fixture entram no `archlens.json` da base. Em `tests/compat-v0.test.mjs`, confirme que `snapshot` da base inclui
   `archlens.json.outputs`, para a perda ser apontada.
