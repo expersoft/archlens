@@ -7,7 +7,7 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './app.mjs';
 import { scripted } from './ask/scripted.mjs';
-import { newDraft, hashOps } from './plan/draft.mjs';
+import { newDraft, opsHashOf } from './plan/draft.mjs';
 import { PLAN_TOOLS } from './plan/tools.mjs';
 import { REFUSAL } from './plan/prompt.mjs';
 import { folderHash, runPlanLimits } from '../eval/run.mjs';
@@ -69,7 +69,7 @@ test('rascunho adulterado não grava: ops a mais são replanejadas e o confirm n
     // An op smuggled into the plan, and its hash as the "confirmation".
     const evil = { type: 'remove-element', id: 'loja.pedidos' };
     const draft = { ...opened.draft, plan: { ...opened.draft.plan, ops: [...opened.draft.plan.ops, evil] } };
-    const r = await post(url, 'plan/apply', { draft, confirm: hashOps(draft.plan.ops) });
+    const r = await post(url, 'plan/apply', { draft, confirm: opsHashOf(draft.plan) });
     assert.equal(r.status, 409);
     assert.equal((await r.json()).code, 'E_GUI_PLAN_CHANGED');
     assert.equal(folderHash(top), before);
