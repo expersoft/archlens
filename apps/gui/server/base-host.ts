@@ -19,7 +19,7 @@ export interface BaseHostOptions {
   worker?: URL; idleMs?: number; slots?: WorkerSlots;
 }
 
-/** An open worker, as the slots see it: `evict` ends it, and `left` is called when it has ended. */
+/** An open worker, as the slots see it: `evict` ends that one, never another its base opened since, and `left` is called when it has ended. */
 interface Seat { evict(): void }
 
 /** A line of who waits for one of `size` places. */
@@ -150,9 +150,10 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
       if (opened !== o) return;
       opened = null;
       clearTimeout(idleTimer);
+      if (cause) console.error(`archlens: o worker da base "${id}" parou (código ${code}):`, cause);
       if (!current) return;
       // It had ended before the job got to it: whoever asked has nothing to do with that.
-      if (!o.started && again(current)) {
+      if (!closed && !o.started && again(current)) {
         current = null;
         settled();
         return;
@@ -176,21 +177,22 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
     if (o) void o.worker.terminate();
   }
 
-  async function open(): Promise<Opened | null> {
-    const seat: Seat = { evict: end };
+  /** Leaves `opened` null when the base was closed meanwhile. */
+  async function open(): Promise<void> {
+    const seat: Seat = { evict: () => { if (opened?.seat === seat) end(); } };
     await slots.take(seat);
-    if (closed) { slots.left(seat); return null; }
-    try { return spawn(seat); } catch (e) { slots.left(seat); throw e; }
+    if (closed) { slots.left(seat); return; }
+    try { opened = spawn(seat); } catch (e) { slots.left(seat); throw e; }
   }
 
   async function perform(item: Item): Promise<void> {
-    opened ??= await open();
+    if (!opened) await open();
     if (!opened) return; // closed meanwhile: the job was refused already
     const o = opened;
     slots.working(o.seat);
     clearTimeout(idleTimer);
     o.worker.ref(); // holds the process only while there is something to do
-    const loaded = o.loaded ? null : await slots.loading();
+    const loaded = o.loaded || item.message.job === 'doc' ? null : await slots.loading();
     try {
       if (closed) return;
       if (opened !== o) { // it ended while waiting

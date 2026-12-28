@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createBaseHost, createWorkerSlots } from './base-host.ts';
 import { calls, control, spans, TEST_WORKER } from './test-control.ts';
@@ -143,4 +144,49 @@ test('o erro do conector chega como ele é, e a base volta quando o motivo some'
   writeFileSync(file, good);
   await b.host.run('refresh', null);
   assert.equal(b.updates[1].raw.name, 'Loja Online');
+});
+
+test('a vaga que sai encerra só o próprio worker, não o que a base abriu depois', async t => {
+  const slots = createWorkerSlots();
+  const seats = [];
+  const b = open(t, { idleMs: 30, slots: { ...slots, take: seat => { seats.push(seat); return slots.take(seat); } } });
+  await b.host.run('refresh', null);
+  await wait(300); // sem uso, o primeiro worker saiu
+  control(b.top, { delayMs: 300 });
+  const job = b.host.run('refresh', null);
+  await wait(200);
+  assert.equal(seats.length, 2);
+  seats[0].evict(); // o que acontece quando outra base pede a vaga antes de a thread antiga acabar de sair
+  assert.equal(await Promise.race([job, wait(3000, 'nunca respondeu')]), null);
+});
+
+test('fechar em qualquer momento da abertura do worker termina', async t => {
+  for (let turns = 0; turns < 8; turns++) {
+    const b = open(t);
+    const job = assert.rejects(b.host.run('refresh', null), { code: 'E_GUI_CLOSED' });
+    for (let i = 0; i < turns; i++) await null;
+    assert.equal(await Promise.race([b.host.close(), wait(3000, `não fechou (${turns})`)]), undefined);
+    await job;
+  }
+});
+
+test('o motivo da queda do worker vai para o log do servidor', async t => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const file = join(mkdtempSync(join(tmpdir(), 'archlens-host-')), 'cai.mjs');
+  writeFileSync(file, "import { parentPort } from 'node:worker_threads';\nparentPort.on('message', () => { parentPort.postMessage({ started: true }); throw new Error('faltou memória'); });\n");
+  const b = open(t, { worker: pathToFileURL(file) });
+  await assert.rejects(b.host.run('refresh', null), { code: 'E_GUI_BASE' });
+  assert.equal(logged.mock.callCount(), 1);
+  assert.match(logged.mock.calls[0].arguments[0], /base "loja"/);
+  assert.equal(logged.mock.calls[0].arguments[1].message, 'faltou memória');
+});
+
+test('ler a documentação não espera a carga de outra base', async t => {
+  const slots = createWorkerSlots({ loading: 1 });
+  const [slow, b] = [open(t, { slots, orders: { delayMs: 2000 } }), open(t, { slots })];
+  let loaded = false;
+  const loading = slow.host.run('refresh', null).then(() => { loaded = true; });
+  await b.host.run('doc', { id: 'x' });
+  assert.equal(loaded, false);
+  await loading;
 });
