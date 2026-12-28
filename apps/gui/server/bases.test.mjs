@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createBaseRegistry } from './bases.ts';
 import { loadConfig } from './config.ts';
-import { calls, control, TEST_WORKER } from './test-control.mjs';
+import { calls, control, TEST_WORKER } from './test-control.ts';
 import { queryOn } from '../../../scripts/lib/index.ts';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
 import { initBase } from '../../../scripts/lib/store/config.ts';

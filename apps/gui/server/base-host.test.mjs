@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createBaseHost, createWorkerSlots } from './base-host.ts';
-import { calls, control, spans, TEST_WORKER } from './test-control.mjs';
+import { calls, control, spans, TEST_WORKER } from './test-control.ts';
 
 const EXAMPLE = new URL('../../../examples/loja-online/architecture', import.meta.url).pathname;
 

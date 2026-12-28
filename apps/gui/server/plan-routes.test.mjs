@@ -9,7 +9,7 @@ import { createBaseRegistry } from './bases.ts';
 import { scripted } from './ask/scripted.ts';
 import { newDraft } from './plan/draft.ts';
 import { chainBase, PERTO, poolWith, viewError } from './test-bases.ts';
-import { calls, TEST_WORKER } from './test-control.mjs';
+import { calls, TEST_WORKER } from './test-control.ts';
 import { defaultPreviewSpecs } from './plan/preview.ts';
 import { resolveView } from '../../../scripts/lib/query.ts';
 

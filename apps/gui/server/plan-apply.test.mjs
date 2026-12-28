@@ -17,7 +17,7 @@ import { convertFolder } from '../../../scripts/lib/store/convert.ts';
 import { plan as planDelta } from '../../../scripts/lib/api.ts';
 import { applyAndDocument } from '../../../scripts/lib/apply-flow.ts';
 import { outputStates } from '../../../scripts/lib/outputs.ts';
-import { control, spans, TEST_WORKER } from './test-control.mjs';
+import { control, spans, TEST_WORKER } from './test-control.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const USAGE = { input: 1, output: 1, cacheRead: 0 };

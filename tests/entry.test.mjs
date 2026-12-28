@@ -89,13 +89,16 @@ test('Node 22: o servidor da GUI, no processo e num worker, também fica no cach
     reg.close();
     const { Worker } = await import('node:worker_threads');
     const { CORE_WORKER_ARGV } = await import(${url('scripts/lib/index.ts')});
-    await new Promise(ok => new Worker(new URL(${url('apps/gui/server/bases-worker.ts')}), { workerData: {}, execArgv: CORE_WORKER_ARGV }).on('exit', ok));`;
+    const worker = new Worker(new URL(${url('apps/gui/server/base-worker.ts')}), { workerData: { id: 'x', path: 'nao-existe' }, execArgv: CORE_WORKER_ARGV });
+    worker.postMessage({ job: 'refresh', input: null });
+    await new Promise(ok => worker.once('message', ok));
+    await worker.terminate();`;
   const env = { ...process.env, TMPDIR: d, TEMP: d, TMP: d };
   delete env.NODE_DISABLE_COMPILE_CACHE;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env });
   assert.deepEqual([r.status, r.stderr], [0, '']);
   const kept = readdirSync(cacheOf(d)).filter(f => f !== 'node').map(f => readFileSync(join(cacheOf(d), f), 'utf8'));
-  for (const text of ['export function createBaseRegistry', "// Reads one base off the GUI's main thread"]) assert.ok(kept.some(k => k.includes(text)), text);
+  for (const text of ['export function createBaseRegistry', '// The entry of the worker of one base']) assert.ok(kept.some(k => k.includes(text)), text);
 }));
 
 test('Node 22: não lê nem grava em pasta que outros podem escrever, nem por link simbólico', POSIX_22, () => withTmp(d => {

@@ -33,7 +33,7 @@ test('a fronteira exporta exatamente o que a GUI usa', async () => {
 test('todo nome da fronteira é usado pelo código de produção da GUI, que não cita outro módulo do núcleo', () => {
   const server = join(ROOT, 'apps/gui/server');
   const used = new Set();
-  for (const f of readdirSync(server, { recursive: true }).filter(x => x.endsWith('.ts') && x !== 'test-bases.ts')) {
+  for (const f of readdirSync(server, { recursive: true }).filter(x => x.endsWith('.ts') && !x.startsWith('test-'))) {
     const text = readFileSync(join(server, f), 'utf8');
     // what the lint does not see: require, new URL, a template literal
     assert.doesNotMatch(text, /scripts\/lib\/(?!index\.ts')/, f);

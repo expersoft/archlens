@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer, DIST_DIR } from '../server/index.ts';
-import { control, TEST_WORKER } from '../server/test-control.mjs';
+import { control, TEST_WORKER } from '../server/test-control.ts';
 
 const EXEMPLO = fileURLToPath(new URL('../../../examples/loja-online/architecture', import.meta.url));
 let tmp, browser, skip;

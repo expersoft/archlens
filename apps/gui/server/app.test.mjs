@@ -10,7 +10,7 @@ import { startServer } from './app.ts';
 import { HOST_CSP } from './headers.ts';
 import { CLIENT_SCRIPT_HASH } from '../../../scripts/lib/render.ts';
 import { createBaseRegistry } from './bases.ts';
-import { calls, control, TEST_WORKER } from './test-control.mjs';
+import { calls, control, TEST_WORKER } from './test-control.ts';
 import { runTool } from './ask/tools.ts';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
 import { initBase } from '../../../scripts/lib/store/config.ts';
