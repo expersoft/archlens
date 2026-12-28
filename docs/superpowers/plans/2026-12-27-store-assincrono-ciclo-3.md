@@ -30,8 +30,9 @@ os quatro pontos menores que ficaram do PR #89 (Tarefa 1).
 - Sem `@ts-nocheck`, `@ts-ignore`, `any` sem motivo nem regra de lint rebaixada; nenhum teste pulado ou apagado. Teste que depende da peça que sai
   (`inTurn`, `applyWorker`) é adaptado e continua conferindo o mesmo comportamento.
 
-**Antes deste ciclo:** a recusa indevida de edições em elementos diferentes (o hash confirmado inclui o número provisório da rodada no histórico) existe
-nas duas linhas. Corrige-se na `develop-v2`, em PR próprio, e chega aqui por forward-merge. A Tarefa 5 só confere que o worker mantém a correção.
+**Antes deste ciclo (feito):** a GUI recusava planos de elementos diferentes confirmados sobre a mesma base. Corrigido na 0.x (#90) e trazido para a `next`
+(#91): a confirmação (`opsHashOf`) compara as operações, o conteúdo do que o plano lê ou grava (`seen`, posto por `replanDraft`) e as possíveis duplicatas. A
+Tarefa 5 confere que o worker mantém isso.
 
 **Mudanças de comportamento, aprovadas no spec ou consequência dele:**
 
