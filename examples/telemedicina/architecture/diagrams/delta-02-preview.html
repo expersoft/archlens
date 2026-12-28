@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SnDAHTw7ayu3Ym8KYGIJmBdVwPwyA2G4EZXf8iVYUm4='; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-krM0U/4ej9fNmUcgdaPNwBEFvQewuFUcYP9elWKPQbU='; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Teleconsulta — Clínica Vida</title>
 <style>
@@ -142,6 +142,7 @@ body.labels .elabel.on-demand,.edge.up .elabel.on-demand,.edge.down .elabel.on-d
 .ring .ring-halo{stroke-width:28;opacity:.28}
 .ring.anchor .ring-line{stroke:var(--ink);stroke-width:7}
 .node.sel .ring.anchor{display:none}
+.ring.weak{opacity:.55}
 .dimming .node:not(.lit) .ring{opacity:.18}
 .dimming .node.far .ring{opacity:.45}
 .node.pulse .shape{animation:pulse 1s ease-out}
@@ -244,8 +245,9 @@ svg.defs{position:absolute;width:0;height:0;overflow:hidden}
 .hc-der{font-style:italic}
 .hovercard ul{margin:6px 0 0;padding-left:18px}
 .edge .hit{cursor:help}
-.previewing .node .shape,.previewing .node text,.previewing .node .icon,.previewing .edge{transition:opacity .15s}
+.previewing .node .shape,.previewing .node text,.previewing .node .icon,.previewing .node .ring,.previewing .edge{transition:opacity .15s}
 .previewing .node:not(.pv) .shape,.previewing .node:not(.pv) text,.previewing .node:not(.pv) .icon{opacity:.4}
+.previewing .node:not(.pv) .ring{opacity:.4}
 .previewing .edge:not(.pv){opacity:.22}
 .edge.pv .line{stroke-width:3.6}
 .edge.pv .flow{opacity:.9;animation:march 1.1s linear infinite}
@@ -623,8 +625,11 @@ Envio de SMS"><rect class="shape" x="2640" y="32" width="280" height="130" rx="1
         parent.append(copy);
       }
     };
-    const ring = add(node, "g", { class: `ring ${kind}`, "aria-hidden": "true" });
-    node.prepend(ring);
+    const ring = add(node, "g", { class: `ring ${kind}`, "data-of": node.dataset.node, "aria-hidden": "true" });
+    if (kind === "lens" && !node.classList.contains("parent")) {
+      $(".edges", svg2).before(ring);
+      if (node.matches(".st-deprecated,.ch-removed,.ch-retired,.where-frame")) ring.classList.add("weak");
+    } else node.prepend(ring);
     const id = `v${view2}-ring-${kind}-${$$(".node", svg2).indexOf(node)}`;
     const area = { x: -MARGIN, y: -MARGIN, width: +svg2.dataset.w + 2 * MARGIN, height: +svg2.dataset.h + 2 * MARGIN };
     const mask = add(ring, "mask", { id, maskUnits: "userSpaceOnUse", ...area });

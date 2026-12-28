@@ -136,6 +136,7 @@ body.labels .elabel.on-demand,.edge.up .elabel.on-demand,.edge.down .elabel.on-d
 .ring .ring-halo{stroke-width:28;opacity:.28}
 .ring.anchor .ring-line{stroke:var(--ink);stroke-width:7}
 .node.sel .ring.anchor{display:none}
+.ring.weak{opacity:.55}
 .dimming .node:not(.lit) .ring{opacity:.18}
 .dimming .node.far .ring{opacity:.45}
 .node.pulse .shape{animation:pulse 1s ease-out}
@@ -238,8 +239,9 @@ svg.defs{position:absolute;width:0;height:0;overflow:hidden}
 .hc-der{font-style:italic}
 .hovercard ul{margin:6px 0 0;padding-left:18px}
 .edge .hit{cursor:help}
-.previewing .node .shape,.previewing .node text,.previewing .node .icon,.previewing .edge{transition:opacity .15s}
+.previewing .node .shape,.previewing .node text,.previewing .node .icon,.previewing .node .ring,.previewing .edge{transition:opacity .15s}
 .previewing .node:not(.pv) .shape,.previewing .node:not(.pv) text,.previewing .node:not(.pv) .icon{opacity:.4}
+.previewing .node:not(.pv) .ring{opacity:.4}
 .previewing .edge:not(.pv){opacity:.22}
 .edge.pv .line{stroke-width:3.6}
 .edge.pv .flow{opacity:.9;animation:march 1.1s linear infinite}

@@ -297,8 +297,11 @@ export const CLIENT = `(() => {
         parent.append(copy);
       }
     };
-    const ring = add(node, "g", { class: \`ring \${kind}\`, "aria-hidden": "true" });
-    node.prepend(ring);
+    const ring = add(node, "g", { class: \`ring \${kind}\`, "data-of": node.dataset.node, "aria-hidden": "true" });
+    if (kind === "lens" && !node.classList.contains("parent")) {
+      $(".edges", svg2).before(ring);
+      if (node.matches(".st-deprecated,.ch-removed,.ch-retired,.where-frame")) ring.classList.add("weak");
+    } else node.prepend(ring);
     const id = \`v\${view2}-ring-\${kind}-\${$$(".node", svg2).indexOf(node)}\`;
     const area = { x: -MARGIN, y: -MARGIN, width: +svg2.dataset.w + 2 * MARGIN, height: +svg2.dataset.h + 2 * MARGIN };
     const mask = add(ring, "mask", { id, maskUnits: "userSpaceOnUse", ...area });

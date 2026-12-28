@@ -26,8 +26,12 @@ export function drawRing(node: SVGElement, kind: Kind): void {
       parent.append(copy);
     }
   };
-  const ring = add(node, 'g', { class: `ring ${kind}`, 'aria-hidden': 'true' });
-  node.prepend(ring);
+  const ring = add(node, 'g', { class: `ring ${kind}`, 'data-of': node.dataset.node!, 'aria-hidden': 'true' });
+  if (kind === 'lens' && !node.classList.contains('parent')) {
+    // under the lines, or it covers the tips of the ones that arrive; a nesting box already is. Out of the node, it is as weak as the node by itself
+    $('.edges', svg).before(ring);
+    if (node.matches('.st-deprecated,.ch-removed,.ch-retired,.where-frame')) ring.classList.add('weak');
+  } else node.prepend(ring);
   const id = `v${view}-ring-${kind}-${$$('.node', svg).indexOf(node)}`;
   // in the units of the drawing: a percentage would be of what the zoom shows
   const area = { x: -MARGIN, y: -MARGIN, width: +svg.dataset.w! + 2 * MARGIN, height: +svg.dataset.h! + 2 * MARGIN };

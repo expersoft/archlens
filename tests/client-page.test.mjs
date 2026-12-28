@@ -132,7 +132,7 @@ test('aviso de texto pequeno: fala com quem lê, sem opção da spec', async t =
   assert.equal(p.$('.legibility').textContent, 'O texto está com cerca de 0,0 px nesta tela; o confortável é 14 px. Use a roda do mouse para aproximar, ou selecione um elemento e tecle F.');
 });
 
-const rings = (p, kind) => [...p.svg().querySelectorAll(`.ring.${kind}`)].map(r => r.closest('.node').dataset.node);
+const rings = (p, kind) => [...p.svg().querySelectorAll(`.ring.${kind}`)].map(r => r.dataset.of);
 
 test('anel: o âmbar acompanha a seleção, um por vez, e some ao limpar e ao trocar de visão', async t => {
   const p = await page(t, chain(), [LANDSCAPE, LAYERED]);
@@ -149,11 +149,22 @@ test('anel: segue cada parte da forma, por trás dela, e aponta para a própria 
   const p = await page(t, model([person, system('a')], [uses('x"y', 'a')]), [LANDSCAPE]);
   p.archlens.trace('x"y');
   const ring = p.svg().querySelector('.ring.lens'), mask = ring.querySelector('mask');
-  assert.equal(ring, ring.parentNode.firstElementChild, 'atrás da forma');
+  assert.equal(ring.nextElementSibling, p.svg().querySelector('g.edges'), 'por baixo das linhas: não cobre as pontas das setas que chegam');
   assert.deepEqual([ring.querySelectorAll('.ring-line').length, ring.querySelectorAll('.ring-halo').length], [2, 2], 'cabeça e corpo');
   assert.equal(ring.querySelector('[mask]').getAttribute('mask'), `url(#${mask.id})`);
   assert.match(mask.id, /^[\w-]+$/);
   assert.equal(ring.querySelectorAll('.shape').length, 0, 'as cópias não herdam a cor da camada');
+});
+
+test('anel: o da caixa aninhada já fica sob as linhas, atrás da forma; o de um elemento obsoleto é mais fraco', async t => {
+  const comp = (id, more) => ({ id, type: 'application-component', name: id, ...more });
+  const m = model([comp('pai'), comp('filho', { status: 'deprecated' })], [rel('composition', 'pai', 'filho')]);
+  const p = await page(t, m, [{ ...LAYERED, nesting: 'nested' }]);
+  p.archlens.trace('pai');
+  const ring = () => p.svg().querySelector('.ring.lens');
+  assert.equal(ring(), p.svg().querySelector('.node[data-node="pai"]').firstElementChild);
+  p.archlens.trace('filho');
+  assert.ok(ring().classList.contains('weak'));
 });
 
 test('anel: a âncora tem o neutro desde o início, que dá lugar ao âmbar quando ela é a selecionada', async t => {
@@ -166,6 +177,7 @@ test('anel: a âncora tem o neutro desde o início, que dá lugar ao âmbar quan
   const before = p.svg().outerHTML;
   p.archlens.trace('b');
   assert.deepEqual([rings(p, 'anchor'), rings(p, 'lens')], [['b'], ['b']]);
+  assert.match(p.document.querySelector('style').textContent, /\.previewing \.node:not\(\.pv\) \.ring\{opacity:\.4\}/, 'na prévia, o anel esmaece com a forma');
   assert.match(p.document.querySelector('style').textContent, /\.node\.sel \.ring\.anchor\{display:none\}/);
   p.key('Escape');
   assert.equal(p.svg().outerHTML, before);
