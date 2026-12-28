@@ -123,7 +123,7 @@ test('Node 22: o fonte que mudou no mesmo caminho não sai do cache', SO_NODE_22
   delete env.NODE_DISABLE_COMPILE_CACHE;
   const run = () => spawnSync(process.execPath, [join(d, 'scripts/archlens.mjs'), 'help'], { encoding: 'utf8', env }).stdout;
   assert.match(run(), /arquitetura como modelo/);
-  const cli = join(d, 'scripts/cli.ts');
+  const cli = join(d, 'scripts/lib/cli/help.ts');
   writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll('arquitetura como modelo', 'arquitetura como MODELO'));
   assert.match(run(), /arquitetura como MODELO/);
 }));

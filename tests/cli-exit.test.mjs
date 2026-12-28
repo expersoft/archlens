@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -92,3 +92,27 @@ test('validate: 0 numa base válida e 2 com erro; check: 1 com o documento manti
   writeFileSync(file, JSON.stringify(model));
   assert.equal(run(['validate', 'architecture']).status, 2);
 }));
+
+// An error is an exception that only main turns into an exit code: a process.exit inside a `try` would end there, and a
+// `catch` that made a new error of a CliError would change its code.
+const SCRIPTS = fileURLToPath(new URL('../scripts', import.meta.url));
+const code = f => readFileSync(join(SCRIPTS, f), 'utf8').replace(/^\s*(\/\/|\/?\*).*$/gm, '');
+const parts = () => readdirSync(join(SCRIPTS, 'lib/cli'), { recursive: true }).filter(f => f.endsWith('.ts')).map(f => `lib/cli/${f.replaceAll('\\', '/')}`);
+
+test('só o main encerra o processo; no lib/cli, só o Ctrl+C do serve', () => {
+  assert.ok(parts().length > 10);
+  assert.equal(code('cli.ts').match(/process\.exit\(/g).length, 2);
+  assert.deepEqual(parts().filter(f => /process\.exit\(/.test(code(f)) && f !== 'lib/cli/commands/serve.ts'), []);
+  assert.deepEqual(parts().filter(f => /process\.exitCode/.test(code(f))), []);
+});
+
+test('nenhum catch refaz o erro com fail: é failFrom, que repassa um CliError', () => {
+  assert.deepEqual(['cli.ts', ...parts()].filter(f => f !== 'lib/cli/errors.ts' && /fail\(\((e|err) as Error\)\.message/.test(code(f))), []);
+});
+
+test('failFrom repassa um CliError intacto e dá o código ao resto', async () => {
+  const { CliError, fail, failFrom } = await import('../scripts/lib/cli/errors.ts');
+  assert.throws(() => { try { fail('x', 3); } catch (e) { failFrom(e, 2); } }, e => e instanceof CliError && e.exitCode === 3 && e.message === 'x');
+  assert.throws(() => failFrom(new Error('y'), 2), e => e instanceof CliError && e.exitCode === 2 && e.message === 'y');
+  assert.throws(() => failFrom(new Error('y')), e => e.exitCode === 1);
+});
