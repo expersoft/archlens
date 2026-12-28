@@ -2,6 +2,12 @@
 
 **Linha:** v1 · **Tamanho:** M · **Depende de:** P02 (ou ao menos da fronteira pública de P02) · **Desbloqueia:** P15
 
+**Spec:** [2026-12-28](../specs/2026-12-28-decompor-render-e-cli-design.md). **Plano:** [2026-12-28](../plans/2026-12-28-decompor-render-e-cli.md). Os dois aprovados em 2026-12-28.
+
+**Situação:** feito (2026-12-28), sem mudança para quem usa. O script do diagrama são módulos com lint, tipos e testes (#95); `render` (#96) e `layout` (#97)
+estão divididos por responsabilidade; na CLI, cada comando é um arquivo e um erro é uma exceção. O `CONTRIBUTING.md` diz onde foi parar cada trecho da 0.x.
+Próximo na linha v1: o corte 2 do [P19](P19-identidade-visual-da-gui.md).
+
 ## Objetivo
 
 Os dois maiores arquivos do núcleo deixam de concentrar responsabilidades, e o código que roda no navegador passa a

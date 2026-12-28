@@ -71,7 +71,6 @@ apenas a sintaxe que se apaga (nada de `enum`, `namespace` ou propriedade no con
   o que difere fica numa pasta temporária que ele informa). `--only views` ou `--only cli` compara uma parte; `--ignore-client` deixa de fora o texto do script do
   diagrama, mas não o que ele faz. É ferramenta de PR: não roda no CI, porque uma mudança de verdade também difere.
 - **Tipos dos formatos:** `scripts/lib/formats.ts` é gerado, junto com `schemas/`, por `npm run schemas`. Não o edite.
-
 - **CLI:** `scripts/cli.ts` lê os argumentos, abre a base do jeito que o comando pede e sai com o código dele. Comando novo é um arquivo em
   `scripts/lib/cli/commands/`, registrado no `index.ts` de lá e com a linha dele na ajuda (`scripts/lib/cli/help.ts`). Um erro é `fail(mensagem, código)`,
   que lança; `process.exit` fica só no `cli.ts` e no `serve`.
