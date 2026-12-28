@@ -1,17 +1,17 @@
 // The card that explains a node or a line in plain language, on hover, focus or click, and the preview of what a node is directly linked to.
 import { $, $$, around, edgeIn, escH, nodeIn } from './dom.ts';
 import { state, svg, svgOf, view } from './state.ts';
+import type { ViewData } from '../../render.ts';
 
 type Kind = 'node' | 'edge';
 let card: HTMLElement;
 
 const canPreview = () => !state.selected && !state.timer && !state.dragging;
-const edgeById = (id: string) => view().edges.find(e => e.id === id)!;
+const edgeById = (v: ViewData, id: string) => v.edges.find(e => e.id === id)!;
 
-function cardHtml(kind: Kind, id: string): string {
-  const v = view();
+export function cardHtml(v: ViewData, kind: Kind, id: string): string {
   if (kind === 'edge') {
-    const h = edgeById(id).help;
+    const h = edgeById(v, id).help;
     return '<div class="hc-kind">' + escH(h.title) + '</div><p class="hc-sent">' + escH(h.sentence) + '</p><p>' + escH(h.meaning) + '</p>'
       + (h.derived ? '<p class="hc-der">' + escH(h.derived) + '</p>' : '')
       + (h.c4 ? '<p>' + escH(h.c4) + '</p>' : '') + '<p class="hc-read">' + escH(h.reading) + '</p>'
@@ -22,6 +22,11 @@ function cardHtml(kind: Kind, id: string): string {
     + (n.description ? '<p>' + escH(n.description) + '</p>' : '')
     + (rels.length ? '<ul>' + rels.slice(0, 6).map(e => '<li>' + escH(e.help.sentence) + '</li>').join('') + (rels.length > 6 ? '<li>+' + (rels.length - 6) + ' relações</li>' : '') + '</ul>' : '')
     + '<p class="hc-read">' + (v.summary ? 'Clique para destacar as ligações diretas.' : 'Clique para rastrear a cadeia completa.') + '</p>';
+}
+
+/** The card of a line that was clicked: with the way to the glossary. */
+export function pinnedCardHtml(v: ViewData, id: string): string {
+  return cardHtml(v, 'edge', id) + (v.summary ? '' : '<button class="linkish" data-act="glossary" data-type="' + escH(edgeById(v, id).type) + '">Como ler este tipo de relação?</button>');
 }
 
 function placeCard(x: number, y: number): void {
@@ -53,13 +58,13 @@ export function preview(kind: Kind, id: string): void {
   }
 }
 
-function showCard(kind: Kind, id: string, x: number, y: number): void { if (state.pinned) return; card.classList.remove('pinned'); card.innerHTML = cardHtml(kind, id); placeCard(x, y); }
+function showCard(kind: Kind, id: string, x: number, y: number): void { if (state.pinned) return; card.classList.remove('pinned'); card.innerHTML = cardHtml(view(), kind, id); placeCard(x, y); }
 export function hideCard(): void { if (!state.pinned) card.hidden = true; }
 /** The card of a line, which stays until something else is clicked. */
 export function pinCard(id: string, x: number, y: number): void {
   state.pinned = id;
   card.classList.add('pinned');
-  card.innerHTML = cardHtml('edge', id) + (view().summary ? '' : '<button class="linkish" data-act="glossary" data-type="' + escH(edgeById(id).type) + '">Como ler este tipo de relação?</button>');
+  card.innerHTML = pinnedCardHtml(view(), id);
   placeCard(x, y);
 }
 export function unpin(): void { state.pinned = null; card.hidden = true; card.classList.remove('pinned'); }

@@ -34,15 +34,17 @@ export const CLIENT = `(() => {
   // card.ts
   var card;
   var canPreview = () => !state.selected && !state.timer && !state.dragging;
-  var edgeById = (id) => view().edges.find((e) => e.id === id);
-  function cardHtml(kind, id) {
-    const v = view();
+  var edgeById = (v, id) => v.edges.find((e) => e.id === id);
+  function cardHtml(v, kind, id) {
     if (kind === "edge") {
-      const h = edgeById(id).help;
+      const h = edgeById(v, id).help;
       return '<div class="hc-kind">' + escH(h.title) + '</div><p class="hc-sent">' + escH(h.sentence) + "</p><p>" + escH(h.meaning) + "</p>" + (h.derived ? '<p class="hc-der">' + escH(h.derived) + "</p>" : "") + (h.c4 ? "<p>" + escH(h.c4) + "</p>" : "") + '<p class="hc-read">' + escH(h.reading) + "</p>" + (h.impact ? '<p class="hc-imp">' + escH(h.impact) + "</p>" : "");
     }
     const n = v.nodes[id], rels = v.edges.filter((e) => e.from === id || e.to === id);
     return '<div class="hc-kind">' + escH(n.c4Label || n.typeLabel) + (n.technology ? " · " + escH(n.technology) : "") + '</div><p class="hc-sent">' + escH(n.name) + "</p>" + (n.description ? "<p>" + escH(n.description) + "</p>" : "") + (rels.length ? "<ul>" + rels.slice(0, 6).map((e) => "<li>" + escH(e.help.sentence) + "</li>").join("") + (rels.length > 6 ? "<li>+" + (rels.length - 6) + " relações</li>" : "") + "</ul>" : "") + '<p class="hc-read">' + (v.summary ? "Clique para destacar as ligações diretas." : "Clique para rastrear a cadeia completa.") + "</p>";
+  }
+  function pinnedCardHtml(v, id) {
+    return cardHtml(v, "edge", id) + (v.summary ? "" : '<button class="linkish" data-act="glossary" data-type="' + escH(edgeById(v, id).type) + '">Como ler este tipo de relação?</button>');
   }
   function placeCard(x, y) {
     card.hidden = false;
@@ -89,7 +91,7 @@ export const CLIENT = `(() => {
   function showCard(kind, id, x, y) {
     if (state.pinned) return;
     card.classList.remove("pinned");
-    card.innerHTML = cardHtml(kind, id);
+    card.innerHTML = cardHtml(view(), kind, id);
     placeCard(x, y);
   }
   function hideCard() {
@@ -98,7 +100,7 @@ export const CLIENT = `(() => {
   function pinCard(id, x, y) {
     state.pinned = id;
     card.classList.add("pinned");
-    card.innerHTML = cardHtml("edge", id) + (view().summary ? "" : '<button class="linkish" data-act="glossary" data-type="' + escH(edgeById(id).type) + '">Como ler este tipo de relação?</button>');
+    card.innerHTML = pinnedCardHtml(view(), id);
     placeCard(x, y);
   }
   function unpin() {
@@ -190,20 +192,23 @@ export const CLIENT = `(() => {
   // drawer.ts
   var STATUS = { draft: "Rascunho: em discussão.", planned: "Planejado: ainda não existe.", deprecated: "Em desativação.", retired: "Desativado." };
   var chip = (html) => ' <span class="chip">' + html + "</span>";
-  var questions = (list) => "<ul>" + list.map((q) => "<li>[" + q.n + "] " + escH(q.question) + (q.assumed ? chip("a prévia assume: " + escH(q.assumed)) : "") + (q.options && q.options.length ? " · opções: " + escH(q.options.join(" | ")) : "") + "</li>").join("") + "</ul>";
-  function openFrame(id) {
-    const v = view(), g = v.frames && v.frames[id];
-    if (!g) return;
-    if (embedded()) {
-      post({ type: "select", id });
-      return;
-    }
+  var questionsHtml = (list) => "<ul>" + list.map((q) => "<li>[" + escH(q.n) + "] " + escH(q.question) + (q.assumed ? chip("a prévia assume: " + escH(q.assumed)) : "") + (q.options?.length ? " · opções: " + escH(q.options.join(" | ")) : "") + "</li>").join("") + "</ul>";
+  function frameHtml(v, id) {
+    const g = v.frames[id];
     let h = "<h2>" + escH(g.name) + '</h2><div class="kind">Agrupamento</div>';
     if (g.status && g.status !== "active") h += '<p class="warn">' + escH(STATUS[g.status] || g.status) + "</p>";
     if (g.change) h += '<p class="warn">' + escH({ added: "Novo neste delta.", changed: "Alterado por este delta.", removed: "Removido por este delta.", retired: "Desativado por este delta." }[g.change]) + "</p>";
     if (g.description) h += "<p>" + escH(g.description) + "</p>";
-    h += "<h3>Membros nesta visão</h3><ul>" + g.members.map((m) => '<li data-go="' + escH(m) + '">' + escH(v.nodes[m].name) + "</li>").join("") + "</ul>";
-    $(".drawer-body").innerHTML = h;
+    return h + "<h3>Membros nesta visão</h3><ul>" + g.members.map((m) => '<li data-go="' + escH(m) + '">' + escH(v.nodes[m].name) + "</li>").join("") + "</ul>";
+  }
+  function openFrame(id) {
+    const v = view();
+    if (!v.frames?.[id]) return;
+    if (embedded()) {
+      post({ type: "select", id });
+      return;
+    }
+    $(".drawer-body").innerHTML = frameHtml(v, id);
     $(".drawer").classList.add("open");
   }
   var docsRead;
@@ -218,14 +223,14 @@ export const CLIENT = `(() => {
     const n = v.nodes[id];
     const fmt = (x) => x === void 0 || x === null ? "—" : typeof x === "string" ? x : JSON.stringify(x);
     const rels = v.edges.filter((e) => e.from === id || e.to === id);
-    const rel = (e) => escH(e.help.sentence) + (e.derived ? chip("derivada") : "") + (e.technology ? chip(escH(e.technology)) : "") + (e.change ? chip({ removed: "sai", retired: "sai", added: "nova", changed: "alterada" }[e.change]) : "") + (e.pending && e.pending.length ? questions(e.pending) : "");
+    const rel = (e) => escH(e.help.sentence) + (e.derived ? chip("derivada") : "") + (e.technology ? chip(escH(e.technology)) : "") + (e.change ? chip({ removed: "sai", retired: "sai", added: "nova", changed: "alterada" }[e.change]) : "") + (e.pending?.length ? questionsHtml(e.pending) : "");
     let h = "<h2>" + escH(n.name) + '</h2><div class="kind">' + escH(n.c4Label || n.typeLabel) + (n.c4Label && n.typeLabel ? " · ArchiMate " + escH(n.typeLabel) : "") + "</div>";
     if (n.inferred) h += '<p class="warn">⚠︎ Inferido a partir de texto livre: confirme.</p>';
     if (n.status && n.status !== "active") h += '<p class="warn">' + escH(STATUS[n.status] || n.status) + "</p>";
     if (n.statusReason) h += '<p style="color:var(--muted)">Motivo: ' + escH(n.statusReason) + "</p>";
     if (n.change) h += '<p class="warn">' + escH({ added: "Novo neste delta.", changed: "Alterado por este delta.", removed: "Removido por este delta: sai da base junto com o que o plano lista.", retired: "Desativado por este delta." }[n.change]) + "</p>";
-    if (n.changeFields && n.changeFields.length) h += "<h3>Mudanças</h3><ul>" + n.changeFields.map((c) => "<li><b>" + escH(c.field) + "</b>: " + escH(fmt(c.before)) + " → " + escH(fmt(c.after)) + "</li>").join("") + "</ul>";
-    if (n.pending && n.pending.length) h += "<h3>Decisões pendentes</h3>" + questions(n.pending);
+    if (n.changeFields?.length) h += "<h3>Mudanças</h3><ul>" + n.changeFields.map((c) => "<li><b>" + escH(c.field) + "</b>: " + escH(fmt(c.before)) + " → " + escH(fmt(c.after)) + "</li>").join("") + "</ul>";
+    if (n.pending?.length) h += "<h3>Decisões pendentes</h3>" + questionsHtml(n.pending);
     if (n.description) h += "<p>" + escH(n.description) + "</p>";
     h += "<dl>";
     if (n.technology) h += "<dt>Tecnologia</dt><dd>" + escH(n.technology) + "</dd>";
@@ -233,11 +238,12 @@ export const CLIENT = `(() => {
     if (n.role) h += "<dt>Papel</dt><dd>" + escH({ supporter: "sustenta a âncora", dependent: "depende da âncora", both: "sustenta e depende", anchor: "âncora" }[n.role] || n.role) + (n.distance ? " · distância " + n.distance : "") + "</dd>";
     for (const [k, val] of Object.entries(n.properties || {})) h += "<dt>" + escH(k) + "</dt><dd>" + escH(val) + "</dd>";
     h += "</dl>";
-    if (n.tags && n.tags.length) h += n.tags.map((t) => '<span class="chip">' + escH(t) + "</span>").join("");
+    if (n.tags?.length) h += n.tags.map((t) => '<span class="chip">' + escH(t) + "</span>").join("");
     if (rels.length) h += "<h3>Relações</h3><ul>" + rels.map((e) => '<li data-go="' + escH(e.from === id ? e.to : e.from) + '">' + rel(e) + "</li>").join("") + "</ul>" + (v.summary ? "" : '<button class="linkish" data-act="glossary">Como ler as relações?</button>');
     h += '<p style="color:var(--muted);font-size:13px;margin-top:18px">' + (v.summary ? "Em destaque: as ligações diretas, nos dois sentidos." : v.notation === "c4" ? "Laranja: o que ele usa (downstream) · Azul: quem o usa (upstream)." : "Laranja: o que o sustenta · Azul: o que depende dele.") + " <kbd>F</kbd> foca, <kbd>Esc</kbd> limpa.</p>";
     return h;
   }
+  var withDocTabs = (details, id) => '<div class="dtabs" role="tablist"><button role="tab" class="on" data-tab="details" aria-selected="true">Detalhes</button><button role="tab" data-tab="doc" aria-selected="false">Documentação</button></div><div class="dpane" data-pane="details">' + details + '</div><div class="dpane doc" data-pane="doc" data-id="' + escH(id) + '" hidden></div>';
   function openDrawer(id) {
     const v = view();
     if (!v.nodes[id]) return;
@@ -246,8 +252,8 @@ export const CLIENT = `(() => {
       return;
     }
     const h = nodeHtml(v, id);
-    const docs = pageDocs(), doc = docs && docs[id];
-    $(".drawer-body").innerHTML = doc ? '<div class="dtabs" role="tablist"><button role="tab" class="on" data-tab="details" aria-selected="true">Detalhes</button><button role="tab" data-tab="doc" aria-selected="false">Documentação</button></div><div class="dpane" data-pane="details">' + h + '</div><div class="dpane doc" data-pane="doc" data-id="' + escH(id) + '" hidden></div>' : h;
+    const docs = pageDocs(), doc = docs?.[id];
+    $(".drawer-body").innerHTML = doc ? withDocTabs(h, id) : h;
     $(".drawer").classList.add("open");
   }
   function initDrawer() {
@@ -482,7 +488,7 @@ export const CLIENT = `(() => {
       if (i >= 0 && i !== state.current) show(i, true);
     });
     const start = inAddress();
-    show(start >= 0 ? start : 0, true);
+    show(Math.max(start, 0), true);
   }
 
   // zoom.ts
@@ -665,14 +671,15 @@ export const CLIENT = `(() => {
   }
 
   // matrix.ts
-  function renderMatrix() {
-    const v = view();
-    if (!v.matrix) return;
+  function matrixHtml(v) {
     const role = (r) => ({ dependent: "depende", supporter: "sustenta", both: "ambos" })[r] || r;
-    const anchor = v.nodes[v.anchor] || (v.summary && v.summary.anchor ? { name: v.summary.anchor } : null);
+    const anchor = v.nodes[v.anchor] || (v.summary?.anchor ? { name: v.summary.anchor } : null);
     let h = '<p style="color:var(--muted)">' + (anchor ? "Âncora: <b>" + escH(anchor.name) + "</b>. " : "") + '"Depende": impactado se a âncora falhar. "Sustenta": a âncora precisa dele.</p><table><thead><tr><th>Elemento</th><th>Tipo</th><th>Camada</th><th>Relação</th><th>Dist.</th><th>Caminho</th></tr></thead><tbody>';
     for (const r of v.matrix) h += '<tr data-id="' + escH(r.id) + '"><td><b>' + escH(r.name) + "</b>" + (r.shown ? "" : ' <span class="chip">oculto na visão</span>') + "</td><td>" + escH(r.typeLabel) + "</td><td>" + escH(r.layerLabel) + '</td><td class="tag-' + r.role + '">' + role(r.role) + "</td><td>" + r.distance + "</td><td>" + r.path.map((p) => escH(p.via) + " → " + escH(p.name)).join(" · ") + "</td></tr>";
-    $(".sheet-body").innerHTML = h + "</tbody></table>";
+    return h + "</tbody></table>";
+  }
+  function renderMatrix() {
+    if (view().matrix) $(".sheet-body").innerHTML = matrixHtml(view());
   }
   function toggleMatrix() {
     if (!view().matrix) return;
@@ -776,7 +783,7 @@ export const CLIENT = `(() => {
     glossary: (b) => {
       if (view().summary) return;
       $(".help").hidden = false;
-      const t = b && b.dataset.type && document.getElementById(\`gl-\${b.dataset.type}\`) || document.getElementById("glossary");
+      const t = b?.dataset.type && document.getElementById(\`gl-\${b.dataset.type}\`) || document.getElementById("glossary");
       const d = t.closest("details");
       if (d) d.open = true;
       t.scrollIntoView({ block: "start", behavior: state.reduced ? "auto" : "smooth" });
@@ -886,7 +893,7 @@ export const CLIENT = `(() => {
     addEventListener("message", (ev) => {
       if (ev.source !== window.parent) return;
       const m = ev.data;
-      if (!m || m.source !== "archlens-host") return;
+      if (m?.source !== "archlens-host") return;
       if (m.type === "act" && isHostAct(m.act)) {
         actions[m.act]();
         postState();

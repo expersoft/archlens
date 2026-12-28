@@ -22,7 +22,7 @@ export function initBridge(): void {
   if (!embedded()) return;
   addEventListener('message', ev => {
     if (ev.source !== window.parent) return; // only the host page that embeds this one
-    const m = ev.data; if (!m || m.source !== 'archlens-host') return;
+    const m = ev.data; if (m?.source !== 'archlens-host') return;
     if (m.type === 'act' && isHostAct(m.act)) { actions[m.act as HostAct](); postState(); }
     else if (m.type === 'theme' && (m.theme === 'light' || m.theme === 'dark')) document.documentElement.dataset.theme = m.theme;
     else if (m.type === 'select') { if (m.id && view().nodes[m.id]) { trace(m.id); if (m.focus) focusNode(m.id); } else clearTrace(); }

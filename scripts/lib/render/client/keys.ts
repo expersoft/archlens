@@ -48,7 +48,7 @@ export const actions: Record<PageAct, (button?: HTMLElement) => void> = {
   glossary: b => {
     if (view().summary) return;
     $('.help').hidden = false;
-    const t = (b && b.dataset.type && document.getElementById(`gl-${b.dataset.type}`)) || document.getElementById('glossary')!;
+    const t = (b?.dataset.type && document.getElementById(`gl-${b.dataset.type}`)) || document.getElementById('glossary')!;
     const d = t.closest('details'); if (d) d.open = true;
     t.scrollIntoView({ block: 'start', behavior: state.reduced ? 'auto' : 'smooth' });
     t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash');

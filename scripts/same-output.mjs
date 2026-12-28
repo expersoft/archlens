@@ -26,7 +26,7 @@ const collect = (tree, out, job) => new Promise((ok, no) => {
 function cacheOf(ref, part) {
   const hash = createHash('sha256').update(`${ref} ${part} ${process.version}`);
   const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'scripts/same-output', 'scripts/same-output.mjs', 'tests/page.mjs', 'tests/helpers', 'tests/fixtures', 'examples', 'bench/gerar.mjs'], { cwd: ROOT, encoding: 'utf8' });
-  for (const f of files.split('\n').filter(f => f && existsSync(join(ROOT, f)))) hash.update(f).update(readFileSync(join(ROOT, f)));
+  for (const f of files.split('\n').filter(f => f && existsSync(join(ROOT, f))).sort()) hash.update(f).update(readFileSync(join(ROOT, f)));
   return join(ROOT, 'node_modules/.cache/same-output', `${hash.digest('hex').slice(0, 16)}.json`);
 }
 
