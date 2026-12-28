@@ -9,7 +9,7 @@ export function exportSvg(): string {
   s.setAttribute('data-theme', document.documentElement.dataset.theme!);
   s.classList.remove('intro', 'dimming');
   const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
-  style.textContent = [...document.styleSheets].map(ss => [...ss.cssRules].map(r => r.cssText).join('\n')).join('\n') + '\nsvg{background:var(--bg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}';
+  style.textContent = [...document.styleSheets].map(ss => [...ss.cssRules].map(r => r.cssText).join('\n')).join('\n') + '\nsvg{background:var(--bg);font-family:"Atkinson Hyperlegible Next",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}';
   s.insertBefore(style, s.firstChild);
   return new XMLSerializer().serializeToString(s);
 }

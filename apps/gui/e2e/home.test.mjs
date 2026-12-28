@@ -86,6 +86,8 @@ test('página inicial ponta a ponta', async (t) => {
     await frame().locator('[data-node="estoque"]').waitFor();
     await trail('Mapa da empresa');
     assert.equal(visoes.length, 1);
+    const faces = await page.frames().find((f) => f !== page.mainFrame()).evaluate(async () => { await document.fonts.ready; return [...document.fonts].map((f) => [f.weight, f.status]); });
+    assert.deepEqual(faces, [['400', 'loaded'], ['700', 'loaded']], 'a política do host também deixa a fonte embutida');
   });
 
   await t.test('3. pelo teclado: Início, a árvore e o gráfico principal de um container', async () => {

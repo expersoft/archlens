@@ -407,7 +407,7 @@ test('Host: com host configurado aceita esse nome; com 0.0.0.0 aceita qualquer u
 });
 
 test('toda resposta traz a CSP do host e os cabeçalhos de segurança', () => withServer(async url => {
-  assert.equal(HOST_CSP, `default-src 'self'; script-src 'self' '${CLIENT_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`);
+  assert.equal(HOST_CSP, `default-src 'self'; script-src 'self' '${CLIENT_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`);
   const want = {
     'content-security-policy': HOST_CSP,
     'x-frame-options': 'SAMEORIGIN',
@@ -422,6 +422,13 @@ test('toda resposta traz a CSP do host e os cabeçalhos de segurança', () => wi
     for (const [k, v] of Object.entries(want)) assert.equal(h(k), v, k);
   }
 }));
+
+test('a fonte do diagrama é a mesma da GUI, arquivo por arquivo', () => {
+  for (const weight of [400, 700]) {
+    const f = `atkinson-hyperlegible-next-latin-${weight}-normal.woff2`;
+    assert.ok(readFileSync(join(root, 'scripts/lib/render/fonts', f)).equals(readFileSync(join(root, 'apps/gui/node_modules/@fontsource/atkinson-hyperlegible-next/files', f))), `${f}: rode "npm run vendor-font"`);
+  }
+});
 
 test('arquivos estáticos (a página da GUI) também trazem a CSP do host', async () => {
   const dist = tmp();
