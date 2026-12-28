@@ -4,6 +4,7 @@
 // types: they do not exist at run time, so they are not in the list of names
 export type { CodedError } from './coded-error.ts';
 export type { Answers, Plan } from './merge.ts';
+export type { FinalPlan } from './api.ts';
 export type { DiffLine } from './node-doc.ts';
 export type { Change, ChangeKind, PendingQuestion, PlanPreview } from './preview.ts';
 export type { ApplyStep, Documented } from './apply-flow.ts';
@@ -56,6 +57,7 @@ export { buildDiagrams } from './build.ts';
 // plan and apply
 export { answersOf, isFinal, planOn, previewOn, queryOn, showOn } from './api.ts';
 export { applyAndDocument, refreshDocument, writeNotes } from './apply-flow.ts';
+export { objectVersionsOf } from './store/versions.ts';
 export { behindAfter, readOutputs, savedFiles } from './outputs.ts';
 export { openQuestions, relationshipIds, resolutionKind, validResolution } from './merge.ts';
 export { describeItem } from './merge-report.ts';
