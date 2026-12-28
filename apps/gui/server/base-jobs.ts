@@ -1,0 +1,142 @@
+// What runs in the worker of one base (see base-host.ts): the connector, the base as last read, and the table of jobs. The
+// thread that answers requests has no connector: it sends a job, one at a time, and gets the result, together with the base
+// when that is not the one it already has.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { MANIFEST, normalizeModel, openStore, readJson, resolveBase } from '../../../scripts/lib/index.ts';
+import type { MessagePort } from 'node:worker_threads';
+import type { ApplyStep, CodedError, Docs, Locator, Model, OpenedStore, RawModel, StoredSnapshot, StoreInfo } from '../../../scripts/lib/index.ts';
+
+/** What the thread that answers knows of the connector: data, no method at all. `remote`: it goes to a remote on every read. */
+export interface StoreView { kind: string; locator: Locator; supportsDocs: boolean; remote: boolean }
+/** An error as plain data, with what the routes answer (`status`, `extra`). */
+export interface PlainError { message: string; code?: string; status?: number; extra?: object }
+/** The base as the worker has it, sent when it is not the one the thread got before. `settings`: the "store" of the manifest. */
+export type BaseUpdate =
+  | { store: StoreView; settings?: string; version: string | null; raw: RawModel | null; error?: undefined }
+  | { store?: StoreView; error: PlainError };
+
+/** Each job: what goes in and what comes out. */
+export interface Jobs {
+  /** Reads the base again if it changed. */
+  refresh: { input: null; output: null };
+  /** The documentation of a node as it is in the store now. */
+  doc: { input: { id: string }; output: string | null };
+  /** All of it, as in the base last read. */
+  docs: { input: null; output: Docs };
+}
+export type JobName = keyof Jobs;
+/** `known`: the base the thread already has, when a worker is opened again. */
+export interface WorkerData { id: string; path: string; known?: { version: string | null; settings?: string } }
+export interface HostMessage { job: JobName; input: unknown }
+/** `started` comes first in every job; a job that ended without it never reached the worker. */
+export type WorkerMessage = { started: true } | { step: ApplyStep } | { base?: BaseUpdate; result: unknown } | { base?: BaseUpdate; error: PlainError };
+
+/** What a job that only calculates gets: the base as last read and what is known of the connector. The type leaves no way to read or write. */
+export interface BaseView { id: string; version: string | null; model: Model; snapshot: StoredSnapshot; store: StoreInfo }
+export type SnapshotJob<J extends JobName> = (base: BaseView, input: Jobs[J]['input']) => Jobs[J]['output'];
+/** What a job that uses the connector gets; only these depend on where it lives. */
+export interface BaseAccess {
+  store(): OpenedStore;
+  /** The base as last read, reading it only if it never was. */
+  view(): Promise<BaseView>;
+  /** The base as it is now. */
+  refresh(): Promise<BaseView>;
+}
+export type ConnectorJob<J extends JobName> = (base: BaseAccess, input: Jobs[J]['input'], onStep: (step: ApplyStep) => void) => Promise<Jobs[J]['output']>;
+
+const baseError = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_BASE' });
+
+/** The model the GUI uses of a base, or why it cannot show it. */
+export function modelOf(raw: RawModel | null | undefined): Model {
+  if (!raw) throw baseError('a base está vazia ou não existe');
+  const model = normalizeModel(raw);
+  const fmt = (model.issues ?? []).find(i => i.code === 'E_STORE_FORMAT');
+  if (fmt) throw Object.assign(new Error(fmt.message), { code: 'E_STORE_FORMAT' });
+  return model;
+}
+
+const plainError = (e: unknown): PlainError => {
+  const { message, code, status, extra } = e as CodedError & Partial<PlainError>;
+  return { message: message ?? String(e), code, status, extra };
+};
+
+const connectorJobs: { [J in JobName]?: ConnectorJob<J> } = {
+  // only that the base was read: whether it can be shown is for who builds the context to say
+  refresh: async base => { await base.refresh().catch(e => { if (!isUnusable(e)) throw e; }); return null; },
+  doc: (base, { id }) => base.store().readDoc(id),
+};
+const snapshotJobs: { [J in JobName]?: SnapshotJob<J> } = {
+  docs: base => base.snapshot.docs ?? {},
+};
+
+/** The refusals of modelOf: the base was read, and is sent as it is. */
+const unusable = new WeakSet<object>();
+const isUnusable = (e: unknown) => unusable.has(e as object);
+
+/** Answers the jobs that come through `port` about the base in `data.path`. */
+export function serveBase(port: MessagePort, { id, path, known }: WorkerData, { open = openStore }: { open?: (locator: Locator) => OpenedStore } = {}): void {
+  let locator: Locator | undefined;
+  let store: OpenedStore | undefined;
+  let settings: string | undefined;
+  let snapshot: StoredSnapshot | null | undefined; // undefined: not read yet
+  let model: Model | undefined;
+  let sent = known;
+  let update: BaseUpdate | undefined; // of the job under way
+
+  const describeStore = (s: OpenedStore): StoreView => ({ kind: s.kind, locator: s.locator, supportsDocs: s.supportsDocs, remote: s.kind === 'gbrain' });
+  /** The "store" the manifest names now: with another one, the same content needs another connector, or a plan would be written to the old place. */
+  const settingsNow = (at: Locator) => {
+    const manifest = join(at.path, MANIFEST);
+    return existsSync(manifest) ? JSON.stringify((readJson(manifest) as { store?: unknown }).store) : undefined;
+  };
+  const connect = () => {
+    locator ??= resolveBase(path);
+    const now = settingsNow(locator);
+    if (store && now === settings) return store;
+    [store, settings, snapshot, model] = [open(locator), now, undefined, undefined];
+    return store;
+  };
+
+  async function readBase(): Promise<void> {
+    try {
+      const from = connect();
+      if (snapshot === undefined) snapshot = await from.read();
+      else {
+        const change = await from.readIfChanged(snapshot?.stamp ?? null);
+        if (change.changed) [snapshot, model] = [change.snapshot, undefined];
+      }
+      const version = snapshot?.version ?? null;
+      if (!sent || version !== sent.version || settings !== sent.settings) {
+        update = { store: describeStore(from), settings, version, raw: snapshot?.raw ?? null };
+        sent = { version, settings };
+      }
+    } catch (e) {
+      update = { store: store && describeStore(store), error: plainError(e) };
+      [store, snapshot, model, sent] = [undefined, undefined, undefined, undefined]; // the next job starts over
+      throw e;
+    }
+  }
+  const view = (): BaseView => {
+    try { model ??= modelOf(snapshot?.raw); } catch (e) { unusable.add(e as object); throw e; }
+    return { id, version: snapshot!.version, model, snapshot: snapshot!, store: store! };
+  };
+  const access: BaseAccess = {
+    store: () => store ?? connect(),
+    async view() { if (snapshot === undefined) await readBase(); return view(); },
+    async refresh() { await readBase(); return view(); },
+  };
+
+  async function answer({ job, input }: HostMessage): Promise<unknown> {
+    const io = connectorJobs[job] as ConnectorJob<JobName> | undefined;
+    if (io) return io(access, input as never, step => port.postMessage({ step } satisfies WorkerMessage));
+    return (snapshotJobs[job] as SnapshotJob<JobName>)(await access.view(), input as never);
+  }
+  port.on('message', async (m: HostMessage) => {
+    port.postMessage({ started: true } satisfies WorkerMessage);
+    update = undefined;
+    let reply: { result: unknown } | { error: PlainError };
+    try { reply = { result: await answer(m) }; } catch (e) { reply = { error: plainError(e) }; }
+    port.postMessage({ ...(update ? { base: update } : {}), ...reply } satisfies WorkerMessage);
+  });
+}
