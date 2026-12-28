@@ -82,7 +82,7 @@ As regras completas estão no [`AGENTS.md`](AGENTS.md). Em resumo:
 - **GUI:** em mudanças de `render.ts`, `query*.ts`, `view-build.ts` ou `store/`, avaliar o impacto e rodar
   `npm run gui:test`; mudou o cliente do diagrama ou o servidor, rodar também `npm --prefix apps/gui run test:e2e`.
   Prompts da GUI desatualizados: `npm --prefix apps/gui run prompt`.
-  O código da GUI importa do núcleo só `scripts/lib/index.ts`; o lint recusa os outros módulos.
+  O código da GUI importa do núcleo só `scripts/lib/index.ts` (o servidor) e `scripts/lib/browser.ts` (a tela, só tipos); o lint recusa os outros módulos.
 - **Exemplos são documentação viva:** testes de snapshot leem `tests/fixtures/`, nunca `examples/`. Quem edita um
   exemplo roda `npm run ask`.
 - **Referência da CLI:** mudou o texto de ajuda em `scripts/cli.ts`? `npm run cli-doc` regenera `docs/cli.md`.

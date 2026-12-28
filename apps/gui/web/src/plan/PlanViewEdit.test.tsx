@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-// @ts-expect-error -- o import diz .ts, que o tsconfig daqui não aceita: o teste usa a regra de verdade
 import { applyEdit, screenConflicts } from '../../../server/plan/edits.ts';
 
 vi.mock('../api', async (orig) => ({ ...(await orig<typeof import('../api')>()), planElement: vi.fn(), planEdit: vi.fn(), planOpen: vi.fn(), planTurn: vi.fn(), planApplyStream: vi.fn() }));

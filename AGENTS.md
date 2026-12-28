@@ -38,8 +38,8 @@ Detalhes: `portable/archlens-ask/README.md` e `docs/superpowers/specs/2026-10-25
    hash na CSP do documento e na do servidor: nada de manipulador em atributo (`on*=`) nem de recurso externo no HTML
    gerado. Mudou o cliente do diagrama ou o servidor? Rode também `npm --prefix apps/gui run test:e2e`. O porquê está
    em `docs/modelo-de-ameacas.md`.
-4. **Fronteira do núcleo:** o código de `apps/gui` importa de `scripts/` só a entrada pública, `scripts/lib/index.ts`; o lint
-   recusa o resto (testes e `eval/` ficam de fora). Falta um nome? Exporte-o lá, por nome, e acrescente-o à lista de
+4. **Fronteira do núcleo:** o código de `apps/gui` importa de `scripts/` só as entradas públicas: o servidor, `scripts/lib/index.ts`; a tela
+   (`web/`), só tipos, de `scripts/lib/browser.ts`. O lint recusa o resto (testes e `eval/` ficam de fora). Falta um nome? Exporte-o lá, por nome, e acrescente-o à lista de
    `tests/core-boundary.test.mjs`, que também recusa nome que a GUI deixou de usar.
 5. **Worker que carrega o núcleo:** `execArgv: CORE_WORKER_ARGV` (de `scripts/lib/index.ts`), ou ele tira os tipos de tudo a cada abertura no Node 22.
 6. **Prompts da GUI:** mudanças em `references/views.md` ou na skill `archlens-query` (busca em texto) e na `archlens-plan`, na

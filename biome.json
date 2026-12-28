@@ -55,8 +55,8 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["**/scripts/**", "!**/scripts/lib/index.ts"],
-                    "message": "A GUI importa do núcleo só scripts/lib/index.ts. Falta um nome? Exporte-o lá."
+                    "group": ["**/scripts/**", "!**/scripts/lib/index.ts", "!**/scripts/lib/browser.ts"],
+                    "message": "A GUI importa do núcleo só scripts/lib/index.ts (o servidor) e scripts/lib/browser.ts (a tela, só tipos). Falta um nome? Exporte-o lá."
                   }
                 ]
               }
