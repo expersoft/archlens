@@ -1,11 +1,11 @@
 // The tools the planning agent can call. Query tools reuse the search executors; none of them writes the base.
 import { readFileSync } from 'node:fs';
 import {
-  planOn, showOn, openQuestions, validResolution, resolutionKind, describeItem, summarize, formatSummary,
+  openQuestions, validResolution, resolutionKind, describeItem, summarize, formatSummary,
   toDelta, normalizeRepoUrl, c4KindOf, docsUnsupported,
 } from '../../../../scripts/lib/index.ts';
 import { QUERY_TOOLS, docForCard, findTool, cardTool, relationsTool, tryViewTool } from '../ask/tools.ts';
-import { replanDraft, draftBytes, DRAFT_MAX_BYTES } from './draft.ts';
+import { draftBytes, DRAFT_MAX_BYTES } from './draft.ts';
 import { openRepo, readRepoFile, grepRepo, checkRepo, READ_MAX, GREP_MAX } from './repo.ts';
 import type { Delta, Model, Plan, SpecInput } from '../../../../scripts/lib/index.ts';
 import type { Tool, ToolFailure, ToolInput, ToolOptions, ToolResult } from '../ask/tools.ts';
@@ -92,7 +92,7 @@ function readReference(_ctx: BaseContext, _session: PlanSession, { name }: ToolI
 
 async function setDelta(ctx: BaseContext, session: PlanSession, { delta }: ToolInput): Promise<PlanToolResult> {
   if (!isObject(delta)) return fail('informe "delta" como objeto');
-  try { planOn(ctx.store, await ctx.store.read(), delta as Delta); } catch (e) { return fail((e as Error).message); }
+  try { await ctx.run('check', { delta: delta as Delta }); } catch (e) { return fail((e as Error).message); }
   const next = { ...session.draft, delta, plan: null } as Draft;
   if (!fits(next)) return fail(TOO_BIG);
   session.draft = next;
@@ -116,15 +116,14 @@ function planSummary(plan: Plan): string {
 async function planDraftTool(ctx: BaseContext, session: PlanSession): Promise<PlanToolResult> {
   // the screen edits alone are something to plan too
   if (!session.draft.delta && !Object.keys(session.draft.edits ?? {}).length) return fail('o rascunho não tem delta; use set_delta antes');
-  const base = await ctx.store.read();
-  const { draft, warning } = replanDraft(ctx, session.draft, base);
+  const { draft, warning } = await ctx.run('replan', { draft: session.draft });
   session.draft = draft;
   return { ok: true, content: `${planSummary(draft.plan!)}${warning ? `\naviso: ${warning}` : ''}` };
 }
 
 async function showPlan(ctx: BaseContext, session: PlanSession): Promise<PlanToolResult> {
   if (!session.draft.plan) return fail('o rascunho não tem plano; use plan_draft antes');
-  return { ok: true, content: external('plano', showOn(ctx.store, await ctx.store.read(), session.draft.plan)) };
+  return { ok: true, content: external('plano', await ctx.run('report', { plan: session.draft.plan })) };
 }
 
 function setNote(_ctx: BaseContext, session: PlanSession, { text }: ToolInput): PlanToolResult {
@@ -168,7 +167,7 @@ function draftNotes(_ctx: BaseContext, _session: PlanSession, { overview = '', n
 }
 
 async function readNotes(ctx: BaseContext): Promise<PlanToolResult> {
-  const notes = (await ctx.store.read())?.notes ?? {};
+  const notes = await ctx.run('notes', null);
   const part = (name: 'overview' | 'notes', title: string) => `## ${title}\n\n${typeof notes[name] === 'string' && notes[name].trim() ? notes[name].trim() : '(vazio)'}`;
   return { ok: true, content: external('base', `${part('overview', 'overview')}\n\n${part('notes', 'notes')}`) };
 }
@@ -218,7 +217,7 @@ async function scanRepo(ctx: BaseContext, session: PlanSession, { url, ref, as, 
   }
   // the cast: roleProblem checked `as`, `system` and `id`
   const delta = toDelta(r.inv, { role: as, system, id, base: ctx.model } as Parameters<typeof toDelta>[1]);
-  planOn(ctx.store, await ctx.store.read(), delta);
+  await ctx.run('check', { delta });
   const next = { ...session.draft, repo, delta, plan: null };
   if (!fits(next)) return fail(TOO_BIG);
   session.draft = next;

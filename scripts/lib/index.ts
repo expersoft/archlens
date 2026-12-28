@@ -8,6 +8,7 @@ export type { FinalPlan, StoreInfo } from './api.ts';
 export type { DiffLine, Docs } from './node-doc.ts';
 export type { Change, ChangeKind, PendingQuestion, PlanPreview } from './preview.ts';
 export type { ApplyStep, Documented } from './apply-flow.ts';
+export type { Notes } from './doc.ts';
 export type { OutputName, SavedFile } from './outputs.ts';
 export type { BuildError, DeliverOptions, Delivery } from './build.ts';
 export type { Inventory } from './scan/index.ts';

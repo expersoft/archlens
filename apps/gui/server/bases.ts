@@ -20,6 +20,8 @@ export interface BaseContext extends NavHelpers {
   /** The current documentation of a node. It waits for the turn of the base: who already has it uses `readDocInTurn`. */
   readDoc(id: string): Promise<string | null>;
   readDocInTurn(id: string): Promise<string | null>;
+  /** What a job of the worker gives, for who has only the context; see `run` of the registry. */
+  run<J extends JobName>(job: J, input: Jobs[J]['input']): Promise<Jobs[J]['output']>;
 }
 /** What the registry keeps of each base. While it cannot be read, there is `error` instead of `ctx`. */
 interface Slot {
@@ -118,6 +120,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
       const store = openStore(update.store.locator);
       slot.ctx = {
         id: entry.id, name: entry.name ?? model.name ?? entry.id, store, raw: raw!, model, version, ...navHelpers(model),
+        run: async (job, input) => (await run(entry.id, job, input)).out,
         readDoc: async id => (await run(entry.id, 'doc', { id })).out, readDocInTurn: id => store.readDoc(id),
       };
       slot.settings = settings;

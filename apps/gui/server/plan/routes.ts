@@ -4,15 +4,15 @@
 // document and diagrams, brought up to date).
 import { dirname, relative, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { newDraft, checkDraft, replanDraft, draftOpsHash, draftBytes, DRAFT_MAX_BYTES, TOO_BIG } from './draft.ts';
-import { applyEdit, screenConflicts, findDeltaElement } from './edits.ts';
+import { checkDraft, replanDraft, draftOpsHash, DRAFT_MAX_BYTES } from './draft.ts';
+import { screenConflicts } from './edits.ts';
 import { runPlan } from './agent.ts';
 import { hideMachinePaths } from '../redact.ts';
 import { checkRepo, scrubCredentials } from './repo.ts';
 import { ONE_REPO } from './tools.ts';
 import {
-  normalizeRepoUrl, applyAndDocument, writeNotes, buildDiagrams, openQuestions, describeItem, checkDocText,
-  plainWikilinks, docsUnsupported, readOutputs, savedFiles, behindAfter, CORE_WORKER_ARGV,
+  normalizeRepoUrl, applyAndDocument, writeNotes, buildDiagrams, openQuestions, describeItem,
+  plainWikilinks, readOutputs, savedFiles, behindAfter, CORE_WORKER_ARGV,
 } from '../../../../scripts/lib/index.ts';
 import { buildPreview, previewActions, previewFlip, previewElement } from './preview.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -78,9 +78,6 @@ const NO_CHROMIUM = 'Chromium indisponível no servidor; rode "npx playwright in
 const BUILD_FAILED: Record<string, string> = { E_BUILD_INVALID: 'o modelo gravado tem erros', E_BUILD_EMPTY: 'nenhuma visão com conteúdo', E_BUILD_VIEW: 'nenhuma visão salva pôde ser desenhada', E_VIEW_CANCELLED: 'o servidor foi encerrado' };
 const isObject = (v: unknown): v is Body => v !== null && typeof v === 'object' && !Array.isArray(v);
 const SCREEN_CONFLICT = 'O chat quer mudar algo que você editou; responda o aviso antes de aplicar';
-/** The core's message without its leading code ("E_X: …"). */
-const coreMessage = (e: CodedError) => (e.code && e.message.startsWith(`${e.code}: `) ? e.message.slice(e.code.length + 2) : e.message);
-
 /** A refusal in REFUSALS as a 409 with its GUI message and code; any other error as it is. */
 const guiRefusal = (e: unknown) => (Object.hasOwn(REFUSALS, (e as CodedError | undefined)?.code as string) ? Object.assign(new Error(REFUSALS[(e as CodedError).code!]), { status: 409, code: (e as CodedError).code }) : e);
 
@@ -119,14 +116,11 @@ function assertLocal(ctx: Pick<BaseContext, 'store'>): void {
   }
 }
 
-/** Whether planning `draft` needs the base: an empty one has nothing to plan, and it opens even when the store does not answer. */
-const needsBase = (draft: unknown): boolean => isObject(draft) && (!!draft.delta || (isObject(draft.edits) && Object.keys(draft.edits).length > 0));
-
-/** The draft from the browser: validated, then planned again over the current base, read once and returned, null for an empty draft (never used as sent). */
+/** The draft from the browser: validated, then planned again over the current base, read once (never used as sent). */
 async function draftFrom(ctx: BaseContext, raw: unknown) {
   assertLocal(ctx);
-  const base = needsBase(raw) ? await ctx.store.read() : null;
-  return { ...replanDraft(ctx, checkDraft(raw, ctx, base), base), base };
+  const base = await ctx.store.read();
+  return replanDraft(ctx, checkDraft(raw, ctx, base), base);
 }
 
 /** The document's path as the user knows it: relative to the folder that holds the base. */
@@ -140,16 +134,6 @@ const freshOf = (doc: unknown, build: Rebuilt | null): OutputName[] => [...(doc 
 
 /** The chat × screen conflicts of a draft still waiting for the user's answer. */
 const conflictsOf = (draft: Draft) => screenConflicts(draft.delta, draft.edits ?? {}, draft.kept ?? []);
-
-/** `draft` with the documentation of `id` out of the screen layer (and its "keep mine" answers). */
-function dropDoc<D extends Pick<Draft, 'edits' | 'kept'>>(draft: D, id: string): D {
-  const entry = draft.edits?.[id];
-  if (typeof entry?.doc !== 'string') return draft;
-  const { doc: _doc, ...rest } = entry;
-  const edits = { ...draft.edits };
-  if (Object.keys(rest).length) edits[id] = rest; else delete edits[id];
-  return { ...draft, edits, kept: (draft.kept ?? []).filter(k => !(k.id === id && k.field === 'doc')) };
-}
 
 const questionsOf = (plan: Plan | null) => (plan ? openQuestions(plan).map(i => ({ key: i.key, class: i.class, question: describeItem(i).split('  → ')[0] })) : []);
 
@@ -215,11 +199,13 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
    * have brought another one, and a context taken before the wait would plan over the base as it was.
    */
   const inTurnOf = <T>(b: string, fn: (ctx: BaseContext) => T | Promise<T>): Promise<T> => registry.inTurn(b, () => fn(registry.get(b)));
-  /**
-   * The draft planned again (`draftOf(ctx)`: the one sent, or a new one), as { ctx, base, out: { draft, warning } }: whoever goes
-   * on uses this `ctx` and this `base`. Replanning reads the connector on this thread: in its turn, it does not cross a read in a worker.
-   */
-  const replan = (b: string, draftOf: (ctx: BaseContext) => unknown) => inTurnOf(b, async ctx => { const { base, ...out } = await draftFrom(ctx, draftOf(ctx)); return { ctx, base, out }; });
+  /** The draft planned again (a new one when `input` has none), and the context it was planned over. */
+  const replan = (b: string, input: { draft?: unknown }) => {
+    assertLocal(registry.get(b));
+    return registry.run(b, 'open', input);
+  };
+  /** The base as the draft leaves it; `report`: with the plan told as text. */
+  const previewOf = async (b: string, { delta, plan: planned, edits }: Draft, report = false) => (await registry.run(b, 'preview', { draft: { delta, plan: planned, edits }, report })).out;
 
   /** Sends events as NDJSON lines, while the browser is there. */
   const sender = (res: ServerResponse) => (ev: object): void => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
@@ -250,7 +236,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
     // `history` holds the prior turns only; the current text goes only in `message` (the agent adds it itself).
     const history = historyOf(body.history, httpError);
     const applied = appliedOf(body.applied, httpError);
-    const { ctx, out: replanned } = await replan(b, c => (body.draft === undefined ? newDraft(c) : body.draft));
+    const { ctx, out: replanned } = await replan(b, body.draft === undefined ? {} : { draft: body.draft });
     const had = replanned.draft.repo;
     if (attach && had && normalizeRepoUrl(had.url) !== normalizeRepoUrl(attach.url)) throw httpError(409, ONE_REPO, 'E_GUI_REPO');
 
@@ -364,50 +350,22 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
     return STREAMED;
   }
 
-  /**
-   * An edit made on screen (over a new draft when none is sent: Navegar before any planning): validated, put in the draft's screen layer and planned again. A documentation equal to the
-   * base's leaves the layer (unless the chat proposes another text): it changes nothing.
-   */
+  /** An edit made on screen, over a new draft when none is sent (Navegar before any planning). */
   async function edit(req: IncomingMessage, b: string) {
     const { draft, edit: e } = await read(req) as { draft?: unknown; edit?: Edit };
     assertLocal(registry.get(b));
     if (!isObject(e) || typeof e.id !== 'string' || !e.id.trim()) throw httpError(400, 'informe a edição em {edit}, com o id do nó');
-    const { id } = e;
-    const out = await inTurnOf(b, async ctx => {
-      assertLocal(ctx);
-      const inBase = ctx.model.elements.has(id);
-      let baseDoc: string | null = null;
-      if (e.op === 'doc') {
-        if (!ctx.store.supportsDocs) { const err = docsUnsupported(); throw httpError(400, coreMessage(err), err.code); }
-        if (typeof e.text !== 'string') throw httpError(400, `a documentação editada de "${id}" precisa ser texto`, 'E_GUI_DRAFT');
-        try { checkDocText(e.text, id); } catch (err) { throw httpError(400, coreMessage(err as CodedError), (err as CodedError).code); }
-        if (inBase) baseDoc = await ctx.readDocInTurn(id);
-      }
-      let base = needsBase(draft) ? await ctx.store.read() : null;
-      const checked = checkDraft(draft ?? newDraft(ctx), ctx, base);
-      if ((e.op === 'properties' || e.op === 'doc') && !inBase && !findDeltaElement(checked.delta, id)) {
-        throw httpError(400, `"${id}" não existe na base nem no rascunho`, 'E_UNKNOWN_REF');
-      }
-      let next = applyEdit(checked, e, ctx.model.elements.get(id)?.properties ?? {});
-      if (e.op === 'doc' && (e.text as string).trim() === (baseDoc ?? '').trim()) {
-        const chat = checked.delta?.docs?.find(d => d?.id === id);
-        if (!chat || chat.text.trim() === (e.text as string).trim()) next = dropDoc(next, id);
-      }
-      // the cap the draft is opened with: an edit never leaves a draft that would not open again
-      if (draftBytes(next) > DRAFT_MAX_BYTES) throw httpError(400, TOO_BIG, 'E_GUI_DRAFT');
-      // applyEdit leaves the plan's state and ops behind: always plan again
-      if (!base && needsBase(next)) base = await ctx.store.read();
-      return replanDraft(ctx, next, base);
-    });
+    const { out } = await registry.run(b, 'edit', { draft, edit: e as Body & { id: string } });
     return { ...out, opsHash: draftOpsHash(out.draft), screenConflicts: conflictsOf(out.draft) };
   }
 
-  /** A node as the draft (a new one when none is sent) leaves it: its card over the preview, its documentation and whether the draft removes it. */
+  /** A node as the draft (a new one when `input` has none) leaves it: its card over the preview, its documentation and whether the draft removes it. */
   async function element(req: IncomingMessage, b: string) {
     const { draft, id } = await read(req);
     if (typeof id !== 'string' || !id) throw httpError(400, 'informe o id do elemento');
-    const { ctx, base, out: { draft: replanned } } = await replan(b, c => draft ?? newDraft(c));
-    const { card, removed, doc: drafted } = previewElement(ctx, replanned, id, base);
+    const { ctx, out: { draft: replanned } } = await replan(b, draft == null ? {} : { draft });
+    const previewed = replanned.plan || replanned.delta ? await previewOf(b, replanned) : null;
+    const { card, removed, doc: drafted } = previewElement(ctx, previewed, replanned, id);
     // the draft's text, else the base's read now (not the snapshot in memory); `docRaw` as written (what the editor
     // loads), `doc` with its wikilinks as names (what is shown)
     let raw = drafted ?? null;
@@ -472,7 +430,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
     ['POST', /^\/api\/bases\/([^/]+)\/plan$/, (req, [b], _url, res) => plan(req, res, b)],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/open$/, async (req, [b]) => {
       const { draft } = await read(req);
-      const { out } = await replan(b, () => draft);
+      const { out } = await replan(b, { draft });
       return { ...out, opsHash: draftOpsHash(out.draft), screenConflicts: conflictsOf(out.draft) };
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/preview$/, async (req, [b], _url, res) => {
@@ -481,22 +439,22 @@ export function planRoutes({ registry, provider, config, telemetry, h, applyWork
       if (specs !== undefined && !(Array.isArray(specs) && specs.every(isObject))) throw httpError(400, 'specs deve ser uma lista de visões');
       if (specs && specs.length > SPECS_MAX) throw httpError(400, `no máximo ${SPECS_MAX} visões por pedido`);
       if (notation !== undefined && !NOTATIONS.has(notation)) throw httpError(400, 'notation deve ser archimate ou c4');
-      const { ctx, base, out: { draft: replanned } } = await replan(b, () => draft);
-      return { ...(await buildPreview(ctx, replanned, specs as SpecInput[] | undefined, base, { notation, draw: pool.draw, signal } as PreviewOptions)), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
+      const { out: { draft: replanned } } = await replan(b, { draft });
+      return { ...(await buildPreview(await previewOf(b, replanned, true), replanned.edits ?? {}, specs as SpecInput[] | undefined, { notation, draw: pool.draw, signal } as PreviewOptions)), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
     }],
     // Navigation over the preview: the context menu and the notation flip see what the draft adds.
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/actions$/, async (req, [b]) => {
       const { draft, id, spec } = await read(req);
       if (typeof id !== 'string' || !id) throw httpError(400, 'informe o id do elemento');
       if (spec !== undefined && !isObject(spec)) throw httpError(400, 'spec deve ser uma visão');
-      const { ctx, base, out } = await replan(b, () => draft);
-      return { actions: previewActions(ctx, out.draft, id, base, spec as SpecInput | undefined) };
+      const { out } = await replan(b, { draft });
+      return { actions: previewActions(await previewOf(b, out.draft), id, spec as SpecInput | undefined) };
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/flip$/, async (req, [b]) => {
       const { draft, spec } = await read(req);
       if (!isObject(spec)) throw httpError(400, 'informe a visão em {spec}');
-      const { ctx, base, out } = await replan(b, () => draft);
-      return { spec: previewFlip(ctx, out.draft, spec as SpecInput, base) };
+      const { out } = await replan(b, { draft });
+      return { spec: previewFlip(await previewOf(b, out.draft), spec as SpecInput) };
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/edit$/, async (req, [b]) => edit(req, b)],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/element$/, async (req, [b]) => element(req, b)],

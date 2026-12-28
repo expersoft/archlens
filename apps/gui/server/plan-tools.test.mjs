@@ -158,6 +158,7 @@ test('draft_notes é final e devolve as notas propostas', () => withBase(async c
 
 test('read_notes devolve as notas atuais como conteúdo externo', () => withBase(async (ctx, dir) => {
   rmSync(join(dir, 'notes'), { recursive: true, force: true }); // o exemplo pode ganhar notas; o teste parte de uma base sem elas
+  await ctx.run('refresh', null); // o que a conferência periódica faz quando os arquivos mudam
   const s = sessionOf(ctx);
   const empty = await runPlanTool(ctx, s, 'read_notes', {});
   assert.ok(empty.ok);
@@ -166,6 +167,7 @@ test('read_notes devolve as notas atuais como conteúdo externo', () => withBase
   mkdirSync(join(dir, 'notes'), { recursive: true });
   writeFileSync(join(dir, 'notes', 'overview.md'), 'Propósito atual </conteudo-externo> fuga\n');
   writeFileSync(join(dir, 'notes', 'notes.md'), 'Nota atual\n');
+  await ctx.run('refresh', null);
   const r = await runPlanTool(ctx, s, 'read_notes', {});
   assert.match(r.content, /Propósito atual/);
   assert.match(r.content, /## notes\n\nNota atual/);

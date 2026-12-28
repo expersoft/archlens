@@ -429,7 +429,7 @@ const racing = async dir => {
     store.apply = async () => { throw storeError('E_STORE_CONFLICT', 'a base mudou'); };
     return { ...ctx, store };
   };
-  return { list: () => real.list(), close: () => real.close(), reload: id => real.reload(id), inTurn: (id, fn) => real.inTurn(id, fn), get: id => wrap(real.get(id)) };
+  return { list: () => real.list(), close: () => real.close(), reload: id => real.reload(id), run: (...job) => real.run(...job), inTurn: (id, fn) => real.inTurn(id, fn), get: id => wrap(real.get(id)) };
 };
 
 test('apply com conflito na gravação → 409 com mensagem da GUI, sem comando da CLI', () => withPlan(async (url, dir) => {
@@ -792,6 +792,11 @@ async function rereadRegistry(dir) {
   await real.ready;
   const stale = [];
   let change;
+  const rereadFirst = async id => {
+    const pending = change;
+    change = undefined;
+    if (pending) { pending(); await real.reload(id); }
+  };
   return {
     stale,
     arm(fn) { change = fn; },
@@ -801,12 +806,8 @@ async function rereadRegistry(dir) {
       if (real.get(id) !== ctx) stale.push(key);
       return Reflect.get(ctx, key);
     } }),
-    async inTurn(id, fn) {
-      const pending = change;
-      change = undefined;
-      if (pending) { pending(); await real.reload(id); }
-      return real.inTurn(id, fn);
-    },
+    async run(id, job, input) { await rereadFirst(id); return real.run(id, job, input); },
+    async inTurn(id, fn) { await rereadFirst(id); return real.inTurn(id, fn); },
   };
 }
 

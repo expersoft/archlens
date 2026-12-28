@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync } from 'node:fs';
+import { mkdtempSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +9,7 @@ import { createBaseRegistry } from './bases.ts';
 import { scripted } from './ask/scripted.ts';
 import { newDraft } from './plan/draft.ts';
 import { chainBase, PERTO, poolWith, viewError } from './test-bases.ts';
+import { calls, TEST_WORKER } from './test-control.mjs';
 import { defaultPreviewSpecs } from './plan/preview.ts';
 import { resolveView } from '../../../scripts/lib/query.ts';
 
@@ -206,7 +207,7 @@ test('plan/preview com specs traz as visões pedidas, desenhadas com o delta', (
 test('defaultPreviewSpecs: ids tocados viram o foco da visão do que muda', () => withPlan(async (url, _srv, dir) => {
   const draft = await draftWith(url, ALTER);
   const { ctx, close } = await ctxOf(dir);
-  const specs = defaultPreviewSpecs(ctx, draft);
+  const specs = defaultPreviewSpecs(await ctx.run('preview', { draft }));
   close();
   assert.equal(specs[0].key, 'delta');
   assert.equal(specs[0].title, 'O que muda');
@@ -281,33 +282,52 @@ test('base MCP → 409 E_GUI_PLAN_MCP', async () => {
   }, { registry });
 });
 
-test('a base só é lida quando o rascunho tem algo a planejar', async () => {
-  const dir = join(mkdtempSync(join(tmpdir(), 'archlens-proutes-')), 'arch');
+/** A copy of the example with its own registry, whose worker counts what reaches the connector. */
+async function countedBase(options) {
+  const top = mkdtempSync(join(tmpdir(), 'archlens-proutes-'));
+  const dir = join(top, 'arch');
   cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
-  const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000 });
-  await real.ready;
-  let reads = 0, down = false;
-  const counted = ctx => ({ ...ctx, store: { ...ctx.store, read: async () => { reads++; if (down) throw Object.assign(new Error('E_STORE_GIT: sem rede'), { code: 'E_STORE_GIT' }); return ctx.store.read(); } } });
-  const registry = { list: () => real.list(), close: () => real.close(), reload: id => real.reload(id), inTurn: (id, fn) => real.inTurn(id, fn), get: id => counted(real.get(id)) };
-  const empty = newDraft({ id: 'loja', version: '' });
-  await withPlan(async url => {
-    down = true; // a remote that does not answer: nothing below needs it
-    const evs = await lines(await post(url, 'plan', { message: 'oi', history: [] }));
-    assert.equal(evs.find(e => e.type === 'result').reply.text, 'ok');
-    for (const draft of [null, empty]) assert.equal((await post(url, 'plan/element', { draft, id: 'loja.pedidos' })).status, 200);
-    assert.equal((await post(url, 'plan/open', { draft: empty })).status, 200);
-    const bad = await post(url, 'plan/edit', { draft: null, edit: { op: 'nada', id: 'loja.pedidos' } });
-    assert.equal((await bad.json()).code, 'E_GUI_DRAFT');
-    assert.equal(reads, 0);
-    down = false;
-    assert.equal((await post(url, 'plan/open', { draft: { ...empty, delta: ALTER } })).status, 200);
-    assert.equal(reads, 1);
-    const edited = await (await post(url, 'plan/edit', { draft: null, edit: { op: 'properties', id: 'loja.pedidos', properties: { dono: 'x' } } })).json();
-    assert.ok(edited.draft.plan);
-    assert.equal(reads, 2);
-    assert.equal((await post(url, 'plan/edit', { draft: { ...empty, delta: ALTER }, edit: { op: 'properties', id: 'loja.pedidos', properties: { dono: 'x' } } })).status, 200);
-    assert.equal(reads, 3);
-  }, { registry, provider: scripted([turn([['reply', { text: 'ok' }]])]) });
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000, worker: TEST_WORKER, ...options });
+  await registry.ready;
+  return { top, dir, registry };
+}
+
+test('refazer o plano não chama o conector', async () => {
+  const { top, registry } = await countedBase();
+  try {
+    await withPlan(async url => {
+      assert.deepEqual(calls(top), ['read']);
+      const empty = newDraft({ id: 'loja', version: '' });
+      const ok = async res => { assert.equal(res.status, 200); return res.json(); };
+      await ok(await post(url, 'plan/open', { draft: empty }));
+      const { draft } = await ok(await post(url, 'plan/open', { draft: { ...empty, delta: ALTER } }));
+      await ok(await post(url, 'plan/edit', { draft, edit: { op: 'properties', id: 'loja.pedidos', properties: { dono: 'x' } } }));
+      await ok(await post(url, 'plan/preview', { draft }));
+      for (const d of [null, empty, draft]) await ok(await post(url, 'plan/element', { draft: d, id: 'loja.pedidos' }));
+      const evs = await lines(await post(url, 'plan', { message: 'oi', history: [] }));
+      assert.ok(evs.find(e => e.type === 'result').draft.plan);
+      assert.deepEqual(calls(top), ['read']);
+    }, { registry, provider: scripted([turn([['set_delta', { delta: ALTER }], ['plan_draft', {}], ['show_plan', {}], ['read_notes', {}]]), turn([['reply', { text: 'ok' }]])]) });
+  } finally { await registry.close(); }
+});
+
+test('base que mudou com o worker fechado: o plano e a tela usam o conteúdo novo', async () => {
+  const { top, dir, registry } = await countedBase({ idleMs: 50 });
+  try {
+    await withPlan(async url => {
+      const { draft } = await (await post(url, 'plan/open', { draft: { ...newDraft({ id: 'loja', version: '' }), delta: ALTER } })).json();
+      await new Promise(done => setTimeout(done, 400));
+      const file = join(dir, 'model.json');
+      const model = JSON.parse(readFileSync(file, 'utf8'));
+      model.elements.push({ id: 'por-fora', name: 'Feito Por Fora', type: 'application-component' });
+      writeFileSync(file, JSON.stringify(model));
+      const out = await (await post(url, 'plan/open', { draft })).json();
+      assert.match(out.warning, /^a base mudou desde este rascunho/);
+      assert.notEqual(out.draft.base.version, draft.base.version);
+      assert.deepEqual(calls(top), ['read', 'read']);
+      assert.ok(JSON.stringify(await (await fetch(`${url}/api/bases/loja/catalog`)).json()).includes('Feito Por Fora'));
+    }, { registry });
+  } finally { await registry.close(); }
 });
 
 test('plan desligado: as rotas /plan* respondem 404', async () => {

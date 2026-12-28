@@ -4,7 +4,6 @@ import { compactCatalog } from '../ask/context.ts';
 import { combine, raceAbort } from '../ask/abort.ts';
 import { loadPlanPrompt } from './prompt.ts';
 import { PLAN_TOOLS, runPlanTool, external } from './tools.ts';
-import { replanDraft } from './draft.ts';
 import type { CodedError, Delta, SpecInput } from '../../../../scripts/lib/index.ts';
 import type { AgentEvent, AgentMetrics } from '../ask/agent.ts';
 import type { Message, Provider, Reply, ToolReply, Usage } from '../ask/providers.ts';
@@ -114,7 +113,7 @@ async function applyAnswer(ctx: BaseContext, draft: Draft, { key, resolution }: 
   const items = draft.plan?.items ?? [];
   if (!items.some(i => i.key === key)) throw Object.assign(new Error(`a decisão "${key}" não está no plano do rascunho`), { code: 'E_GUI_DRAFT' });
   const plan = { ...draft.plan!, items: items.map(i => (i.key === key ? { ...i, resolution } : i)) };
-  return replanDraft(ctx, { ...draft, plan }, await ctx.store.read());
+  return ctx.run('replan', { draft: { ...draft, plan } });
 }
 
 /**

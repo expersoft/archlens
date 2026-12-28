@@ -4,20 +4,22 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { MANIFEST, normalizeModel, openStore, readJson, resolveBase } from '../../../scripts/lib/index.ts';
+import { planJobs } from './plan/jobs.ts';
 import type { MessagePort } from 'node:worker_threads';
 import type { ApplyStep, CodedError, Docs, Locator, Model, OpenedStore, RawModel, StoredSnapshot, StoreInfo } from '../../../scripts/lib/index.ts';
+import type { PlanJobs } from './plan/jobs.ts';
 
 /** What the thread that answers knows of the connector: data, no method at all. `remote`: it goes to a remote on every read. */
 export interface StoreView { kind: string; locator: Locator; supportsDocs: boolean; remote: boolean }
-/** An error as plain data, with what the routes answer (`status`, `extra`). */
-export interface PlainError { message: string; code?: string; status?: number; extra?: object }
+/** An error as plain data, with what the routes answer (`status`, `extra`); `stack`: only of an unexpected one, for the log. */
+export interface PlainError { message: string; code?: string; status?: number; extra?: object; stack?: string }
 /** The base as the worker has it, sent when it is not the one the thread got before. `settings`: the "store" of the manifest. */
 export type BaseUpdate =
   | { store: StoreView; settings?: string; version: string | null; raw: RawModel | null; error?: undefined }
   | { store?: StoreView; error: PlainError };
 
 /** Each job: what goes in and what comes out. */
-export interface Jobs {
+export interface Jobs extends PlanJobs {
   /** Reads the base again if it changed. */
   refresh: { input: null; output: null };
   /** The documentation of a node as it is in the store now. */
@@ -57,8 +59,8 @@ export function modelOf(raw: RawModel | null | undefined): Model {
 }
 
 const plainError = (e: unknown): PlainError => {
-  const { message, code, status, extra } = e as CodedError & Partial<PlainError>;
-  return { message: message ?? String(e), code, status, extra };
+  const { message, code, status, extra, stack } = e as CodedError & Partial<PlainError>;
+  return { message: message ?? String(e), code, status, extra, ...(code || status ? {} : { stack }) };
 };
 
 const connectorJobs: { [J in JobName]?: ConnectorJob<J> } = {
@@ -68,6 +70,7 @@ const connectorJobs: { [J in JobName]?: ConnectorJob<J> } = {
 };
 const snapshotJobs: { [J in JobName]?: SnapshotJob<J> } = {
   docs: base => base.snapshot.docs ?? {},
+  ...planJobs,
 };
 
 /** The refusals of modelOf: the base was read, and is sent as it is. */

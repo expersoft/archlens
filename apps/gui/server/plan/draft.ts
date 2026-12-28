@@ -4,8 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { planOn, answersOf, isFinal, objectVersionsOf } from '../../../../scripts/lib/index.ts';
 import { checkEdits, composeDelta, screenAnswers, screenConflicts, findDeltaElement } from './edits.ts';
-import type { Answers, Delta, FinalPlan, Plan, StoredSnapshot } from '../../../../scripts/lib/index.ts';
-import type { BaseContext } from '../bases.ts';
+import type { Answers, Delta, FinalPlan, Model, Plan, StoredSnapshot, StoreInfo } from '../../../../scripts/lib/index.ts';
 import type { Edits, Kept } from './edits.ts';
 
 export interface DraftRepo { url: string; ref?: string; commit: string }
@@ -17,7 +16,8 @@ export interface Draft {
   'archlens-draft': string; base: { id: string; version: string | null }; archlens: string; delta: Delta | null; plan: Plan | null;
   note: string; repo: DraftRepo | null; usage?: { tokens: number }; edits?: Edits; kept?: Kept[];
 }
-type DraftContext = Pick<BaseContext, 'id' | 'version' | 'store' | 'model'>;
+/** What is known of the base a draft is planned over, besides its snapshot. */
+export interface DraftContext { id: string; version: string | null; model: Model; store: StoreInfo }
 
 export const DRAFT_VERSION = '1.0';
 export const DRAFT_MAX_BYTES = 2_000_000;
@@ -32,7 +32,7 @@ export const TOO_BIG = 'o rascunho é grande demais';
 const draftError = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_DRAFT' });
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-export function newDraft(ctx: Pick<BaseContext, 'id' | 'version'>): Draft {
+export function newDraft(ctx: Pick<DraftContext, 'id' | 'version'>): Draft {
   return { 'archlens-draft': DRAFT_VERSION, base: { id: ctx.id, version: ctx.version }, archlens: archlensVersion, delta: null, plan: null, note: '', repo: null, usage: { tokens: 0 }, edits: {}, kept: [] };
 }
 
