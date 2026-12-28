@@ -2,9 +2,9 @@
 // and restored by the user.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { planOn, answersOf, isFinal } from '../../../../scripts/lib/index.ts';
+import { planOn, answersOf, isFinal, objectVersionsOf } from '../../../../scripts/lib/index.ts';
 import { checkEdits, composeDelta, screenAnswers, screenConflicts, findDeltaElement } from './edits.ts';
-import type { Answers, Delta, Plan, StoredSnapshot, StoreOp } from '../../../../scripts/lib/index.ts';
+import type { Answers, Delta, FinalPlan, Plan, StoredSnapshot } from '../../../../scripts/lib/index.ts';
 import type { BaseContext } from '../bases.ts';
 import type { Edits, Kept } from './edits.ts';
 
@@ -117,6 +117,7 @@ export function replanDraft(ctx: DraftContext, draft: Draft, base: StoredSnapsho
   let { plan } = planOn(ctx.store, base, delta, { answers });
   const screen = Object.entries(screenAnswers(plan, edits)).filter(([k, r]) => answers.get(k) !== r);
   if (screen.length) ({ plan } = planOn(ctx.store, base, delta, { answers: new Map([...answers, ...screen]) }));
+  if (isFinal(plan)) plan = { ...plan, seen: seenBy(plan, base) } as SeenPlan;
   return { draft: { ...draft, base: from, plan }, warning };
 }
 
@@ -127,8 +128,23 @@ export function draftOpsHash(draft: Pick<Draft, 'delta' | 'plan' | 'edits' | 'ke
   return opsHashOf(draft.plan);
 }
 
-/** The hash of a plan's store operations: what the user confirms before the apply. */
-export const hashOps = (ops: StoreOp[]): string => createHash('sha256').update(JSON.stringify(ops)).digest('hex');
+const sha = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-/** `hashOps` of the draft's plan when it is final, else null. */
-export const opsHashOf = (plan: Plan | null): string | null => (isFinal(plan) ? hashOps(plan.ops) : null);
+/**
+ * The content, in `base`, of what the plan reads and writes. Not `plan.objects`: on json it has the version of the whole
+ * base for every object, and any change anywhere would count.
+ */
+const seenBy = (plan: FinalPlan, base: StoredSnapshot | null) => sha([...objectVersionsOf(base, Object.keys(plan.objects ?? {}))]);
+type SeenPlan = FinalPlan & { seen?: string };
+
+/**
+ * What the user confirms of a plan, hashed: its store operations, the content they were decided on (`seen`, put by
+ * replanDraft) and the possible duplicates it knew. The content tells when a node to remove, or a text to replace, was
+ * changed by someone else, which leaves the operations as they were. The id and the date of the round are left out: they
+ * are given when it is written, and any other round changes them. null while the plan is not final.
+ */
+export function opsHashOf(plan: Plan | null): string | null {
+  if (!isFinal(plan)) return null;
+  const ops = plan.ops.map(op => (op.op === 'appendHistory' ? { ...op, entry: { ...op.entry, id: null, date: null } } : op));
+  return sha([ops, (plan as SeenPlan).seen, plan.knownCandidates]);
+}
