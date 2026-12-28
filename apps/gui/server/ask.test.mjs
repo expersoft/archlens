@@ -83,7 +83,7 @@ test('empty or huge question is 400', () => withServer({ provider: scripted([]) 
   assert.equal((await ask(url, { question: '  ' })).status, 400);
   assert.equal((await ask(url, {})).status, 400);
   assert.equal((await ask(url, { question: 'x'.repeat(2001) })).status, 400);
-  assert.equal((await fetch(`${url}/api/bases/nao-existe/ask`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Q) })).status, 400);
+  assert.equal((await fetch(`${url}/api/bases/nao-existe/ask`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Q) })).status, 404);
 }));
 
 test('provider error ends the stream with error', () => withServer({

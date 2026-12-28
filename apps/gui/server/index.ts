@@ -17,5 +17,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { values } = parseArgs({ options: { config: { type: 'string' }, base: { type: 'string' }, port: { type: 'string' }, host: { type: 'string' } } });
   const config = loadConfig({ file: values.config, base: values.base, host: values.host, port: values.port ? Number(values.port) : undefined });
   const srv = await startServer({ config, staticDir: existsSync(DIST_DIR) ? DIST_DIR : undefined });
-  console.log(`archlens GUI: ${srv.url}`);
+  console.log(`archlens GUI: ${srv.publicUrl}`);
 }

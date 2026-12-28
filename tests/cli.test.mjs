@@ -1098,6 +1098,30 @@ test('serve --config: uma base ruim não derruba; todas ruins saem com 1 e o err
   assert.match(r.stderr, /E_STORE_NOT_FOUND: .*nao-existe/);
 });
 
+test('serve na rede: só com login ou com --no-auth; com login, mostra o endereço público e quem ficou sem acesso', { timeout: 60000 }, async () => {
+  const base = join(ROOT, 'examples/loja-online/architecture');
+  const r = spawnSync(process.execPath, [CLI, 'serve', base, '--host', '0.0.0.0', '--port', '0'], { encoding: 'utf8', cwd: ROOT, env: serveEnv(fakeDist()), timeout: 20000 });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /sem login.*--no-auth/);
+  assert.doesNotMatch(r.stdout, /archlens GUI/);
+
+  const open = await serving([base, '--host', '0.0.0.0', '--no-auth']);
+  open.child.kill('SIGTERM');
+  assert.equal(await open.done, 0);
+
+  const dir = mkdtempSync(join(tmpdir(), 'archlens-'));
+  const cfg = join(dir, 'archlens-gui.json');
+  const auth = { issuer: 'https://login.exemplo.com', clientId: 'a', clientSecretEnv: 'T_SECRET', sessionKeyEnv: 'T_KEY', publicUrl: 'http://localhost:4321' };
+  writeFileSync(cfg, JSON.stringify({ bases: [{ id: 'loja', path: base }], auth, access: { loja: {} } }));
+  const { child, url, seen, done } = await serving(['--config', cfg], { env: { T_SECRET: 'segredo-x', T_KEY: 'k'.repeat(32) } });
+  child.kill('SIGTERM');
+  assert.equal(await done, 0);
+  assert.equal(url, 'http://localhost:4321');
+  assert.match(seen.out, /aviso: ninguém tem acesso à base "loja"/);
+  assert.match(seen.out, /login: https:\/\/login\.exemplo\.com/);
+  assert.doesNotMatch(seen.out, /segredo-x|kkkk/);
+});
+
 /** `serve` running: its address, what it wrote and how it ends ([code, signal]). */
 async function serving(args, { cwd = ROOT, env = {} } = {}) {
   const child = spawn(process.execPath, [CLI, 'serve', ...args, '--port', '0'], { cwd, env: { ...serveEnv(fakeDist()), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });

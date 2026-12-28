@@ -39,6 +39,8 @@ export type BaseStatus = { id: string; name: string } & (
 export type Registry = ReturnType<typeof createBaseRegistry>;
 export interface RegistryOptions { pollMs?: number; remotePollMs?: number; idleMs?: number; worker?: URL; slots?: WorkerSlots }
 
+/** 404, and nothing else: who may not open a base is told the same. */
+export const unknownBase = (id: string) => Object.assign(new Error(`base desconhecida: ${id}`), { code: 'E_GUI_BASE', status: 404 });
 const guiError = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_BASE' });
 
 /** The C4 kind of an element and the system it belongs to (itself, if it is one), over one model. */
@@ -105,7 +107,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
 
   const slotOf = (id: string): Slot => {
     const slot = slots.get(id);
-    if (!slot) throw guiError(`base desconhecida: ${id}`);
+    if (!slot) throw unknownBase(id);
     return slot;
   };
   const contextOf = (slot: Slot): BaseContext => {

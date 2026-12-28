@@ -131,7 +131,7 @@ test('POST view: erros 400 com texto do resolveView, JSON ruim e spec ausente', 
   assert.ok(e.error);
   assert.equal((await post(`${url}/api/bases/loja-online/view`, '{ruim')).status, 400);
   assert.equal((await post(`${url}/api/bases/loja-online/view`, {})).status, 400);
-  assert.equal((await fetch(`${url}/api/bases/zzz/catalog`)).status, 400);
+  assert.equal((await fetch(`${url}/api/bases/zzz/catalog`)).status, 404);
 }));
 
 test('GET elements: id com ponto; id desconhecido codificado dá 400', () => withServer(async url => {
@@ -358,7 +358,7 @@ test('estáticos: tipos, fallback para index.html e path traversal', async () =>
 test('escuta em 127.0.0.1 por padrão e aceita config.host', async () => {
   const a = await startServer({ config: config() });
   try { assert.equal(a.address, '127.0.0.1'); assert.match(a.url, /^http:\/\/localhost:\d+$/); } finally { await a.close(); }
-  const b = await startServer({ config: { ...config(), host: '0.0.0.0' } });
+  const b = await startServer({ config: { ...config(), host: '0.0.0.0', auth: false } });
   try { assert.equal(b.address, '0.0.0.0'); assert.match(b.url, /^http:\/\/0\.0\.0\.0:\d+$/); } finally { await b.close(); }
 });
 
@@ -399,7 +399,7 @@ test('Host: com host configurado aceita esse nome; com 0.0.0.0 aceita qualquer u
     assert.equal((await rawGet(`${a.url}/api/bases`, 'evil.example')).status, 403);
     assert.equal((await rawGet(`${a.url}/api/bases`, `127.0.0.1:${new URL(a.url).port}`)).status, 200);
   } finally { await a.close(); }
-  const b = await startServer({ config: { ...config(), host: '0.0.0.0' } });
+  const b = await startServer({ config: { ...config(), host: '0.0.0.0', auth: false } });
   try {
     const port = new URL(b.url).port;
     assert.equal((await rawGet(`http://127.0.0.1:${port}/api/bases`, 'arquitetura.empresa.com')).status, 200);
@@ -725,7 +725,7 @@ test('force: fechar a conexão libera o pedido e para o temporizador', t => with
 test('force: pedido recusado continua 400, antes de qualquer cabeçalho', () => withServer(async url => {
   for (const [body, base] of [[{ mode: 'force' }], [{ spec: LAND, mode: 'force' }, 'nao-existe'], [{ spec: { notation: 'c4', level: 'container', scope: 'sumiu' }, mode: 'force' }], [{ spec: { ...LAND, where: { owner: 'ninguém' } }, mode: 'force' }]]) {
     const r = await viewOf(url, body, base ?? 'loja-online');
-    assert.equal(r.status, 400, JSON.stringify(body));
+    assert.equal(r.status, base ? 404 : 400, JSON.stringify(body));
     assert.ok(r.body.error);
   }
 }));
@@ -760,7 +760,7 @@ async function whileLoading(fn, { delayMs = 1000, broken = false, ...opts } = {}
 test('o servidor responde antes de as bases carregarem', () => whileLoading(async ({ srv, list, took, catalog }) => {
   const first = await list();
   assert.ok(took() < 200, `respondeu em ${Math.round(took())} ms`);
-  assert.deepEqual(first[0], { id: 'lenta', name: 'lenta', ok: false, loading: true });
+  assert.deepEqual(first[0], { id: 'lenta', name: 'lenta', ok: false, loading: true, can: ['ver', 'perguntar', 'planejar', 'aplicar'] });
   const slow = catalog('lenta');
   assert.equal((await catalog('boa')).status, 200);
   assert.deepEqual((await list()).map(b => [b.ok, b.loading]), [[false, true], [true, undefined]], 'a boa responde com a outra ainda carregando');
@@ -788,7 +788,7 @@ test('pedido durante a carga de uma base que não abre recebe o erro da base', (
 }, { delayMs: 300, broken: true }));
 
 test('base desconhecida é recusada sem esperar a carga', () => whileLoading(async ({ catalog, took }) => {
-  assert.equal((await catalog('nenhuma')).status, 400);
+  assert.equal((await catalog('nenhuma')).status, 404);
   assert.ok(took() < 1000);
 }, { delayMs: 1500 }));
 
