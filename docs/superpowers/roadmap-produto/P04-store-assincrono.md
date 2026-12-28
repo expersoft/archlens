@@ -12,7 +12,7 @@
   Na base grande, ler, planejar e aplicar levam o mesmo tempo de antes.
 - **Ciclo 2 (sem releituras):** feito, PR #89 ([plano](../plans/2026-12-27-store-assincrono-ciclo-2.md)). Um apply lê a base uma vez, interpreta cada página uma vez
   e grava só o que a mudança toca; no gbrain, lê e grava sem remontar a base inteira.
-- **Ciclo 3 (worker por base):** implementado ([plano](../plans/2026-12-27-store-assincrono-ciclo-3.md)), PR #92. A thread que atende não lê, planeja
+- **Ciclo 3 (worker por base):** feito, PR #92 ([plano](../plans/2026-12-27-store-assincrono-ciclo-3.md)). A thread que atende não lê, planeja
   nem grava mais; o servidor responde logo e carrega as bases em segundo plano. Aplicar numa base markdown grande caiu de 11,4 para 3,5 s
   ([medição 5](../../desempenho/medicao-5.md)). Traz também quatro pontos menores do PR #89.
 
