@@ -33,6 +33,11 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 - **O `archlens serve` mostra o endereço na hora** e carrega as bases em segundo plano; a página avisa e abre sozinha. Uma base única
   que não abre continua encerrando o servidor com código 1, agora depois de o endereço sair. `Ctrl+C` durante uma gravação espera ela
   terminar; um segundo sai na hora.
+- **Selecionar um elemento no diagrama virou uma lente.** Ele ganha um anel âmbar; os vizinhos ficam cheios, o resto da cadeia fica em meia
+  força, com o texto legível, e o que não tem relação esmaece. A âncora de uma visão de impacto passa a ter um anel neutro, e a borda das
+  formas mantém a cor da camada.
+- **O diagrama usa a mesma fonte da GUI,** embutida no arquivo, sem buscar nada na rede. Cada HTML fica cerca de 35 KB maior. A posição das formas não muda.
+- **O aviso de texto pequeno fala com quem lê:** diz como aproximar, sem citar opções da visão.
 
 ### Corrigido
 

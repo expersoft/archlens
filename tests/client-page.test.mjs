@@ -80,6 +80,107 @@ test('rastreio no mapa resumido: só as linhas diretas, sem direção', async t 
   assert.equal(edges.length, 2);
   assert.deepEqual([p.document.querySelectorAll('.edge.down').length, p.document.querySelectorAll('.edge.up').length], [1, 0]);
   assert.equal(p.document.querySelector('#glossary').hidden, true);
+  assert.equal(p.document.querySelectorAll('.far').length, 0, 'o mapa só tem ligações diretas: não há meia força');
+});
+
+test('lente: vizinhos cheios, resto da cadeia em meia força', async t => {
+  const p = await page(t, model(['a', 'b', 'c', 'd', 'e'].map(id => system(id)), [uses('a', 'b'), uses('b', 'c'), uses('c', 'd')]), [LANDSCAPE]);
+  p.archlens.trace('a');
+  assert.deepEqual([p.withClass('lit'), p.withClass('far')], [['a', 'b', 'c', 'd'], ['b>c', 'c', 'c>d', 'd']]);
+  p.archlens.trace('c');
+  assert.deepEqual(p.withClass('far'), ['a', 'a>b'], 'a seleção anterior não deixa resto');
+});
+
+test('lente: a linha entre dois vizinhos é da cadeia', async t => {
+  const p = await page(t, model(['a', 'b', 'c'].map(id => system(id)), [uses('a', 'b'), uses('a', 'c'), uses('b', 'c')]), [LANDSCAPE]);
+  p.archlens.trace('a');
+  assert.deepEqual(p.withClass('far'), ['b>c']);
+});
+
+test('lente: limpar devolve o desenho ao estado inicial', async t => {
+  const p = await page(t, chain(), [LANDSCAPE]);
+  const before = p.svg().outerHTML;
+  p.archlens.trace('a');
+  assert.notEqual(p.svg().outerHTML, before);
+  p.key('Escape');
+  assert.equal(p.svg().outerHTML, before);
+});
+
+test('lente: Animar logo depois de selecionar não deixa meia força', async t => {
+  const p = await page(t, chain(), [LANDSCAPE]);
+  p.archlens.trace('a');
+  p.archlens.play();
+  assert.deepEqual([p.withClass('far'), p.withClass('sel')], [[], []]);
+  p.archlens.stop();
+});
+
+test('lente: numa caixa aninhada, os filhos diretos e a caixa em volta são vizinhos, e a cadeia não segue por eles', async t => {
+  const comp = id => ({ id, type: 'application-component', name: id });
+  const m = model(['pai', 'filho', 'neto', 'usa', 'outro'].map(comp), [rel('composition', 'pai', 'filho'), rel('composition', 'filho', 'neto'), rel('serving', 'neto', 'usa')]);
+  const p = await page(t, m, [{ ...LAYERED, nesting: 'nested' }]);
+  p.archlens.trace('pai');
+  assert.deepEqual([p.withClass('lit'), p.withClass('far')], [['filho', 'pai'], []]);
+  p.archlens.trace('filho');
+  assert.deepEqual([p.withClass('lit'), p.withClass('far')], [['filho', 'neto', 'pai'], []]);
+  p.archlens.trace('neto');
+  assert.deepEqual([p.withClass('lit'), p.withClass('far')], [['filho', 'neto', 'usa'], []]);
+});
+
+test('aviso de texto pequeno: fala com quem lê, sem opção da spec', async t => {
+  const p = await page(t, chain(), [LANDSCAPE]);
+  p.archlens.fit(); // nothing has a size in jsdom, so the text is too small
+  assert.equal(p.$('.legibility').textContent, 'O texto está com cerca de 0,0 px nesta tela; o confortável é 14 px. Use a roda do mouse para aproximar, ou selecione um elemento e tecle F.');
+});
+
+const rings = (p, kind) => [...p.svg().querySelectorAll(`.ring.${kind}`)].map(r => r.dataset.of);
+
+test('anel: o âmbar acompanha a seleção, um por vez, e some ao limpar e ao trocar de visão', async t => {
+  const p = await page(t, chain(), [LANDSCAPE, LAYERED]);
+  assert.deepEqual(rings(p, 'lens'), []);
+  p.archlens.trace('a');
+  p.archlens.trace('b');
+  assert.deepEqual(rings(p, 'lens'), ['b']);
+  p.archlens.show(1);
+  assert.equal(p.document.querySelectorAll('.ring').length, 0);
+});
+
+test('anel: segue cada parte da forma, por trás dela, e aponta para a própria máscara', async t => {
+  const person = { id: 'x"y', type: 'business-actor', name: 'Pessoa', c4: { kind: 'person' } };
+  const p = await page(t, model([person, system('a')], [uses('x"y', 'a')]), [LANDSCAPE]);
+  p.archlens.trace('x"y');
+  const ring = p.svg().querySelector('.ring.lens'), mask = ring.querySelector('mask');
+  assert.equal(ring.nextElementSibling, p.svg().querySelector('g.edges'), 'por baixo das linhas: não cobre as pontas das setas que chegam');
+  assert.deepEqual([ring.querySelectorAll('.ring-line').length, ring.querySelectorAll('.ring-halo').length], [2, 2], 'cabeça e corpo');
+  assert.equal(ring.querySelector('[mask]').getAttribute('mask'), `url(#${mask.id})`);
+  assert.match(mask.id, /^[\w-]+$/);
+  assert.equal(ring.querySelectorAll('.shape').length, 0, 'as cópias não herdam a cor da camada');
+});
+
+test('anel: o da caixa aninhada já fica sob as linhas, atrás da forma; o de um elemento obsoleto é mais fraco', async t => {
+  const comp = (id, more) => ({ id, type: 'application-component', name: id, ...more });
+  const m = model([comp('pai'), comp('filho', { status: 'deprecated' })], [rel('composition', 'pai', 'filho')]);
+  const p = await page(t, m, [{ ...LAYERED, nesting: 'nested' }]);
+  p.archlens.trace('pai');
+  const ring = () => p.svg().querySelector('.ring.lens');
+  assert.equal(ring(), p.svg().querySelector('.node[data-node="pai"]').firstElementChild);
+  p.archlens.trace('filho');
+  assert.ok(ring().classList.contains('weak'));
+});
+
+test('anel: a âncora tem o neutro desde o início, que dá lugar ao âmbar quando ela é a selecionada', async t => {
+  const impact = { key: 'i', title: 'Impacto', notation: 'archimate', viewpoint: 'impact', anchor: 'b' };
+  const p = await page(t, chain(), [impact, { ...impact, key: 'j' }]);
+  assert.deepEqual([rings(p, 'anchor'), rings(p, 'lens')], [['b'], []]);
+  assert.equal(p.svg().querySelectorAll('.ring-halo').length, 0);
+  const ids = [...p.document.querySelectorAll('.ring mask')].map(m => m.id);
+  assert.deepEqual([ids.length, new Set(ids).size], [2, 2], 'uma máscara por visão');
+  const before = p.svg().outerHTML;
+  p.archlens.trace('b');
+  assert.deepEqual([rings(p, 'anchor'), rings(p, 'lens')], [['b'], ['b']]);
+  assert.match(p.document.querySelector('style').textContent, /\.previewing \.node:not\(\.pv\) \.ring\{opacity:\.4\}/, 'na prévia, o anel esmaece com a forma');
+  assert.match(p.document.querySelector('style').textContent, /\.node\.sel \.ring\.anchor\{display:none\}/);
+  p.key('Escape');
+  assert.equal(p.svg().outerHTML, before);
 });
 
 test('trocar de visão: a seção, o endereço e o destaque', async t => {

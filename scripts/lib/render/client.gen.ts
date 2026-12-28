@@ -164,7 +164,7 @@ export const CLIENT = `(() => {
     s.setAttribute("data-theme", document.documentElement.dataset.theme);
     s.classList.remove("intro", "dimming");
     const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
-    style.textContent = [...document.styleSheets].map((ss) => [...ss.cssRules].map((r) => r.cssText).join("\\n")).join("\\n") + '\\nsvg{background:var(--bg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}';
+    style.textContent = [...document.styleSheets].map((ss) => [...ss.cssRules].map((r) => r.cssText).join("\\n")).join("\\n") + '\\nsvg{background:var(--bg);font-family:"Atkinson Hyperlegible Next",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}';
     s.insertBefore(style, s.firstChild);
     return new XMLSerializer().serializeToString(s);
   }
@@ -277,6 +277,47 @@ export const CLIENT = `(() => {
     });
   }
 
+  // ring.ts
+  var MARGIN = 40;
+  function add(parent, name, attrs) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    parent.append(el);
+    return el;
+  }
+  function drawRing(node, kind) {
+    if ($(\`.ring.\${kind}\`, node)) return;
+    const svg2 = node.closest("svg"), view2 = svg2.closest(".view").dataset.index;
+    const shapes = $$(".shape", node);
+    const copies = (parent, attrs) => {
+      for (const shape of shapes) {
+        const copy = shape.cloneNode();
+        copy.removeAttribute("class");
+        for (const [k, v] of Object.entries(attrs)) copy.setAttribute(k, String(v));
+        parent.append(copy);
+      }
+    };
+    const ring = add(node, "g", { class: \`ring \${kind}\`, "data-of": node.dataset.node, "aria-hidden": "true" });
+    if (kind === "lens" && !node.classList.contains("parent")) {
+      $(".edges", svg2).before(ring);
+      if (node.matches(".st-deprecated,.ch-removed,.ch-retired,.where-frame")) ring.classList.add("weak");
+    } else node.prepend(ring);
+    const id = \`v\${view2}-ring-\${kind}-\${$$(".node", svg2).indexOf(node)}\`;
+    const area = { x: -MARGIN, y: -MARGIN, width: +svg2.dataset.w + 2 * MARGIN, height: +svg2.dataset.h + 2 * MARGIN };
+    const mask = add(ring, "mask", { id, maskUnits: "userSpaceOnUse", ...area });
+    add(mask, "rect", { ...area, fill: "#fff" });
+    copies(mask, { fill: "#000", stroke: "#000", "stroke-width": 2 });
+    const seen = add(ring, "g", { mask: \`url(#\${id})\` });
+    if (kind === "lens") copies(seen, { class: "ring-halo" });
+    copies(seen, { class: "ring-line" });
+  }
+  function clearRing(svg2) {
+    $$(".ring.lens", svg2).forEach((r) => r.remove());
+  }
+  function initRings() {
+    for (const section of state.sections) $$(".node.anchor, .node.focus", svgOf(section)).forEach((n) => drawRing(n, "anchor"));
+  }
+
   // trace.ts
   var SUPPORTED_FIRST = /* @__PURE__ */ new Set(["composition", "aggregation", "access"]);
   function orient(v, e) {
@@ -306,15 +347,24 @@ export const CLIENT = `(() => {
     }
     return { nodes: seen, edges: out };
   }
+  function neighbours(v, id) {
+    const near = /* @__PURE__ */ new Set([id]);
+    for (const e of v.edges) if (e.from === id || e.to === id) near.add(e.from).add(e.to);
+    for (const [other, n] of Object.entries(v.nodes)) if (n.nestedIn === id) near.add(other);
+    const box = v.nodes[id].nestedIn;
+    if (box) near.add(box);
+    return near;
+  }
   function clearTrace(quiet) {
     state.selected = null;
     if (embedded() && quiet !== true) post({ type: "select", id: null });
     const s = svg();
     if (!s) return;
     s.classList.remove("dimming");
-    $$(".node", s).forEach((n) => n.classList.remove("lit", "sel", "pulse"));
+    clearRing(s);
+    $$(".node", s).forEach((n) => n.classList.remove("lit", "far", "sel", "pulse"));
     $$(".edge", s).forEach((e) => {
-      e.classList.remove("up", "down", "lit");
+      e.classList.remove("up", "down", "far", "lit");
       setTone(e, "base");
     });
     tb(".drawer").classList.remove("open");
@@ -330,13 +380,18 @@ export const CLIENT = `(() => {
     hideCard();
     state.selected = id;
     const s = svg();
-    const down = walk(view(), id, "down"), up = walk(view(), id, "up");
+    const down = walk(view(), id, "down"), up = walk(view(), id, "up"), near = neighbours(view(), id);
     s.classList.add("dimming");
     $$(".node", s).forEach((n) => {
-      if (down.nodes.has(n.dataset.node) || up.nodes.has(n.dataset.node)) n.classList.add("lit");
+      const other = n.dataset.node;
+      if (near.has(other)) n.classList.add("lit");
+      else if (down.nodes.has(other) || up.nodes.has(other)) n.classList.add("lit", "far");
     });
     const sel = nodeIn(s, id);
-    if (sel) sel.classList.add("sel");
+    if (sel) {
+      sel.classList.add("sel");
+      drawRing(sel, "lens");
+    }
     $$(".edge", s).forEach((e) => {
       if (down.edges.has(e.dataset.edge)) {
         e.classList.add("down");
@@ -344,7 +399,8 @@ export const CLIENT = `(() => {
       } else if (up.edges.has(e.dataset.edge)) {
         e.classList.add("up");
         setTone(e, "up");
-      }
+      } else return;
+      if (e.dataset.from !== id && e.dataset.to !== id) e.classList.add("far");
     });
     openDrawer(id);
   }
@@ -567,7 +623,7 @@ export const CLIENT = `(() => {
     const el = tb(".legibility");
     if (px < min) {
       el.hidden = false;
-      el.textContent = \`Texto a ~\${px.toFixed(1)}px nesta tela (mínimo \${min}px). Use a roda do mouse / F para focar, ou divida a visão (focus + depth, collapse, layers).\`;
+      el.textContent = \`O texto está com cerca de \${px.toFixed(1).replace(".", ",")} px nesta tela; o confortável é \${min} px. Use a roda do mouse para aproximar, ou selecione um elemento e tecle F.\`;
     } else el.hidden = true;
   }
   function watchSize() {
@@ -915,6 +971,7 @@ export const CLIENT = `(() => {
 
   // main.ts
   initState();
+  initRings();
   initTheme();
   initZoom();
   initCard();

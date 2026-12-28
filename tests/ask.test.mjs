@@ -20,11 +20,23 @@ test('REFERENCE lists every element and relationship type, colors and support di
   const md = buildReference();
   for (const t of Object.keys(ELEMENT_TYPES)) assert.match(md, new RegExp(`\\| \`${t}\` \\|`));
   for (const t of Object.keys(RELATIONSHIP_TYPES)) assert.match(md, new RegExp(`\\| \`${t}\` \\|`));
-  for (const c of ['#fff5a8', '#a89a2c', '#b6eef6', '#cbe8b9', '#1168bd', '#3f86d0', '#8cc0f2', '#8791a1', '#f2b705']) assert.ok(md.includes(c), c);
+  for (const c of ['#fff5a8', '#a89a2c', '#b6eef6', '#cbe8b9', '#1168bd', '#3f86d0', '#8cc0f2', '#8791a1']) assert.ok(md.includes(c), c);
   assert.match(md, /\| `access` \|[^\n]*destino → origem/);
   assert.match(md, /\| `serving` \|[^\n]*origem → destino/);
   assert.match(md, /classDef business fill:#fff5a8,stroke:#a89a2c/);
   assert.match(md, /UpdateElementStyle\(/);
+  assert.match(md, /\| foco \/ âncora \| — \| `#18202c` \|/);
+  assert.match(md, /classDef anchor stroke:#18202c,stroke-width:4px/);
+  assert.match(md, /UpdateElementStyle\(<id da âncora>, \$borderColor="#18202c"\)/);
+});
+
+test('os textos escritos à mão só usam cores que a REFERENCE tem', () => {
+  const colors = text => new Set((text.match(/#[0-9a-f]{6}\b/gi) ?? []).map(c => c.toLowerCase()));
+  const known = colors(buildReference());
+  for (const f of ['INSTRUCTIONS', 'RULES', 'EXAMPLES']) {
+    const used = colors(readFileSync(new URL(`../portable/archlens-ask/${f}.md`, import.meta.url), 'utf8'));
+    assert.deepEqual([...used].filter(c => !known.has(c)), [], f);
+  }
 });
 
 test('buildGabarito runs the CLI query for each question with a query', async () => {

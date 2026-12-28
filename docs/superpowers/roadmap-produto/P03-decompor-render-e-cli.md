@@ -6,7 +6,7 @@
 
 **Situação:** feito (2026-12-28), sem mudança para quem usa. O script do diagrama são módulos com lint, tipos e testes (#95); `render` (#96) e `layout` (#97)
 estão divididos por responsabilidade; na CLI, cada comando é um arquivo e um erro é uma exceção. O `CONTRIBUTING.md` diz onde foi parar cada trecho da 0.x.
-Próximo na linha v1: o corte 2 do [P19](P19-identidade-visual-da-gui.md).
+O corte 2 do [P19](P19-identidade-visual-da-gui.md), que dependia dele, também está feito.
 
 ## Objetivo
 

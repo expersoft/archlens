@@ -11,6 +11,9 @@ import { pageVersion, readOutputs } from '../scripts/lib/outputs.ts';
 import { normalizeModel } from '../scripts/lib/model.ts';
 import { resolveView } from '../scripts/lib/query.ts';
 import { validateModel } from '../scripts/lib/validate.ts';
+import { layoutView } from '../scripts/lib/layout.ts';
+import { renderHtml } from '../scripts/lib/render.ts';
+import { openPage } from './page.mjs';
 
 for (const ex of ['loja-online', 'telemedicina', 'repos', 'loja-online-vault']) {
   test(`example ${ex}: the folder is valid, every view resolves and ARCHITECTURE.md is current`, async () => {
@@ -43,6 +46,18 @@ test('example loja-online-vault: documented nodes carry a squad and reach every 
     assert.ok(doc.includes(`### ${element(id).name} (\`${id}\`)`), `${id} fora do ARCHITECTURE.md`);
     assert.ok(html.includes(`"${id}":"\\u003c`), `${id} fora do HTML salvo`);
   }
+});
+
+test('loja-online, visão "aplicacao": a lente na API de Catálogo', async t => {
+  const dir = fileURLToPath(new URL('../examples/loja-online/', import.meta.url));
+  const model = normalizeModel((await openStore(resolveBase('ARCHITECTURE.md', { cwd: dir })).read()).raw);
+  const p = openPage(renderHtml({ title: 't', views: [await layoutView(resolveView(model, model.views.find(v => v.key === 'aplicacao')))] }));
+  t.after(p.close);
+  p.archlens.trace('loja.catalogo');
+  const { nodes } = p.archlens.data.views[0];
+  const names = sel => [...p.document.querySelectorAll(sel)].map(n => nodes[n.dataset.node].name).sort();
+  assert.deepEqual(names('.node.lit:not(.far):not(.sel)'), ['BFF', 'DB Catálogo', 'Registro de Produto', 'Serviço de Catálogo', 'Índice de Busca']);
+  assert.deepEqual(names('.node.far'), ['App Mobile', 'Web Storefront']);
 });
 
 test('telemedicina plano-02-final is current', () => {

@@ -15,7 +15,7 @@ export interface InspectOptions { shotsDir?: string; viewports?: Viewport[]; min
 // What the functions given to page.evaluate use: they run in the page, where the script of the diagram (render/client/) sets window.archlens.
 interface PageElement { getBoundingClientRect(): { width: number; height: number }; querySelector(selector: string): PageElement | null }
 declare const window: { innerWidth: number; archlens: { data: { views: ViewData[]; minScreenPx: number }; current: number; show(index: number): void } };
-declare const document: Pick<PageElement, 'querySelector'>;
+declare const document: Pick<PageElement, 'querySelector'> & { fonts: { ready: Promise<unknown> } };
 
 export const VIEWPORTS: Viewport[] = [[1920, 1080], [1280, 720]];
 export const MIN_FILL = 0.9;
@@ -43,6 +43,7 @@ export async function inspectHtml(htmlPath: string, { shotsDir, viewports = VIEW
       page.on('pageerror', e => errors.push(e.message));
       await page.goto(url);
       const keys = await page.evaluate(() => window.archlens.data.views.map(v => v.key));
+      await page.evaluate(() => document.fonts.ready.then(() => undefined)); // the pictures wait for the font
       if (!total) total = keys.length * viewports.length;
       for (const key of keys) {
         await page.evaluate(k => window.archlens.show(window.archlens.data.views.findIndex(v => v.key === k)), key);

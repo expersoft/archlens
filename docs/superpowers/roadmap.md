@@ -62,7 +62,8 @@ sugerida e um brief por plano. Andamento:
 | [P21](roadmap-produto/P21-documento-e-diagramas-sob-demanda.md) | Documento e diagramas sob demanda; antes do P04 ([medição 4](../desempenho/medicao-4.md)) | feito | [spec](specs/2026-12-27-documento-e-diagramas-sob-demanda-design.md) · [plano](plans/2026-12-27-documento-e-diagramas-sob-demanda.md) | PR #85 → `next` |
 | [P04](roadmap-produto/P04-store-assincrono.md) | Contrato de conector assíncrono, sem releituras da base, e um worker por base na GUI ([medição 5](../desempenho/medicao-5.md)) | feito | [spec](specs/2026-12-27-store-assincrono-design.md) · [plano 1](plans/2026-12-27-store-assincrono-ciclo-1.md) · [plano 2](plans/2026-12-27-store-assincrono-ciclo-2.md) · [plano 3](plans/2026-12-27-store-assincrono-ciclo-3.md) | PRs #86 (0.x), #87, #88, #89 e #92 → `next` |
 | [P03](roadmap-produto/P03-decompor-render-e-cli.md) | `render`, CLI e `layout` em partes; cliente do diagrama em módulos testáveis | feito | [spec](specs/2026-12-28-decompor-render-e-cli-design.md), [plano](plans/2026-12-28-decompor-render-e-cli.md) | PRs #95, #96, #97 e a divisão da CLI → `next` |
-| P06, P08, P09, P10 (visões novas), P11 a P13, P15 a P18, P19 (corte 2) | Linha v1 e depois | não iniciados | [ordem e dependências](roadmap-produto/README.md) | — |
+| [P19](roadmap-produto/P19-identidade-visual-da-gui.md), corte 2 | Identidade visual dentro do diagrama: lente, anéis e a fonte da GUI | feito | [spec](specs/2026-12-28-identidade-visual-corte-2-design.md) · [plano](plans/2026-12-28-identidade-visual-corte-2.md) | PR para a `next` |
+| P06, P08, P09, P10 (visões novas), P11 a P13, P15 a P18 | Linha v1 e depois | não iniciados | [ordem e dependências](roadmap-produto/README.md) | — |
 
 ## Pendências registradas
 

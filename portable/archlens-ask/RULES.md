@@ -231,7 +231,7 @@ flowchart TB
   classDef business fill:#fff5a8,stroke:#a89a2c,color:#18202c
   classDef application fill:#b6eef6,stroke:#338fa0,color:#18202c
   classDef technology fill:#cbe8b9,stroke:#558f42,color:#18202c
-  classDef anchor stroke:#f2b705,stroke-width:4px
+  classDef anchor stroke:#18202c,stroke-width:4px
   classDef draft stroke-dasharray:5 3
 
   subgraph L_business["Negócio"]
@@ -283,7 +283,7 @@ C4Container
   Rel(loja_pedidos, gateway, "Autoriza pagamento", "HTTPS")
   UpdateElementStyle(cliente, $bgColor="#0b3d78", $fontColor="#ffffff")
   UpdateElementStyle(loja_web, $bgColor="#3f86d0", $fontColor="#ffffff")
-  UpdateElementStyle(loja_pedidos, $bgColor="#3f86d0", $fontColor="#ffffff", $borderColor="#f2b705")
+  UpdateElementStyle(loja_pedidos, $bgColor="#3f86d0", $fontColor="#ffffff", $borderColor="#18202c")
   UpdateElementStyle(gateway, $bgColor="#8791a1", $fontColor="#ffffff")
 ```
 
@@ -345,7 +345,7 @@ C4Deployment
 - `C4Deployment`: `Deployment_Node(id, "nome", "tipo") { … }` aninhando os containers implantados; `Node` para nós
   simples.
 - Cores: um `UpdateElementStyle` por elemento, com as cores C4 de `REFERENCE.md`. Âncora ou foco com
-  `$borderColor="#f2b705"`.
+  `$borderColor="#18202c"`.
 - **Eventos e tópicos.** Quem publica e quem consome nem sempre se distingue pelo tipo da relação (a base pode ligar o
   barramento aos dois lados com `serving`). Use a descrição da relação ("Publica…", "Consome…") para dizer o papel, e
   diga quando ela não deixar claro.

@@ -8,7 +8,7 @@
 <style>
 :root{
   --bar-h:56px;
-  --bg:#f6f7f9;--panel:#ffffff;--ink:#18202c;--muted:#5a6475;--line:#d8dce3;--edge:#535f70;--up:#1c6fd1;--down:#e0560b;--focus:#f2b705;
+  --bg:#f6f7f9;--panel:#ffffff;--ink:#18202c;--muted:#5a6475;--line:#d8dce3;--edge:#535f70;--up:#1c6fd1;--down:#e0560b;--focus:#E8A33D;
   --c4-person:#0b3d78;--c4-system:#1168bd;--c4-container:#3f86d0;--c4-component:#8cc0f2;--c4-external:#8791a1;--c4-ink:#ffffff;--c4-component-ink:#0b2540;--boundary:#7d8799;
   --biz:#fff5a8;--biz-s:#a89a2c;--app:#b6eef6;--app-s:#338fa0;--tech:#cbe8b9;--tech-s:#558f42;--mot:#dcd6ff;--mot-s:#6f62c9;--str:#f6dcaa;--str-s:#ae8330;--impl:#ffdfe3;--impl-s:#b85f6c;--oth:#ffffff;--oth-s:#8f8f8f;
   --band-biz:#fffbe0;--band-app:#e9fafc;--band-tech:#eef8e8;--band-mot:#f1efff;--band-str:#fdf4e3;--band-impl:#fff1f3;--band-oth:#f7f7f7;
@@ -18,7 +18,7 @@
   color-scheme:light;
 }
 :root[data-theme="dark"]{
-  --bg:#10141b;--panel:#18202a;--ink:#e8edf4;--muted:#98a3b4;--line:#2a3340;--edge:#a9b4c4;--up:#5aa7ff;--down:#ff8a4c;--focus:#ffd24a;
+  --bg:#10141b;--panel:#18202a;--ink:#e8edf4;--muted:#98a3b4;--line:#2a3340;--edge:#a9b4c4;--up:#5aa7ff;--down:#ff8a4c;--focus:#E8A33D;
   --c4-person:#1d5aa3;--c4-system:#2a78c9;--c4-container:#4a93dc;--c4-component:#9ccaf5;--c4-external:#5d6778;--boundary:#8190a6;
   --biz:#5a5220;--biz-s:#d7c44e;--app:#17454e;--app-s:#56c3d6;--tech:#28481f;--tech-s:#86c96c;--mot:#353061;--mot-s:#a79cf0;--str:#5a4520;--str-s:#e0b25a;--impl:#5a2a31;--impl-s:#ee97a3;--oth:#232b36;--oth-s:#8f98a6;
   --band-biz:#1d1b10;--band-app:#101e22;--band-tech:#121c10;--band-mot:#18162a;--band-str:#1f1910;--band-impl:#221316;--band-oth:#161b22;
@@ -29,7 +29,7 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow:hidden}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 "Atkinson Hyperlegible Next",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow:hidden}
 button,select{font:inherit;color:inherit}
 .bar{position:fixed;inset:0 0 auto 0;height:var(--bar-h);display:flex;align-items:center;gap:16px;padding:0 16px;background:var(--panel);border-bottom:1px solid var(--line);z-index:20;transition:transform .25s ease}
 .brand{display:flex;flex-direction:column;min-width:0;flex:0 1 auto}
@@ -61,7 +61,6 @@ body.presenting .stage{inset:0}
 .node.c4 text{fill:var(--c4-ink)}
 .node.k-component text{fill:var(--c4-component-ink)}
 .node.c4 .meta,.node.c4 .desc{opacity:.9}
-.node.focus .shape,.node.anchor .shape{stroke:var(--focus);stroke-width:5}
 .node.st-deprecated{opacity:.55}
 .node.st-deprecated .shape{stroke-dasharray:3 4}
 .node.st-planned .shape{stroke-dasharray:14 5;stroke-width:3}
@@ -80,7 +79,6 @@ body.presenting .stage{inset:0}
 .dimming .node:not(.lit) .sk-fill,.dimming .node:not(.lit) .sk-line{opacity:.18}
 .dimming .edge.lit .sk-edge{stroke:var(--down);stroke-width:3}
 .sketch-sample .shape{fill:none;stroke:none}.sketch-sample .sk-fill{stroke:var(--c4-container);stroke-width:.8;stroke-opacity:.55}.sketch-sample .sk-line{stroke:var(--sketch-ink);stroke-width:1.4}
-.node.sketchy.focus .shape,.node.sketchy.anchor .shape{stroke:var(--focus);stroke-width:5}
 .node.ch-removed,.node.ch-retired,.edge.ch-removed{opacity:.5}
 .node.where-frame{opacity:.55}
 .edge.ch-changed .sk-edge{stroke-width:3}
@@ -134,7 +132,19 @@ body.labels .elabel.on-demand,.edge.up .elabel.on-demand,.edge.down .elabel.on-d
 .dimming .node:not(.lit) .shape,.dimming .node:not(.lit) text,.dimming .node:not(.lit) .icon{opacity:.18}
 .dimming .edge:not(.up):not(.down):not(.lit){opacity:.1}
 .dimming .edge.lit .line{stroke:var(--down);stroke-width:3.4}
-.node.sel .shape{stroke:var(--focus);stroke-width:5}
+/* the lens: the chain past the neighbours at half strength, its text in full (">": the marks keep their own color) */
+.dimming .node.far .shape,.dimming .node.far .icon,.dimming .node.far .rim,.dimming .node.far .sk-fill,.dimming .node.far .sk-line,.dimming .edge.far .line,.dimming .edge.far .sk-edge{opacity:.45}
+.dimming .node.far>text{fill:var(--ink);opacity:1}
+.dimming .edge.far .flow{opacity:.4}
+/* the ring (client/ring.ts): 5 of line and 13 of halo outside the border, 2.5 on the anchor; a mask hides what is inside */
+.ring{pointer-events:none}
+.ring .ring-line,.ring .ring-halo{fill:none;stroke:var(--focus);stroke-width:12}
+.ring .ring-halo{stroke-width:28;opacity:.28}
+.ring.anchor .ring-line{stroke:var(--ink);stroke-width:7}
+.node.sel .ring.anchor{display:none}
+.ring.weak{opacity:.55}
+.dimming .node:not(.lit) .ring{opacity:.18}
+.dimming .node.far .ring{opacity:.45}
 .node.pulse .shape{animation:pulse 1s ease-out}
 @keyframes pulse{0%{filter:drop-shadow(0 0 0 var(--focus))}40%{filter:drop-shadow(0 0 14px var(--focus))}100%{filter:drop-shadow(0 0 0 transparent)}}
 /* intro */
@@ -235,8 +245,9 @@ svg.defs{position:absolute;width:0;height:0;overflow:hidden}
 .hc-der{font-style:italic}
 .hovercard ul{margin:6px 0 0;padding-left:18px}
 .edge .hit{cursor:help}
-.previewing .node .shape,.previewing .node text,.previewing .node .icon,.previewing .edge{transition:opacity .15s}
+.previewing .node .shape,.previewing .node text,.previewing .node .icon,.previewing .node .ring,.previewing .edge{transition:opacity .15s}
 .previewing .node:not(.pv) .shape,.previewing .node:not(.pv) text,.previewing .node:not(.pv) .icon{opacity:.4}
+.previewing .node:not(.pv) .ring{opacity:.4}
 .previewing .edge:not(.pv){opacity:.22}
 .edge.pv .line{stroke-width:3.6}
 .edge.pv .flow{opacity:.9;animation:march 1.1s linear infinite}

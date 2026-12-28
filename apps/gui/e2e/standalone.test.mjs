@@ -25,6 +25,8 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
+const fontFaces = (page) => page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].map((f) => [f.weight, f.status]); });
+
 test('HTML autônomo em file://: todas as funções com a CSP ligada', async (t) => {
   if (skip) return t.skip(skip);
   const ctx = await browser.newContext({ acceptDownloads: true, colorScheme: 'light', viewport: { width: 1600, height: 900 } });
@@ -62,13 +64,34 @@ test('HTML autônomo em file://: todas as funções com a CSP ligada', async (t)
     await p.keyboard.press('Escape');
   });
 
+  await t.test('a fonte embutida carrega', async () => {
+    assert.deepEqual(await fontFaces(p), [['400', 'loaded'], ['700', 'loaded']]);
+  });
+
   await t.test('exportar SVG e PNG', async () => {
+    await p.locator('.node').first().click(); // com seleção: o arquivo sai sem esmaecer
     const [svg] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => document.querySelector('[data-act=svg]').click())]);
-    assert.match(readFileSync(await svg.path(), 'utf8'), /^<svg[\s\S]*<\/svg>$/);
+    const text = readFileSync(await svg.path(), 'utf8');
+    assert.match(text, /^<svg[\s\S]*<\/svg>$/);
+    assert.equal(text.split('@font-face').length - 1, 2);
+    assert.doesNotMatch(text.slice(0, text.indexOf('>')), /dimming/);
     const [png] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => document.querySelector('[data-act=png]').click())]);
     const bytes = readFileSync(await png.path());
     assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     assert.ok(bytes.length > 5000, `PNG com ${bytes.length} bytes`);
+    // the same drawing without the font is another picture: the font did reach the PNG
+    const differ = await p.evaluate(async ([withFont, plain]) => {
+      const pixels = async (src) => {
+        const img = new Image(); img.src = src; await img.decode();
+        const c = document.createElement('canvas'); c.width = 1200; c.height = 600;
+        const g = c.getContext('2d'); g.drawImage(img, 0, 0, 1200, 600);
+        return g.getImageData(0, 0, 1200, 600).data;
+      };
+      const [a, b] = [await pixels(withFont), await pixels(plain)];
+      return a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 60 ? 1 : 0), 0);
+    }, [`data:image/png;base64,${bytes.toString('base64')}`, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text.replace(/@font-face[^}]*\}/g, ''))}`]);
+    assert.ok(differ > 500, `só ${differ} pontos mudam sem a fonte`);
+    await p.keyboard.press('Escape');
   });
 
   await t.test('trocar de visão, legenda, rótulos, fluxo, matriz, ajuda e glossário', async () => {
@@ -188,4 +211,44 @@ test('página com visão que falhou: o aviso fixo lista nome e motivo, e as outr
   await p.waitForSelector('body.presenting');
   assert.equal(await notice.isVisible(), false, 'o aviso não aparece na apresentação');
   assert.deepEqual(errors, []);
+});
+
+test('o anel da seleção fica só por fora, mesmo numa caixa translúcida', async (t) => {
+  if (skip) return t.skip(skip);
+  const out = join(mkdtempSync(join(tmpdir(), 'archlens-e2e-anel-')), 'loja.html');
+  execFileSync(process.execPath, [resolve(ROOT, 'scripts/archlens.mjs'), 'render', resolve(ROOT, 'examples/loja-online/architecture'), '--view', 'aplicacao-aninhada', '--out', out], { stdio: 'pipe' });
+  const ctx = await browser.newContext({ colorScheme: 'light', viewport: { width: 1600, height: 900 }, reducedMotion: 'reduce' });
+  t.after(() => ctx.close());
+  const p = await ctx.newPage();
+  await p.goto(`${pathToFileURL(out).href}#aplicacao-aninhada`);
+  // zooms on the left border of the box, at 4 pixels per unit of the drawing
+  const at = await p.evaluate(() => {
+    const svg = document.querySelector('.view:not([hidden]) svg.diagram');
+    const shape = svg.querySelector('.node.parent .shape'), num = (k) => Number(shape.getAttribute(k));
+    const { width, height, left, top } = svg.getBoundingClientRect();
+    const x = num('x'), y = num('y') + num('height') / 2;
+    svg.setAttribute('viewBox', `${x - width / 8} ${y - height / 8} ${width / 4} ${height / 4}`);
+    return { x: left + width / 2, y: top + height / 2 };
+  });
+  /** The color `units` to the right of the border, in the units of the drawing. */
+  const color = async (units) => {
+    const shot = await p.screenshot({ clip: { x: Math.round(at.x + units * 4), y: Math.round(at.y), width: 1, height: 1 } });
+    return p.evaluate(async (src) => {
+      const img = new Image(); img.src = src; await img.decode();
+      const c = document.createElement('canvas'); c.width = c.height = 1;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    }, `data:image/png;base64,${shot.toString('base64')}`);
+  };
+  const apart = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+  const inside = await color(4);
+  await p.evaluate(() => {
+    const svg = document.querySelector('.view:not([hidden]) svg.diagram'), box = svg.getAttribute('viewBox');
+    window.archlens.trace(svg.querySelector('.node.parent').dataset.node);
+    svg.setAttribute('viewBox', box);
+    document.querySelector('.drawer').style.display = 'none';
+  });
+  await p.waitForTimeout(300);
+  assert.ok(apart(await color(-3), [232, 163, 61]) < 12, `fora: ${await color(-3)}`);
+  assert.ok(apart(await color(4), inside) < 4, `dentro: ${await color(4)}, antes ${inside}`);
 });

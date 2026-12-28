@@ -191,7 +191,7 @@ test('every C4 shape can be hand-drawn: person, database (with rim) and queue', 
   for (const id of ['cliente', 'loja.db', 'loja.fila']) assert.match(nodeG(html, id), /<path class="sk-fill" d="M/, id);
   assert.ok((nodeG(html, 'loja.db').match(/class="sk-line"/g) || []).length >= 2, 'body and rim outlines');
   assert.ok((nodeG(html, 'cliente').match(/class="sk-line"/g) || []).length >= 2, 'head and body outlines');
-  assert.match(html, /\.node\.sketchy\.focus \.shape,\.node\.sketchy\.anchor \.shape\{stroke:var\(--focus\)/);
+  assert.doesNotMatch(html, /\.(focus|anchor|sel) \.shape\{stroke:var\(--focus\)/, "a cor da borda fica: quem marca é o anel (client/ring.ts)");
 });
 
 test('a render without drafts or preview has no hand-drawn strokes', async () => {
@@ -375,8 +375,8 @@ test('embed off is byte-identical to before', async () => {
   const html = renderHtml({ title: 'Loja Mini', views });
   assert.equal(html, renderHtml({ title: 'Loja Mini', views, embed: false }));
   // snapshot taken before embed existed; the interaction script itself had to grow, so compare the page without it
-  // (and without the script's hash in the CSP, which changes with it)
-  const noJs = h => h.replace(/<script>[\s\S]*<\/script>\n/, '<script></script>\n').replace(/'sha256-[^']*'/, "'sha256-'");
+  // (and without the script's hash in the CSP, which changes with it, and the font, which tests/render-font.test.mjs checks)
+  const noJs = h => h.replace(/<script>[\s\S]*<\/script>\n/, '<script></script>\n').replace(/'sha256-[^']*'/, "'sha256-'").replace(' font-src data:;', '').replace(/<style>@font-face[\s\S]*?<\/style>\n/, '');
   const before = readFileSync(new URL('./fixtures/render-page.html', import.meta.url), 'utf8');
   assert.equal(noJs(html), noJs(before));
   assert.ok(!html.includes('"embed"'), 'no embed key in the data when off');

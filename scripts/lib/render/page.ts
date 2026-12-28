@@ -9,6 +9,7 @@ import { esc, markerDefs } from './svg.ts';
 import { viewData } from './view-data.ts';
 import { glossaryHtml, legend, viewPending } from './legend.ts';
 import { CSS, FAILED_CSS, PENDING_CSS, SUMMARY_CSS } from './styles.ts';
+import { FONT_CSS } from './font.ts';
 import { CLIENT } from './client.gen.ts';
 import type { LaidNode, LaidView } from '../layout.ts';
 import type { C4Shape } from './c4.ts';
@@ -69,6 +70,7 @@ export function renderHtml({ title, subtitle = '', views, preview, embed = false
 <meta name="viewport" content="width=device-width, initial-scale=1">${from ? `\n<meta name="archlens-source" content="revision=${from.revision} version=${esc(from.version)}">` : ''}
 <title>${esc(title)}</title>
 <style>${CSS}</style>${embed ? '\n<style>:root {--bar-h:0px}</style>' : ''}${views.some(v => v.summary) ? `\n<style>${SUMMARY_CSS}</style>` : ''}${views.some(v => v.pending?.length) ? `\n<style>${PENDING_CSS}</style>` : ''}${failed.length ? `\n<style>${FAILED_CSS}</style>` : ''}
+<style>${FONT_CSS}</style>
 </head>
 <body${preview ? ' class="preview"' : ''}>
 ${embed ? '' : `<header class="bar">
@@ -117,7 +119,7 @@ const failedNotice = (failed: { title: string; reason: string }[]) => `<details 
 
 // Second barrier behind the escaping: only the script of the diagram (client/) runs (by hash, it is the same in every
 // page of a version) and the page loads nothing from the network, except https images: a node's documentation (markdown
-// people write) may show them. The GUI server puts the same hash in its own policy,
+// people write) may show them. The font is in the page (data:). The GUI server puts the same hash in its own policy,
 // because the embedded page (iframe srcdoc) inherits the policy of the page that embeds it.
 export const CLIENT_SCRIPT_HASH = `sha256-${createHash('sha256').update(CLIENT).digest('base64')}`;
-export const DIAGRAM_CSP = `default-src 'none'; script-src '${CLIENT_SCRIPT_HASH}'; style-src 'unsafe-inline'; img-src data: blob: https:; base-uri 'none'; form-action 'none'`;
+export const DIAGRAM_CSP = `default-src 'none'; script-src '${CLIENT_SCRIPT_HASH}'; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; base-uri 'none'; form-action 'none'`;
