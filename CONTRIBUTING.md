@@ -67,6 +67,9 @@ apenas a sintaxe que se apaga (nada de `enum`, `namespace` ou propriedade no con
 - **Tipos em tudo:** `@ts-nocheck`, `@ts-ignore` e `@ts-expect-error` são proibidos no núcleo e no servidor da GUI, e o lint recusa `any` sem o motivo escrito
   (`// biome-ignore lint/suspicious/noExplicitAny: <motivo>`). Mudou só tipos? `npm run same-js` prova que o JavaScript continua o da `next`.
   Os testes dos dois continuam `.mjs`.
+- **Só moveu código?** `npm run same-output` prova que as páginas, os layouts e a CLI continuam produzindo o mesmo que na `next` (cerca de um minuto;
+  o que difere fica numa pasta temporária que ele informa). `--only views` ou `--only cli` compara uma parte; `--ignore-client` deixa de fora o texto do script do
+  diagrama, mas não o que ele faz. É ferramenta de PR: não roda no CI, porque uma mudança de verdade também difere.
 - **Tipos dos formatos:** `scripts/lib/formats.ts` é gerado, junto com `schemas/`, por `npm run schemas`. Não o edite.
 
 ## Obrigações de cada PR

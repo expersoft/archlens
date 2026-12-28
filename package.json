@@ -28,6 +28,7 @@
     "lint": "biome lint .",
     "typecheck": "tsc --noEmit",
     "same-js": "node scripts/same-js.mjs",
+    "same-output": "node scripts/same-output.mjs",
     "coverage": "node --test --experimental-test-coverage tests/*.test.mjs",
     "check-schemas": "node scripts/gen-schemas.mjs && git diff --exit-code -- schemas scripts/lib/formats.ts",
     "ci": "npm run lint && npm run typecheck && npm run check-plugin && npm run check-ask && npm run check-schemas && npm run check-cli-doc && npm run check-docs && npm test",
@@ -45,6 +46,8 @@
     "@biomejs/biome": "2.6.7",
     "@types/node": "22.20.8",
     "elkjs": "0.12.0",
+    "esbuild": "0.25.12",
+    "jsdom": "27.0.1",
     "json-schema-to-typescript": "17.0.2",
     "typescript": "5.9.3"
   }
