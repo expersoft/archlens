@@ -12,7 +12,7 @@
   Na base grande, ler, planejar e aplicar levam o mesmo tempo de antes.
 - **Ciclo 2 (sem releituras):** feito, PR #89 ([plano](../plans/2026-12-27-store-assincrono-ciclo-2.md)). Um apply lê a base uma vez, interpreta cada página uma vez
   e grava só o que a mudança toca; no gbrain, lê e grava sem remontar a base inteira.
-- **Ciclo 3 (worker por base):** [plano](../plans/2026-12-27-store-assincrono-ciclo-3.md) à espera de aprovação. Traz também quatro pontos menores do PR #89.
+- **Ciclo 3 (worker por base):** [plano](../plans/2026-12-27-store-assincrono-ciclo-3.md) aprovado em 2026-12-28, em execução. Traz também quatro pontos menores do PR #89.
 
 ## Objetivo
 
