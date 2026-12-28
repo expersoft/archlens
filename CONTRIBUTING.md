@@ -72,6 +72,24 @@ apenas a sintaxe que se apaga (nada de `enum`, `namespace` ou propriedade no con
   diagrama, mas não o que ele faz. É ferramenta de PR: não roda no CI, porque uma mudança de verdade também difere.
 - **Tipos dos formatos:** `scripts/lib/formats.ts` é gerado, junto com `schemas/`, por `npm run schemas`. Não o edite.
 
+## Cliente do diagrama
+
+O script que roda dentro da página do diagrama é escrito em módulos TypeScript, em `scripts/lib/render/client/`. `npm run client` os junta em
+`scripts/lib/render/client.gen.ts`, um texto só, que vai para toda página. O arquivo gerado é versionado: quem instala não compila nada. Mudou um módulo? Rode
+`npm run client`; o `npm run check-client`, também no CI, acusa o esquecimento.
+
+- **Só `main.ts` roda ao carregar.** Os outros módulos exportam funções e um `initX()`; importar um deles não toca na página. De fora da pasta, só `import type`.
+- **HTML com dado da base** sai de uma função que recebe a visão e devolve o texto (`cardHtml`, `nodeHtml`, `matrixHtml`...), com `escH` em cada valor, e tem um caso em
+  `tests/client-html.test.mjs`, que ataca todos os campos.
+- **Testes:** `tests/client-page.test.mjs` abre a página no `jsdom` e a usa. O que depende de tamanho na tela ou de arrastar fica no e2e da GUI.
+- **Mensagens com a GUI:** os tipos estão em `scripts/lib/render/messages.ts`, e os dois lados os usam.
+
+**Para levar uma correção da 0.x à `next`,** o que mudou de arquivo:
+
+| Na `develop-v2` | Na `next` |
+|---|---|
+| `render.mjs`, a constante `JS` (o script da página) | `scripts/lib/render/client/`: o módulo com o nome da seção (`zoom`, `card`, `trace`, `drawer`, `matrix`, `play`, `export`, `keys`, `bridge`, `theme`, `views`); depois, `npm run client` |
+
 ## Obrigações de cada PR
 
 As regras completas estão no [`AGENTS.md`](AGENTS.md). Em resumo:
@@ -96,7 +114,7 @@ toca a GUI, `npm run gui:test`.
 ## Verificação automática (CI)
 
 Todo PR roda `.github/workflows/ci.yml`: lint (Biome), tipos do núcleo (`typecheck`), derivados em dia (`check-plugin`, `check-ask`, `check-schemas`,
-`check-cli-doc`, `prompt:check`), links e comandos da documentação (`check-docs`), `npm audit`, a suíte da raiz e a
+`check-client`, `check-cli-doc`, `prompt:check`), links e comandos da documentação (`check-docs`), `npm audit`, a suíte da raiz e a
 suíte e o build da GUI em Node 22.18, 24 e 26, os testes com Chromium (e2e da GUI e checagem visual, com relatório de
 cobertura no resumo do job) e os lançadores no Windows.
 

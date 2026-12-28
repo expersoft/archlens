@@ -34,7 +34,7 @@ Detalhes: `portable/archlens-ask/README.md` e `docs/superpowers/specs/2026-10-25
    e as ações de navegação.
 2. **Rode `npm run gui:test`** antes de concluir e resolva o que ele apontar.
 3. **Segurança do diagrama:** o diagrama roda num iframe sem origem e só conversa com a GUI pela ponte (`postMessage`);
-   não volte a dar `allow-same-origin` ao iframe nem leia o iframe pelo host. O script de `render.ts` é liberado por
+   não volte a dar `allow-same-origin` ao iframe nem leia o iframe pelo host. O script do diagrama (`scripts/lib/render/client/`; mudou, rode `npm run client`) é liberado por
    hash na CSP do documento e na do servidor: nada de manipulador em atributo (`on*=`) nem de recurso externo no HTML
    gerado. Mudou o cliente do diagrama ou o servidor? Rode também `npm --prefix apps/gui run test:e2e`. O porquê está
    em `docs/modelo-de-ameacas.md`.
@@ -63,7 +63,7 @@ Detalhes: `portable/archlens-ask/README.md` e `docs/superpowers/specs/2026-10-25
 ## CI: o que já é verificado sozinho
 
 Todo PR passa pelo workflow `.github/workflows/ci.yml`. Ele roda o lint (`npm run lint`), os tipos do núcleo e do servidor da GUI (`npm run typecheck`), `check-plugin`, `check-ask`,
-`check-schemas`, `check-cli-doc`, `check-docs` (links e comandos da documentação), `prompt:check`, `npm audit`, a suíte da raiz e a suíte e o build da GUI (Node 22.18, 24 e 26),
+`check-schemas`, `check-client`, `check-cli-doc`, `check-docs` (links e comandos da documentação), `prompt:check`, `npm audit`, a suíte da raiz e a suíte e o build da GUI (Node 22.18, 24 e 26),
 os testes que abrem o Chromium (incluindo o e2e da GUI) e os lançadores no Windows.
 
 - **O CI confere se os derivados estão em dia; não decide se a mudança pede atualizar os textos.** Avaliar o impacto no
