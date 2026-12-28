@@ -4,6 +4,7 @@ import { post } from './bridge.ts';
 import { clearPreview, hideCard } from './card.ts';
 import { $, $$, nodeIn, tb } from './dom.ts';
 import { openDrawer } from './drawer.ts';
+import { clearRing, drawRing } from './ring.ts';
 import { embedded, state, svg, view } from './state.ts';
 import type { ViewData, ViewDataEdge } from '../view-data.ts';
 
@@ -47,6 +48,7 @@ export function clearTrace(quiet?: unknown): void {
   if (embedded() && quiet !== true) post({ type: 'select', id: null });
   const s = svg(); if (!s) return;
   s.classList.remove('dimming');
+  clearRing(s);
   $$('.node', s).forEach(n => n.classList.remove('lit', 'far', 'sel', 'pulse'));
   $$('.edge', s).forEach(e => { e.classList.remove('up', 'down', 'far', 'lit'); setTone(e, 'base'); });
   tb('.drawer').classList.remove('open');
@@ -70,7 +72,7 @@ export function trace(id: string): void {
     if (near.has(other)) n.classList.add('lit');
     else if (down.nodes.has(other) || up.nodes.has(other)) n.classList.add('lit', 'far');
   });
-  const sel = nodeIn(s, id); if (sel) sel.classList.add('sel');
+  const sel = nodeIn(s, id); if (sel) { sel.classList.add('sel'); drawRing(sel, 'lens'); }
   $$('.edge', s).forEach(e => {
     if (down.edges.has(e.dataset.edge!)) { e.classList.add('down'); setTone(e, 'down'); }
     else if (up.edges.has(e.dataset.edge!)) { e.classList.add('up'); setTone(e, 'up'); }

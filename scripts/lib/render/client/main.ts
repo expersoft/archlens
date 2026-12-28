@@ -6,6 +6,7 @@ import { initDrawer } from './drawer.ts';
 import { initKeys, initPresentation, present } from './keys.ts';
 import { initMatrix } from './matrix.ts';
 import { play, stop } from './play.ts';
+import { initRings } from './ring.ts';
 import { embedded, initState, state } from './state.ts';
 import { initTheme } from './theme.ts';
 import { trace } from './trace.ts';
@@ -13,6 +14,7 @@ import { followAddress, show } from './views.ts';
 import { fit, focusNode, initZoom, watchSize } from './zoom.ts';
 
 initState();
+initRings();
 initTheme();
 initZoom();
 initCard();

@@ -277,6 +277,44 @@ export const CLIENT = `(() => {
     });
   }
 
+  // ring.ts
+  var MARGIN = 40;
+  function add(parent, name, attrs) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    parent.append(el);
+    return el;
+  }
+  function drawRing(node, kind) {
+    if ($(\`.ring.\${kind}\`, node)) return;
+    const svg2 = node.closest("svg"), view2 = svg2.closest(".view").dataset.index;
+    const shapes = $$(".shape", node);
+    const copies = (parent, attrs) => {
+      for (const shape of shapes) {
+        const copy = shape.cloneNode();
+        copy.removeAttribute("class");
+        for (const [k, v] of Object.entries(attrs)) copy.setAttribute(k, String(v));
+        parent.append(copy);
+      }
+    };
+    const ring = add(node, "g", { class: \`ring \${kind}\`, "aria-hidden": "true" });
+    node.prepend(ring);
+    const id = \`v\${view2}-ring-\${kind}-\${$$(".node", svg2).indexOf(node)}\`;
+    const area = { x: -MARGIN, y: -MARGIN, width: +svg2.dataset.w + 2 * MARGIN, height: +svg2.dataset.h + 2 * MARGIN };
+    const mask = add(ring, "mask", { id, maskUnits: "userSpaceOnUse", ...area });
+    add(mask, "rect", { ...area, fill: "#fff" });
+    copies(mask, { fill: "#000", stroke: "#000", "stroke-width": 2 });
+    const seen = add(ring, "g", { mask: \`url(#\${id})\` });
+    if (kind === "lens") copies(seen, { class: "ring-halo" });
+    copies(seen, { class: "ring-line" });
+  }
+  function clearRing(svg2) {
+    $$(".ring.lens", svg2).forEach((r) => r.remove());
+  }
+  function initRings() {
+    for (const section of state.sections) $$(".node.anchor, .node.focus", svgOf(section)).forEach((n) => drawRing(n, "anchor"));
+  }
+
   // trace.ts
   var SUPPORTED_FIRST = /* @__PURE__ */ new Set(["composition", "aggregation", "access"]);
   function orient(v, e) {
@@ -320,6 +358,7 @@ export const CLIENT = `(() => {
     const s = svg();
     if (!s) return;
     s.classList.remove("dimming");
+    clearRing(s);
     $$(".node", s).forEach((n) => n.classList.remove("lit", "far", "sel", "pulse"));
     $$(".edge", s).forEach((e) => {
       e.classList.remove("up", "down", "far", "lit");
@@ -346,7 +385,10 @@ export const CLIENT = `(() => {
       else if (down.nodes.has(other) || up.nodes.has(other)) n.classList.add("lit", "far");
     });
     const sel = nodeIn(s, id);
-    if (sel) sel.classList.add("sel");
+    if (sel) {
+      sel.classList.add("sel");
+      drawRing(sel, "lens");
+    }
     $$(".edge", s).forEach((e) => {
       if (down.edges.has(e.dataset.edge)) {
         e.classList.add("down");
@@ -926,6 +968,7 @@ export const CLIENT = `(() => {
 
   // main.ts
   initState();
+  initRings();
   initTheme();
   initZoom();
   initCard();

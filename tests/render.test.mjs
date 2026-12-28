@@ -191,7 +191,7 @@ test('every C4 shape can be hand-drawn: person, database (with rim) and queue', 
   for (const id of ['cliente', 'loja.db', 'loja.fila']) assert.match(nodeG(html, id), /<path class="sk-fill" d="M/, id);
   assert.ok((nodeG(html, 'loja.db').match(/class="sk-line"/g) || []).length >= 2, 'body and rim outlines');
   assert.ok((nodeG(html, 'cliente').match(/class="sk-line"/g) || []).length >= 2, 'head and body outlines');
-  assert.match(html, /\.node\.sketchy\.focus \.shape,\.node\.sketchy\.anchor \.shape\{stroke:var\(--focus\)/);
+  assert.doesNotMatch(html, /\.(focus|anchor|sel) \.shape\{stroke:var\(--focus\)/, "a cor da borda fica: quem marca é o anel (client/ring.ts)");
 });
 
 test('a render without drafts or preview has no hand-drawn strokes', async () => {

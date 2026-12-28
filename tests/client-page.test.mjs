@@ -126,6 +126,45 @@ test('lente: numa caixa aninhada, os filhos diretos e a caixa em volta são vizi
   assert.deepEqual([p.withClass('lit'), p.withClass('far')], [['filho', 'neto', 'usa'], []]);
 });
 
+const rings = (p, kind) => [...p.svg().querySelectorAll(`.ring.${kind}`)].map(r => r.closest('.node').dataset.node);
+
+test('anel: o âmbar acompanha a seleção, um por vez, e some ao limpar e ao trocar de visão', async t => {
+  const p = await page(t, chain(), [LANDSCAPE, LAYERED]);
+  assert.deepEqual(rings(p, 'lens'), []);
+  p.archlens.trace('a');
+  p.archlens.trace('b');
+  assert.deepEqual(rings(p, 'lens'), ['b']);
+  p.archlens.show(1);
+  assert.equal(p.document.querySelectorAll('.ring').length, 0);
+});
+
+test('anel: segue cada parte da forma, por trás dela, e aponta para a própria máscara', async t => {
+  const person = { id: 'x"y', type: 'business-actor', name: 'Pessoa', c4: { kind: 'person' } };
+  const p = await page(t, model([person, system('a')], [uses('x"y', 'a')]), [LANDSCAPE]);
+  p.archlens.trace('x"y');
+  const ring = p.svg().querySelector('.ring.lens'), mask = ring.querySelector('mask');
+  assert.equal(ring, ring.parentNode.firstElementChild, 'atrás da forma');
+  assert.deepEqual([ring.querySelectorAll('.ring-line').length, ring.querySelectorAll('.ring-halo').length], [2, 2], 'cabeça e corpo');
+  assert.equal(ring.querySelector('[mask]').getAttribute('mask'), `url(#${mask.id})`);
+  assert.match(mask.id, /^[\w-]+$/);
+  assert.equal(ring.querySelectorAll('.shape').length, 0, 'as cópias não herdam a cor da camada');
+});
+
+test('anel: a âncora tem o neutro desde o início, que dá lugar ao âmbar quando ela é a selecionada', async t => {
+  const impact = { key: 'i', title: 'Impacto', notation: 'archimate', viewpoint: 'impact', anchor: 'b' };
+  const p = await page(t, chain(), [impact, { ...impact, key: 'j' }]);
+  assert.deepEqual([rings(p, 'anchor'), rings(p, 'lens')], [['b'], []]);
+  assert.equal(p.svg().querySelectorAll('.ring-halo').length, 0);
+  const ids = [...p.document.querySelectorAll('.ring mask')].map(m => m.id);
+  assert.deepEqual([ids.length, new Set(ids).size], [2, 2], 'uma máscara por visão');
+  const before = p.svg().outerHTML;
+  p.archlens.trace('b');
+  assert.deepEqual([rings(p, 'anchor'), rings(p, 'lens')], [['b'], ['b']]);
+  assert.match(p.document.querySelector('style').textContent, /\.node\.sel \.ring\.anchor\{display:none\}/);
+  p.key('Escape');
+  assert.equal(p.svg().outerHTML, before);
+});
+
 test('trocar de visão: a seção, o endereço e o destaque', async t => {
   const p = await page(t, chain(), [LANDSCAPE, LAYERED]);
   p.archlens.trace('b');
