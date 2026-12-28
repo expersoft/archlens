@@ -93,8 +93,8 @@ e só então `npm run forward-merge -- --continue`.
 |---|---|
 | `render.mjs`, a constante `JS` (o script da página) | `scripts/lib/render/client/`: o módulo com o nome da seção (`zoom`, `card`, `trace`, `drawer`, `matrix`, `play`, `export`, `keys`, `bridge`, `theme`, `views`); depois, `npm run client` |
 | `render.mjs`, o resto | `scripts/lib/render/`: `svg.ts` (escape, pontas de linha, textos, marcas), `c4.ts`, `archimate.ts` (e as faixas, `band`, e a moldura dos agrupamentos), `edges.ts`, `legend.ts` (e o glossário e `viewPending`), `view-data.ts`, `styles.ts` (o CSS) e `page.ts` (`renderHtml`, `viewSvg`, `failedNotice` e a CSP). `render.ts` só reexporta |
-| `layout.mjs`: `layoutView`, `legibility`, `layoutArchimateStyled`, `layoutQuality` | `scripts/lib/layout.ts` |
-| `layout.mjs`, o resto | `scripts/lib/layout/`: `text.ts` (fontes, medidas, quebra de linha), `frames.ts` (`frameChipWidth`, `frameMin`, `frameMargin`), `elk.ts` (o motor), `c4.ts`, `map.ts` (o mapa resumido), `archimate-nodes.ts` (caixas, molduras e aninhamento, comuns aos estilos), `archimate-flow.ts`, `archimate-bands.ts`, `archimate-mix.ts` (o estilo `bands-flow`), `grid-router.ts` e `types.ts` |
+| `layout.mjs`: `layoutView`, `legibility`, `AM_STYLES`, `AM_ENGINES`, `layoutArchimateStyled`, `layoutQuality` | `scripts/lib/layout.ts` |
+| `layout.mjs`, o resto | `scripts/lib/layout/`: `text.ts` (fontes, medidas, quebra de linha e `edgeLabel`), `frames.ts` (`frameChipWidth`, `frameMin`, `frameMargin`), `elk.ts` (o motor), `c4.ts` (e `c4NodeBox`, que o mapa também usa), `map.ts` (o mapa resumido), `archimate-nodes.ts` (caixas, molduras e aninhamento, comuns aos estilos), `archimate-flow.ts`, `archimate-bands.ts`, `archimate-mix.ts` (o estilo `bands-flow`), `grid-router.ts` e `types.ts` |
 
 ## Obrigações de cada PR
 

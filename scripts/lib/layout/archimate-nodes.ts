@@ -1,4 +1,4 @@
-// ArchiMate: the boxes, the frames and the nesting, which the three styles share.
+// ArchiMate: the boxes, the frames and the nesting: what more than one style uses.
 import { ELEMENT_TYPES } from '../registry.ts';
 import { FONT, wrap } from './text.ts';
 import type { ArchimateNode, ArchimateView } from '../query-archimate.ts';
