@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ask as askApi, find, flip, getActions, getBases, getCatalog, getCrossing, getFolder, getElement, getInfo, getView, type Action, type AskEvent, type Info, type Notation, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec, type ViewSummary } from './api';
+import { ask as askApi, find, flip, getActions, getBases, getCatalog, getCrossing, getFolder, getElement, getInfo, getView, logout, type Action, type Capability, type Me, type AskEvent, type Info, type Notation, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec, type ViewSummary } from './api';
 import { Diagram } from './Diagram';
 import { barFocus, SummaryBar } from './SummaryBar';
 import { SystemList } from './SystemList';
@@ -34,6 +34,8 @@ import { allLabel, oneLabel, toggleAll, toggleOne } from './nesting';
 import { useDelayed } from './useDelayed';
 import { CloseIcon, EditIcon, PinIcon } from './icons';
 import { useCardPinned } from './card';
+import { go } from './login/go';
+import { NoAccess } from './login/LoginPage';
 
 const totalMs = (v: ViewResult) => v.ms.resolve + v.ms.layout + v.ms.render;
 /** `items` null: as ações ainda estão chegando (o menu já abre com "Carregando…"). */
@@ -61,11 +63,13 @@ const notationOf = (current?: ViewSpec | Notation) => {
 const LOADING_POLL_MS = 1000;
 const currentFor = (step?: Step, last?: Step) => step?.view.spec ?? notationOf(last?.view.spec);
 
-export function App() {
+export function App({ user }: { user?: Me }) {
   const [theme, setTheme] = useTheme();
   const [diagramTheme, setDiagramTheme] = useDiagramTheme(theme);
   const [hist, dispatch] = useReducer(reducer, initialHistory);
   const [bases, setBases] = useState<BaseInfo[]>([]);
+  /** O servidor respondeu e a lista veio vazia: com login, a conta não tem acesso a nada. */
+  const [noBase, setNoBase] = useState(false);
   const [base, setBase] = useState<string | null>(null);
   /** A base que vai abrir sozinha: o seletor a mostra enquanto ela não abre. */
   const [opening, setOpening] = useState<string | null>(null);
@@ -201,8 +205,12 @@ export function App() {
     }
   }, []);
 
-  const planEnabled = info?.plan?.enabled === true;
+  // Com login, uma base ainda desconhecida não oferece nada; sem login, tudo.
+  const may = (c: Capability) => bases.find((x) => x.id === (base ?? opening))?.can?.includes(c) ?? !user;
+  const planEnabled = info?.plan?.enabled === true && may('planejar');
   const planning = planEnabled && mode === 'plan';
+  const mayAsk = may('perguntar');
+  const askEnabled = info?.ask.enabled === true && mayAsk;
 
   // O resumo de uma visão grande. `listing`: a visão cuja lista de sistemas está aberta. `kept`: a completa que chegou
   // enquanto a pessoa escolhia unidades ou usava a lista, que ficam (com o foco e a seleção) até ela as fechar.
@@ -324,6 +332,7 @@ export function App() {
         const all = await getBases();
         if (dead) return;
         setBases(all);
+        setNoBase(all.length === 0);
         more = all.some((x) => x.loading);
         const bs = all.find((x) => x.ok || x.loading);
         if (waiting && !stale()) {
@@ -647,7 +656,7 @@ export function App() {
     const b = stateRef.current.base;
     if (!b) return;
     setNotice(null);
-    const asking = info?.ask.enabled === true;
+    const asking = askEnabled;
     if (asking && looksLikeQuestion(q)) { askQuestion(q); return; }
     // o que a pessoa fez depois (ir ao Início, abrir uma visão, trocar de base) vence a busca
     const t0 = ticket.current;
@@ -900,9 +909,13 @@ export function App() {
     </nav>
   );
 
-  const askEnabled = info?.ask.enabled === true;
   const openView = (spec: ViewSpec, label: string) => { if (base) void run(reserve(label), base, spec, 'Visão', label); };
   const noted = browseNotice?.base === base;
+  const onLogout = () => {
+    if (!leaveBrowseEdit()) return;
+    logout().then((r) => go(r.url), (e: unknown) => setNotice(`Não consegui sair: ${e instanceof Error ? e.message : String(e)}`));
+  };
+  if (user && noBase) return <NoAccess user={user} problem={notice} onLogout={onLogout} />;
 
   return (
     <Shell
@@ -919,6 +932,8 @@ export function App() {
       bases={bases}
       base={base ?? opening}
       onBase={onBase}
+      user={user}
+      onLogout={onLogout}
       mode={planning ? 'plan' : 'browse'}
       planEnabled={planEnabled}
       onMode={onMode}
@@ -941,7 +956,7 @@ export function App() {
               </ul>
             )}
             <History steps={hist.steps} cur={hist.home ? -1 : hist.cur} onGo={goStep} />
-            <Conversation
+            {mayAsk && <Conversation
               turns={turns}
               enabled={askEnabled}
               model={info?.ask.enabled ? info.ask.model : undefined}
@@ -949,7 +964,7 @@ export function App() {
               onAsk={(q) => askQuestion(q)}
               onChoose={(turn, id) => askQuestion(turn.question, id)}
               onOpen={openTurn}
-            />
+            />}
           </>
         ),
         views: catalog && (

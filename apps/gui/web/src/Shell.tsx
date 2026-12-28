@@ -1,6 +1,6 @@
 import { ArchlensMark, ChatIcon, HomeIcon, MoonIcon, SunIcon, TreeIcon, ViewsIcon } from './icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { BaseInfo, Info } from './api';
+import type { BaseInfo, Info, Me } from './api';
 import { useStoredState } from './store';
 import { isGuiShortcut } from './shortcuts';
 import { useTheme, type Theme } from './theme';
@@ -42,6 +42,9 @@ export interface ShellProps {
   bases?: BaseInfo[];
   base?: string | null;
   onBase?: (id: string) => void;
+  /** Quem entrou, num servidor com login. */
+  user?: Me;
+  onLogout?: () => void;
   /** Enter no campo de busca, com texto não vazio. */
   onSearch?: (q: string) => void;
   /** Há modelo de linguagem: a busca também aceita perguntas (decide o placeholder). */
@@ -204,6 +207,12 @@ export function Shell(p: ShellProps) {
           <button className="icon" aria-label={`Tema da interface: ${theme === 'dark' ? 'escuro' : 'claro'}`} title="Tema da interface (o diagrama tem o seu, no canto do diagrama)" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
             {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
           </button>
+          {p.user && (
+            <>
+              <span className="who" title={p.user.email ?? p.user.name}>{p.user.name}</span>
+              <button type="button" className="icon" onClick={p.onLogout}>Sair</button>
+            </>
+          )}
         </header>
       )}
       <div className="main">
