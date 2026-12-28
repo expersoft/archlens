@@ -3,7 +3,7 @@
 - **Data:** 2026-12-28
 - **Plano do roadmap:** [P03](../roadmap-produto/P03-decompor-render-e-cli.md) · **Linha:** v1 (`next`)
 - **Tamanho:** médio, em quatro PRs
-- **Situação:** recorte e abordagem escolhidos pelo dono em 2026-12-28; à espera da aprovação deste texto
+- **Situação:** recorte e abordagem escolhidos pelo dono em 2026-12-28; spec aprovado em 2026-12-28
 
 ## Por quê
 
