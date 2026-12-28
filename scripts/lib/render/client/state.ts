@@ -1,6 +1,6 @@
 // What the parts of the page share. It is filled in by initState: loading a module of the client does not touch the page.
 import { $, $$ } from './dom.ts';
-import type { ViewData } from '../../render.ts';
+import type { ViewData } from '../view-data.ts';
 
 /** The JSON block of the page (renderHtml). */
 export interface PageData { title: string; minScreenPx: number; views: ViewData[]; /** Inside the GUI iframe: no toolbar nor drawer, and it talks to the parent. */ embed?: true }

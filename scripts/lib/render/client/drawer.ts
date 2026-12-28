@@ -4,7 +4,7 @@ import { $, $$, around, escH, tb } from './dom.ts';
 import { embedded, view } from './state.ts';
 import { trace } from './trace.ts';
 import type { PendingQuestion } from '../../preview.ts';
-import type { ViewData, ViewDataEdge } from '../../render.ts';
+import type { ViewData, ViewDataEdge } from '../view-data.ts';
 
 const STATUS: Record<string, string> = { draft: 'Rascunho: em discussão.', planned: 'Planejado: ainda não existe.', deprecated: 'Em desativação.', retired: 'Desativado.' };
 const chip = (html: string) => ' <span class="chip">' + html + '</span>';

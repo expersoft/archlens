@@ -12,7 +12,7 @@ export type Inspection = { available: true; results: Check[] } | { available: fa
 export interface CheckProgress { done: number; total: number; key: string; viewport: string }
 export interface InspectOptions { shotsDir?: string; viewports?: Viewport[]; minFill?: number; onCheck?: (progress: CheckProgress) => void }
 
-// What the functions given to page.evaluate use: they run in the page, where the script of render.ts sets window.archlens.
+// What the functions given to page.evaluate use: they run in the page, where the script of the diagram (render/client/) sets window.archlens.
 interface PageElement { getBoundingClientRect(): { width: number; height: number }; querySelector(selector: string): PageElement | null }
 declare const window: { innerWidth: number; archlens: { data: { views: ViewData[]; minScreenPx: number }; current: number; show(index: number): void } };
 declare const document: Pick<PageElement, 'querySelector'>;

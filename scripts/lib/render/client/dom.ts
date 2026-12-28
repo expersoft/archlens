@@ -1,4 +1,4 @@
-// Shortcuts to the page. The page is written by render.ts: what is asked for here is there, so the types say it is.
+// Shortcuts to the page. The page is written by ../page.ts: what is asked for here is there, so the types say it is.
 
 /** Escapes a text of the base on its way into innerHTML, as content or inside a quoted attribute. */
 export const escH = (t: unknown): string => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));

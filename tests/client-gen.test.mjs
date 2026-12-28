@@ -25,7 +25,7 @@ test('o resto do núcleo não vai para a página, como quer que o import esteja 
   for (const code of ['import { GLOSSARY } from "../../explain.ts";\nconsole.log(GLOSSARY);', "import {\n  GLOSSARY,\n} from '../../explain.ts';\nconsole.log(GLOSSARY);", "export * from '../../icons.ts';\nimport '../../icons.ts';"]) {
     await assert.rejects(bundleClient(code), /scripts\/lib\/(explain|icons)\.ts.*import type/s, code);
   }
-  await bundleClient("import type { ViewData } from '../../render.ts';\nimport { escH } from './dom.ts';\nconsole.log(escH('x') as unknown as ViewData);");
+  await bundleClient("import type { ViewData } from '../view-data.ts';\nimport { escH } from './dom.ts';\nconsole.log(escH('x') as unknown as ViewData);");
 });
 
 test('o arquivo gerado com quebra de linha do Windows continua em dia', () => {
