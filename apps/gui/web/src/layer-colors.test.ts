@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 const dir = (import.meta as unknown as { dirname: string }).dirname;
-const render = readFileSync(`${dir}/../../../../scripts/lib/render.ts`, 'utf8');
+const styles = readFileSync(`${dir}/../../../../scripts/lib/render/styles.ts`, 'utf8');
 const css = readFileSync(`${dir}/styles.css`, 'utf8');
 
 const NAMES = ['biz', 'app', 'tech', 'mot', 'str', 'impl', 'oth'].flatMap((n) => [n, `${n}-s`]);
@@ -16,13 +16,13 @@ function layerVars(source: string, start: string, from = 0) {
 }
 
 describe('cores de camada da GUI', () => {
-  it('tema claro: iguais às do render.ts', () => {
-    const want = layerVars(render, ':root{');
+  it('tema claro: iguais às do diagrama', () => {
+    const want = layerVars(styles, ':root{');
     expect(Object.values(want).every(Boolean)).toBe(true);
     expect(layerVars(css, ':root{--biz')).toEqual(want);
   });
-  it('tema escuro: iguais às do render.ts', () => {
-    const want = layerVars(render, ':root[data-theme="dark"]{');
+  it('tema escuro: iguais às do diagrama', () => {
+    const want = layerVars(styles, ':root[data-theme="dark"]{');
     expect(Object.values(want).every(Boolean)).toBe(true);
     expect(layerVars(css, ':root[data-theme="dark"]{--biz')).toEqual(want);
   });

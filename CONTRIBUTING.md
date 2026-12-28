@@ -84,11 +84,15 @@ O script que roda dentro da página do diagrama é escrito em módulos TypeScrip
 - **Testes:** `tests/client-page.test.mjs` abre a página no `jsdom` e a usa. O que depende de tamanho na tela ou de arrastar fica no e2e da GUI.
 - **Mensagens com a GUI:** os tipos estão em `scripts/lib/render/messages.ts`, e os dois lados os usam.
 
-**Para levar uma correção da 0.x à `next`,** o que mudou de arquivo:
+**Para levar uma correção da 0.x à `next`,** o que mudou de arquivo está na tabela. No forward-merge, o git avisa que o arquivo antigo "foi apagado"
+em um lado e modificado no outro, e deixa o `.mjs` inteiro na pasta. Não o marque com `git add`. Veja a correção com
+`git diff $(git merge-base origin/next origin/develop-v2) origin/develop-v2 -- scripts/lib/render.mjs`, refaça-a no arquivo novo, rode `git rm scripts/lib/render.mjs`
+e só então `npm run forward-merge -- --continue`.
 
 | Na `develop-v2` | Na `next` |
 |---|---|
 | `render.mjs`, a constante `JS` (o script da página) | `scripts/lib/render/client/`: o módulo com o nome da seção (`zoom`, `card`, `trace`, `drawer`, `matrix`, `play`, `export`, `keys`, `bridge`, `theme`, `views`); depois, `npm run client` |
+| `render.mjs`, o resto | `scripts/lib/render/`: `svg.ts` (escape, pontas de linha, textos, marcas), `c4.ts`, `archimate.ts` (e as faixas, `band`, e a moldura dos agrupamentos), `edges.ts`, `legend.ts` (e o glossário e `viewPending`), `view-data.ts`, `styles.ts` (o CSS) e `page.ts` (`renderHtml`, `viewSvg`, `failedNotice` e a CSP). `render.ts` só reexporta |
 
 ## Obrigações de cada PR
 

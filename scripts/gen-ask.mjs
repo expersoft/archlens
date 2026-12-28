@@ -52,7 +52,7 @@ function supportCell(type) {
 
 /** The content of REFERENCE.md. */
 export function buildReference() {
-  const colors = themeColors(read('scripts/lib/render.ts'));
+  const colors = themeColors(read('scripts/lib/render/styles.ts'));
   const inverses = relationshipInverses();
   const ink = colors['am-ink'] ?? '#18202c';
   const out = [];

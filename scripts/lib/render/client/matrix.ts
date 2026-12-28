@@ -3,7 +3,7 @@ import { $, around, escH } from './dom.ts';
 import { view } from './state.ts';
 import { trace } from './trace.ts';
 import { focusNode } from './zoom.ts';
-import type { ViewData } from '../../render.ts';
+import type { ViewData } from '../view-data.ts';
 
 export function matrixHtml(v: ViewData): string {
   const role = (r: string) => (({ dependent: 'depende', supporter: 'sustenta', both: 'ambos' } as Record<string, string>)[r] || r);

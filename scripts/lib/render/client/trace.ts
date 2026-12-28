@@ -5,7 +5,7 @@ import { clearPreview, hideCard } from './card.ts';
 import { $, $$, nodeIn, tb } from './dom.ts';
 import { openDrawer } from './drawer.ts';
 import { embedded, state, svg, view } from './state.ts';
-import type { ViewData, ViewDataEdge } from '../../render.ts';
+import type { ViewData, ViewDataEdge } from '../view-data.ts';
 
 const SUPPORTED_FIRST = new Set(['composition', 'aggregation', 'access']);
 function orient(v: ViewData, e: ViewDataEdge): [string, string] {

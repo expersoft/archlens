@@ -1,7 +1,7 @@
 // The card that explains a node or a line in plain language, on hover, focus or click, and the preview of what a node is directly linked to.
 import { $, $$, around, edgeIn, escH, nodeIn } from './dom.ts';
 import { state, svg, svgOf, view } from './state.ts';
-import type { ViewData } from '../../render.ts';
+import type { ViewData } from '../view-data.ts';
 
 type Kind = 'node' | 'edge';
 let card: HTMLElement;
