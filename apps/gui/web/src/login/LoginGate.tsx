@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { getMe, onSessionLost, type Me } from '../api';
+import { getMe, onSessionLost, sessionBack, type Me } from '../api';
 import { setDraftOwner } from '../plan/draftStore';
 import { useTheme } from '../theme';
 import { reload } from './go';
+import { listen, tell } from './tabs';
 import { LoginPage, reasonText, Unreachable } from './LoginPage';
 import { SessionNotice } from './SessionNotice';
 
@@ -27,7 +28,14 @@ export function LoginGate({ children }: { children: (user?: Me) => ReactNode }) 
   problem.current ??= { text: takeReason() };
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
-  useEffect(() => onSessionLost(() => setLost(true)), []);
+  const lostRef = useRef(false);
+  const mark = useCallback((l: boolean) => {
+    const returned = lostRef.current && !l;
+    lostRef.current = l;
+    setLost(l);
+    if (returned) sessionBack();
+  }, []);
+  useEffect(() => onSessionLost(() => mark(true)), [mark]);
 
   const look = useCallback(() => {
     setState({ at: 'asking' });
@@ -36,6 +44,7 @@ export function LoginGate({ children }: { children: (user?: Me) => ReactNode }) 
       const user = me.login ? me.user ?? undefined : undefined;
       setDraftOwner(user?.id ?? null); // antes de a GUI montar e ler o rascunho
       setState({ at: 'in', user });
+      if (user) tell({ user: user.id });
     }).catch((e: unknown) => setState({ at: 'failed', error: e instanceof Error ? e.message : String(e) }));
   }, []);
   useEffect(look, [look]);
@@ -49,12 +58,14 @@ export function LoginGate({ children }: { children: (user?: Me) => ReactNode }) 
       if (document.visibilityState !== 'visible') return;
       getMe().then((me) => {
         if (me.login && me.user && me.user.id !== id) reload();
-        else setLost(me.login && !me.user);
+        else mark(me.login && !me.user);
       }).catch(() => { /* sem servidor agora: fica como está */ });
     };
     document.addEventListener('visibilitychange', on);
-    return () => document.removeEventListener('visibilitychange', on);
-  }, [id]);
+    // o que outra aba contou: alguém entrou (a mesma pessoa, a sessão voltou) ou saiu
+    const stop = listen(({ user }) => { if (user === id) mark(false); else reload(); });
+    return () => { document.removeEventListener('visibilitychange', on); stop(); };
+  }, [id, mark]);
 
   if (state.at === 'asking') return null;
   if (state.at === 'out') return <LoginPage problem={problem.current.text} />;

@@ -36,6 +36,8 @@ import { CloseIcon, EditIcon, PinIcon } from './icons';
 import { useCardPinned } from './card';
 import { go } from './login/go';
 import { NoAccess } from './login/LoginPage';
+import { IncompleteNotice } from './login/SessionNotice';
+import { tell as tellTabs } from './login/tabs';
 
 const totalMs = (v: ViewResult) => v.ms.resolve + v.ms.layout + v.ms.render;
 /** `items` null: as ações ainda estão chegando (o menu já abre com "Carregando…"). */
@@ -913,7 +915,7 @@ export function App({ user }: { user?: Me }) {
   const noted = browseNotice?.base === base;
   const onLogout = () => {
     if (!leaveBrowseEdit()) return;
-    logout().then((r) => go(r.url), (e: unknown) => setNotice(`Não consegui sair: ${e instanceof Error ? e.message : String(e)}`));
+    logout().then((r) => { tellTabs({ user: null }); go(r.url); }, (e: unknown) => setNotice(`Não consegui sair: ${e instanceof Error ? e.message : String(e)}`));
   };
   if (user && noBase) return <NoAccess user={user} problem={notice} onLogout={onLogout} />;
 
@@ -933,6 +935,7 @@ export function App({ user }: { user?: Me }) {
       base={base ?? opening}
       onBase={onBase}
       user={user}
+      notice={user?.incomplete && <IncompleteNotice />}
       onLogout={onLogout}
       mode={planning ? 'plan' : 'browse'}
       planEnabled={planEnabled}

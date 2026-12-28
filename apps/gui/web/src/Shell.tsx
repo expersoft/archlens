@@ -45,6 +45,8 @@ export interface ShellProps {
   /** Quem entrou, num servidor com login. */
   user?: Me;
   onLogout?: () => void;
+  /** Um aviso solto sobre a tela. */
+  notice?: ReactNode;
   /** Enter no campo de busca, com texto não vazio. */
   onSearch?: (q: string) => void;
   /** Há modelo de linguagem: a busca também aceita perguntas (decide o placeholder). */
@@ -233,6 +235,7 @@ export function Shell(p: ShellProps) {
         {/* one place in the tree for both modes: pinning or crossing the pin width never remounts the card (an editor in it keeps its text) */}
         {cardEl}
       </div>
+      {p.notice}
     </div>
   );
 }

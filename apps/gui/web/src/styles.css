@@ -486,4 +486,6 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .login-go{display:inline-block;margin-top:6px;padding:9px 16px;border:1px solid var(--line-strong);border-radius:6px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
 .login-go:not(.primary){background:var(--bg);color:var(--ink)}
 .session-lost{position:fixed;z-index:70;top:calc(var(--bar-h) + 10px);left:50%;transform:translateX(-50%);display:flex;gap:12px;padding:10px 16px;border:1px solid var(--sel-line);border-radius:8px;background:var(--warn-bg);color:var(--warn)}
+.session-lost.low{top:auto;bottom:16px;width:max-content;max-width:min(640px,calc(100vw - 48px));box-sizing:border-box}
+.session-lost button{flex:none;border:0;background:none;color:inherit;cursor:pointer}
 .session-lost a{color:inherit;font-weight:700}

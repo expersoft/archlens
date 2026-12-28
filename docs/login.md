@@ -182,7 +182,8 @@ token do git, as chaves ssh) só servem aos repositórios que você libera para 
 ```
 
 - `"*"` no lugar da base vale para todas. `*` no fim do endereço vale para o que começa assim, e precisa vir depois da barra do host.
-- O endereço liberado e o anexado têm de usar o mesmo protocolo: liberar `https://…` não libera `ssh`.
+- O endereço liberado e o anexado têm de usar o mesmo protocolo: liberar `https://…` não libera `ssh`. Em `git@host:pasta/app`, uma
+  barra depois dos dois pontos (`git@host:/pasta/app`) é outro endereço.
 - **Fora da lista,** o servidor só lê repositório público, por `https`, sem credencial nenhuma.
 - `gitHosts`, `gitTokenHosts` e a recusa de rede interna continuam valendo ([GUI.md](GUI.md#planejar-pela-gui)).
 
@@ -206,7 +207,7 @@ O rascunho e a conversa do Planejar ficam no navegador, separados por pessoa: a 
 cifrados, então quem controla o navegador consegue lê-los. Use **Descartar** antes de sair de um computador que não é seu.
 
 Quando a sessão vence com a tela aberta, aparece um aviso com **Entrar de novo**. O login abre em outra aba; ao voltar, o que você
-escrevia continua lá.
+escrevia continua lá. Quando alguém sai, ou outra pessoa entra, as outras abas abertas deste navegador recomeçam.
 
 ## Quando algo dá errado
 
@@ -217,6 +218,6 @@ escrevia continua lá.
 | "Não consegui falar com o provedor de login." | A rede do servidor até o `issuer` e o endereço do `issuer`. Quem já entrou continua trabalhando |
 | "O provedor respondeu, mas o login não pôde ser confirmado." | O segredo do aplicativo, o `issuer` idêntico ao do token e o relógio do servidor. O terminal traz o motivo |
 | "Sua conta não tem acesso a nenhuma base." | A página lista os grupos reconhecidos, que são só os citados no `access`. "Nenhum": confira `groupsClaim` e se o provedor manda os grupos no token de identidade |
-| "O provedor não enviou todos os seus grupos." | Gente com grupos demais. Use papéis de aplicativo, ou um filtro de grupos no provedor. Até lá, valem só as regras de `"*"` |
+| "O provedor não enviou todos os seus grupos." | Gente com grupos demais. Use papéis de aplicativo, ou um filtro de grupos no provedor. Até lá, valem só as regras de `"*"`, e a tela avisa |
 
 O que o login protege, e o que não protege: [modelo de ameaças](modelo-de-ameacas.md).

@@ -109,6 +109,8 @@ describe('dentro', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sair' }));
     await waitFor(() => expect(nav.go).toHaveBeenCalledWith('https://idp.test/sair'));
     expect(asked.find((a) => a.path === '/auth/logout')?.method).toBe('POST');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(nav.reload).not.toHaveBeenCalled(); // a própria aba não ouve o que contou às outras
   });
 
   it('nenhuma base: diz com que conta entrou e os grupos', async () => {
@@ -129,6 +131,15 @@ describe('dentro', () => {
     await screen.findByText('Sua conta não tem acesso a nenhuma base.');
     expect(document.body.textContent).toContain('Grupos reconhecidos: nenhum');
     expect(document.body.textContent).toContain('O provedor não enviou todos os seus grupos. Quem administra pode resolver isso usando papéis de aplicativo.');
+  });
+
+  it('grupos incompletos com alguma base: avisa que pode faltar acesso, e o aviso se fecha', async () => {
+    replies['/auth/me'] = { body: { login: true, user: { ...ANA, groups: [], incomplete: true } } };
+    open();
+    await home('a');
+    expect(screen.getByText(/O provedor não enviou todos os seus grupos/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Fechar o aviso' }));
+    expect(screen.queryByText(/O provedor não enviou todos os seus grupos/)).toBeNull();
   });
 
   it('cada base mostra só o que a pessoa pode fazer nela', async () => {
@@ -170,6 +181,34 @@ describe('sessão vencida', () => {
     await waitFor(() => expect(screen.queryByText('Sua sessão venceu.')).toBeNull());
     expect(text()).toBe('meu texto');
     expect(nav.reload).not.toHaveBeenCalled();
+  });
+
+  it('o rascunho que a sessão vencida não deixou abrir abre quando a pessoa entra de novo', async () => {
+    const draft = { 'archlens-draft': 1, base: { id: 'a', version: 'v' }, delta: null, plan: null };
+    setDraftOwner('ana');
+    save('a', draft, []);
+    replies['/api/bases/a/plan/open'] = LOST;
+    open();
+    await home('a');
+    await userEvent.click(screen.getByRole('button', { name: 'Planejar' }));
+    await screen.findByText('Sua sessão venceu.');
+    await screen.findByText(/o rascunho continua guardado/);
+    expect(document.body.textContent).not.toMatch(/descarte-o/);
+    replies['/api/bases/a/plan/open'] = { body: { draft } };
+    await back();
+    await waitFor(() => expect(screen.queryByText(/o rascunho continua guardado/)).toBeNull());
+    expect(asked.filter((a) => a.path === '/api/bases/a/plan/open')).toHaveLength(2);
+  });
+
+  it('sair numa aba tira a outra do que mostrava; entrar de novo numa tira o aviso da outra', async () => {
+    await lose();
+    const other = new BroadcastChannel('archlens-login');
+    other.postMessage({ user: 'ana' });
+    await waitFor(() => expect(screen.queryByText('Sua sessão venceu.')).toBeNull());
+    expect(nav.reload).not.toHaveBeenCalled();
+    other.postMessage({ user: null });
+    await waitFor(() => expect(nav.reload).toHaveBeenCalledTimes(1));
+    other.close();
   });
 
   it('voltar sem ter entrado mantém o aviso', async () => {

@@ -106,6 +106,11 @@ export interface ElementDetail { card: Card | null; actions: Action[]; docs?: bo
 const lost = new Set<() => void>();
 /** Avisa a cada pedido recusado por falta de sessão. Devolve como parar de avisar. */
 export function onSessionLost(fn: () => void): () => void { lost.add(fn); return () => { lost.delete(fn); }; }
+const back = new Set<() => void>();
+/** Avisa quando a sessão que faltava voltou: hora de refazer o que ela recusou. Devolve como parar de avisar. */
+export function onSessionBack(fn: () => void): () => void { back.add(fn); return () => { back.delete(fn); }; }
+export const sessionBack = () => { for (const fn of back) fn(); };
+export const isSessionLost = (e: unknown) => e instanceof ApiError && e.code === 'E_GUI_LOGIN';
 /** O erro de uma resposta recusada; sem sessão, avisa também a tela. */
 function refusal(status: number, data: unknown): ApiError {
   const { error, code, ...extra } = (data ?? {}) as { error?: string; code?: string };

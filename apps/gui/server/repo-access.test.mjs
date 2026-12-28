@@ -37,11 +37,19 @@ test('não liberado: outra base, outro caminho e endereço que tenta passar por 
     'https://github.com/empresa/corporativo', 'https://github.com/empresa/varejo-api-2', 'https://github.com/empresa/Varejo-api', 'https://github.com/empresa/loja-x/../corporativo',
     'https://github.com/empresa/loja-x/%2e%2e/corporativo', 'https://github.com/empresa/loja-%2e%2e/x', 'https://github.com/empresa/loja-x/./y', 'https://github.com/empresa/loja-x?y', 'https://github.com/empresa/loja-x#y',
     'https://github.com/empresa/loja-x//y', 'https://github.com/empresa/loja-x\\..\\corporativo', 'https://github.com.mal.example/empresa/loja-x', 'https://github.com@mal.example/empresa/loja-x',
-    'https://github.com:8443/empresa/varejo-api', 'ssh://git@github.com/empresa/varejo-api', 'git@git.interno:time/../outro', 'ssh://git@git.interno/outro/../time/app', 'ssh://root@git.interno/outro/x', 'file:///srv/x', 'nada', '',
+    'https://github.com:8443/empresa/varejo-api', 'ssh://git@github.com/empresa/varejo-api', 'git@git.interno:time/../outro', 'ssh://git@git.interno/outro/../time/app', 'ssh://root@git.interno/outro/x', 'git@git.interno:/time/app', 'ssh://git@git.interno/time/app', 'file:///srv/x', 'nada', '',
   ]) assert.equal(isReleased(RULES, 'varejo', url), false, url);
   assert.equal(isReleased(RULES, 'corporativo', 'https://github.com/empresa/loja-web'), false);
   assert.equal(isReleased(RULES, '__proto__', 'https://github.com/empresa/loja-web'), false);
   assert.equal(isReleased(undefined, 'varejo', 'https://github.com/empresa/comum'), false);
+});
+
+test('ssh: caminho da raiz e caminho da pasta da conta são endereços diferentes', () => {
+  const rules = { a: ['git@h:/srv/app'], b: ['git@h:srv/app'] };
+  assert.equal(isReleased(rules, 'a', 'git@h:/srv/app'), true);
+  assert.equal(isReleased(rules, 'a', 'ssh://git@h/srv/app'), true, 'o mesmo endereço, escrito das duas formas');
+  assert.equal(isReleased(rules, 'a', 'git@h:srv/app'), false);
+  assert.equal(isReleased(rules, 'b', 'git@h:/srv/app'), false);
 });
 
 test('configuração: a lista é conferida', () => {
@@ -74,7 +82,7 @@ test('clone anônimo: o git não recebe nada da máquina', () => {
     assert.equal(env.HOME, env.USERPROFILE);
     assert.ok(env.HOME.startsWith(dir) && existsSync(env.HOME) && readdirSync(env.HOME).length === 0);
     const set = Object.fromEntries(Array.from({ length: Number(env.GIT_CONFIG_COUNT) }, (_, i) => [env[`GIT_CONFIG_KEY_${i}`], env[`GIT_CONFIG_VALUE_${i}`]]));
-    assert.deepEqual(set, { 'http.followRedirects': 'false', 'credential.helper': '' });
+    assert.deepEqual(set, { 'http.followRedirects': 'false', 'credential.helper': '', 'http.emptyAuth': 'false' });
     assert.ok(gitEnv('https://github.com/a/b', settings, dir).GIT_ASKPASS, 'sem dizer nada, é o de hoje');
   } finally { for (const k of ['SSH_AUTH_SOCK', 'GIT_SSH_COMMAND', 'GIT_CONFIG_GLOBAL', 'XDG_CONFIG_HOME']) if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k]; }
 });

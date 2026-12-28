@@ -9,7 +9,11 @@ function parse(url: string): { site: string; path: string } | null {
   if (/[\\%?#\s]/.test(url)) return null;
   let site: string, path: string;
   const scp = /^([\w.-]+)@([\w.-]+):(?!\/\/)(.+)$/.exec(url);
-  if (scp) { site = `ssh://${scp[1]}@${scp[2].toLowerCase()}`; path = scp[3].replace(/^\//, ''); }
+  if (scp) {
+    // "git@h:/x" is ssh://git@h/x; "git@h:x" starts at the home of the account, and may be another repository
+    const [, user, host, at] = scp, root = at.startsWith('/');
+    site = `${root ? 'ssh://' : ''}${user}@${host.toLowerCase()}`; path = root ? at.slice(1) : at;
+  }
   else {
     const m = /^(https|ssh):\/\/(?:([\w.-]+)@)?([^/@]+)\/(.*)$/i.exec(url);
     if (!m) return null;

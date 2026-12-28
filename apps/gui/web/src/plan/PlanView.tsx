@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, planApplyStream, planEdit, planNotes, planOpen, planRefresh, planTurn, type AppliedRound, type ApplyEvent, type ApplyStepId, type Behind, type Draft, type PlanApplyResult, type PlanEvent, type PlanPreviewResult, type PlanRequest, type RefreshEvent, type RepoAttach, type ScreenConflict, type ViewSpec } from '../api';
+import { ApiError, isSessionLost, onSessionBack, planApplyStream, planEdit, planNotes, planOpen, planRefresh, planTurn, type AppliedRound, type ApplyEvent, type ApplyStepId, type Behind, type Draft, type PlanApplyResult, type PlanEvent, type PlanPreviewResult, type PlanRequest, type RefreshEvent, type RepoAttach, type ScreenConflict, type ViewSpec } from '../api';
 import { ApplyDialog, type ApplyDialogProps, type ApplyStepView } from './ApplyDialog';
 import type { Theme } from '../theme';
 import { PlanPreview, type PreviewNav } from './PlanPreview';
@@ -19,6 +19,7 @@ const REPLACE = 'Substituir o rascunho atual pelo do arquivo? O atual se perde s
 const DISCARD_EDIT = 'Descartar a edição não confirmada?';
 const DISCARD = 'Descartar o rascunho atual? Ele se perde se não foi baixado.';
 const CLEAR_PENDING = 'Há decisão ou notas esperando resposta nesta conversa. Limpar mesmo assim? O rascunho do delta continua.';
+const KEPT = 'sua sessão venceu; o rascunho continua guardado neste navegador e abre quando você entrar de novo';
 const BROKEN = 'o rascunho salvo não abre; descarte-o ("Descartar rascunho") ou suba outro';
 const NOTES_ASK = 'rascunhe as notas de interpretação desta rodada';
 const ROUND_RUNNING = 'aguarde a rodada em andamento terminar antes de aplicar';
@@ -193,6 +194,13 @@ export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload
   const patch = useCallback((id: number, p: Partial<ChatMsg>) => setChatOnly((c) => c.map((m) => (m.id === id ? { ...m, ...p } : m))), [setChatOnly]);
   const note = useCallback((m: Omit<ChatMsg, 'id' | 'role'>) => setChatOnly((c) => [...c, { id: ++seq.current, role: 'assistant', ...m }]), [setChatOnly]);
 
+  // The message of the draft that did not open for want of a session: it leaves when the draft is opened again.
+  const unopened = useRef<number | null>(null);
+  const notOpened = useCallback((e: unknown) => {
+    note({ text: '', error: isSessionLost(e) ? KEPT : `${errMsg(e)}; ${BROKEN}` });
+    if (isSessionLost(e)) unopened.current = seq.current;
+  }, [note]);
+
   /** The saved files behind the base, as the conversation last said. */
   const behindNow = (msgs: ChatMsg[]) => msgs.filter((m) => m.behind?.length).at(-1)?.behind ?? [];
   /** A message with the files now behind: the notice leaves the older ones, since it says all there is to update. */
@@ -219,7 +227,7 @@ export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload
         commit(r.draft, chatRef.current);
         setConflicts(r.screenConflicts ?? []);
         if (r.warning) { note({ text: '', warning: r.warning }); }
-      }).catch((e) => { if (alive.current && n === opening.current) note({ text: '', error: `${errMsg(e)}; ${BROKEN}` }); });
+      }).catch((e) => { if (alive.current && n === opening.current) notOpened(e); });
     }
     return () => { alive.current = false; run.current?.ctl.abort(); run.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -251,9 +259,9 @@ export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload
       commit(r.draft, chatRef.current);
       setConflicts(r.screenConflicts ?? []);
       if (r.warning) note({ text: '', warning: r.warning });
-    }).catch((e) => { if (alive.current && n === opening.current) note({ text: '', error: `${errMsg(e)}; ${BROKEN}` }); })
+    }).catch((e) => { if (alive.current && n === opening.current) notOpened(e); })
       .finally(() => { if (alive.current && n === opening.current) setWriting(false); });
-  }, [base, commit, note, setWriting]);
+  }, [base, commit, note, notOpened, setWriting]);
 
   const turn = (req: { message?: string; answer?: { key: string; resolution: string }; attach?: RepoAttach; applied?: AppliedRound }, userText: string, opts: { keepDraft?: boolean } = {}) => {
     if (held()) return;
@@ -340,6 +348,16 @@ export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload
     if (writingRef.current || applyingRef.current || chatRef.current.some((m) => m.status === 'running')) reloadWaiting.current = { snap };
     else adopt(snap);
   }, [reload, adopt, base]);
+  // The session is back: what it refused (the draft not opened, the preview not drawn) is done again.
+  useEffect(() => onSessionBack(() => {
+    if (unopened.current === null && !previewFailed) return;
+    const { current: gone } = unopened;
+    unopened.current = null;
+    setChatOnly((c) => c.filter((m) => m.id !== gone));
+    const snap = load(base);
+    if (writingRef.current || applyingRef.current || run.current) reloadWaiting.current = { snap };
+    else adopt(snap);
+  }), [adopt, base, previewFailed, setChatOnly]);
   const onBusyRef = useRef(onBusy);
   onBusyRef.current = onBusy;
   useEffect(() => {

@@ -109,11 +109,34 @@ test('login ponta a ponta', async (t) => {
     const [tab] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: 'Entrar de novo' }).click()]);
     await tab.getByRole('button', { name: 'Sair' }).waitFor();
     await tab.close();
-    // o Chromium sem janela não troca a visibilidade das abas
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await page.getByText('Sua sessão venceu.').waitFor({ state: 'detached' });
     assert.equal(await box.inputValue(), 'texto ainda não enviado');
     assert.ok(await page.getByText('Resposta da conversa da Ana.').isVisible());
+  });
+
+  await t.test('4b. a sessão vence antes de abrir o rascunho: ele não some, e abre depois de entrar', async () => {
+    await page.evaluate(() => {
+      const chave = 'archlens-gui-draft:ana:loja';
+      if (!localStorage.getItem(chave)) throw new Error('sem rascunho para o teste');
+    });
+    await page.reload();
+    await button('Sair').waitFor();
+    await button('Planejar').waitFor();
+    await context.clearCookies();
+    await button('Planejar').click();
+    await page.getByText(/o rascunho continua guardado/).waitFor();
+    assert.equal(await page.getByText(/descarte-o/).count(), 0);
+    const [tab] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: 'Entrar de novo' }).click()]);
+    await tab.getByRole('button', { name: 'Sair' }).waitFor();
+    await page.getByText(/o rascunho continua guardado/).waitFor({ state: 'detached' });
+    await page.getByText('Sua sessão venceu.').waitFor({ state: 'detached' });
+
+    // sair numa aba tira a outra do que ela mostrava
+    await tab.getByRole('button', { name: 'Sair' }).click();
+    await enterLink(tab).waitFor();
+    await enterLink().waitFor();
+    await tab.close();
+    await enter(ANA);
   });
 
   await t.test('5. outra pessoa no mesmo navegador não vê a conversa; a dona a reencontra', async () => {

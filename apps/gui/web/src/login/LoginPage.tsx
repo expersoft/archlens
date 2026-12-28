@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Me } from '../api';
 import { ArchlensMark } from '../icons';
+import { INCOMPLETE } from './SessionNotice';
 
 /** O que o servidor diz em `/?login=<motivo>` quando o login não termina. */
 const REASONS = new Map([
@@ -49,7 +50,7 @@ export function NoAccess({ user, problem, onLogout }: { user: Me; problem?: stri
       <p><b>Sua conta não tem acesso a nenhuma base.</b></p>
       <p>{user.name}{user.email && user.email !== user.name && <><br />{user.email}</>}</p>
       <p>Grupos reconhecidos: {user.groups.length ? user.groups.join(', ') : 'nenhum'}</p>
-      {user.incomplete && <p className="warn">O provedor não enviou todos os seus grupos. Quem administra pode resolver isso usando papéis de aplicativo.</p>}
+      {user.incomplete && <p className="warn">{INCOMPLETE}</p>}
       {problem && <p className="warn" role="alert">{problem}</p>}
       <button type="button" className="login-go" onClick={onLogout}>Sair</button>
     </Page>
