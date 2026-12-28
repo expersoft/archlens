@@ -159,7 +159,7 @@ Tags de armazenamento (viram `SystemDb`/`ContainerDb`): `database`, `datastore`,
 | C4 container | `#3f86d0` | texto `#ffffff` |
 | C4 component | `#8cc0f2` | texto `#0b2540` |
 | C4 external | `#8791a1` | texto `#ffffff` |
-| foco / âncora | — | `#f2b705` |
+| foco / âncora | — | `#18202c` |
 
 `classDef` para os diagramas ArchiMate (`flowchart`):
 
@@ -171,7 +171,7 @@ classDef motivation fill:#dcd6ff,stroke:#6f62c9,color:#18202c
 classDef strategy fill:#f6dcaa,stroke:#ae8330,color:#18202c
 classDef implementation fill:#ffdfe3,stroke:#b85f6c,color:#18202c
 classDef other fill:#ffffff,stroke:#8f8f8f,color:#18202c
-classDef anchor stroke:#f2b705,stroke-width:4px
+classDef anchor stroke:#18202c,stroke-width:4px
 classDef draft stroke-dasharray:5 3
 ```
 
@@ -183,7 +183,7 @@ UpdateElementStyle(<id do softwareSystem>, $bgColor="#1168bd", $fontColor="#ffff
 UpdateElementStyle(<id do container>, $bgColor="#3f86d0", $fontColor="#ffffff", $borderColor="#0b3d78")
 UpdateElementStyle(<id do component>, $bgColor="#8cc0f2", $fontColor="#0b2540", $borderColor="#0b3d78")
 UpdateElementStyle(<id do external>, $bgColor="#8791a1", $fontColor="#ffffff", $borderColor="#0b3d78")
-UpdateElementStyle(<id da âncora>, $borderColor="#f2b705")
+UpdateElementStyle(<id da âncora>, $borderColor="#18202c")
 ```
 
 ## Páginas da base no gbrain

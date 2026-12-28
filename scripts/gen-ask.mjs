@@ -111,13 +111,13 @@ export function buildReference() {
   out.push('|---|---|---|');
   for (const [layer, v] of LAYER_COLORS) out.push(`| ${LAYER_LABELS[layer]} (\`${layer}\`) | \`${colors[v]}\` | \`${colors[`${v}-s`]}\` |`);
   for (const [kind, v] of C4_COLORS) out.push(`| C4 ${kind} | \`${colors[v]}\` | texto \`${kind === 'component' ? colors['c4-component-ink'] : colors['c4-ink']}\` |`);
-  out.push(`| foco / âncora | — | \`${colors.focus}\` |`);
+  out.push(`| foco / âncora | — | \`${colors.ink}\` |`);
   out.push('');
   out.push('`classDef` para os diagramas ArchiMate (`flowchart`):');
   out.push('');
   out.push('```text');
   for (const [layer, v] of LAYER_COLORS) out.push(`classDef ${layer} fill:${colors[v]},stroke:${colors[`${v}-s`]},color:${ink}`);
-  out.push(`classDef anchor stroke:${colors.focus},stroke-width:4px`);
+  out.push(`classDef anchor stroke:${colors.ink},stroke-width:4px`);
   out.push('classDef draft stroke-dasharray:5 3');
   out.push('```');
   out.push('');
@@ -128,7 +128,7 @@ export function buildReference() {
     const font = kind === 'component' ? colors['c4-component-ink'] : colors['c4-ink'];
     out.push(`UpdateElementStyle(<id do ${kind}>, $bgColor="${colors[v]}", $fontColor="${font}", $borderColor="${colors['c4-person']}")`);
   }
-  out.push(`UpdateElementStyle(<id da âncora>, $borderColor="${colors.focus}")`);
+  out.push(`UpdateElementStyle(<id da âncora>, $borderColor="${colors.ink}")`);
   out.push('```');
   out.push('');
 

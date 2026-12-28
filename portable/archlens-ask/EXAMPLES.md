@@ -121,7 +121,7 @@ aplicação; a tecnologia fica na tabela.
 flowchart TB
   classDef business fill:#fff5a8,stroke:#a89a2c,color:#18202c
   classDef application fill:#b6eef6,stroke:#338fa0,color:#18202c
-  classDef anchor stroke:#f2b705,stroke-width:4px
+  classDef anchor stroke:#18202c,stroke-width:4px
 
   subgraph L_business["Negócio"]
     bp_checkout["«business-process»<br/>Checkout"]:::business
