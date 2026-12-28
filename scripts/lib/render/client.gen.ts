@@ -620,7 +620,7 @@ export const CLIENT = `(() => {
     const el = tb(".legibility");
     if (px < min) {
       el.hidden = false;
-      el.textContent = \`Texto a ~\${px.toFixed(1)}px nesta tela (mínimo \${min}px). Use a roda do mouse / F para focar, ou divida a visão (focus + depth, collapse, layers).\`;
+      el.textContent = \`O texto está com cerca de \${px.toFixed(1).replace(".", ",")} px nesta tela; o confortável é \${min} px. Use a roda do mouse para aproximar, ou selecione um elemento e tecle F.\`;
     } else el.hidden = true;
   }
   function watchSize() {

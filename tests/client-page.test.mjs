@@ -126,6 +126,12 @@ test('lente: numa caixa aninhada, os filhos diretos e a caixa em volta são vizi
   assert.deepEqual([p.withClass('lit'), p.withClass('far')], [['filho', 'neto', 'usa'], []]);
 });
 
+test('aviso de texto pequeno: fala com quem lê, sem opção da spec', async t => {
+  const p = await page(t, chain(), [LANDSCAPE]);
+  p.archlens.fit(); // nothing has a size in jsdom, so the text is too small
+  assert.equal(p.$('.legibility').textContent, 'O texto está com cerca de 0,0 px nesta tela; o confortável é 14 px. Use a roda do mouse para aproximar, ou selecione um elemento e tecle F.');
+});
+
 const rings = (p, kind) => [...p.svg().querySelectorAll(`.ring.${kind}`)].map(r => r.closest('.node').dataset.node);
 
 test('anel: o âmbar acompanha a seleção, um por vez, e some ao limpar e ao trocar de visão', async t => {

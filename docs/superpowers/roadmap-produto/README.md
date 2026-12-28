@@ -270,7 +270,7 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
 | [P16](P16-primario-e-replicas.md) | v1 | Conector primário com réplicas sincronizadas | P04, P12, P17 | G |
 | [P17](P17-api-remota-e-clientes.md) | v1 | API v1, conector remoto, servidor MCP, CLI e GUI como clientes | P02, P04, P06 | G |
 | [P18](P18-saas-multi-tenant.md) | depois da 1.0 | Tenants, SSO corporativo, isolamento, cobrança | todos | G |
-| [P19](P19-identidade-visual-da-gui.md) | v0 (corte 1, feito) e v1 (corte 2) | Identidade visual da GUI: moldura neutra, âmbar como lente, diagrama com mais espaço | P07; P03 no corte 2 | M |
+| [P19](P19-identidade-visual-da-gui.md) | v0 (corte 1, feito) e v1 (corte 2, feito) | Identidade visual da GUI: moldura neutra, âmbar como lente, diagrama com mais espaço | P07; P03 no corte 2 | M |
 | [P20](P20-arvore-da-arquitetura-e-tela-inicial.md) | v0 | Abrir a base sem o panorama; aba com a árvore da arquitetura e gráficos a partir do nó | P05 (medição), P19 corte 1 | M |
 | [P21](P21-documento-e-diagramas-sob-demanda.md) | v1 | Aplicar só grava a base; `ARCHITECTURE.md` e diagramas salvos passam a ser gerados sob demanda | P02 | P |
 
@@ -295,7 +295,7 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
       *Feito (2026-12-25):* [0.7.0](https://github.com/expersoft/archlens/releases/tag/v0.7.0).
 2. **Abertura da v1:** P00 (branch, forward-merge, política). *Feito (2026-12-25):*
    [spec](../specs/2026-12-25-linhas-v0-e-v1-design.md).
-3. **Fase 1, fundação da v1:** P02 (feito em 2026-12-27) → P21 → P04 → P03, com o corte 2 do P19 (lente no diagrama) logo depois do P03.
+3. **Fase 1, fundação da v1:** P02 (feito em 2026-12-27) → P21 → P04 → P03, com o corte 2 do P19 (lente no diagrama) logo depois do P03. *Feita em 2026-12-28.*
    *Decidido pelo dono (2026-12-27):* o P21 entra antes do P04 porque os dois mexem no fluxo de gravação; o relatório abre
    o P11; as saídas mantidas em dia sozinhas ficam no P16. No P04, o contrato vira assíncrono e as leituras repetidas da
    base acabam; a leitura parcial fica como capacidade opcional do conector, implementada primeiro no PostgreSQL (P12).

@@ -212,3 +212,43 @@ test('página com visão que falhou: o aviso fixo lista nome e motivo, e as outr
   assert.equal(await notice.isVisible(), false, 'o aviso não aparece na apresentação');
   assert.deepEqual(errors, []);
 });
+
+test('o anel da seleção fica só por fora, mesmo numa caixa translúcida', async (t) => {
+  if (skip) return t.skip(skip);
+  const out = join(mkdtempSync(join(tmpdir(), 'archlens-e2e-anel-')), 'loja.html');
+  execFileSync(process.execPath, [resolve(ROOT, 'scripts/archlens.mjs'), 'render', resolve(ROOT, 'examples/loja-online/architecture'), '--view', 'aplicacao-aninhada', '--out', out], { stdio: 'pipe' });
+  const ctx = await browser.newContext({ colorScheme: 'light', viewport: { width: 1600, height: 900 }, reducedMotion: 'reduce' });
+  t.after(() => ctx.close());
+  const p = await ctx.newPage();
+  await p.goto(`${pathToFileURL(out).href}#aplicacao-aninhada`);
+  // zooms on the left border of the box, at 4 pixels per unit of the drawing
+  const at = await p.evaluate(() => {
+    const svg = document.querySelector('.view:not([hidden]) svg.diagram');
+    const shape = svg.querySelector('.node.parent .shape'), num = (k) => Number(shape.getAttribute(k));
+    const { width, height, left, top } = svg.getBoundingClientRect();
+    const x = num('x'), y = num('y') + num('height') / 2;
+    svg.setAttribute('viewBox', `${x - width / 8} ${y - height / 8} ${width / 4} ${height / 4}`);
+    return { x: left + width / 2, y: top + height / 2 };
+  });
+  /** The color `units` to the right of the border, in the units of the drawing. */
+  const color = async (units) => {
+    const shot = await p.screenshot({ clip: { x: Math.round(at.x + units * 4), y: Math.round(at.y), width: 1, height: 1 } });
+    return p.evaluate(async (src) => {
+      const img = new Image(); img.src = src; await img.decode();
+      const c = document.createElement('canvas'); c.width = c.height = 1;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    }, `data:image/png;base64,${shot.toString('base64')}`);
+  };
+  const apart = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+  const inside = await color(4);
+  await p.evaluate(() => {
+    const svg = document.querySelector('.view:not([hidden]) svg.diagram'), box = svg.getAttribute('viewBox');
+    window.archlens.trace(svg.querySelector('.node.parent').dataset.node);
+    svg.setAttribute('viewBox', box);
+    document.querySelector('.drawer').style.display = 'none';
+  });
+  await p.waitForTimeout(300);
+  assert.ok(apart(await color(-3), [232, 163, 61]) < 12, `fora: ${await color(-3)}`);
+  assert.ok(apart(await color(4), inside) < 4, `dentro: ${await color(4)}, antes ${inside}`);
+});

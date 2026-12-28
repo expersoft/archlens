@@ -1,7 +1,7 @@
 # P19 — Identidade visual e ergonomia da GUI
 
 **Linha:** v0 no corte 1 (exceção à política do P00; feito, na `develop-v2` pelo
-[#45](https://github.com/expersoft/archlens/pull/45); a v1 herda) e v1 no corte 2 ·
+[#45](https://github.com/expersoft/archlens/pull/45); a v1 herda) e v1 no corte 2 (feito em 2026-12-28) ·
 **Tamanho:** M · **Depende de:** P07 (feito) no corte 1; P03 no corte 2 · **Desbloqueia:** P09, P13 e P15 (telas
 novas nascem sobre a identidade nova)
 
