@@ -4,7 +4,7 @@ import { parseArgs } from './lib/cli/args.ts';
 import { HELP } from './lib/cli/help.ts';
 import { assertDocOwned, assertWritable, loadBase, openBase, outputsToKeep, requireRaw, writeDoc } from './lib/cli/base.ts';
 import { loadPreview, selectSpecs } from './lib/cli/preview.ts';
-import { cpSync, existsSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { atomicWrite, loadSpecs, openFile, readInventory, readJson, relPath } from './lib/cli/files.ts';
 import { validateModel } from './lib/validate.ts';
@@ -17,10 +17,10 @@ import { apply as applyPlanTo, finalize, isFinal, query as queryBase, show as sh
 import { buildHtml, deliver, deliverOpts } from './lib/cli/delivery.ts';
 import { buildDiagrams, deliverHtml } from './lib/build.ts';
 import { MANIFEST, openStore, resolveBase } from './lib/store/index.ts';
-import { loadFolder, saveFolder, storeKind } from './lib/store/folder.ts';
+import { loadFolder, storeKind } from './lib/store/folder.ts';
 import { FORMAT, isCanonicalFormat } from './lib/canonical.ts';
+import { migrateInPlace } from './lib/migrate-base.ts';
 import { migrateRaw, reportLines } from './lib/migrate.ts';
-import { canonicalJson, relationshipIds } from './lib/merge.ts';
 import { contentVersion, diffRaw } from './lib/store/ops.ts';
 import { scanSource } from './lib/scan/index.ts';
 import { formatSummary, summarize } from './lib/scan/summary.ts';
@@ -257,34 +257,9 @@ async function main() {
         try { dest = openStore({ ...loc, exists: true }); } catch (e) { failFrom(e); }
         docPath = loc.docPath;
         assertDocOwned(dest, docPath); // before anything is written: a foreign document would stop us after the swap
-        // In place: copy the folder, save the 2.0 base over the copy (files of the user and split files that end up
-        // empty stay), read it back, then swap; the old folder is removed only after the swap.
-        const tmp = `${loc.path}.migrate-${process.pid}`;
-        const old = `${loc.path}.old-${process.pid}`;
-        // Relationship ids change (uses → serving); toCanonical keeps order and count, so origins follow the index.
-        const oldIds = relationshipIds(raw), newIds = relationshipIds(res.raw);
-        const relOrigins = new Map<string, string>();
-        (raw!.model?.relationships ?? []).forEach((r, i) => {
-          const from = loaded.origins?.relationships.get(oldIds.get(r)!);
-          if (from) relOrigins.set(newIds.get(res.raw!.model.relationships![i])!, from);
-        });
-        const origins = { elements: loaded.origins?.elements ?? new Map<string, string>(), relationships: relOrigins };
-        try {
-          cpSync(loc.path, tmp, { recursive: true });
-          saveFolder(tmp, res.raw!, { notes, origins, layout: loaded.layout });
-          const back = loadFolder(tmp);
-          if (canonicalJson(back.raw) !== canonicalJson(res.raw)) throw new Error('E_STORE_MIGRATE: a pasta gravada não reproduz o modelo convertido; nada foi trocado');
-          renameSync(loc.path, old);
-          renameSync(tmp, loc.path);
-        } catch (e) {
-          rmSync(tmp, { recursive: true, force: true });
-          if (existsSync(old) && !existsSync(loc.path)) renameSync(old, loc.path);
-          failFrom(e);
-        }
-        // Past the swap the base is migrated: a leftover old folder (EBUSY/EPERM on Windows) is only a warning.
-        try { rmSync(old, { recursive: true, force: true }); } catch {
-          console.warn(`  aviso: não consegui apagar ${relPath(old)}; remova-o à mão`);
-        }
+        let leftover: string | null;
+        try { ({ leftover } = migrateInPlace(loc.path, loaded, res.raw!)); } catch (e) { failFrom(e); }
+        if (leftover) console.warn(`  aviso: não consegui apagar ${relPath(leftover)}; remova-o à mão`);
       } else {
         const to = resolve(args.to && args.to !== true ? args.to : join(dirname(loc.path), 'architecture'));
         let target: ReturnType<typeof resolveBase>;
