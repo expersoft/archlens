@@ -9,9 +9,10 @@ import { startServer } from './app.mjs';
 import { createBaseRegistry } from './bases.mjs';
 import { rebuild } from './plan/routes.mjs';
 import { scripted } from './ask/scripted.mjs';
-import { newDraft, hashOps } from './plan/draft.mjs';
+import { newDraft, opsHashOf } from './plan/draft.mjs';
 import { poolWith } from './test-bases.mjs';
 import { openStore, resolveBase, storeError } from '../../../scripts/lib/store/index.mjs';
+import { convertFolder } from '../../../scripts/lib/store/convert.mjs';
 import { plan as planDelta } from '../../../scripts/lib/api.mjs';
 import { applyAndDocument } from '../../../scripts/lib/apply-flow.mjs';
 
@@ -65,7 +66,7 @@ async function withoutChromium(fn) {
 test('opsHash: o servidor devolve o hash das ops do plano final em /plan, /plan/open e /plan/preview', () => withPlan(async url => {
   const out = await opened(url, NEW);
   assert.equal(out.draft.plan.state, 'final');
-  assert.equal(out.opsHash, hashOps(out.draft.plan.ops));
+  assert.equal(out.opsHash, opsHashOf(out.draft.plan));
   assert.match(out.opsHash, /^[0-9a-f]{64}$/);
   assert.equal((await opened(url, ALTER)).opsHash, null);
   const preview = await (await post(url, 'plan/preview', { draft: out.draft })).json();
@@ -270,6 +271,63 @@ test('apply recusa quando a base mudou depois da confirmação', () => withPlan(
   assert.notEqual(e.draft.base.version, draft.base.version);
   assert.equal(elementOf(dir, 'sistema-novo').name, 'Outro Nome');
 }));
+
+/** A screen edit over a new draft, planned: what the browser sends to apply. */
+const screenEdit = async (url, edit) => (await post(url, 'plan/edit', { draft: null, edit })).json();
+const applyOf = async (url, { draft, opsHash }) => { const r = await post(url, 'plan/apply', { draft, confirm: opsHash }); return { status: r.status, body: await r.json() }; };
+const owner = (id, value) => ({ op: 'properties', id, properties: { dono: value } });
+function markdownCopy() {
+  const copy = lojaCopy();
+  convertFolder(resolveBase(copy.dir), 'markdown');
+  return copy;
+}
+
+for (const [kind, copyOf] of [['json', lojaCopy], ['markdown', markdownCopy]]) {
+  test(`dois planos confirmados sobre a mesma base, em elementos diferentes: os dois gravam (${kind})`, () => withoutChromium(() => withPlan(async (url, dir) => {
+    const [a, b] = [await screenEdit(url, owner('loja.pedidos', 'A')), await screenEdit(url, owner('loja.catalogo', 'B'))];
+    const done = await Promise.all([applyOf(url, a), applyOf(url, b)]);
+    assert.deepEqual(done.map(d => d.status), [200, 200], JSON.stringify(done.map(d => d.body.error)));
+    const { raw } = openStore(resolveBase(dir)).read();
+    const dono = id => raw.model.elements.find(e => e.id === id).properties.dono;
+    assert.deepEqual([dono('loja.pedidos'), dono('loja.catalogo')], ['A', 'B']);
+    const ids = raw.changelog.slice(-2).map(e => e.id);
+    assert.deepEqual(ids, done.map(d => d.body.entry.id).sort());
+    assert.notEqual(ids[0], ids[1]);
+  }, { copy: copyOf() })));
+
+  test(`dois planos confirmados que mudam o mesmo elemento: o segundo é 409 (${kind})`, () => withoutChromium(() => withPlan(async (url, dir) => {
+    const [a, b] = [await screenEdit(url, owner('loja.pedidos', 'A')), await screenEdit(url, { op: 'properties', id: 'loja.pedidos', properties: { outra: 'B' } })];
+    assert.equal((await applyOf(url, a)).status, 200);
+    const second = await applyOf(url, b);
+    assert.equal(second.status, 409);
+    assert.equal(second.body.code, 'E_GUI_PLAN_CHANGED');
+    const props = openStore(resolveBase(dir)).read().raw.model.elements.find(e => e.id === 'loja.pedidos').properties;
+    assert.equal(props.dono, 'A');
+    assert.equal('outra' in props, false);
+  }, { copy: copyOf() })));
+}
+
+test('remover um elemento que outra pessoa mudou depois da confirmação é 409', () => withoutChromium(() => withPlan(async (url, dir) => {
+  const first = await opened(url, NEW);
+  assert.equal((await applyOf(url, first)).status, 200);
+  const asked = (await opened(url, { ...delta([]), ops: [{ op: 'remove', id: 'sistema-novo', reason: 'teste' }] })).draft;
+  asked.plan.items.find(i => i.key === 'op:0').resolution = 'yes';
+  const removal = await (await post(url, 'plan/open', { draft: asked })).json();
+  assert.ok(removal.opsHash, JSON.stringify(removal.draft.plan?.items));
+  assert.equal((await applyOf(url, await screenEdit(url, owner('sistema-novo', 'A')))).status, 200);
+  const r = await applyOf(url, removal);
+  assert.equal(r.status, 409);
+  assert.equal(elementOf(dir, 'sistema-novo').properties.dono, 'A');
+})));
+
+test('documentação que outra pessoa mudou depois da confirmação é 409', () => withoutChromium(() => withPlan(async (url, dir) => {
+  const doc = text => ({ op: 'doc', id: 'loja.pedidos', text });
+  const [a, b] = [await screenEdit(url, doc('Texto A')), await screenEdit(url, doc('Texto B'))];
+  assert.equal((await applyOf(url, a)).status, 200);
+  const r = await applyOf(url, b);
+  assert.equal(r.status, 409);
+  assert.match(openStore(resolveBase(dir)).readDoc('loja.pedidos'), /Texto A/);
+}, { copy: markdownCopy() })));
 
 test('apply recusa confirmação de outro plano final', () => withPlan(async (url, dir) => {
   const { draft, opsHash } = await opened(url, NEW);
