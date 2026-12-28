@@ -17,7 +17,7 @@ export function openPage(html, { hash = '', storage = true } = {}) {
       w.ResizeObserver = class { observe() {} };
       w.CSS = { escape: s => String(s).replace(/[^\w-]/g, c => `\\${c}`) };
       w.HTMLElement.prototype.scrollIntoView = () => {};
-      w.postMessage = m => posts.push(m); // the page is its own parent here
+      w.postMessage = m => posts.push(structuredClone(m)); // the page is its own parent here
       // the same answer, without the slow walk of the whole document that jsdom does for '.drawer' and the like
       const { querySelector } = w.Document.prototype;
       w.Document.prototype.querySelector = function (sel) { return /^\.[\w-]+$/.test(sel) ? this.getElementsByClassName(sel.slice(1))[0] ?? null : querySelector.call(this, sel); };
