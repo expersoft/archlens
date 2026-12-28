@@ -60,6 +60,13 @@ Detalhes: `portable/archlens-ask/README.md` e `docs/superpowers/specs/2026-10-25
   ou rodada do histórico, **nunca no topo do `model.json`** (a 0.x o apaga ao gravar). Acrescente-o também a
   `tests/fixtures/compat-v0/delta-v1.json`, que o job `Base compatível com a 0.x` usa.
 
+## CLI: um arquivo por comando
+
+- **Comando novo:** um arquivo em `scripts/lib/cli/commands/`, registrado no `index.ts` de lá e com a linha dele na ajuda (`scripts/lib/cli/help.ts`;
+  depois, `npm run cli-doc`). `tests/cli-commands.test.mjs` cobra os dois.
+- **Erro é exceção:** `fail(mensagem, código)` lança um `CliError`, e só o `scripts/cli.ts` encerra o processo. Num `catch`, use `failFrom(e, código)`,
+  que repassa o `CliError` com o código dele.
+
 ## CI: o que já é verificado sozinho
 
 Todo PR passa pelo workflow `.github/workflows/ci.yml`. Ele roda o lint (`npm run lint`), os tipos do núcleo e do servidor da GUI (`npm run typecheck`), `check-plugin`, `check-ask`,

@@ -101,7 +101,7 @@ const parts = () => readdirSync(join(SCRIPTS, 'lib/cli'), { recursive: true }).f
 
 test('só o main encerra o processo; no lib/cli, só o Ctrl+C do serve', () => {
   assert.ok(parts().length > 10);
-  assert.equal(code('cli.ts').match(/process\.exit\(/g).length, 2);
+  assert.equal(code('cli.ts').match(/process\.exit\(/g).length, 1);
   assert.deepEqual(parts().filter(f => /process\.exit\(/.test(code(f)) && f !== 'lib/cli/commands/serve.ts'), []);
   assert.deepEqual(parts().filter(f => /process\.exitCode/.test(code(f))), []);
 });

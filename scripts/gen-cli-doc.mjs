@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // docs/cli.md, the CLI reference, generated from the help text (scripts/lib/cli/help.ts) so it never drifts from it.
-// npm run cli-doc rewrites it; --check only reports (exit 1), as check-ask does. The CLI runs its main() when
-// imported, so the help comes from running it, not from importing HELP.
+// npm run cli-doc rewrites it; --check only reports (exit 1), as check-ask does. The help comes from running
+// the CLI: the page shows what it prints.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

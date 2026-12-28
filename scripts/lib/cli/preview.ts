@@ -19,7 +19,7 @@ import type { Refusal } from './plan-flow.ts';
 export type BuildPreview = PlanPreview & { label: string; name: string };
 
 /** In a preview, `defined` is the preview's view list (base views stay selectable even if the delta drops them). */
-export function selectSpecs(model: Model, args: Args, defined: ViewSpec[] = model.views): SpecInput[] {
+function selectSpecs(model: Model, args: Args, defined: ViewSpec[] = model.views): SpecInput[] {
   let specs: SpecInput[] = [];
   if (args.view && args.view !== true) {
     for (const k of String(args.view).split(',')) {
@@ -34,6 +34,9 @@ export function selectSpecs(model: Model, args: Args, defined: ViewSpec[] = mode
   if (!specs.length) fail('nenhuma visão definida nem sugerida');
   return specs;
 }
+
+/** The views the command line selects: of the preview, when there is one. */
+export const specsOf = ({ args, preview }: { args: Args; preview: BuildPreview | null }, model: Model) => selectSpecs(model, args, preview ? preview.views : model.views);
 
 /** Preview mode (--delta / --plan): the model with the delta applied, never written; exits on bad input. */
 export async function loadPreview(store: OpenedStore, args: Args): Promise<BuildPreview> {

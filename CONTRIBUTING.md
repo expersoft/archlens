@@ -51,8 +51,8 @@ A entrada em `## [Não lançado]` da 0.x não vai para o changelog da `next`; el
 o comando, não `git merge`: ele aceita arquivos menos parecidos, porque os tipos mudaram muitas linhas. Três casos pedem a mão:
 
 - **Correção numa linha que ganhou tipo:** conflita. Fique com a correção e reponha o tipo.
-- **Conflito em `scripts/archlens.mjs`:** na `next` ele é só a entrada; a CLI está em `scripts/cli.ts`. Mantenha a entrada da `next`
-  e leve a correção para `scripts/cli.ts`.
+- **Conflito em `scripts/archlens.mjs`:** na `next` ele é só a entrada. Mantenha a entrada da `next`
+  e leve a correção para o arquivo que a [tabela](#onde-foi-parar-cada-arquivo-da-0x) indica.
 - **Arquivo novo em `scripts/lib/` ou `apps/gui/server/`:** chega como `.mjs`, e a suíte falha com o comando `git mv` a rodar. Renomeie, troque os imports e dê tipos a ele.
 
 ## Como o núcleo roda
@@ -72,6 +72,10 @@ apenas a sintaxe que se apaga (nada de `enum`, `namespace` ou propriedade no con
   diagrama, mas não o que ele faz. É ferramenta de PR: não roda no CI, porque uma mudança de verdade também difere.
 - **Tipos dos formatos:** `scripts/lib/formats.ts` é gerado, junto com `schemas/`, por `npm run schemas`. Não o edite.
 
+- **CLI:** `scripts/cli.ts` lê os argumentos, abre a base do jeito que o comando pede e sai com o código dele. Comando novo é um arquivo em
+  `scripts/lib/cli/commands/`, registrado no `index.ts` de lá e com a linha dele na ajuda (`scripts/lib/cli/help.ts`). Um erro é `fail(mensagem, código)`,
+  que lança; `process.exit` fica só no `cli.ts` e no `serve`.
+
 ## Cliente do diagrama
 
 O script que roda dentro da página do diagrama é escrito em módulos TypeScript, em `scripts/lib/render/client/`. `npm run client` os junta em
@@ -84,7 +88,9 @@ O script que roda dentro da página do diagrama é escrito em módulos TypeScrip
 - **Testes:** `tests/client-page.test.mjs` abre a página no `jsdom` e a usa. O que depende de tamanho na tela ou de arrastar fica no e2e da GUI.
 - **Mensagens com a GUI:** os tipos estão em `scripts/lib/render/messages.ts`, e os dois lados os usam.
 
-**Para levar uma correção da 0.x à `next`,** o que mudou de arquivo está na tabela. No forward-merge, o git avisa que o arquivo antigo "foi apagado"
+## Onde foi parar cada arquivo da 0.x
+
+Para levar uma correção da 0.x à `next`, o que mudou de arquivo está na tabela. No forward-merge, o git avisa que o arquivo antigo "foi apagado"
 em um lado e modificado no outro, e deixa o `.mjs` inteiro na pasta. Não o marque com `git add`. Veja a correção (aqui, do `render.mjs`) com
 `git diff $(git merge-base origin/next origin/develop-v2) origin/develop-v2 -- scripts/lib/render.mjs`, refaça-a no arquivo novo, rode `git rm scripts/lib/render.mjs`
 e só então `npm run forward-merge -- --continue`.
@@ -95,6 +101,13 @@ e só então `npm run forward-merge -- --continue`.
 | `render.mjs`, o resto | `scripts/lib/render/`: `svg.ts` (escape, pontas de linha, textos, marcas), `c4.ts`, `archimate.ts` (e as faixas, `band`, e a moldura dos agrupamentos), `edges.ts`, `legend.ts` (e o glossário e `viewPending`), `view-data.ts`, `styles.ts` (o CSS) e `page.ts` (`renderHtml`, `viewSvg`, `failedNotice` e a CSP). `render.ts` só reexporta |
 | `layout.mjs`: `layoutView`, `legibility`, `AM_STYLES`, `AM_ENGINES`, `layoutArchimateStyled`, `layoutQuality` | `scripts/lib/layout.ts` |
 | `layout.mjs`, o resto | `scripts/lib/layout/`: `text.ts` (fontes, medidas, quebra de linha e `edgeLabel`), `frames.ts` (`frameChipWidth`, `frameMin`, `frameMargin`), `elk.ts` (o motor), `c4.ts` (e `c4NodeBox`, que o mapa também usa), `map.ts` (o mapa resumido), `archimate-nodes.ts` (caixas, molduras e aninhamento, comuns aos estilos), `archimate-flow.ts`, `archimate-bands.ts`, `archimate-mix.ts` (o estilo `bands-flow`), `grid-router.ts` e `types.ts` |
+| `archlens.mjs`, o `case` de um comando | `scripts/lib/cli/commands/<comando>.ts`; a troca de pastas do `migrate`, em `scripts/lib/migrate-base.ts` |
+| `archlens.mjs`, a ajuda (`HELP`) | `scripts/lib/cli/help.ts`; depois, `npm run cli-doc` |
+| `archlens.mjs`, `main` e a escolha do comando | `scripts/cli.ts` |
+| `archlens.mjs`, o resto | `scripts/lib/cli/`: `args.ts`, `files.ts` (ler e gravar arquivos, `loadSpecs`, `openFile`), `base.ts` (abrir, conferir e o que ela mantém em dia), `report.ts` (o que se imprime), `preview.ts` (`--delta`, `--plan` e a seleção de visões), `delivery.ts` (HTML), `plan-flow.ts`, `apply-flow.ts`, `receipts.ts` (gbrain no modo mcp e `afterConvert`) |
+
+Na CLI da `next`, `fail()` lança um `CliError` em vez de encerrar o processo. Dentro de um `catch`, troque `fail(e.message)` por `failFrom(e)`, que
+repassa o `CliError` com o código dele.
 
 ## Obrigações de cada PR
 
