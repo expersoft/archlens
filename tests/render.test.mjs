@@ -244,7 +244,10 @@ test('a relationship-only change and its open question are visible on the edge, 
   assert.match(g, /<g class="mark m-pending"><circle [^>]*r="10"\/>/);
   assert.match(html, /\.edge\.ch-changed \.sk-edge\{stroke-width:3\}/);
   assert.match(html.slice(html.indexOf('<section class="view"')), /mudanças da prévia/);
-  assert.match(html, /e\.pending && e\.pending\.length/, 'the drawer lists the edge questions');
+  const page = openPage(html);
+  page.archlens.trace('cliente');
+  assert.match(page.document.querySelector('.drawer-body').textContent, /\[1\] /, 'the drawer lists the edge questions');
+  page.close();
 });
 
 import { seedOf } from '../scripts/lib/sketch.ts';
@@ -345,7 +348,11 @@ test('layer steps reveal a nested child with its outermost box\'s layer', async 
   const data = JSON.parse(html.match(/<script id="archlens-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(data.views[0].nodes.app.band, 'technology');
   assert.equal(data.views[0].nodes.proc.band, 'business');
-  assert.match(html, /n\.band === layer/);
+  const page = openPage(html); // the animation shows the bands one by one: App comes with the one it is drawn in
+  const hidden = id => page.document.querySelector(`.node[data-node="${id}"]`).classList.contains('hidden-step');
+  page.archlens.play();
+  assert.deepEqual([page.document.querySelector('.caption').textContent, hidden('proc'), hidden('srv'), hidden('app')], ['NEGÓCIO', false, true, true]);
+  page.close();
 });
 
 const containerView = async () => {
@@ -443,7 +450,10 @@ test('nó sem texto não ganha aba, e sem textos a página não tem o bloco da d
   assert.equal(docsOf(await withDocs(undefined)), undefined);
   assert.ok(!(await withDocs({})).includes('<script id="archlens-docs"'));
   const html = await withDocs({ 'loja.api': 'x' });
-  assert.match(html, /const docs = pageDocs\(\), doc = docs && docs\[id\]/, 'the script builds tabs only for nodes with docs');
+  const page = openPage(html);
+  const tabs = id => { page.archlens.trace(id); return page.document.querySelectorAll('.drawer-body [data-tab]').length; };
+  assert.deepEqual([tabs('loja.api'), tabs('loja.web')], [2, 0]);
+  page.close();
 });
 
 // ---------- lifecycle dashes and the "inferred" mark ----------
