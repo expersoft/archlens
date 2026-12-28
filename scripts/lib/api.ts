@@ -36,7 +36,6 @@ import type { Notes } from './doc.ts';
 
 /** A plan with nothing left to answer and the ops that write it. A plan without `objects` or `knownCandidates` was made by an older version. */
 export interface FinalPlan extends Plan { state: 'final'; ops: StoreOp[]; objects?: ExpectedVersions; knownCandidates?: Record<string, string[]> }
-/** What a connector throws when the base changed; `conflicts` only when it checked object by object. */
 /** What a connector's E_STORE_CONFLICT carries: the objects and the base they were found in, or (`now`) the version of the whole base. */
 type Conflict = CodedError & { conflicts?: PlanConflict[]; base?: MaybeEmpty | null; now?: string | null };
 type PlanConflict = ObjectConflict | DuplicateConflict;

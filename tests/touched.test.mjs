@@ -1,12 +1,13 @@
 // The pages an apply writes: only the ones the change touches, with the same bytes as writing them all.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { touchedPages } from '../scripts/lib/store/touched.ts';
 import { fileConnector } from '../scripts/lib/store/contract.ts';
 import { readVault, vaultContents } from '../scripts/lib/store/markdown.ts';
+import { gbrainPack } from '../scripts/lib/store/gbrain-pack.ts';
 import { loadFolder } from '../scripts/lib/store/folder.ts';
 import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
 import { applyOps, diffRaw } from '../scripts/lib/store/ops.ts';
@@ -99,4 +100,22 @@ test('o plano que conserta uma página que o formato recusa é gravado', async (
     const { version } = await store.apply(ops, { expect: {} });
     assert.equal((await store.read()).version, version, JSON.stringify(ops));
   }
+});
+
+test('gbrain-pack.yaml estragado volta na gravação seguinte; o manifesto formatado à mão fica', async () => {
+  const { dir, store } = vaultWith({ a: pageOf('a') });
+  const [pack, manifest] = [join(dir, 'gbrain-pack.yaml'), join(dir, 'archlens.json')];
+  const describe = description => store.apply([{ op: 'upsertElement', element: { id: 'a', type: 'node', name: 'a', description } }], { expect: {} });
+  await describe('Um.');
+  const good = readFileSync(pack, 'utf8');
+  assert.equal(good, gbrainPack((await store.read()).raw));
+  const byHand = `${JSON.stringify(JSON.parse(readFileSync(manifest, 'utf8')), null, 8)}\n\n`;
+  writeFileSync(manifest, byHand);
+  writeFileSync(pack, 'estragado');
+  await describe('Dois.');
+  assert.equal(readFileSync(pack, 'utf8'), good);
+  assert.equal(readFileSync(manifest, 'utf8'), byHand);
+  const { mtimeNs, ino } = statSync(pack, { bigint: true });
+  await describe('Três.');
+  assert.deepEqual([statSync(pack, { bigint: true }).mtimeNs, statSync(pack, { bigint: true }).ino], [mtimeNs, ino], 'o arquivo certo não é regravado');
 });

@@ -4,6 +4,7 @@
 // archlens-json block with a readable summary around it; notes are pages with the note text as body. readGbrainFiles and
 // gbrainChanges read and write that layout without going through the vault, one reading of each page and only the pages a change touches.
 import { parse as parseYaml } from '../../vendor/yaml/index.js';
+import { isDeepStrictEqual } from 'node:util';
 import { ELEMENT_TYPES } from '../registry.ts';
 import { storeError } from './errors.ts';
 import { MANIFEST, parseJson } from './folder.ts';
@@ -198,6 +199,8 @@ export function readGbrainFiles(files: FileMap, { prefix, pages = pageCache(pars
   return { base, kept: new Map([...flat].filter(([rel]) => isKept(rel))) };
 }
 
+const positionOf = (text: string, rel: string) => readFrontmatter(unseal(text), rel).fm.position;
+
 /**
  * What to write under the prefix when `ops` takes `cur` to `next` (path → text, null to delete): the pages the change touches
  * and, of the rest, what is not the same before and after; a page as someone left it stays when nothing in it changes.
@@ -220,7 +223,14 @@ export function gbrainChanges(cur: { files: FileMap; base: VaultBase | null; kep
   }
   const before = cur.base ? basePages(applyOps(cur.base, []).raw, p) : new Map<string, string>();
   const after = basePages(next.raw, p);
-  for (const [rel, text] of after) if (!(before.get(rel) === text && cur.files.has(at(rel)))) pages.set(rel, text);
+  // A view that comes or goes moves the others: a page whose position, as someone left it, is not its place is written too.
+  const keysOf = (views: RawModel['views']) => (views ?? []).map(v => v.key);
+  const moved = !isDeepStrictEqual(keysOf(cur.base?.raw.views), keysOf(next.raw.views));
+  const misplaced = (rel: string, text: string) => moved && isViewPage(rel) && positionOf(cur.files.get(at(rel))!, rel) !== positionOf(text, rel);
+  for (const [rel, text] of after) {
+    const same = before.get(rel) === text && cur.files.has(at(rel));
+    if (!same || rel === PACK_FILE || misplaced(rel, text)) pages.set(rel, text); // the pack is all generated: a damaged one is made again
+  }
   for (const [rel, text] of notes) pages.set(rel, seal(notePage(rel, text)));
   const out: FileChanges = new Map();
   for (const [rel, text] of pages) if (cur.files.get(at(rel)) !== text) out.set(at(rel), text);

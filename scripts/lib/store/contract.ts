@@ -31,6 +31,7 @@ export interface ApplyOptions {
   /**
    * The caller's own conflicts (a duplicate created in parallel) over the base about to be written and what the ops make of
    * it; it throws when `next` must not be written. Called once per attempt, with `expect` or `baseVersion` already holding.
+   * It only reads `base`, which is the one the connector keeps: changing it would spoil this write and the next reading.
    */
   check?: (base: Snapshot | null, next: AppliedOps) => (ObjectConflict | DuplicateConflict)[];
   /** Only a gbrain in MCP mode reads these: the plan its journal keeps, and the response to its read-check. */
@@ -98,7 +99,8 @@ export const conflictError = (baseVersion: string | null, now: string | null) =>
   + 'Gere o plano de novo com "archlens merge --plan"', { now });
 /**
  * Objects of the plan (`conflicts`: [{ ref, planned, current }]) that changed since it was made. `base`: the one they were
- * found in, to name them; not enumerable, so the error is logged or sent without the whole base.
+ * found in, to name them (only to read: it is the one the connector keeps); not enumerable, so the error is logged or sent without
+ * the whole base.
  */
 export const objectConflictError = (conflicts: (ObjectConflict | DuplicateConflict)[], base?: MaybeEmpty | null) => Object.defineProperty(storeError('E_STORE_CONFLICT',
   `${conflicts.length} objeto(s) do plano mudaram depois que as mudanças foram calculadas (${conflicts.map(c => c.ref).join(', ')}); nada foi gravado. `
@@ -118,7 +120,8 @@ const written = (base: FolderBase<unknown> | null) => { if (!base) return null; 
  * the base keeps the documentation of its nodes, in read().docs, and accepts putDoc;
  * `shared`: load hands out objects it keeps for the next one, so what leaves the connector is a copy of the model;
  * `contents(next, cur, ops)` lists the files the base should have (relative path → text, null to delete); it may leave out the ones `ops`
- * cannot change. A file with the same content before and after the ops stays as it is, whatever its format; `after(next)`
+ * cannot change. A file with the same content before and after the ops stays as it is, whatever its format, but the `generated` ones:
+ * nobody writes those, so one that is not what it should be is made again; `after(next)`
  * runs once the files are in place; `preserved()` lists the files this apply wrote to keep text people wrote in what it
  * removed. apply writes only the files whose text changes, all or nothing, once the plan's versions still hold: `expect`
  * (ref → version, for "object" connectors) or `baseVersion`; checked on the base it reads and again right before the swap.
@@ -127,11 +130,11 @@ const written = (base: FolderBase<unknown> | null) => { if (!base) return null; 
  * same documentation (`cur.ctx.pages`: id → { rel }), or a text saved in between, which no plan names, would be lost.
  * When another process wrote anything else meanwhile, the write starts over from what is there now, up to RESTARTS times.
  */
-export function fileConnector<Ctx>({ kind, dir, locator, describe, load, contents, after, preserved, versioning = 'base', docs = false, shared = false }: {
+export function fileConnector<Ctx>({ kind, dir, locator, describe, load, contents, after, preserved, generated = [], versioning = 'base', docs = false, shared = false }: {
   kind: ConnectorKind; dir: string; locator: Locator; describe: string;
   load: (opts?: ReadOptions) => FolderBase<Ctx> | null;
   contents: (next: AppliedOps, cur: FolderBase<Ctx> | null, ops: StoreOp[]) => FileChanges;
-  after?: (next: AppliedOps) => void; preserved?: () => string[]; versioning?: Versioning; docs?: boolean; shared?: boolean;
+  after?: (next: AppliedOps) => void; preserved?: () => string[]; generated?: string[]; versioning?: Versioning; docs?: boolean; shared?: boolean;
 }): Connector<ApplyResult> {
   const read = (opts?: ReadOptions) => { const r = load(opts); return r && storedSnapshot({ raw: shared ? structuredClone(r.raw) : r.raw, notes: r.notes, ...(docs ? { docs: r.docs } : {}) }); };
   const c: Connector<ApplyResult> = {
@@ -175,7 +178,7 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
         for (const [rel, text] of contents(next, cur, ops)) {
           const path = join(dir, rel);
           const exists = existsSync(path);
-          if (exists && text !== null && before.get(rel) === text) continue;
+          if (exists && text !== null && before.get(rel) === text && !generated.includes(rel)) continue;
           if (text === null ? exists : !(exists && readFileSync(path, 'utf8') === text)) changes.set(rel, text);
         }
         const verifyDocs = (base: FolderBase<Ctx> | null) => {
