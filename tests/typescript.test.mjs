@@ -35,9 +35,11 @@ test('no servidor da GUI, todo código que não é teste é .ts', () => {
   assert.deepEqual(old, [], `o servidor é TypeScript (um forward-merge da 0.x traz .mjs novo): ${old.map(oldModule).join('; ')}`);
 });
 
-test('em scripts/lib só há .ts (e o tsconfig do cliente do diagrama)', () => {
+// what is not code: the tsconfig of the client of the diagram, and its font
+const NOT_CODE = ['OFL.txt', 'atkinson-hyperlegible-next-latin-400-normal.woff2', 'atkinson-hyperlegible-next-latin-700-normal.woff2', 'tsconfig.json'];
+test('em scripts/lib só há .ts (e o tsconfig e a fonte do diagrama)', () => {
   const files = readdirSync(join(ROOT, 'scripts/lib'), { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => e.name);
-  assert.deepEqual(files.filter(f => !f.endsWith('.ts')), ['tsconfig.json'], 'o tsc não verifica outra extensão');
+  assert.deepEqual(files.filter(f => !f.endsWith('.ts')).sort(), NOT_CODE, 'o tsc não verifica outra extensão');
   const beside = readdirSync(join(ROOT, 'scripts')).filter(f => f.endsWith('.ts'));
   assert.deepEqual(beside, ['cli.ts'], 'módulo novo do núcleo vai em scripts/lib, onde o lint e estes testes o veem');
 });
