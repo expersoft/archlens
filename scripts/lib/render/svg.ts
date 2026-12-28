@@ -53,7 +53,7 @@ export const INFERRED = '⚠︎';
 export const MARK: Record<ChangeKind, string> = { added: '+', changed: '~', removed: '−', retired: '−' };
 export const changeClass = (n: LaidNode) => `${n.change ? ` ch-${n.change}` : ''}${n.pending?.length ? ' pending' : ''}`;
 
-/** Marks a nesting box shows in a row before its title (26px each; `amNodeBox` in layout.ts makes the same room). */
+/** Marks a nesting box shows in a row before its title (26px each; `amNodeBox` in layout/archimate-nodes.ts makes the same room). */
 export const rowMarks = (n: LaidNode) => (n.change ? 1 : 0) + (n.pending?.length ? 1 : 0) + (n.inferred ? 1 : 0);
 
 /** Decorations over a node: sketch outline (changed), sketch strike (removed/retired), corner markers. */
