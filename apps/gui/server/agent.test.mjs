@@ -6,6 +6,7 @@ import { createBaseRegistry } from './bases.mjs';
 import { scripted } from './ask/scripted.mjs';
 import { runAsk } from './ask/agent.mjs';
 import { drawHere } from './ask/tools.mjs';
+import { raceAbort } from './ask/abort.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const open = () => {
@@ -151,4 +152,15 @@ test('json mode: a second failure ends without a result', async () => {
   const { result, provider } = await run([text('a'), text('{"show_element":{"id":"nao.existe"}}')], {}, { tools: false });
   assert.equal(result.kind, 'none');
   assert.equal(provider.seen.length, 2);
+});
+
+test('quem cancela antes de começar não deixa a recusa do provedor sem dono', async () => {
+  const unhandled = [];
+  const onUnhandled = e => unhandled.push(e);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    await assert.rejects(raceAbort(Promise.reject(new Error('do provedor')), AbortSignal.abort()), { code: 'E_LLM_ABORT' });
+    await new Promise(done => setImmediate(done));
+  } finally { process.off('unhandledRejection', onUnhandled); }
+  assert.deepEqual(unhandled, []);
 });
