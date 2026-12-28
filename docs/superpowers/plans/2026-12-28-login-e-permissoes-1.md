@@ -56,7 +56,7 @@ Feita em 2026-12-28 com um emissor falso. O construtor não precisa redescobrir:
 
 ---
 
-### Tarefa 1: papéis e configuração
+### Task 1: papéis e configuração
 
 **Files:** Create `apps/gui/server/auth/config.ts`, `apps/gui/server/auth/access.ts`; Modify `apps/gui/server/config.ts`; Test `apps/gui/server/auth-config.test.mjs`
 
@@ -94,7 +94,7 @@ export function checkAccess(raw: unknown, baseIds: string[]): { access: Access; 
 - [ ] **Passo 4:** rodar o teste e `node --test apps/gui/server/config.test.mjs`. Esperado: tudo passa.
 - [ ] **Passo 5:** commit `GUI: papéis por base e configuração do login`.
 
-### Tarefa 2: sessão em cookie cifrado
+### Task 2: sessão em cookie cifrado
 
 **Files:** Create `apps/gui/server/auth/session.ts`; Modify `apps/gui/package.json` e o lock (`jose` 6.3.1, `openid-client` 6.9.1, versões exatas); Test `apps/gui/server/auth-session.test.mjs`
 
@@ -122,7 +122,7 @@ export function createSessions(auth: AuthConfig, now?: () => Date): Sessions;
 - [ ] **Passo 4:** rodar o teste e `npm --prefix apps/gui audit --audit-level=high`. Esperado: passa, sem alerta.
 - [ ] **Passo 5:** commit `GUI: sessão em cookie cifrado`.
 
-### Tarefa 3: conversa com o emissor
+### Task 3: conversa com o emissor
 
 **Files:** Create `apps/gui/server/auth/issuer.ts`, `apps/gui/server/test-issuer.ts`; Test `apps/gui/server/auth-issuer.test.mjs`
 
@@ -154,7 +154,7 @@ O emissor falso assina com `jose`, confere o PKCE (`S256`), aceita cada código 
 - [ ] **Passo 4:** rodar o teste. Esperado: passa.
 - [ ] **Passo 5:** commit `GUI: login OIDC com o emissor da empresa`.
 
-### Tarefa 4: rotas de login
+### Task 4: rotas de login
 
 **Files:** Create `apps/gui/server/auth/routes.ts`; Modify `apps/gui/server/app.ts`; Test `apps/gui/server/auth-routes.test.mjs`
 
@@ -179,7 +179,7 @@ O emissor falso assina com `jose`, confere o PKCE (`S256`), aceita cada código 
 - [ ] **Passo 4:** rodar o teste. Esperado: passa.
 - [ ] **Passo 5:** commit `GUI: rotas de entrada e saída`.
 
-### Tarefa 5: autorização em toda rota
+### Task 5: autorização em toda rota
 
 **Files:** Modify `apps/gui/server/app.ts`, `apps/gui/server/plan/routes.ts`, `apps/gui/server/bases.ts`, `apps/gui/server/index.ts`, `scripts/lib/cli/commands/serve.ts`, `scripts/lib/cli/args.ts`, `scripts/lib/cli/help.ts`; Test `apps/gui/server/auth-access.test.mjs` e ajustes em `app.test.mjs`
 
@@ -206,7 +206,7 @@ export type Route = [method: string, path: RegExp, need: Need, handler: …]; //
 - [ ] **Passo 4:** rodar o teste, `npm run cli-doc`, `node --test tests/cli*.test.mjs` e `npm --prefix apps/gui run test:server`. Esperado: tudo passa.
 - [ ] **Passo 5:** commit `GUI: toda rota exige a permissão da base`.
 
-### Tarefa 6: repositórios liberados por base
+### Task 6: repositórios liberados por base
 
 **Files:** Create `apps/gui/server/plan/repo-access.ts`; Modify `apps/gui/server/plan/repo.ts`, `apps/gui/server/plan/routes.ts`, `apps/gui/server/config.ts`; Test `apps/gui/server/repo-access.test.mjs`, `repo.test.mjs`
 
@@ -231,7 +231,7 @@ export function isReleased(rules: RepoRules | undefined, base: string, url: stri
 - [ ] **Passo 4:** rodar os dois testes. Esperado: passam.
 - [ ] **Passo 5:** commit `GUI: a credencial do servidor só clona o que a base libera`.
 
-### Tarefa 7: rascunho por pessoa
+### Task 7: rascunho por pessoa
 
 **Files:** Modify `apps/gui/web/src/plan/draftStore.ts`; Test `apps/gui/web/src/plan/draftStore.test.ts`
 
@@ -243,7 +243,7 @@ export function isReleased(rules: RepoRules | undefined, base: string, url: stri
 - [ ] **Passo 4:** rodar de novo. Esperado: passa.
 - [ ] **Passo 5:** commit `GUI: rascunho separado por pessoa`.
 
-### Tarefa 8: a tela
+### Task 8: a tela
 
 **Files:** Create `apps/gui/web/src/login/LoginGate.tsx`, `LoginPage.tsx`, `SessionNotice.tsx` e `login.test.tsx`; Modify `api.ts`, `main.tsx`, `App.tsx`, `Shell.tsx`, `styles.css`
 
@@ -271,7 +271,7 @@ export function isReleased(rules: RepoRules | undefined, base: string, url: stri
 - [ ] **Passo 4:** `npm --prefix apps/gui run test:web` e `npm --prefix apps/gui run build`. Esperado: passam.
 - [ ] **Passo 5:** commit `GUI: página de entrada, saída e aviso de sessão`.
 
-### Tarefa 9: ponta a ponta e Keycloak
+### Task 9: ponta a ponta e Keycloak
 
 **Files:** Create `apps/gui/e2e/login.test.mjs`, `apps/gui/e2e/keycloak.test.mjs`, `docs/login/keycloak/compose.yaml`, `realm.json`, `archlens-gui.json`; Modify `.github/workflows/ci.yml`
 
@@ -281,7 +281,7 @@ export function isReleased(rules: RepoRules | undefined, base: string, url: stri
 - [ ] **Passo 4: job novo `login`** ("Login com Keycloak"): sobe a imagem `quay.io/keycloak/keycloak:26.8.4` com `start-dev --import-realm`, espera a descoberta responder, roda o teste. Não roda neste contêiner, que não tem Docker: a prova é o CI do PR.
 - [ ] **Passo 5:** commit `GUI: login testado no navegador e com o Keycloak`.
 
-### Tarefa 10: documentação
+### Task 10: documentação
 
 **Files:** Create `docs/login.md`; Modify `docs/GUI.md`, `docs/modelo-de-ameacas.md`, `README.md`, `CHANGELOG.md`, `docs/superpowers/roadmap.md`
 

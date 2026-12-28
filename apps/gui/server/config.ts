@@ -2,7 +2,10 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { basename, dirname, extname, resolve, sep } from 'node:path';
+import { checkAccess, checkAuth } from './auth/config.ts';
 import { loadEnv } from './envfile.ts';
+import type { Access } from './auth/access.ts';
+import type { AuthConfig } from './auth/config.ts';
 import type { Env } from './envfile.ts';
 
 /** A base to serve: `id` names it in the routes. `name` comes from the config file unchecked, so it may not be text. */
@@ -25,13 +28,17 @@ type Source = 'cli' | 'file';
 /** `llm` brings `llmSource`, `env` and `envFile` (null: no .env file read); `plan` brings `planSource`. */
 interface LlmPart { llm?: LlmConfig; llmSource?: Source; env?: Env; envFile?: string | null }
 interface PlanPart { plan?: PlanConfig; planSource?: Source }
-export interface GuiConfig extends LlmPart, PlanPart {
+/** `auth`: false when the login was turned off on purpose, absent when nobody spoke of it. */
+interface AuthPart { auth?: AuthConfig | false; access?: Access; /** What whoever starts the server should know. */ warnings?: string[] }
+export interface GuiConfig extends LlmPart, PlanPart, AuthPart {
   port: number; host?: string; bases: BaseEntry[]; brand?: BrandConfig; telemetry?: TelemetryConfig;
 }
 export interface ConfigOptions {
   file?: string; base?: string; port?: number; host?: string; envFile?: string; plan?: boolean;
   /** From the command line, checked here like the one of the file. */
   llm?: object;
+  /** Turns the login of the file off. */
+  noAuth?: boolean;
 }
 /** An object of the config file: nothing in it is checked yet. */
 type Unread = Record<string, unknown>;
@@ -173,8 +180,21 @@ function llmPart(llm: unknown, envFile: string | undefined, dir: string, source:
   return { llm: checkLlm(llm), llmSource: source, env, envFile: file };
 }
 
+/** The login and who opens each base: both, or none. */
+function authPart({ auth, access }: Unread, noAuth: boolean | undefined, bases: BaseEntry[], envFile: string | undefined, dir: string): AuthPart {
+  if (noAuth) return { auth: false };
+  if (auth === undefined || auth === false) {
+    if (access !== undefined) throw configError('access precisa do login: configure "auth"');
+    return auth === false ? { auth } : {};
+  }
+  if (access === undefined) throw configError('auth sem "access": diga que grupos abrem cada base');
+  const checked = checkAuth(auth, loadEnv({ envFile, dir }).env);
+  const { access: rules, unreachable } = checkAccess(access, bases.map(b => b.id));
+  return { auth: checked, access: rules, warnings: unreachable.map(id => `ninguém tem acesso à base "${id}" (access)`) };
+}
+
 /** The configuration, from `file` or from the options of the command line, which win over it. */
-export function loadConfig({ file, base, port, host, llm, envFile, plan }: ConfigOptions = {}): GuiConfig {
+export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth }: ConfigOptions = {}): GuiConfig {
   if (file) {
     const abs = resolve(file);
     const dir = dirname(abs);
@@ -194,12 +214,13 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan }: Confi
     return {
       port: port ?? (cfg.port as number | undefined) ?? DEFAULT_PORT, ...(h ? { host: h } : {}), bases,
       ...llmCfg,
+      ...authPart(cfg, noAuth, bases, ef, dir),
       ...(plan ? planPart(isObj(cfg.plan) ? cfg.plan : true, llmCfg, 'cli') : planPart(cfg.plan, llmCfg, 'file')),
       ...(cfg.brand !== undefined ? { brand: checkBrand(cfg.brand, dir) } : {}),
       ...(cfg.telemetry !== undefined ? { telemetry: checkTelemetry(cfg.telemetry, dir) } : {}),
     };
   }
-  const common = { port: port ?? DEFAULT_PORT, ...(host ? { host } : {}) };
+  const common = { port: port ?? DEFAULT_PORT, ...(host ? { host } : {}), ...(noAuth ? { auth: false as const } : {}) };
   const llmCfg = llmPart(llm, envFile ? resolve(envFile) : undefined, process.cwd(), 'cli');
   const planCfg = planPart(plan ? true : undefined, llmCfg, 'cli');
   if (base) {
