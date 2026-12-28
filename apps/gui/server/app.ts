@@ -11,6 +11,9 @@ import { actionsFor, crossing, currentOf, flipSpec, folderView } from './navigat
 import { createProvider } from './ask/providers.ts';
 import { DEFAULT_MAX_HISTORY } from './ask/context.ts';
 import { runAsk } from './ask/agent.ts';
+import { createIssuer } from './auth/issuer.ts';
+import { createAuthRoutes } from './auth/routes.ts';
+import { createSessions } from './auth/session.ts';
 import { createTelemetry, summarize } from './ask/telemetry.ts';
 import { planRoutes } from './plan/routes.ts';
 import { configError, LOGO_MAX } from './config.ts';
@@ -110,14 +113,15 @@ const DRAW_STATUS: Record<string, number> = { E_VIEW_TIMEOUT: 500, E_VIEW_MEMORY
 const httpError = (status: number, message: string, code?: string): HttpError => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 
 // CSRF guard for every POST: a cross-site page can send text/plain without a preflight and spend the user's LLM quota.
-function checkPostOrigin(req: IncomingMessage): void {
+// `site`: the public address, when the config has one; else the page is on the host the request names.
+function checkPostOrigin(req: IncomingMessage, site?: string): void {
   if (!/^application\/json\s*(;|$)/i.test(req.headers['content-type'] ?? '')) {
     throw httpError(415, 'envie o corpo como application/json', 'E_GUI_CONTENT_TYPE');
   }
   const { origin } = req.headers;
   let cross = req.headers['sec-fetch-site'] === 'cross-site';
   if (origin && !cross) {
-    try { cross = new URL(origin).host.toLowerCase() !== String(req.headers.host ?? '').toLowerCase(); } catch { cross = true; }
+    try { cross = site ? new URL(origin).origin !== site : new URL(origin).host.toLowerCase() !== String(req.headers.host ?? '').toLowerCase(); } catch { cross = true; }
   }
   if (cross) throw httpError(403, 'origem não permitida', 'E_GUI_ORIGIN');
 }
@@ -362,13 +366,23 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   ];
 
   const host = config?.host ?? '127.0.0.1';
+  const auth = config?.auth || null;
+  const sessions = auth && createSessions(auth);
+  const checkPost = (req: IncomingMessage) => checkPostOrigin(req, auth?.publicUrl);
+  const authRoutes = auth && createAuthRoutes({ issuer: createIssuer(auth, config?.access ?? {}), sessions: sessions!, send, checkPost });
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
     try {
       if (!hostAllowed(req.headers.host, host)) throw httpError(403, `Host não permitido: ${req.headers.host ?? '(ausente)'}`);
       const url = new URL(req.url!, 'http://localhost');
       const { pathname } = url;
+      if (pathname.startsWith('/auth/')) {
+        res.setHeader('cache-control', 'no-store');
+        if (authRoutes) { if (await authRoutes(req, res, pathname, url.search)) return; }
+        else if (pathname === '/auth/me' && req.method === 'GET') return send(res, 200, { login: false });
+        throw httpError(404, 'rota desconhecida');
+      }
       if (pathname === '/api' || pathname.startsWith('/api/')) {
-        if (req.method === 'POST') checkPostOrigin(req);
+        if (req.method === 'POST') checkPost(req);
         let wrongMethod = false;
         for (const [method, re, fn] of routes) {
           const m = re.exec(pathname);
