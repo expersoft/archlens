@@ -7,6 +7,7 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **GUI: cancelar uma pergunta no instante em que ela começa podia derrubar o servidor.** O erro do provedor chegava sem ninguém para tratá-lo.
 - **GUI: "o plano mudou" sem motivo.** Se outra pessoa aplicava qualquer coisa entre a revisão e o Aplicar, o plano era recusado, mesmo mexendo em outros
   elementos. Agora só é recusado se mudou algo que ele lê ou grava, ou se surgiu uma possível duplicata.
 - **Dois applies ao mesmo tempo numa base markdown.** Se outro processo gravava objetos diferentes durante um apply, a edição e a rodada do histórico dele
