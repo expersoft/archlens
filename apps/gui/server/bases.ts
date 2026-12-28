@@ -27,12 +27,15 @@ export interface BaseContext extends NavHelpers {
 }
 /** What the registry keeps of each base. While it cannot be read, there is `error` instead of `ctx`. */
 interface Slot {
-  entry: BaseEntry; host: BaseHost; store?: StoreView; settings?: string; ctx?: BaseContext; error?: string;
-  /** The first load, the check under way, and the end of the line of `building`. */
+  entry: BaseEntry; host: BaseHost; loading: boolean; store?: StoreView; settings?: string; ctx?: BaseContext; error?: string;
+  /** The first load (`loading` until it ends), the check under way, and the end of the line of `building`. */
   first?: Promise<void>; busy?: Promise<void> | null; built?: Promise<unknown>;
   signature?: string | null;
 }
-export type BaseStatus = { id: string; name: string; ok: true; error?: undefined } | { id: string; name: string; ok: false; error?: string };
+export type BaseStatus = { id: string; name: string } & (
+  | { ok: true; loading?: undefined; error?: undefined }
+  | { ok: false; loading: true; error?: undefined }
+  | { ok: false; loading?: undefined; error?: string });
 export type Registry = ReturnType<typeof createBaseRegistry>;
 export interface RegistryOptions { pollMs?: number; remotePollMs?: number; idleMs?: number; worker?: URL; slots?: WorkerSlots }
 
@@ -106,8 +109,14 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
     return slot;
   };
   const contextOf = (slot: Slot): BaseContext => {
-    if (!slot.ctx) throw guiError(`base "${slot.entry.id}" com erro: ${slot.error}`);
+    if (!slot.ctx) throw guiError(slot.loading ? `base "${slot.entry.id}" ainda carregando` : `base "${slot.entry.id}" com erro: ${slot.error}`);
     return slot.ctx;
+  };
+  /** The base as it is now, once its first load ended. */
+  const context = async (id: string): Promise<BaseContext> => {
+    const slot = slotOf(id);
+    await slot.first;
+    return contextOf(slot);
   };
   const fail = (slot: Slot, e: Pick<CodedError, 'code' | 'message'>) => { slot.ctx = undefined; slot.error = describe(e); };
 
@@ -130,7 +139,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
   }
   for (const entry of config.bases) {
     const slot: Slot = {
-      entry, error: 'ainda carregando',
+      entry, loading: true,
       host: createBaseHost(entry, { onBase: u => onBase(slot, u), known: () => slot.ctx && { version: slot.ctx.version, settings: slot.settings }, worker, idleMs, slots: places }),
     };
     slots.set(entry.id, slot);
@@ -145,7 +154,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
     // Taken before the read, so that what changes during it is seen in the next cycle, and out of the line of the base: a
     // long walk keeps nobody waiting. If it crosses a write of the GUI, the base is only read once more.
     const signature = slot.store?.remote ? null : await signatureOf(folderOf(slot));
-    if (closed || (slot.ctx && signature !== null && signature === slot.signature)) return;
+    if (slot.ctx && (closed || (signature !== null && signature === slot.signature))) return;
     await slot.host.run('refresh', null);
     slot.signature = signature;
   };
@@ -153,14 +162,13 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
     .catch(e => fail(slot, e))
     .finally(() => { slot.busy = null; }));
   const refresh = (pick: (slot: Slot) => boolean = () => true) => Promise.all([...slots.values()].filter(pick).map(refreshSlot)).then(() => {});
-  for (const slot of slots.values()) slot.first = refreshSlot(slot);
+  for (const slot of slots.values()) slot.first = refreshSlot(slot).then(() => { slot.loading = false; });
   const ready = Promise.all([...slots.values()].map(s => s.first)).then(() => {});
 
   /** Runs a job of base-jobs.ts in the line of the base; `ctx` is the context the job ran over. */
   async function run<J extends JobName>(id: string, job: J, input: Jobs[J]['input'], opts?: JobOptions): Promise<{ ctx: BaseContext; out: Jobs[J]['output'] }> {
     const slot = slotOf(id);
-    await slot.first;
-    contextOf(slot);
+    await context(id);
     return slot.host.run(job, input, opts).then(out => ({ ctx: contextOf(slot), out }), e => {
       contextOf(slot); // a base that can no longer be read says so in the words of the registry
       throw e;
@@ -172,8 +180,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
    */
   async function write<J extends WriteJob>(id: string, job: J, input: Jobs[J]['input'], opts?: JobOptions): Promise<{ store: StoreView; out: Jobs[J]['output'] }> {
     const slot = slotOf(id);
-    await slot.first;
-    contextOf(slot);
+    await context(id);
     try {
       const out = await slot.host.run(job, input, opts);
       return { store: slot.store!, out };
@@ -190,9 +197,9 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
   for (const t of timers) t.unref();
 
   return {
-    /** Every base loaded, or with its error; never rejects. Until then `list` and `get` answer that the base is still loading. */
+    /** Every base loaded, or with its error; never rejects. */
     ready,
-    run, write,
+    context, run, write,
     refresh: () => refresh(),
     /** One at a time for each base, out of its line: who writes the diagrams, which take longer than anybody should wait. */
     async building<T>(id: string, fn: () => Promise<T>): Promise<T> {
@@ -208,9 +215,11 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
       slot.signature = undefined; // reads even if nothing seems to have changed
       await refreshSlot(slot);
     },
-    list: (): BaseStatus[] => [...slots.values()].map(({ entry, ctx, error }) => (ctx
-      ? { id: entry.id, name: ctx.name, ok: true }
-      : { id: entry.id, name: entry.name ?? entry.id, ok: false, error })),
+    list: (): BaseStatus[] => [...slots.values()].map(({ entry, ctx, loading, error }) => {
+      if (ctx) return { id: entry.id, name: ctx.name, ok: true };
+      return { id: entry.id, name: entry.name ?? entry.id, ok: false, ...(loading ? { loading } : { error }) };
+    }),
+    /** The same as `context`, for who knows the base has loaded: while it has not, throws. */
     get: (id: string): BaseContext => contextOf(slotOf(id)),
     async close(): Promise<void> {
       closed = true;

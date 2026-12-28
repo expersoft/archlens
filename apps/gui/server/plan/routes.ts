@@ -158,8 +158,8 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
   const { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS } = h;
   const read = (req: IncomingMessage, limit = BODY_MAX) => bodyOf(readJson, req, httpError, limit);
   /** The draft planned again (a new one when `input` has none), and the context it was planned over. */
-  const replan = (b: string, input: { draft?: unknown }) => {
-    assertLocal(registry.get(b));
+  const replan = async (b: string, input: { draft?: unknown }) => {
+    assertLocal(await registry.context(b));
     return registry.run(b, 'open', input);
   };
   /** The base as the draft leaves it; `report`: with the plan told as text. */
@@ -198,11 +198,11 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
     // `history` holds the prior turns only; the current text goes only in `message` (the agent adds it itself).
     const history = historyOf(body.history, httpError);
     const applied = appliedOf(body.applied, httpError);
+    const ctl = abortOnClose(res); // before the base is waited for: whoever leaves meanwhile spends no LLM
     const { ctx, out: replanned } = await replan(b, body.draft === undefined ? {} : { draft: body.draft });
     const had = replanned.draft.repo;
     if (attach && had && normalizeRepoUrl(had.url) !== normalizeRepoUrl(attach.url)) throw httpError(409, ONE_REPO, 'E_GUI_REPO');
 
-    const ctl = abortOnClose(res);
     res.writeHead(200, NDJSON_HEADERS);
     const write = sender(res);
     const t0 = Date.now();
@@ -266,7 +266,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
   async function apply(req: IncomingMessage, res: ServerResponse, b: string) {
     const { draft, confirm, stream } = await read(req);
     if (typeof confirm !== 'string') throw httpError(400, 'informe em {confirm} o opsHash do plano confirmado');
-    assertLocal(registry.get(b));
+    assertLocal(await registry.context(b));
     const send = sender(res);
     let written = false;
     const onStep = (step: JobStep) => {
@@ -292,7 +292,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
   /** An edit made on screen, over a new draft when none is sent (Navegar before any planning). */
   async function edit(req: IncomingMessage, b: string) {
     const { draft, edit: e } = await read(req) as { draft?: unknown; edit?: Edit };
-    assertLocal(registry.get(b));
+    assertLocal(await registry.context(b));
     if (!isObject(e) || typeof e.id !== 'string' || !e.id.trim()) throw httpError(400, 'informe a edição em {edit}, com o id do nó');
     const { out } = await registry.run(b, 'edit', { draft, edit: e as Body & { id: string } });
     return { ...out, opsHash: draftOpsHash(out.draft), screenConflicts: conflictsOf(out.draft) };
@@ -321,7 +321,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
       if (typeof body[k] !== 'string') throw httpError(400, `${k} deve ser texto`);
       if ((body[k] as string).length > NOTE_MAX) throw httpError(400, `${k} passa de ${NOTE_MAX} caracteres`);
     }
-    assertLocal(registry.get(b));
+    assertLocal(await registry.context(b));
     try {
       const { store, out: { doc, docError } } = await registry.write(b, 'writeNotes', { notes: Object.fromEntries(given.map(k => [k, body[k]])) });
       return { doc: docError ? { error: DOC_FAILED_AFTER_WRITE } : doc && docName(store, doc), behind: behindOf(store, freshOf(doc, null), 'notes') };
@@ -335,7 +335,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
    */
   async function outputs(req: IncomingMessage, res: ServerResponse, b: string) {
     await read(req);
-    assertLocal(registry.get(b));
+    assertLocal(await registry.context(b));
     const send = sender(res);
     try {
       await registry.building(b, async () => {

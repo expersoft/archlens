@@ -43,7 +43,8 @@ async function withPlan(fn, { provider = scripted([]), plan = true, registry, co
   const cfg = { port: 0, bases: [{ id: 'loja', path: dir }], llm: { provider: 'anthropic' },
     ...(plan ? { plan: { maxRounds: 8, timeoutMs: 20000, maxTokens: 100000 } } : {}) };
   const srv = await startServer({ config: cfg, provider, registry: await registry?.(dir), baseWorker: TEST_WORKER, pool });
-  if (orders) control(top, orders); // once the base is loaded
+  await srv.ready;
+  if (orders) control(top, orders);
   try { await fn(srv.url, dir, top); } finally { await srv.close(); }
 }
 const post = (url, path, body) => fetch(`${url}/api/bases/loja/${path}`, { method: 'POST', headers: json, body: JSON.stringify(body) });
@@ -832,7 +833,7 @@ async function rereadRegistry(dir) {
     arm(fn) { change = fn; },
     current: () => real.get('loja'),
     list: () => real.list(), close: () => real.close(), reload: id => real.reload(id),
-    get: id => new Proxy(real.get(id), { get(ctx, key) {
+    context: async id => new Proxy(await real.context(id), { get(ctx, key) {
       if (real.get(id) !== ctx) stale.push(key);
       return Reflect.get(ctx, key);
     } }),

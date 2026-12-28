@@ -33,6 +33,7 @@ export async function iniciarServidor(caminhoBase, raiz, { staticDir } = {}) {
     plan: { maxRounds: 8, timeoutMs: 20000, maxTokens: 100000 },
   };
   const srv = await startServer({ config, provider: scripted([]), ...(staticDir ? { staticDir } : {}) });
+  await srv.ready; // numa raiz antiga não existe: lá o servidor só responde com as bases carregadas
   return { url: srv.url, close: () => srv.close() };
 }
 

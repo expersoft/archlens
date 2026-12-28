@@ -578,3 +578,79 @@ describe('App: busca em texto', () => {
     await waitFor(() => expect(getView).toHaveBeenCalledWith('b', { level: 'landscape', layers: ['technology'] }, { signal: expect.any(AbortSignal) }));
   });
 });
+
+describe('primeira carga em segundo plano', () => {
+  const poll = () => act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  const bases = (...states: ('ok' | 'loading' | 'erro')[]) => vi.mocked(api.getBases).mockResolvedValue(states.map((s, i) => (
+    { id: `b${i}`, name: `Base ${i}`, ok: s === 'ok', ...(s === 'loading' ? { loading: true } : s === 'erro' ? { error: 'quebrada' } : {}) })));
+  const center = () => document.querySelector('.center')!.textContent;
+  const select = () => screen.getByLabelText('Base') as HTMLSelectElement;
+  const opened = () => vi.mocked(api.getCatalog).mock.calls.map(([id]) => id);
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const start = async () => { render(<App />); await settle(); };
+
+  it('espera a primeira base e a abre sozinha quando fica pronta; então para de perguntar', async () => {
+    bases('loading', 'ok');
+    await start();
+    expect(center()).toContain('Carregando a base…');
+    expect(select().value).toBe('b0'); // a que está sendo esperada, não a primeira habilitada
+    const option = select().options[0];
+    expect([option.disabled, option.title]).toEqual([true, 'Carregando…']);
+    await poll();
+    expect(api.getBases).toHaveBeenCalledTimes(2);
+    expect(opened()).toEqual([]);
+    bases('ok', 'ok');
+    await poll();
+    expect(opened()).toEqual(['b0']);
+    expect(screen.getByRole('button', { name: 'Panorama da empresa' })).toBeTruthy();
+    expect(select().options[0].disabled).toBe(false);
+    await poll();
+    expect(api.getBases).toHaveBeenCalledTimes(3);
+  });
+
+  it('se a primeira falha, abre a próxima que não falhou', async () => {
+    bases('loading', 'loading', 'ok');
+    await start();
+    bases('erro', 'loading', 'ok');
+    await poll();
+    expect(opened()).toEqual([]);
+    expect(select().value).toBe('b1');
+    bases('erro', 'erro', 'ok');
+    await poll();
+    expect(opened()).toEqual(['b2']);
+  });
+
+  it('se todas falham, diz que não há base disponível', async () => {
+    bases('loading', 'erro');
+    await start();
+    bases('erro', 'erro');
+    await poll();
+    expect(center()).toContain('Nenhuma base disponível');
+  });
+
+  it('quem escolhe outra base enquanto espera fica nela, e o seletor continua se atualizando', async () => {
+    bases('loading', 'ok');
+    await start();
+    fireEvent.change(select(), { target: { value: 'b1' } });
+    await settle();
+    expect(opened()).toEqual(['b1']);
+    bases('ok', 'ok');
+    await poll();
+    expect(opened()).toEqual(['b1']);
+    expect(select().value).toBe('b1');
+    expect(select().options[0].disabled).toBe(false);
+  });
+
+  it('uma pergunta que falha no meio da espera não a encerra', async () => {
+    bases('loading');
+    await start();
+    vi.mocked(api.getBases).mockRejectedValueOnce(new Error('sem rede'));
+    await poll();
+    expect(center()).toContain('sem rede');
+    bases('ok');
+    await poll();
+    expect(opened()).toEqual(['b0']);
+  });
+});

@@ -584,12 +584,8 @@ async function main() {
       try { config = gui.loadConfig({ file: str(args.config), base: str(file), port, host: str(args.host), llm, envFile: str(args['env-file']), plan: args.plan === true || args.plan === 'true' }); } catch (e) { fail((e as Error).message); }
       if (!config.bases.length) fail('uso: archlens serve <base> [--port N] [--host H] [--open] [--llm anthropic|openai [--model M] [--endpoint URL] [--env-file PATH] [--plan]]\n      archlens serve --config archlens-gui.json [--port N]');
       const registry = createBaseRegistry(config);
-      await registry.ready;
-      const bases = registry.list();
-      const bad = args.config ? (bases.some(b => b.ok) ? null : bases[0]) : bases.find(b => !b.ok);
-      if (bad || !bases.length) { registry.close(); fail(bad?.error ?? 'nenhuma base válida'); }
       let srv: GuiServer;
-      try { srv = await gui.startServer({ config, staticDir: dist, registry }); } catch (e) { registry.close(); fail((e as Error).message); }
+      try { srv = await gui.startServer({ config, staticDir: dist, registry }); } catch (e) { fail((e as Error).message); }
       console.log(`archlens GUI: ${srv.url}`);
       if (srv.askOff) console.warn(`aviso: busca em texto desligada: ${srv.askOff}`);
       if (srv.provider && config.llm) {
@@ -604,9 +600,26 @@ async function main() {
         console.warn(`aviso: o modo Planejar grava na base e o servidor escuta em ${config.host}; qualquer um que alcance a porta pode aplicar`);
       }
       if (args.open) openFile(srv.url);
-      const stop = () => { registry.close(); srv.close().finally(() => process.exit(0)); };
+      let stopping = false;
+      const stop = (signal: NodeJS.Signals) => {
+        if (stopping) {
+          // process.exit() waits for the workers, and one may be held by a git that never ends; the signal itself does not
+          process.removeAllListeners(signal);
+          process.kill(process.pid, signal);
+          return;
+        }
+        stopping = true;
+        setTimeout(() => console.warn('esperando o que está em curso numa base terminar; Ctrl+C de novo sai sem esperar'), 1000).unref();
+        void Promise.all([registry.close(), srv.close()]).finally(() => process.exit(0));
+      };
       process.on('SIGINT', stop);
       process.on('SIGTERM', stop);
+      // The address is out already: a base that cannot be opened ends the server only now.
+      await srv.ready;
+      if (stopping) break;
+      const bases = registry.list();
+      const bad = args.config ? (bases.some(b => b.ok) ? null : bases[0]) : bases.find(b => !b.ok);
+      if (bad) fail(bad.error ?? 'nenhuma base válida');
       break;
     }
     case 'validate': {

@@ -479,7 +479,7 @@ test('primeira carga: ready espera todas; a base que falha não impede as outras
   const good = await smallBase('json'), bad = join(tmp(), 'nada');
   const reg = createBaseRegistry({ port: 1, bases: [{ id: 'ruim', path: bad }, { id: 'boa', path: good }] }, { pollMs: 100000 });
   try {
-    assert.match(reg.list()[1].error, /ainda carregando/);
+    assert.deepEqual(reg.list()[1], { id: 'boa', name: 'boa', ok: false, loading: true });
     assert.throws(() => reg.get('boa'), /ainda carregando/);
     await reg.ready;
     const [ruim, boa] = reg.list();

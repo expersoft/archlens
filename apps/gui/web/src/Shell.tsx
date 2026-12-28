@@ -169,7 +169,7 @@ export function Shell(p: ShellProps) {
           ) : (<><ArchlensMark /><b>archlens</b></>)}
           <select aria-label="Base" value={p.base ?? ''} disabled={!p.bases?.length || !p.onBase} onChange={(e) => p.onBase?.(e.target.value)}>
             {!p.bases?.length && <option value="">Base</option>}
-            {p.bases?.map((b) => <option key={b.id} value={b.id} disabled={!b.ok} title={b.ok ? undefined : b.error}>{b.name}</option>)}
+            {p.bases?.map((b) => <option key={b.id} value={b.id} disabled={!b.ok} title={b.loading ? 'Carregando…' : b.error}>{b.name}</option>)}
           </select>
           {p.planEnabled && (
             <div className="seg" role="group" aria-label="Modo">

@@ -57,6 +57,8 @@ const notationOf = (current?: ViewSpec | Notation) => {
   return n === 'archimate' || n === 'c4' ? n : undefined;
 };
 /** O que decide os gráficos de um nó: a visão na tela; na página inicial, só a notação da última visão. */
+/** De quanto em quanto tempo a tela pergunta pelas bases que o servidor ainda carrega. */
+const LOADING_POLL_MS = 1000;
 const currentFor = (step?: Step, last?: Step) => step?.view.spec ?? notationOf(last?.view.spec);
 
 export function App() {
@@ -65,6 +67,8 @@ export function App() {
   const [hist, dispatch] = useReducer(reducer, initialHistory);
   const [bases, setBases] = useState<BaseInfo[]>([]);
   const [base, setBase] = useState<string | null>(null);
+  /** A base que vai abrir sozinha: o seletor a mostra enquanto ela não abre. */
+  const [opening, setOpening] = useState<string | null>(null);
   const [card, setCard] = useState<Card | null>(null);
   const [docsEnabled, setDocsEnabled] = useState(false);
   /** As ações do elemento selecionado, para os gráficos do cartão; de quem são, para não valerem para outro. */
@@ -310,19 +314,30 @@ export function App() {
     let dead = false;
     const gen = ++baseGen.current;
     const stale = () => dead || gen !== baseGen.current;
-    void (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Abre sempre a mesma base, a primeira que não falhou: se ela ainda carrega, espera, em vez de pular para outra. Só
+    // quem escolhe outra no seletor (`stale`) encerra a espera; a lista segue atualizada enquanto alguma carregar.
+    let waiting = true;
+    const look = async (again: boolean) => {
+      let more = again; // uma falha só encerra a busca se for a primeira
       try {
         const all = await getBases();
-        if (stale()) return;
+        if (dead) return;
         setBases(all);
-        const bs = all.find((x) => x.ok);
-        if (!bs) { setStatus('Nenhuma base disponível'); return; }
-        await loadBase(bs.id, stale);
+        more = all.some((x) => x.loading);
+        const bs = all.find((x) => x.ok || x.loading);
+        if (waiting && !stale()) {
+          setOpening(bs?.id ?? null);
+          setStatus(!bs ? 'Nenhuma base disponível' : bs.loading ? 'Carregando a base…' : 'Carregando…');
+          if (bs?.ok) { waiting = false; void loadBase(bs.id, stale); }
+        }
       } catch (e) {
-        if (!stale()) setStatus(e instanceof Error ? e.message : String(e));
+        if (waiting && !stale()) setStatus(e instanceof Error ? e.message : String(e));
       }
-    })();
-    return () => { dead = true; };
+      if (more && !dead) timer = setTimeout(() => { void look(true); }, LOADING_POLL_MS);
+    };
+    void look(false);
+    return () => { dead = true; clearTimeout(timer); };
   }, [loadBase]);
 
   const onBase = (id: string) => {
@@ -902,7 +917,7 @@ export function App() {
       onNotation={planning ? (planNav?.notation && !planWait ? planNav.flip : undefined) : base && view && !loading && !noPair ? onNotation : undefined}
       notationHint={(planning ? planWait : loading) ? LOADING_VIEW : !planning && !view ? 'Abra uma visão para escolher a notação' : !planning && noPair ? step?.pair?.noC4 ?? 'Nenhum sistema nem pessoa cruza: não há o que mostrar em C4' : undefined}
       bases={bases}
-      base={base}
+      base={base ?? opening}
       onBase={onBase}
       mode={planning ? 'plan' : 'browse'}
       planEnabled={planEnabled}

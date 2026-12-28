@@ -10,7 +10,7 @@ import { startServer } from './app.ts';
 import { HOST_CSP } from './headers.ts';
 import { CLIENT_SCRIPT_HASH } from '../../../scripts/lib/render.ts';
 import { createBaseRegistry } from './bases.ts';
-import { calls, TEST_WORKER } from './test-control.mjs';
+import { calls, control, TEST_WORKER } from './test-control.mjs';
 import { runTool } from './ask/tools.ts';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
 import { initBase } from '../../../scripts/lib/store/config.ts';
@@ -26,6 +26,7 @@ const config = () => ({ port: 0, bases: [
 
 async function withServer(fn, opts = {}) {
   const srv = await startServer({ config: config(), ...opts });
+  await srv.ready;
   try { await fn(srv.url, srv); } finally { await srv.close(); }
 }
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) });
@@ -732,3 +733,97 @@ test('corpo que não é um objeto é um 400, não um erro interno', () => withSe
     }
   }
 }, { provider: { name: 'x', model: 'y', tools: true } }));
+
+// --- The first load, in the background. ---
+/** Two bases in folders of their own: the reads of `lenta` take `delayMs`. */
+async function whileLoading(fn, { delayMs = 1000, broken = false, ...opts } = {}) {
+  const [slow, good] = ['loja-online', 'telemedicina'].map(name => {
+    const dir = join(tmp(), 'architecture');
+    cpSync(ex(name), dir, { recursive: true });
+    return dir;
+  });
+  control(dirname(slow), { delayMs });
+  if (broken) writeFileSync(join(slow, 'model.json'), '{ isto não é json');
+  const t0 = performance.now();
+  const srv = await startServer({ config: { port: 0, bases: [{ id: 'lenta', path: slow }, { id: 'boa', path: good }], ...opts.config }, provider: opts.provider, baseWorker: TEST_WORKER });
+  const list = async () => (await fetch(`${srv.url}/api/bases`)).json();
+  try { await fn({ srv, list, took: () => performance.now() - t0, catalog: id => fetch(`${srv.url}/api/bases/${id}/catalog`) }); } finally { await srv.close(); }
+}
+
+test('o servidor responde antes de as bases carregarem', () => whileLoading(async ({ srv, list, took, catalog }) => {
+  const first = await list();
+  assert.ok(took() < 200, `respondeu em ${Math.round(took())} ms`);
+  assert.deepEqual(first[0], { id: 'lenta', name: 'lenta', ok: false, loading: true });
+  const slow = catalog('lenta');
+  assert.equal((await catalog('boa')).status, 200);
+  assert.deepEqual((await list()).map(b => [b.ok, b.loading]), [[false, true], [true, undefined]], 'a boa responde com a outra ainda carregando');
+  const t0 = performance.now();
+  assert.equal((await catalog('boa')).status, 200);
+  assert.ok(performance.now() - t0 < 200);
+  const r = await slow;
+  assert.equal(r.status, 200);
+  assert.ok((await r.json()).elements.length > 0);
+  await srv.ready;
+  assert.deepEqual((await list()).map(b => [b.ok, b.loading]), [[true, undefined], [true, undefined]]);
+}));
+
+test('pedido durante a carga de uma base que não abre recebe o erro da base', () => whileLoading(async ({ srv, list, catalog }) => {
+  assert.equal((await list())[0].loading, true);
+  const r = await catalog('lenta');
+  assert.equal(r.status, 400);
+  const e = await r.json();
+  assert.equal(e.code, 'E_GUI_BASE');
+  assert.match(e.error, /^base "lenta" com erro: .*model\.json/);
+  await srv.ready; // uma base com erro não segura quem espera por todas
+  const [bad] = await list();
+  assert.equal(bad.loading, undefined);
+  assert.match(bad.error, /model\.json/);
+}, { delayMs: 300, broken: true }));
+
+test('base desconhecida é recusada sem esperar a carga', () => whileLoading(async ({ catalog, took }) => {
+  assert.equal((await catalog('nenhuma')).status, 400);
+  assert.ok(took() < 1000);
+}, { delayMs: 1500 }));
+
+test('fechar durante a primeira carga termina os pedidos e quem espera por ready', () => whileLoading(async ({ srv, list, catalog }) => {
+  await list();
+  const asked = catalog('lenta').then(() => 'respondeu', () => 'conexão fechada');
+  await new Promise(r => setTimeout(r, 300));
+  const t0 = performance.now();
+  await Promise.all([srv.close(), asked, srv.ready]);
+  assert.ok(performance.now() - t0 < 1000, `levou ${Math.round(performance.now() - t0)} ms`);
+}, { delayMs: 5000 }));
+
+test('quem desiste durante a carga não gasta o LLM', async () => {
+  let sent = 0;
+  // as the real ones: nothing goes out with the signal already aborted
+  const send = async (_input, { signal }) => { if (!signal.aborted) sent++; throw new Error('sem resposta'); };
+  const provider = { name: 'x', model: 'y', tools: true, open: () => ({ send }) };
+  await whileLoading(async ({ srv, took }) => {
+    const ctl = new AbortController();
+    const asked = [['ask', { question: 'o que há?' }], ['plan', { message: 'crie um sistema', history: [] }]].map(([path, body]) => assert.rejects(
+      fetch(`${srv.url}/api/bases/lenta/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal }), { name: 'AbortError' }));
+    await new Promise(r => setTimeout(r, 200));
+    ctl.abort();
+    await Promise.all(asked);
+    assert.ok(took() < 1000, 'desistiu com a base ainda carregando');
+    await srv.ready;
+    await new Promise(r => setTimeout(r, 300));
+    assert.equal(sent, 0);
+  }, { delayMs: 1200, provider, config: { plan: { maxRounds: 8, timeoutMs: 20000, maxTokens: 100000 } } });
+});
+
+test('context: espera a primeira carga, e depois é o mesmo que get; fechar a termina', async () => {
+  const dir = join(tmp(), 'architecture');
+  cpSync(ex('telemedicina'), dir, { recursive: true });
+  control(dirname(dir), { delayMs: 300 });
+  const open = () => createBaseRegistry({ bases: [{ id: 't', path: dir }] }, { pollMs: 100000, worker: TEST_WORKER });
+  const reg = open();
+  assert.throws(() => reg.get('t'), /carregando/);
+  assert.equal(await reg.context('t'), reg.get('t'));
+  await reg.close();
+  const other = open();
+  const waiting = assert.rejects(other.context('t'), /o servidor foi encerrado/);
+  await other.close();
+  await waiting;
+});
