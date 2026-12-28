@@ -11,6 +11,7 @@ import { scripted } from './ask/scripted.ts';
 import { drawHere } from './ask/tools.ts';
 import { openQuestions } from '../../../scripts/lib/merge.ts';
 import { plan as planDelta } from '../../../scripts/lib/api.ts';
+import { openStore } from '../../../scripts/lib/store/index.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const DUP = {
@@ -36,7 +37,8 @@ const call = (name, input = {}) => ({ name, input });
 const opts = (provider, extra = {}) => ({ provider, draw: drawHere, maxRounds: 8, timeoutMs: 5000, maxTokens: 100000, ...extra });
 const req = (ctx, extra = {}) => ({ draft: newDraft(ctx), message: 'adicione o cliente', history: [], ...extra });
 
-const dupKey = async ctx => openQuestions((await planDelta(ctx.store, DUP)).plan)[0].key;
+const planOver = (ctx, delta) => planDelta(openStore(ctx.store.locator), delta);
+const dupKey = async ctx => openQuestions((await planOver(ctx, DUP)).plan)[0].key;
 const abortErr = () => Object.assign(new Error('x'), { code: 'E_LLM_ABORT' });
 
 test('uma falha leva o que já foi gasto', () => withBase(async ctx => {
@@ -70,7 +72,7 @@ test('texto, set_delta, plan_draft e ask_decision terminam em decisão', () => w
 }));
 
 test('answer replaneja antes do modelo', () => withBase(async ctx => {
-  const first = (await planDelta(ctx.store, DUP)).plan;
+  const first = (await planOver(ctx, DUP)).plan;
   const draft = { ...newDraft(ctx), delta: DUP, plan: first };
   const p = scripted([turn([call('reply', { text: 'pronto' })])]);
   const r = await runPlan(ctx, { draft, history: [], answer: { key: await dupKey(ctx), resolution: 'different' } }, opts(p));
@@ -161,7 +163,7 @@ test('teto de tokens é por mensagem; o rascunho só acumula o total', () => wit
 }));
 
 test('o estado do rascunho traz contagens e respostas dadas; avisos se juntam', () => withBase(async ctx => {
-  const draft = { ...newDraft(ctx), base: { id: ctx.id, version: 'antiga' }, delta: DUP, plan: (await planDelta(ctx.store, DUP)).plan };
+  const draft = { ...newDraft(ctx), base: { id: ctx.id, version: 'antiga' }, delta: DUP, plan: (await planOver(ctx, DUP)).plan };
   const p = scripted([turn([call('set_delta', { delta: DUP })])]);
   const r = await runPlan(ctx, { draft, history: [], answer: { key: await dupKey(ctx), resolution: 'different' } }, opts(p, { maxRounds: 1 }));
   const t = p.seen[0].input.text;

@@ -5,17 +5,19 @@ import { setOutputs } from '../../../tests/helpers.mjs';
 import { tmpdir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { join, resolve, dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { startServer } from './app.ts';
 import { createBaseRegistry } from './bases.ts';
 import { rebuild } from './plan/routes.ts';
 import { scripted } from './ask/scripted.ts';
 import { newDraft, opsHashOf } from './plan/draft.ts';
 import { poolWith } from './test-bases.ts';
-import { openStore, resolveBase, storeError } from '../../../scripts/lib/store/index.ts';
+import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
 import { convertFolder } from '../../../scripts/lib/store/convert.ts';
 import { plan as planDelta } from '../../../scripts/lib/api.ts';
 import { applyAndDocument } from '../../../scripts/lib/apply-flow.ts';
+import { outputStates } from '../../../scripts/lib/outputs.ts';
+import { control, spans, TEST_WORKER } from './test-control.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const USAGE = { input: 1, output: 1, cacheRead: 0 };
@@ -36,11 +38,13 @@ function lojaCopy({ outputs } = {}) {
   return { top, dir };
 }
 
-async function withPlan(fn, { provider = scripted([]), plan = true, registry, copy = lojaCopy(), applyWorker, pool } = {}) {
+async function withPlan(fn, { provider = scripted([]), plan = true, registry, copy = lojaCopy(), orders, pool } = {}) {
   const { top, dir } = copy;
   const cfg = { port: 0, bases: [{ id: 'loja', path: dir }], llm: { provider: 'anthropic' },
     ...(plan ? { plan: { maxRounds: 8, timeoutMs: 20000, maxTokens: 100000 } } : {}) };
-  const srv = await startServer({ config: cfg, provider, registry: await registry?.(dir), applyWorker, pool });
+  const srv = await startServer({ config: cfg, provider, registry: await registry?.(dir), baseWorker: TEST_WORKER, pool });
+  await srv.ready;
+  if (orders) control(top, orders);
   try { await fn(srv.url, dir, top); } finally { await srv.close(); }
 }
 const post = (url, path, body) => fetch(`${url}/api/bases/loja/${path}`, { method: 'POST', headers: json, body: JSON.stringify(body) });
@@ -49,14 +53,6 @@ const modelOf = dir => JSON.parse(readFileSync(join(dir, 'model.json'), 'utf8'))
 const PATHS = /\/home|\/tmp|[A-Z]:\\|archlens plan/;
 const flat = els => els.flatMap(e => [e, ...flat(e.children ?? [])]);
 const elementOf = (dir, id) => flat(modelOf(dir).elements).find(e => e.id === id);
-
-/** Holds the turn of the base as a remote read under way does; `release` lets the queue go on. */
-function holdTurn(registry) {
-  let release;
-  const held = registry.inTurn('loja', () => new Promise(done => { release = done; }));
-  return { held, release: () => release() };
-}
-const settle = () => new Promise(done => setTimeout(done, 150));
 
 async function withoutChromium(fn) {
   const saved = process.env.PLAYWRIGHT_BROWSERS_PATH;
@@ -94,14 +90,6 @@ test('apply com build indisponível', () => withPlan(async (url, dir) => {
 }, { copy: lojaCopy({ outputs: ['document', 'diagrams'] }) }));
 
 // --- Apply as a stream of steps (stream: true), written in a worker. ---
-const REAL_WORKER = new URL('./plan/apply-worker.ts', import.meta.url).href;
-const LIB = new URL('../../../scripts/lib/', import.meta.url).href;
-/** A worker that runs `before` (code over workerData, parentPort) and then the real apply worker. */
-function wrapWorker(before) {
-  const file = join(mkdtempSync(join(tmpdir(), 'archlens-aworker-')), 'worker.mjs');
-  writeFileSync(file, `import { workerData, parentPort } from 'node:worker_threads';\n${before}\nawait import(${JSON.stringify(REAL_WORKER)});\n`);
-  return pathToFileURL(file);
-}
 /** The events of a stream, each with the time it arrived. */
 async function timedLines(res) {
   const out = [];
@@ -168,19 +156,7 @@ test('stream: documento falha depois de gravar: result com doc.error e write don
   assert.ok(!PATHS.test(JSON.stringify(result)));
   assert.ok(!('docError' in result));
   assert.equal(elementOf(dir, 'sistema-novo').name, 'Sistema Novo Zeta');
-}, { copy: lojaCopy({ outputs: ['document', 'diagrams'] }), applyWorker: wrapWorker(`
-import { rmSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-// once the base is written, the document's place is taken by a folder: regenerating it fails
-const post = parentPort.postMessage.bind(parentPort);
-parentPort.postMessage = m => {
-  if (m.step?.step === 'write' && m.step.state === 'done') {
-    const doc = join(dirname(workerData.path), 'ARCHITECTURE.md');
-    rmSync(doc);
-    mkdirSync(doc);
-  }
-  post(m);
-};`) })));
+}, { copy: lojaCopy({ outputs: ['document', 'diagrams'] }), orders: { blockDocument: true } })));
 
 test('stream: conflito no worker vira evento error com written false e code E_STORE_CONFLICT', () => withPlan(async (url, dir) => {
   const { draft, opsHash } = await opened(url, NEW);
@@ -195,14 +171,7 @@ test('stream: conflito no worker vira evento error com written false e code E_ST
   assert.ok(!evs.some(e => e.type === 'result' || shape(e) === 'write done'));
   assert.equal(elementOf(dir, 'sistema-novo'), undefined);
   assert.equal(elementOf(dir, 'sistema-outro').name, 'Gravado no meio');
-}, { applyWorker: wrapWorker(`
-// another write lands between the check (main thread) and this write
-import { openStore, resolveBase } from ${JSON.stringify(`${LIB}store/index.ts`)};
-import { plan } from ${JSON.stringify(`${LIB}api.ts`)};
-import { applyAndDocument } from ${JSON.stringify(`${LIB}apply-flow.ts`)};
-const store = openStore(resolveBase(workerData.path));
-const d = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'teste' }, model: { elements: [{ id: 'sistema-outro', name: 'Gravado no meio', type: 'application-component' }], relationships: [] } };
-await applyAndDocument(store, (await plan(store, d)).plan);`) }));
+}, { orders: { writeFirst: delta([{ id: 'sistema-outro', name: 'Gravado no meio', type: 'application-component' }]) } }));
 
 test('a gravação roda fora da thread principal', () => withoutChromium(() => withPlan(async url => {
   const { draft, opsHash } = await opened(url, NEW);
@@ -217,9 +186,7 @@ test('a gravação roda fora da thread principal', () => withoutChromium(() => w
   const result = evs.find(e => e.type === 'result');
   assert.ok(result?.entry, JSON.stringify(evs.at(-1)));
   assert.ok(infoAt < result.at, 'o /api/info respondeu antes do result');
-}, { applyWorker: wrapWorker(`
-// a slow connector: the worker holds its thread for a while before writing
-Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);`) })));
+}, { orders: { delayMs: 600, only: ['apply'] } })));
 
 test('rebuild repassa onCheck ao build', async () => {
   const { dir } = lojaCopy();
@@ -230,7 +197,7 @@ test('rebuild repassa onCheck ao build', async () => {
     opts.onCheck({ done: 2, total: 2, key: 'b', viewport: 'desktop' });
     return { available: true, problems: 0, results: [] };
   };
-  const out = await rebuild(store, build, { onCheck: c => seen.push(c) });
+  const out = await rebuild(store, await store.read(), build, { onCheck: c => seen.push(c) });
   assert.equal(out.available, true);
   assert.deepEqual(seen.map(c => `${c.done}/${c.total} ${c.key}`), ['1/2 a', '2/2 b']);
 });
@@ -368,7 +335,8 @@ test('build que falha depois do apply: available false, erro sem caminhos e o or
   const { dir } = lojaCopy();
   const store = openStore(resolveBase(dir));
   const error = Object.assign(new Error(`visão "x": ${dir}/views.json quebrado`), { code: 'E_BUILD_VIEW', failed: [{ key: 'x', title: 'X', reason: `${dir}/views.json quebrado` }] });
-  const { out, log } = await withLog(() => rebuild(store, async () => { throw error; }));
+  const snapshot = await store.read();
+  const { out, log } = await withLog(() => rebuild(store, snapshot, async () => { throw error; }));
   assert.equal(out.available, false);
   assert.equal(out.code, 'E_BUILD_VIEW');
   assert.match(out.error, /não foram regenerados.*a base foi gravada/);
@@ -383,7 +351,8 @@ test('rebuild: devolve summarized e failed sem caminho da máquina, e registra o
   const store = openStore(resolveBase(dir));
   const error = Object.assign(new Error(`E_VIEW_CRASH: ${dir}/worker.mjs parou`), { code: 'E_VIEW_CRASH' });
   const late = Object.assign(new Error('E_VIEW_TIMEOUT: 30 s'), { code: 'E_VIEW_TIMEOUT' });
-  const views = (await store.read()).raw.views;
+  const snapshot = await store.read();
+  const { views } = snapshot.raw;
   const [first, second] = views;
   const drawn = [];
   const { layoutView } = await import('../../../scripts/lib/layout.ts');
@@ -393,7 +362,7 @@ test('rebuild: devolve summarized e failed sem caminho da máquina, e registra o
     if (view.key === second.key) throw late;
     return layoutView(view);
   };
-  const { out, log } = await withLog(() => withoutChromium(() => rebuild(store, undefined, { draw })));
+  const { out, log } = await withLog(() => withoutChromium(() => rebuild(store, snapshot, undefined, { draw })));
   assert.deepEqual(drawn, views.map(v => v.key), 'draw chega ao renderViews');
   assert.equal(out.error, undefined);
   assert.equal(out.failed[0].key, first.key);
@@ -420,18 +389,6 @@ test('apply com documento alheio → 409 com mensagem da GUI, base intocada', ()
   assert.equal((await n.json()).code, 'E_STORE_DOC_FOREIGN');
 }, { copy: lojaCopy({ outputs: ['document'] }) }));
 
-// A write that lands between the replan and the store's write: the connector refuses it.
-const racing = async dir => {
-  const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000 });
-  await real.ready;
-  const wrap = ctx => {
-    const store = Object.create(ctx.store);
-    store.apply = async () => { throw storeError('E_STORE_CONFLICT', 'a base mudou'); };
-    return { ...ctx, store };
-  };
-  return { list: () => real.list(), close: () => real.close(), reload: id => real.reload(id), inTurn: (id, fn) => real.inTurn(id, fn), get: id => wrap(real.get(id)) };
-};
-
 test('apply com conflito na gravação → 409 com mensagem da GUI, sem comando da CLI', () => withPlan(async (url, dir) => {
   const { draft, opsHash } = await opened(url, NEW);
   const r = await post(url, 'plan/apply', { draft, confirm: opsHash });
@@ -441,7 +398,11 @@ test('apply com conflito na gravação → 409 com mensagem da GUI, sem comando 
   assert.equal(e.error, 'a base mudou enquanto o plano era aplicado; nada foi gravado. Revise o plano novo');
   assert.ok(!PATHS.test(e.error));
   assert.equal(elementOf(dir, 'sistema-novo'), undefined);
-}, { registry: racing }));
+  assert.equal(elementOf(dir, 'sistema-outro').name, 'Gravado no meio');
+  // the base was read again: planning over it does not come back to the same conflict
+  const again = await opened(url, NEW);
+  assert.equal((await post(url, 'plan/apply', { draft: again.draft, confirm: again.opsHash })).status, 200);
+}, { orders: { writeFirst: delta([{ id: 'sistema-outro', name: 'Gravado no meio', type: 'application-component' }]) } }));
 
 test('corpo null → 400 em apply, notes, open e preview', () => withPlan(async url => {
   for (const p of ['plan', 'plan/apply', 'plan/notes', 'plan/open', 'plan/preview', 'plan/outputs']) {
@@ -483,72 +444,140 @@ test('documento que falha depois da gravação: sucesso com doc.error sem caminh
   const again = await opened(url, NEW);
   assert.notEqual(again.draft.base.version, before);
   assert.deepEqual(out.behind.map(f => f.output), ['document', 'diagrams']);
-}, { copy: lojaCopy({ outputs: ['document'] }), registry: async dir => {
-  const reg = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000 });
-  await reg.ready;
-  const get = reg.get.bind(reg);
-  // the write lands, then the document cannot be regenerated
-  reg.get = id => {
-    const ctx = get(id);
-    const { store } = ctx;
-    if (!store.__broken) {
-      const apply = store.apply.bind(store);
-      const read = store.read;
-      // only the read that regenerates the document fails
-      store.apply = async (...a) => { const res = await apply(...a); store.read = () => { store.read = read; throw new Error(`EACCES: ${dir}/x`); }; return res; };
-      store.__broken = true;
-    }
-    return ctx;
-  };
-  return reg;
-} }));
+}, { copy: lojaCopy({ outputs: ['document'] }), orders: { failIn: 'read' } }));
 
-test('a gravação do plano espera a leitura na fila: nada do apply entra na worktree dela', () => withoutChromium(async () => {
-  let registry;
-  await withPlan(async (url, dir) => {
-    const { draft, opsHash } = await opened(url, NEW);
-    const { held, release } = holdTurn(registry);
-    const pending = post(url, 'plan/apply', { draft, confirm: opsHash });
-    await settle();
-    assert.equal(elementOf(dir, 'sistema-novo'), undefined);
-    release();
-    await held;
-    assert.equal((await pending).status, 200);
-    assert.ok(elementOf(dir, 'sistema-novo'));
-  }, { registry: dir => (registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6 })) });
-  registry.close();
-}));
-
-test('a gravação das notas espera a leitura na fila', async () => {
-  let registry;
-  await withPlan(async (url, dir) => {
-    const notes = async () => (await openStore(resolveBase(dir)).read()).notes.notes ?? '';
-    const { held, release } = holdTurn(registry);
-    const pending = post(url, 'plan/notes', { notes: 'Nota escrita na vez dela.\n' });
-    await settle();
-    assert.ok(!(await notes()).includes('Nota escrita na vez dela.'));
-    release();
-    await held;
-    assert.equal((await pending).status, 200);
-    assert.ok((await notes()).includes('Nota escrita na vez dela.'));
-  }, { registry: dir => (registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6 })) });
-  registry.close();
-});
-
-test('uma leitura que falha não trava a fila, e o que vem depois roda na ordem', async () => {
-  const dir = lojaCopy().dir;
-  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6 });
+test('a gravação do plano e a das notas esperam a leitura na fila', () => withoutChromium(async () => {
+  const { top, dir } = lojaCopy();
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6, worker: TEST_WORKER });
   await registry.ready;
   try {
+    await withPlan(async url => {
+      const { draft, opsHash } = await opened(url, NEW);
+      control(top, { delayMs: 300, only: ['readDoc'] });
+      const reading = [registry.run('loja', 'doc', { id: 'loja' }), registry.run('loja', 'doc', { id: 'loja' })];
+      const writing = [post(url, 'plan/apply', { draft, confirm: opsHash }), post(url, 'plan/notes', { notes: 'Nota escrita na vez dela.\n' })];
+      assert.deepEqual((await Promise.all(writing)).map(r => r.status), [200, 200]);
+      await Promise.all(reading);
+      const seen = spans(top);
+      const lastRead = seen.findLast(s => s.method === 'readDoc'), writes = seen.filter(s => s.method === 'apply');
+      assert.equal(writes.length, 2);
+      assert.ok(writes.every(w => w.start >= lastRead.end), JSON.stringify(seen));
+      assert.ok(elementOf(dir, 'sistema-novo'));
+      assert.match(readFileSync(join(dir, 'notes', 'notes.md'), 'utf8'), /Nota escrita na vez dela\./);
+    }, { copy: { top, dir }, registry: () => registry });
+  } finally { await registry.close(); }
+}));
+
+test('uma leitura que falha não trava a fila, e o que vem depois roda na ordem', async () => {
+  const { top, dir } = lojaCopy();
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6, worker: TEST_WORKER });
+  await registry.ready;
+  try {
+    control(top, { failIn: 'readDoc' });
     const order = [];
-    const failed = registry.inTurn('loja', async () => { order.push('leitura'); throw new Error('falhou'); });
-    const after = registry.inTurn('loja', () => { order.push('gravação'); return 'ok'; });
-    await assert.rejects(failed, /falhou/);
-    assert.equal(await after, 'ok');
+    const failed = registry.run('loja', 'doc', { id: 'loja' }).finally(() => order.push('leitura'));
+    const after = registry.write('loja', 'writeNotes', { notes: { notes: 'x' } }).finally(() => order.push('gravação'));
+    await assert.rejects(failed, /EACCES/);
+    assert.equal((await after).out.doc, null);
     assert.deepEqual(order, ['leitura', 'gravação']);
-    await assert.rejects(registry.inTurn('zzz', () => {}), /base desconhecida/);
-  } finally { registry.close(); }
+    await assert.rejects(registry.run('zzz', 'docs', null), /base desconhecida/);
+  } finally { await registry.close(); }
 });
+
+// --- What writes in the worker keeps, whatever happens to it. ---
+
+test('outra base responde durante carga, plano e gravação', () => withoutChromium(async () => {
+  const slow = lojaCopy(), quick = lojaCopy();
+  const bases = [{ id: 'loja', path: slow.dir }, { id: 'outra', path: quick.dir }];
+  const registry = createBaseRegistry({ port: 0, bases }, { pollMs: 1e6, idleMs: 50, worker: TEST_WORKER });
+  await registry.ready;
+  try {
+    await withPlan(async url => {
+      const { draft, opsHash } = await opened(url, NEW);
+      const during = async (what, start) => {
+        await new Promise(done => setTimeout(done, 300)); // no use: the worker leaves, and the next job loads the base again
+        control(slow.top, { delayMs: 1000 });
+        let ended = false;
+        const running = start().then(r => { ended = true; return r; });
+        for (const path of ['', '/outra/catalog', '']) {
+          const t0 = performance.now();
+          assert.equal((await fetch(`${url}/api/bases${path}`)).status, 200);
+          const ms = performance.now() - t0;
+          assert.ok(ms < 200, `${what}: ${path || 'a lista'} em ${Math.round(ms)} ms`);
+        }
+        assert.equal(ended, false, `${what} ainda em curso`);
+        const r = await running;
+        control(slow.top, {});
+        return r;
+      };
+      await during('carga', () => registry.reload('loja'));
+      assert.equal((await during('plano', () => post(url, 'plan/open', { draft }))).status, 200);
+      assert.equal((await during('gravação', () => post(url, 'plan/apply', { draft, confirm: opsHash }))).status, 200);
+    }, { copy: slow, registry: () => registry });
+  } finally { await registry.close(); }
+}));
+
+for (const stream of [false, true]) {
+  test(`o worker que cai gravando: a resposta diz que pode ter sido concluída, e a base é relida (${stream ? 'em fluxo' : 'resposta única'})`, () => withoutChromium(() => withPlan(async (url, dir, top) => {
+    const { draft, opsHash } = await opened(url, NEW);
+    const r = await post(url, 'plan/apply', { draft, confirm: opsHash, stream });
+    const e = (await lines(r)).at(-1);
+    if (stream) assert.equal(e.type, 'error');
+    assert.equal(e.code, 'E_GUI_APPLY_WORKER');
+    assert.equal(e.error, 'a gravação parou antes do fim (código 3) e pode ter sido concluída; a base foi relida, confira antes de aplicar de novo');
+    control(top, {});
+    const names = async () => (await (await fetch(`${url}/api/bases/loja/catalog`)).json()).elements.map(x => x.id);
+    assert.ok((await names()).includes('sistema-novo'), 'relida antes da resposta');
+    const next = await opened(url, delta([{ id: 'sistema-seguinte', name: 'Outro Sistema Omega', type: 'application-component' }]));
+    assert.equal((await post(url, 'plan/apply', { draft: next.draft, confirm: next.opsHash })).status, 200);
+    assert.ok(elementOf(dir, 'sistema-seguinte'));
+  }, { orders: { dieIn: 'apply' } })));
+}
+
+test('o worker que cai antes de gravar: nada foi gravado, e a mensagem não diz que pode ter sido', () => withPlan(async (url, dir) => {
+  const { draft, opsHash } = await opened(url, NEW);
+  const r = await post(url, 'plan/apply', { draft, confirm: opsHash });
+  assert.equal(r.status, 400);
+  assert.deepEqual(await r.json(), { error: 'a gravação parou antes do fim (código 3)', code: 'E_GUI_APPLY_WORKER' });
+  assert.equal(elementOf(dir, 'sistema-novo'), undefined);
+}, { orders: { dieIn: 'readIfChanged' } }));
+
+test('fechar o servidor espera a gravação em curso, com o documento', async () => {
+  const copy = lojaCopy({ outputs: ['document'] });
+  await withPlan(async url => {
+    const { draft, opsHash } = await opened(url, NEW);
+    post(url, 'plan/apply', { draft, confirm: opsHash, stream: true }).then(r => r.text()).catch(() => {});
+    while (!spans(copy.top).some(s => s.method === 'apply')) await new Promise(done => setTimeout(done, 20));
+    assert.equal(elementOf(copy.dir, 'sistema-novo'), undefined, 'a gravação ainda não terminou');
+  }, { copy, orders: { delayMs: 1000, only: ['apply'] } }); // leaves closing the server
+  assert.equal(elementOf(copy.dir, 'sistema-novo').name, 'Sistema Novo Zeta');
+  assert.match(readFileSync(join(copy.top, 'ARCHITECTURE.md'), 'utf8'), /Sistema Novo Zeta/);
+  assert.deepEqual([...readdirSync(copy.dir), ...readdirSync(copy.top)].filter(f => /tmp/.test(f)), []);
+});
+
+test('duas gravações seguidas com diagramas: a página final é a da segunda', () => withoutChromium(() => withPlan(async (url, dir) => {
+  const [a, b] = [await screenEdit(url, owner('loja.pedidos', 'A')), await screenEdit(url, owner('loja.catalogo', 'B'))];
+  const done = await Promise.all([applyOf(url, a), applyOf(url, b)]);
+  assert.deepEqual(done.map(d => d.status), [200, 200]);
+  const store = openStore(resolveBase(dir));
+  assert.equal(outputStates(store, await store.read()).find(o => o.output === 'diagrams').current, true);
+}, { copy: lojaCopy({ outputs: ['diagrams'] }) })));
+
+test('a releitura do fim que falha não perde a rodada: ela volta gravada e a base mostra o erro', () => withoutChromium(async () => {
+  const { top, dir } = lojaCopy();
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6, worker: TEST_WORKER });
+  await registry.ready;
+  try {
+    await withPlan(async url => {
+      const { draft, opsHash } = await opened(url, NEW);
+      const r = await post(url, 'plan/apply', { draft, confirm: opsHash });
+      const out = await r.json();
+      assert.equal(r.status, 200, JSON.stringify(out));
+      assert.deepEqual(out.entry.added, ['sistema-novo']);
+      assert.match(registry.list()[0].error, /E_STORE_JSON/);
+    }, { copy: { top, dir }, registry: () => registry, orders: { breakAfter: 'apply' } });
+  } finally { await registry.close(); }
+}));
 
 // --- Documentation of a node, over a copy of the vault example. ---
 const END = '<!-- archlens:end -->';
@@ -776,7 +805,9 @@ test('fechar o servidor no meio da regeração: a página de antes e a pasta fic
 test('rebuild cancelado: o resultado diz que os diagramas não foram refeitos', async () => {
   const { dir } = lojaCopy();
   const cancelled = Object.assign(new Error('o desenho foi cancelado'), { code: 'E_VIEW_CANCELLED' });
-  const { out } = await withLog(() => rebuild(openStore(resolveBase(dir)), undefined, { draw: async () => { throw cancelled; } }));
+  const store = openStore(resolveBase(dir));
+  const snapshot = await store.read();
+  const { out } = await withLog(() => rebuild(store, snapshot, undefined, { draw: async () => { throw cancelled; } }));
   assert.deepEqual(out, { available: false, problems: 0, results: [], summarized: [], failed: [], code: 'E_VIEW_CANCELLED',
     error: 'os diagramas não foram regenerados (o servidor foi encerrado); a base foi gravada' });
 });
@@ -792,21 +823,23 @@ async function rereadRegistry(dir) {
   await real.ready;
   const stale = [];
   let change;
+  const rereadFirst = async id => {
+    const pending = change;
+    change = undefined;
+    if (pending) { pending(); await real.reload(id); }
+  };
   return {
     stale,
     arm(fn) { change = fn; },
     current: () => real.get('loja'),
     list: () => real.list(), close: () => real.close(), reload: id => real.reload(id),
-    get: id => new Proxy(real.get(id), { get(ctx, key) {
+    context: async id => new Proxy(await real.context(id), { get(ctx, key) {
       if (real.get(id) !== ctx) stale.push(key);
       return Reflect.get(ctx, key);
     } }),
-    async inTurn(id, fn) {
-      const pending = change;
-      change = undefined;
-      if (pending) { pending(); await real.reload(id); }
-      return real.inTurn(id, fn);
-    },
+    async run(...job) { await rereadFirst(job[0]); return real.run(...job); },
+    async write(...job) { await rereadFirst(job[0]); return real.write(...job); },
+    building: (id, fn) => real.building(id, fn),
   };
 }
 
@@ -977,7 +1010,7 @@ test('/plan/outputs: o documento que falha não impede os diagramas; o que falha
   assert.equal(out.doc.error, 'o ARCHITECTURE.md não foi regenerado; rode "archlens doc" na base');
   assert.deepEqual(named(out.behind), [BEHIND[0]]);
   assert.ok(!PATHS.test(JSON.stringify(evs)));
-}, { applyWorker: wrapWorker("throw new Error('EACCES: /tmp/x');") })));
+}, { orders: { failIn: 'read' } })));
 
 test('/plan/outputs: diagramas que não podem ser desenhados ficam atrasados, com o erro sem caminhos', () => withoutChromium(async () => {
   const pool = poolWith(() => ({ layout: async () => { throw Object.assign(new Error('EACCES: /tmp/x'), { code: 'E_VIEW_CANCELLED' }); } }));
@@ -1001,4 +1034,4 @@ test('/plan/outputs: dois pedidos juntos rodam um depois do outro, e o servidor 
   const [first, second] = [a, b].sort((x, y) => x.at(-1).at - y.at(-1).at);
   assert.ok(second.find(e => e.step === 'doc' && e.state === 'done').at >= first.at(-1).at - 50, 'o segundo começa depois do primeiro');
   assert.ok(answered < first.find(e => e.step === 'doc' && e.state === 'done').at, `catálogo em ${Math.round(answered - t0)} ms`);
-}, { applyWorker: wrapWorker('Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);') })));
+}, { orders: { delayMs: 1500, only: ['read'] } })));

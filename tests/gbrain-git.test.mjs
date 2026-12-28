@@ -639,3 +639,20 @@ test('o commit só traz as páginas tocadas', async () => {
   assert.deepEqual(changed(), ['archlens/views/v1.md', 'archlens/views/v2.md', 'archlens/views/v3.md'], 'a posição das seguintes muda');
   assert.deepEqual((await a.store().read()).raw.views.map(v => v.key), ['v2', 'v3']);
 });
+
+test('gbrain-pack.yaml estragado volta no commit seguinte; o certo não entra no commit', async () => {
+  const w = world(), ana = w.user('ana'), s = ana.store();
+  await seed(s);
+  const pack = 'archlens/gbrain-pack.yaml', good = w.show(pack);
+  const describe = description => s.apply([{ op: 'upsertElement', element: { ...base().raw.model.elements[2], description } }], { expect: {} });
+  const committed = () => sh(w.remote, 'show', '--name-only', '--format=', 'main').split('\n');
+  await describe('Um.');
+  assert.ok(!committed().includes(pack));
+  sh(ana.clone, 'pull', '-q');
+  writeFileSync(join(ana.clone, pack), 'estragado');
+  sh(ana.clone, 'commit', '-qam', 'estraga');
+  sh(ana.clone, 'push', '-q');
+  await describe('Dois.');
+  assert.ok(committed().includes(pack));
+  assert.equal(w.show(pack), good);
+});

@@ -1,47 +1,45 @@
-// Registry of the bases the GUI serves: loads each one, keeps its model, and reloads it when the store version changes.
+// Registry of the bases the GUI serves: keeps the model of each one, and has its worker (base-host.ts) read it again when the store changes.
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { Worker } from 'node:worker_threads';
-import {
-  openStore, resolveBase, MANIFEST, readJson, normalizeModel, c4KindOf,
-  CORE_WORKER_ARGV,
-} from '../../../scripts/lib/index.ts';
+import { c4KindOf, resolveBase } from '../../../scripts/lib/index.ts';
+import { createBaseHost, createWorkerSlots } from './base-host.ts';
+import { modelOf } from './base-jobs.ts';
 import { hideMachinePaths } from './redact.ts';
-import type { C4Kind, CodedError, Connector, Locator, Model, ModelElement, OpenedStore, RawModel } from '../../../scripts/lib/index.ts';
+import type { C4Kind, CodedError, Model, ModelElement, RawModel } from '../../../scripts/lib/index.ts';
+import type { BaseHost, JobOptions, WorkerSlots } from './base-host.ts';
+import type { BaseUpdate, JobName, Jobs, StoreView, WriteJob } from './base-jobs.ts';
 import type { BaseEntry, GuiConfig } from './config.ts';
 
 /** The C4 kind of an element (null: none), and the id of the system it belongs to. */
 interface NavHelpers { kind(el: ModelElement | null | undefined): C4Kind | null; systemOf(id: string): string | null }
-/** One snapshot of a base, as the routes use it (see contextOf). */
+type NoMethods<T> = { [K in keyof T]: T[K] extends (...args: never[]) => unknown ? never : T[K] };
+/** `T` as it is; does not compile when it has a method. */
+type DataOnly<T extends NoMethods<T>> = T;
+/** One snapshot of a base, as the routes use it. `store` only describes the connector, which is in the worker. */
 export interface BaseContext extends NavHelpers {
-  id: string; name: string; store: OpenedStore; raw: RawModel; model: Model; version: string | null;
+  id: string; name: string; store: DataOnly<StoreView>; raw: RawModel; model: Model; version: string | null;
+  /** The current documentation of a node, read in the turn of the base. */
   readDoc(id: string): Promise<string | null>;
-  readDocInTurn(id: string): Promise<string | null>;
+  /** What a job of the worker gives, for who has only the context; see `run` of the registry. */
+  run<J extends JobName>(job: J, input: Jobs[J]['input']): Promise<Jobs[J]['output']>;
 }
 /** What the registry keeps of each base. While it cannot be read, there is `error` instead of `ctx`. */
 interface Slot {
-  entry: BaseEntry; remote: boolean; store?: OpenedStore; ctx?: BaseContext; error?: string;
-  /** The read under way, and the end of the queue of the base (see inTurn). */
-  busy?: Promise<void> | null; turn?: Promise<unknown>;
-  settings?: string; signature?: string | null;
+  entry: BaseEntry; host: BaseHost; loading: boolean; store?: StoreView; settings?: string; ctx?: BaseContext; error?: string;
+  /** The first load (`loading` until it ends), the check under way, and the end of the line of `building`. */
+  first?: Promise<void>; busy?: Promise<void> | null; built?: Promise<unknown>;
+  signature?: string | null;
 }
-type OpenSlot = Slot & { store: OpenedStore };
-export type BaseStatus = { id: string; name: string; ok: true; error?: undefined } | { id: string; name: string; ok: false; error?: string };
+export type BaseStatus = { id: string; name: string } & (
+  | { ok: true; loading?: undefined; error?: undefined }
+  | { ok: false; loading: true; error?: undefined }
+  | { ok: false; loading?: undefined; error?: string });
 export type Registry = ReturnType<typeof createBaseRegistry>;
-
-/** What bases-worker.ts gets: with `doc`, it reads the documentation of that node instead of the base. */
-export interface ReadJob { locator: Locator; known?: string | null; doc?: string }
-/** What it posts. `raw` is missing when the version is the `known` one. */
-export interface ReadBase { version: string | null; raw?: RawModel | null; error?: undefined }
-export interface ReadDoc { text: string | null; error?: undefined }
-export interface ReadFailure { error: { message: string; code?: string } }
+export interface RegistryOptions { pollMs?: number; remotePollMs?: number; idleMs?: number; worker?: URL; slots?: WorkerSlots }
 
 const guiError = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_BASE' });
-
-/** A connector that goes to a remote on every read (gbrain git: one `git fetch` each), run synchronously. */
-const isRemote = (store: Connector) => store.kind === 'gbrain';
 
 /** The C4 kind of an element and the system it belongs to (itself, if it is one), over one model. */
 export function navHelpers(model: Model): NavHelpers {
@@ -57,29 +55,6 @@ export function navHelpers(model: Model): NavHelpers {
     return null;
   };
   return { kind, systemOf };
-}
-
-/**
- * The context of one snapshot of the base: `raw`, its `version` and the model the views use. `readDoc(id)` resolves to the
- * current documentation of a node, read with `readRemoteDoc` on a remote connector; that waits for the turn of the base, so
- * who already has it uses `readDocInTurn(id)`.
- */
-function contextOf(slot: OpenSlot, raw: RawModel | null | undefined, version: string | null, readRemoteDoc: (id: string) => Promise<string | null>): BaseContext {
-  const { entry, store } = slot;
-  if (!raw) throw guiError('a base está vazia ou não existe');
-  const model = normalizeModel(raw);
-  const fmt = (model.issues ?? []).find(i => i.code === 'E_STORE_FORMAT');
-  if (fmt) throw Object.assign(new Error(fmt.message), { code: 'E_STORE_FORMAT' });
-  const { kind, systemOf } = navHelpers(model);
-  const readDocInTurn = async (id: string) => (isRemote(store) ? readRemoteDoc(id) : store.readDoc(id));
-  const readDoc = (id: string) => (isRemote(store) ? inTurn(slot, () => readDocInTurn(id)) : readDocInTurn(id));
-  return { id: entry.id, name: entry.name ?? model.name ?? entry.id, store, raw, model, version, kind, systemOf, readDoc, readDocInTurn };
-}
-
-/** One read of the store: the version is that of the same snapshot. */
-async function readStore(store: Connector) {
-  const snap = await store.read();
-  return { raw: snap?.raw ?? null, version: snap?.version ?? null };
 }
 
 // Folders people's tools keep inside a base and change all the time: no connector reads from them.
@@ -116,125 +91,140 @@ async function signatureOf(path: string): Promise<string | null> {
   return hash.digest('hex');
 }
 
-/**
- * The connector the manifest names now and its settings (gbrain: mode, repository, branch…): with others, the same content
- * needs a new context, or a plan would be written to the old place.
- */
-function connectorOf(locator: Locator) {
-  const store = openStore(locator);
-  const manifest = join(locator.path, MANIFEST);
-  return { store, settings: existsSync(manifest) ? JSON.stringify((readJson(manifest) as { store?: unknown }).store) : undefined };
-}
-
-/** A read in a worker thread (see bases-worker.ts): `data` is { locator, known } or { locator, doc }. */
-function readOffThread<Answer extends ReadBase | ReadDoc>(data: ReadJob, workers: Set<Worker>): Promise<Answer> {
-  return new Promise((done, fail) => {
-    const w = new Worker(new URL('./bases-worker.ts', import.meta.url), { workerData: data, execArgv: CORE_WORKER_ARGV });
-    workers.add(w);
-    w.once('message', (m: Answer | ReadFailure) => (m.error ? fail(Object.assign(new Error(m.error.message), { code: m.error.code })) : done(m)));
-    w.once('error', fail);
-    w.once('exit', code => { workers.delete(w); if (code) fail(guiError(`a leitura da base parou (código ${code})`)); });
-  });
-}
-
-/**
- * Runs `fn` once what is queued for this base is done, even if that failed. On gbrain git every read fetches, checks out
- * and cleans the worktree of the tip, where a write puts its files before `git add`: a read in the middle would wipe them.
- * `fn` must not wait on the queue itself (reload, ctx.readDoc), or it waits for its own end.
- */
-const inTurn = <T>(slot: Slot, fn: () => T | Promise<T>): Promise<T> => (slot.turn = (slot.turn ?? Promise.resolve()).then(() => fn(), () => fn()));
-
 // Shown in the GUI (GET /api/bases): which file, never where the server keeps it.
-const describe = (e: CodedError) => hideMachinePaths(`${e.code ? `${e.code}: ` : ''}${e.message}`);
+const describe = (e: Pick<CodedError, 'code' | 'message'>) => hideMachinePaths(`${e.code ? `${e.code}: ` : ''}${e.message}`);
 
 /**
  * `pollMs`: how often the files of a local base (json, markdown) are checked; it is read again only when they changed.
- * `remotePollMs`: how often a remote one (gbrain git) is read. Both reads run in a worker thread, so that neither a large
- * base nor a `git fetch` stalls the requests; until one ends, the model in memory goes on answering.
+ * `remotePollMs`: how often a remote one (gbrain git) is read. Until a read ends, the model in memory goes on answering.
+ * `idleMs`, `worker` and `slots`: see createBaseHost; the bases of a registry share the slots.
  */
-export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 5000, remotePollMs = 30000 }: { pollMs?: number; remotePollMs?: number } = {}) {
+export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 5000, remotePollMs = 30000, idleMs, worker, slots: places = createWorkerSlots() }: RegistryOptions = {}) {
   const slots = new Map<string, Slot>(); // by id
-  const workers = new Set<Worker>();
   let closed = false;
-  for (const entry of config.bases) slots.set(entry.id, { entry, remote: false, error: 'ainda carregando' });
 
-  const remoteDoc = (slot: Slot) => async (id: string) => (await readOffThread<ReadDoc>({ locator: slot.store!.locator, doc: id }, workers)).text;
-
-  const load = async (slot: Slot) => {
-    try {
-      Object.assign(slot, connectorOf(resolveBase(slot.entry.path)));
-      slot.remote = isRemote(slot.store!);
-      const { raw, version } = await readStore(slot.store!);
-      slot.ctx = contextOf(slot as OpenSlot, raw, version, remoteDoc(slot));
-      slot.error = undefined;
-    } catch (e) { slot.ctx = undefined; slot.error = describe(e as CodedError); }
+  const slotOf = (id: string): Slot => {
+    const slot = slots.get(id);
+    if (!slot) throw guiError(`base desconhecida: ${id}`);
+    return slot;
   };
+  const contextOf = (slot: Slot): BaseContext => {
+    if (!slot.ctx) throw guiError(slot.loading ? `base "${slot.entry.id}" ainda carregando` : `base "${slot.entry.id}" com erro: ${slot.error}`);
+    return slot.ctx;
+  };
+  /** The base as it is now, once its first load ended. */
+  const context = async (id: string): Promise<BaseContext> => {
+    const slot = slotOf(id);
+    await slot.first;
+    return contextOf(slot);
+  };
+  const fail = (slot: Slot, e: Pick<CodedError, 'code' | 'message'>) => { slot.ctx = undefined; slot.error = describe(e); };
 
-  // The first load reads on this thread, a remote base included. Meanwhile the slot is busy: a check in between waits for it.
-  const ready = Promise.all([...slots.values()].map(slot => (slot.busy = load(slot).finally(() => { slot.busy = null; })))).then(() => {});
+  /** The base as its worker read it: from here on, the one every route uses. */
+  function onBase(slot: Slot, update: BaseUpdate): void {
+    slot.store = update.store ?? slot.store;
+    if (update.error) { fail(slot, update.error); return; }
+    const { entry } = slot;
+    const { settings, version, raw } = update;
+    try {
+      const model = modelOf(raw);
+      slot.ctx = {
+        id: entry.id, name: entry.name ?? model.name ?? entry.id, store: update.store, raw: raw!, model, version, ...navHelpers(model),
+        run: async (job, input) => (await run(entry.id, job, input)).out,
+        readDoc: async id => (await run(entry.id, 'doc', { id })).out,
+      };
+      slot.settings = settings;
+      slot.error = undefined;
+    } catch (e) { fail(slot, e as CodedError); }
+  }
+  for (const entry of config.bases) {
+    const slot: Slot = {
+      entry, loading: true,
+      host: createBaseHost(entry, { onBase: u => onBase(slot, u), known: () => slot.ctx && { version: slot.ctx.version, settings: slot.settings }, worker, idleMs, slots: places }),
+    };
+    slots.set(entry.id, slot);
+  }
 
+  /** Where the files of the base are, before its worker has told. */
+  const folderOf = (slot: Slot): string => {
+    if (slot.store) return slot.store.locator.path;
+    try { return resolveBase(slot.entry.path).path; } catch { return slot.entry.path; }
+  };
   const check = async (slot: Slot) => {
-    if (!slot.store) return load(slot);
-    const { locator } = slot.store;
-    // Taken before the read, so that what changes during it is seen in the next cycle, and out of the turn of the base: a
+    // Taken before the read, so that what changes during it is seen in the next cycle, and out of the line of the base: a
     // long walk keeps nobody waiting. If it crosses a write of the GUI, the base is only read once more.
-    const signature = slot.remote ? null : await signatureOf(locator.path);
-    if (slot.ctx && signature !== null && signature === slot.signature) return;
-    await inTurn(slot, async () => {
-      if (closed) return;
-      const { store, settings } = connectorOf(locator);
-      const known = settings === slot.settings ? slot.ctx?.version : undefined;
-      Object.assign(slot, { store, settings, remote: isRemote(store) });
-      const { raw, version } = await readOffThread<ReadBase>({ locator, known }, workers);
-      if (!slot.ctx || version !== known) {
-        slot.ctx = contextOf(slot as OpenSlot, raw, version, remoteDoc(slot));
-        slot.error = undefined;
-      }
-      slot.signature = signature;
-    });
+    const signature = slot.store?.remote ? null : await signatureOf(folderOf(slot));
+    if (slot.ctx && (closed || (signature !== null && signature === slot.signature))) return;
+    await slot.host.run('refresh', null);
+    slot.signature = signature;
   };
   const refreshSlot = (slot: Slot) => (slot.busy ??= check(slot)
-    .catch(e => { slot.ctx = undefined; slot.error = describe(e); })
+    .catch(e => fail(slot, e))
     .finally(() => { slot.busy = null; }));
   const refresh = (pick: (slot: Slot) => boolean = () => true) => Promise.all([...slots.values()].filter(pick).map(refreshSlot)).then(() => {});
+  for (const slot of slots.values()) slot.first = refreshSlot(slot).then(() => { slot.loading = false; });
+  const ready = Promise.all([...slots.values()].map(s => s.first)).then(() => {});
+
+  /** Runs a job of base-jobs.ts in the line of the base; `ctx` is the context the job ran over. */
+  async function run<J extends JobName>(id: string, job: J, input: Jobs[J]['input'], opts?: JobOptions): Promise<{ ctx: BaseContext; out: Jobs[J]['output'] }> {
+    const slot = slotOf(id);
+    await context(id);
+    return slot.host.run(job, input, opts).then(out => ({ ctx: contextOf(slot), out }), e => {
+      contextOf(slot); // a base that can no longer be read says so in the words of the registry
+      throw e;
+    });
+  }
+  /**
+   * The same for a job that writes. What it did is told whatever became of the base meanwhile: `store` instead of a
+   * context, which a base that cannot be read after the write does not have.
+   */
+  async function write<J extends WriteJob>(id: string, job: J, input: Jobs[J]['input'], opts?: JobOptions): Promise<{ store: StoreView; out: Jobs[J]['output'] }> {
+    const slot = slotOf(id);
+    await context(id);
+    try {
+      const out = await slot.host.run(job, input, opts);
+      return { store: slot.store!, out };
+    } catch (e) {
+      if ((e as CodedError).code !== 'E_GUI_APPLY_WORKER') contextOf(slot);
+      throw e;
+    }
+  }
 
   const timers = [
-    setInterval(() => { void refresh(s => !s.remote); }, pollMs),
-    setInterval(() => { void refresh(s => s.remote); }, remotePollMs),
+    setInterval(() => { void refresh(s => !s.store?.remote); }, pollMs),
+    setInterval(() => { void refresh(s => !!s.store?.remote); }, remotePollMs),
   ];
   for (const t of timers) t.unref();
 
   return {
-    /** Every base loaded, or with its error; never rejects. Until then `list` and `get` answer that the base is still loading. */
+    /** Every base loaded, or with its error; never rejects. */
     ready,
+    context, run, write,
     refresh: () => refresh(),
-    /** Runs `fn` in the turn of the base (see inTurn): the GUI's writes, and its reads on this thread that a plan depends on. */
-    async inTurn<T>(id: string, fn: () => T | Promise<T>): Promise<T> {
-      const slot = slots.get(id);
-      if (!slot) throw guiError(`base desconhecida: ${id}`);
-      return inTurn(slot, fn);
+    /** One at a time for each base, out of its line: who writes the diagrams, which take longer than anybody should wait. */
+    async building<T>(id: string, fn: () => Promise<T>): Promise<T> {
+      const slot = slotOf(id);
+      const mine = (slot.built ?? Promise.resolve()).then(fn, fn);
+      slot.built = mine;
+      return mine;
     },
-    /** Reads one base again now (after the GUI wrote it), after any read already under way. */
+    /** Reads one base again now (after the GUI wrote it), after any check already under way. */
     async reload(id: string) {
-      const slot = slots.get(id);
-      if (!slot) throw guiError(`base desconhecida: ${id}`);
+      const slot = slotOf(id);
       await slot.busy;
       slot.signature = undefined; // reads even if nothing seems to have changed
       await refreshSlot(slot);
     },
-    list: (): BaseStatus[] => [...slots.values()].map(({ entry, ctx, error }) => (ctx
-      ? { id: entry.id, name: ctx.name, ok: true }
-      : { id: entry.id, name: entry.name ?? entry.id, ok: false, error })),
-    get(id: string): BaseContext {
-      const slot = slots.get(id);
-      if (!slot) throw guiError(`base desconhecida: ${id}`);
-      if (!slot.ctx) throw guiError(`base "${id}" com erro: ${slot.error}`);
-      return slot.ctx;
-    },
-    close() {
+    list: (): BaseStatus[] => [...slots.values()].map(({ entry, ctx, loading, error }) => {
+      if (ctx) return { id: entry.id, name: ctx.name, ok: true };
+      return { id: entry.id, name: entry.name ?? entry.id, ok: false, ...(loading ? { loading } : { error }) };
+    }),
+    /** The same as `context`, for who knows the base has loaded: while it has not, throws. */
+    get: (id: string): BaseContext => contextOf(slotOf(id)),
+    async close(): Promise<void> {
       closed = true;
       for (const t of timers) clearInterval(t);
-      for (const w of workers) void w.terminate();
+      await Promise.all([...slots.values()].map(s => s.host.close()));
     },
   };
 }

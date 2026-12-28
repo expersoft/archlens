@@ -192,7 +192,7 @@ export function markdownConnector(locator: Locator, describe: string, { pages = 
   let emptied = new Set<string>();
   let preserved: string[] = [];
   return fileConnector({
-    kind: 'markdown', dir, locator, describe, versioning: 'object', docs: true, shared: true, // a page per element: its relationships live in it
+    kind: 'markdown', dir, locator, describe, versioning: 'object', generated: [PACK_FILE], docs: true, shared: true, // a page per element: its relationships live in it
     load: opts => (existsSync(join(dir, MANIFEST)) ? readVault(dir, { ...opts, pages }) : null),
     contents: (next, cur, ops) => {
       const files = vaultContents(dir, next, cur, pagesToMake(cur, next, ops));

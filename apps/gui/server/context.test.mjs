@@ -77,7 +77,7 @@ test('o contexto inicial não contém a documentação', async () => {
   await registry.ready;
   try {
     const ctx = registry.get('v');
-    assert.ok((await ctx.store.readDoc('loja.pedidos')).includes('MARCADOR-DA-DOCUMENTACAO'));
+    assert.ok((await ctx.readDoc('loja.pedidos')).includes('MARCADOR-DA-DOCUMENTACAO'));
     const first = [loadPrompt({ mode: 'tools' }), compactCatalog(ctx).text, relationsDigest(ctx), userMessage({ question: 'o que é?', chosen: 'loja.pedidos' }, ctx)];
     assert.ok(!JSON.stringify(first).includes('MARCADOR-DA-DOCUMENTACAO'));
   } finally { registry.close(); }

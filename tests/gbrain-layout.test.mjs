@@ -288,3 +288,30 @@ test('gbrain: relação escrita à mão na página de outro elemento não se per
     assert.equal(after.raw.model.relationships.filter(r => r.id === 'solta').length, left, JSON.stringify(ops));
   }
 });
+
+test('gbrain: a ordem lida das visões não muda quando uma entra ou sai, mesmo com posições mexidas à mão', () => {
+  const prefix = 'archlens', at = key => `${prefix}/views/${key}.md`;
+  const b = small();
+  b.raw.views = ['a', 'b', 'c'].map(key => ({ key, notation: 'c4', level: 'landscape', title: key }));
+  const start = toGbrainFiles(vaultOf(b), { prefix });
+  const keys = files => readGbrainFiles(files, { prefix }).base.raw.views.map(v => v.key);
+  const write = (files, ...ops) => {
+    const cur = { files, ...readGbrainFiles(files, { prefix }) };
+    const { out } = gbrainChanges(cur, applyOps(cur.base, ops), ops, { prefix });
+    const after = new Map(files);
+    for (const [rel, text] of out) if (text === null) after.delete(rel); else after.set(rel, text);
+    return { out, after };
+  };
+  const byHand = (key, was, now) => { const text = start.get(at(key)); assert.ok(text.includes(was)); return new Map(start).set(at(key), text.replace(was, now)); };
+
+  const loose = byHand('b', 'position: 1\n', '');
+  assert.deepEqual(keys(loose), ['a', 'c', 'b']);
+  assert.deepEqual(keys(write(loose, { op: 'putView', view: { key: 'd', notation: 'c4', level: 'landscape', title: 'd' } }).after), ['a', 'c', 'b', 'd']);
+
+  const far = byHand('a', 'position: 0\n', 'position: 9\n');
+  assert.deepEqual(keys(far), ['b', 'c', 'a']);
+  assert.deepEqual(keys(write(far, { op: 'removeView', key: 'c' }).after), ['b', 'a']);
+
+  const { out } = write(loose, { op: 'upsertElement', element: { id: 'cliente', type: 'business-actor', name: 'Cliente', description: 'Nova.' } });
+  assert.deepEqual([...out.keys()].filter(rel => rel.includes('/views/')), [], 'quem só edita um elemento não toca as visões');
+});

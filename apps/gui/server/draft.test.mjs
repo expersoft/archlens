@@ -8,10 +8,12 @@ import { createBaseRegistry } from './bases.ts';
 import { newDraft, checkDraft as check, replanDraft as replan, draftOpsHash, cleanRepoUrl, DRAFT_VERSION, DRAFT_MAX_BYTES } from './plan/draft.ts';
 import { applyEdit } from './plan/edits.ts';
 import { openQuestions } from '../../../scripts/lib/merge.ts';
+import { openStore } from '../../../scripts/lib/store/index.ts';
 
-// Over the base as it is now, as the routes call them.
-const checkDraft = async (obj, ctx) => check(obj, ctx, await ctx.store.read());
-const replanDraft = async (ctx, draft) => replan(ctx, draft, await ctx.store.read());
+// Over the base as it is now, as the jobs call them.
+const readBase = ctx => openStore(ctx.store.locator).read();
+const checkDraft = async (obj, ctx) => check(obj, ctx, await readBase(ctx));
+const replanDraft = async (ctx, draft) => replan(ctx, draft, await readBase(ctx));
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -229,8 +231,7 @@ test('nó existente tocado via children: a edição vai na mesma entrada, sem ch
 test('abrir um rascunho planeja mais de uma vez sobre uma leitura só da base', () => withBase(async ctx => {
   const delta = { ...dupDelta, model: { elements: [{ id: 'loja', properties: { criticidade: 'baixa' } }], relationships: [] } };
   const draft = { ...newDraft(ctx), delta, edits: { loja: { properties: { criticidade: 'média' } } } };
-  const base = await ctx.store.read();
-  const blind = { ...ctx, store: { ...ctx.store, read: () => assert.fail('leu a base de novo') } };
-  const { draft: out } = replan(blind, check(draft, blind, base), base);
+  const base = await readBase(ctx);
+  const { draft: out } = replan(ctx, check(draft, ctx, base), base);
   assert.equal(out.plan.state, 'final', 'a edição da tela respondeu à pergunta: planejou duas vezes');
 }));

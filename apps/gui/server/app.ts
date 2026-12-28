@@ -33,12 +33,14 @@ import type { ViewMode, ViewResult } from './views.ts';
 
 export interface ServerOptions {
   /** Without it, only what `registry` and `provider` bring works. */
-  config?: GuiConfig; staticDir?: string; registry?: Registry; provider?: Provider | null; applyWorker?: URL; pool?: ViewPool; viewWaitMs?: number;
+  config?: GuiConfig; staticDir?: string; registry?: Registry; provider?: Provider | null; baseWorker?: URL; pool?: ViewPool; viewWaitMs?: number;
 }
 export interface GuiServer {
   url: string; address: string; telemetry: Telemetry; provider: Provider | null;
   /** Why the search and the planning are off; null: they are on, or nobody asked for them. */
   askOff: string | null; planOff: string | null;
+  /** Every base loaded, or with its error. The server answers before: what is asked of a base that is loading waits for it. */
+  ready: Promise<void>;
   close(): Promise<void>;
 }
 /** The last event of a search. */
@@ -193,8 +195,8 @@ async function serveStatic(res: ServerResponse, staticDir: string, pathname: str
   }
 }
 
-/** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.ts. */
-export async function startServer({ config, staticDir, registry, provider, applyWorker, pool = createViewPool(), viewWaitMs }: ServerOptions = {}): Promise<GuiServer> {
+/** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.ts. `baseWorker`: see createBaseHost. */
+export async function startServer({ config, staticDir, registry, provider, baseWorker, pool = createViewPool(), viewWaitMs }: ServerOptions = {}): Promise<GuiServer> {
   // Throws E_GUI_CONFIG (no key) before anything listens; a test/e2e provider replaces the configured one.
   // A missing key for an `llm` from the config file only turns the search off (`askOff`): the diagrams stay usable.
   let askOff: string | null = null;
@@ -214,9 +216,6 @@ export async function startServer({ config, staticDir, registry, provider, apply
     else if (!provider.tools) planOff = 'o planejamento exige um LLM com ferramentas (llm.tools)';
   }
   const planOn = !!config?.plan && !planOff;
-  const ownRegistry = !registry;
-  registry ??= createBaseRegistry(config!);
-  await registry.ready; // nobody is answered before the bases are loaded
   const views = createViews({ pool, waitMs: viewWaitMs });
   // The logos are read once (size and place were checked at config load): later changes to the files do not matter.
   const logos: Record<string, Buffer> = {};
@@ -233,6 +232,9 @@ export async function startServer({ config, staticDir, registry, provider, apply
   }
   const logoType: Record<string, string | undefined> = { logo: config?.brand?.logo, 'logo-dark': config?.brand?.logoDark };
   const telemetry = createTelemetry(config?.telemetry ?? {});
+  // Last, as it starts reading the bases: nothing above has to end it when it throws.
+  const ownRegistry = !registry;
+  registry ??= createBaseRegistry(config!, { worker: baseWorker });
 
   // The question as an NDJSON stream: agent events, then result (or error), then done. A closed connection aborts.
   async function ask(req: IncomingMessage, res: ServerResponse, b: string) {
@@ -242,8 +244,8 @@ export async function startServer({ config, staticDir, registry, provider, apply
     if (!question) throw httpError(400, 'informe a pergunta em {question}');
     if (question.length > QUESTION_MAX) throw httpError(400, `a pergunta passa de ${QUESTION_MAX} caracteres`);
     checkAsked(body);
-    const ctx = registry!.get(b);
     const ctl = abortOnClose(res);
+    const ctx = await registry!.context(b);
     res.writeHead(200, NDJSON_HEADERS);
     const write = (ev: object) => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
     const t0 = Date.now();
@@ -303,23 +305,23 @@ export async function startServer({ config, staticDir, registry, provider, apply
     }],
     ['GET', /^\/api\/telemetry$/, async () => summarize(telemetry.recent())],
     ['POST', /^\/api\/bases\/([^/]+)\/ask$/, (req, [b], _url, res) => ask(req, res, b)],
-    ...(planOn ? planRoutes({ registry, provider, config, telemetry, applyWorker, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS } } as PlanRoutesOptions) : []),
+    ...(planOn ? planRoutes({ registry, provider, config, telemetry, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS } } as PlanRoutesOptions) : []),
     ['GET', /^\/api\/bases$/, async () => registry.list()],
-    ['GET', /^\/api\/bases\/([^/]+)\/catalog$/, async (_req, [b]) => catalog(registry.get(b))],
+    ['GET', /^\/api\/bases\/([^/]+)\/catalog$/, async (_req, [b]) => catalog(await registry.context(b))],
     ['GET', /^\/api\/bases\/([^/]+)\/find$/, async (_req, [b], url) =>
-      findElements(registry.get(b), url.searchParams.get('q') ?? '')],
+      findElements(await registry.context(b), url.searchParams.get('q') ?? '')],
     ['POST', /^\/api\/bases\/([^/]+)\/view$/, async (req, [b], _url, res) => {
       const { signal } = abortOnClose(res);
       const { spec, mode = 'auto' } = await readObject(req) as { spec?: SpecInput; mode?: ViewMode };
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw httpError(400, 'informe {spec} no corpo');
       if (!MODES.includes(mode)) throw httpError(400, `mode deve ser ${MODES.join(', ')}`);
-      const ctx = registry.get(b);
+      const ctx = await registry.context(b);
       if (mode !== 'force') return views.view(ctx, spec, { mode, signal });
       resolveFilled(ctx.model, spec); // a refused spec is still a 400
       return sendKeepingAlive(res, () => views.view(ctx, spec, { mode, signal }));
     }],
     ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)$/, async (_req, [b, id]) => {
-      const ctx = registry.get(b);
+      const ctx = await registry.context(b);
       const card = queryOn({ raw: ctx.raw }, { element: id, format: 'json' }) as ElementCard;
       const el = ctx.model.elements.get(id);
       if (card?.element && el) Object.assign(card.element, labelsOf(ctx, el));
@@ -327,14 +329,14 @@ export async function startServer({ config, staticDir, registry, provider, apply
     }],
     // The documentation of a node, only when its tab opens: the current text, not the one of the snapshot in memory.
     ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)\/doc$/, async (_req, [b, id]) => {
-      const ctx = registry.get(b);
+      const ctx = await registry.context(b);
       if (!ctx.model.elements.has(id)) throw httpError(400, `"${id}" não existe na base`, 'E_UNKNOWN_REF');
       const text = await ctx.readDoc(id);
       return { text: text ? plainWikilinks(text) : null };
     }],
     // Only the actions (context menu, double click): from the model in memory, no card.
     ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)\/actions$/, async (_req, [b, id]) => {
-      const ctx = registry.get(b);
+      const ctx = await registry.context(b);
       if (!ctx.model.elements.has(id)) throw httpError(400, `"${id}" não existe na base`, 'E_UNKNOWN_REF');
       return { actions: actionsFor(ctx, id) };
     }],
@@ -343,19 +345,19 @@ export async function startServer({ config, staticDir, registry, provider, apply
       const { spec, notation } = await readObject(req) as { spec?: SpecInput; notation?: Notation };
       if (spec !== undefined && (!spec || typeof spec !== 'object' || Array.isArray(spec))) throw httpError(400, 'spec deve ser uma visão');
       if (notation !== undefined && !['archimate', 'c4'].includes(notation)) throw httpError(400, 'notation deve ser archimate ou c4');
-      const ctx = registry.get(b);
+      const ctx = await registry.context(b);
       if (!ctx.model.elements.has(id)) throw httpError(400, `"${id}" não existe na base`, 'E_UNKNOWN_REF');
       return { actions: actionsFor(ctx, id, spec ? currentOf(ctx.model, spec) : notation && { spec: { notation } }) };
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/crossing$/, async (req, [b]) => {
       const body = await readJson(req) as Body | null;
-      return crossing(registry.get(b), body?.units);
+      return crossing(await registry.context(b), body?.units);
     }],
-    ['POST', /^\/api\/bases\/([^/]+)\/folder$/, async (req, [b]) => folderView(registry.get(b), await readJson(req) as FolderRequest | null ?? undefined)],
+    ['POST', /^\/api\/bases\/([^/]+)\/folder$/, async (req, [b]) => folderView(await registry.context(b), await readJson(req) as FolderRequest | null ?? undefined)],
     ['POST', /^\/api\/bases\/([^/]+)\/flip$/, async (req, [b]) => {
       const { spec } = await readObject(req) as { spec?: SpecInput };
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw httpError(400, 'informe {spec} no corpo');
-      return { spec: flipSpec(registry.get(b), spec) };
+      return { spec: flipSpec(await registry.context(b), spec) };
     }],
   ];
 
@@ -391,7 +393,12 @@ export async function startServer({ config, staticDir, registry, provider, apply
   };
 
   const server = createServer(handler);
-  await new Promise<void>((ok, fail) => { server.once('error', fail); server.listen(config?.port ?? 0, host, ok); });
+  try {
+    await new Promise<void>((ok, fail) => { server.once('error', fail); server.listen(config?.port ?? 0, host, ok); });
+  } catch (e) {
+    if (ownRegistry) await registry.close();
+    throw e;
+  }
   const { port, address } = server.address() as AddressInfo;
   const url = `http://${host === '127.0.0.1' ? 'localhost' : host}:${port}`;
   return {
@@ -401,11 +408,11 @@ export async function startServer({ config, staticDir, registry, provider, apply
     provider,
     askOff,
     planOff,
+    ready: registry.ready,
     close() {
       const closed = new Promise<void>(done => { server.close(() => done()); });
       server.closeAllConnections?.();
-      if (ownRegistry) registry.close();
-      return Promise.all([closed, pool.close()]).then(() => {});
+      return Promise.all([closed, pool.close(), ownRegistry ? registry.close() : null]).then(() => {});
     },
   };
 }

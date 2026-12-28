@@ -94,6 +94,9 @@ Usar o banco para responder consultas no lugar do núcleo (as travessias continu
 
 ## Decisões a fechar no brainstorm
 
+- **Onde roda o conector de um banco na GUI.** O P04 põe o conector num worker por base, bom para arquivos e git. Para banco, considerar o conector na
+  thread que atende, com um pool só, e o cálculo nos workers; o P04 já separa os dois tipos de trabalho
+  ([spec](../specs/2026-12-27-store-assincrono-design.md)).
 - **Caso de uso de cada conector.** O do PostgreSQL está dado (primário do servidor central). Para S3 e neo4j,
   pergunte ao dono o caso concreto; sem ele, o conector não deve ser feito. Com réplicas (P16), neo4j faz mais
   sentido como **destino de réplica** para consulta por outras ferramentas do que como primário.

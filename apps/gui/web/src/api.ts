@@ -12,7 +12,8 @@ export class ApiError extends Error {
   }
 }
 
-export interface BaseInfo { id: string; name: string; ok: boolean; error?: string }
+/** `loading`: the server is still reading it for the first time; what is asked of it waits. */
+export interface BaseInfo { id: string; name: string; ok: boolean; loading?: boolean; error?: string }
 export interface ViewEntry { key: string; title: string; spec: ViewSpec; saved: boolean }
 export interface ElementEntry {
   id: string; name: string; type: string; layer: string; kind?: string | null; parent?: string | null; group?: string | null;

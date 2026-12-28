@@ -10,9 +10,13 @@
 - **Ciclo 1 (contrato):** feito (PR #88). Contrato v3 assíncrono em todos os conectores, no núcleo, na CLI e na GUI, sem mudar a saída da CLI; o teste de
   contrato roda também contra um conector em memória que espera; guia em [`docs/escrever-um-conector.md`](../../escrever-um-conector.md).
   Na base grande, ler, planejar e aplicar levam o mesmo tempo de antes.
-- **Ciclo 2 (sem releituras):** implementado, PR #89 ([plano](../plans/2026-12-27-store-assincrono-ciclo-2.md)). Um apply lê a base uma vez, interpreta cada página uma vez
+- **Ciclo 2 (sem releituras):** feito, PR #89 ([plano](../plans/2026-12-27-store-assincrono-ciclo-2.md)). Um apply lê a base uma vez, interpreta cada página uma vez
   e grava só o que a mudança toca; no gbrain, lê e grava sem remontar a base inteira.
-- **Ciclo 3 (worker por base):** falta o plano.
+- **Ciclo 3 (worker por base):** implementado ([plano](../plans/2026-12-27-store-assincrono-ciclo-3.md)), PR #92. A thread que atende não lê, planeja
+  nem grava mais; o servidor responde logo e carrega as bases em segundo plano. Aplicar numa base markdown grande caiu de 11,4 para 3,5 s
+  ([medição 5](../../desempenho/medicao-5.md)). Traz também quatro pontos menores do PR #89.
+
+Com o ciclo 3, o P04 está completo. Próximo na linha v1: [P03](P03-decompor-render-e-cli.md).
 
 ## Objetivo
 

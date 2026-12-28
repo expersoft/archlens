@@ -62,7 +62,8 @@ Os erros saem de `storeError(código, mensagem)`, com um código da lista de [`e
    pessoa tira daí os nomes e a versão, sem ler a base outra vez.
 3. **`opts.check(base, next)`** é a conferência de quem chama: duplicatas criadas em paralelo, resultado inválido. Chame-a uma vez por tentativa,
    depois da sua e antes de gravar. Conflitos que ela devolver também são recusa. Ela é síncrona. **Não é opcional:** ninguém confere o resultado antes
-   de você, e um conector que não a chama grava uma base inválida.
+   de você, e um conector que não a chama grava uma base inválida. Ela só lê a `base` que recebe, que pode ser a que o conector guarda: alterá-la
+   estragaria a gravação e a leitura seguinte. O mesmo vale para a `base` que vai no erro de conflito.
 4. **Só o que muda.** O que as operações não alteram fica como está no store. Se ele guarda algo derivado (o nome de um elemento na página de outro),
    regrave também onde isso aparece: o resultado é o mesmo de regravar tudo. `fileConnector` já compara os arquivos por você.
 

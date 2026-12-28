@@ -1055,7 +1055,7 @@ test('serve: imprime a URL, responde /api/bases e encerra no SIGTERM', { timeout
     });
     const bases = await (await fetch(url + '/api/bases')).json();
     assert.equal(bases.length, 1);
-    assert.equal(bases[0].ok, true);
+    assert.equal((await fetch(`${url}/api/bases/${bases[0].id}/catalog`)).status, 200);
   } finally { child.kill('SIGTERM'); }
   assert.equal(await done, 0);
 });
@@ -1065,7 +1065,7 @@ const serveFails = (base, cwd, expected) => {
     { encoding: 'utf8', cwd, env: serveEnv(fakeDist()), timeout: 20000 });
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, expected);
-  assert.doesNotMatch(r.stdout, /archlens GUI/);
+  assert.match(r.stdout, /^archlens GUI: http/, 'o endereço sai antes de a base carregar');
 };
 
 test('serve: base única 1.x sai com 1 e a mensagem do conector', () => {
@@ -1077,6 +1077,103 @@ test('serve: base única 1.x sai com 1 e a mensagem do conector', () => {
 
 test('serve: base única inexistente sai com 1 e a mensagem do conector', () => {
   serveFails('nao-existe', mkdtempSync(join(tmpdir(), 'archlens-')), /E_STORE_NOT_FOUND: .*base não encontrada/);
+});
+
+test('serve --config: uma base ruim não derruba; todas ruins saem com 1 e o erro da primeira', { timeout: 30000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'archlens-'));
+  const cfg = join(dir, 'archlens-gui.json');
+  const bases = [{ id: 'sumiu', path: 'nao-existe' }, { id: 'loja', path: join(ROOT, 'examples/loja-online/architecture') }];
+  writeFileSync(cfg, JSON.stringify({ bases }));
+  const { child, url, done } = await serving(['--config', cfg]);
+  try {
+    assert.equal((await fetch(`${url}/api/bases/sumiu/catalog`)).status, 400);
+    assert.equal((await fetch(`${url}/api/bases/loja/catalog`)).status, 200);
+    await new Promise(r => setTimeout(r, 200));
+    assert.equal(child.exitCode, null, 'continua no ar');
+  } finally { child.kill('SIGTERM'); }
+  assert.equal(await done, 0);
+  writeFileSync(cfg, JSON.stringify({ bases: [bases[0], { id: 'outra', path: 'tambem-nao' }] }));
+  const r = spawnSync(process.execPath, [CLI, 'serve', '--config', cfg, '--port', '0'], { encoding: 'utf8', cwd: dir, env: serveEnv(fakeDist()), timeout: 20000 });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /E_STORE_NOT_FOUND: .*nao-existe/);
+});
+
+/** `serve` running: its address, what it wrote and how it ends ([code, signal]). */
+async function serving(args, { cwd = ROOT, env = {} } = {}) {
+  const child = spawn(process.execPath, [CLI, 'serve', ...args, '--port', '0'], { cwd, env: { ...serveEnv(fakeDist()), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const seen = { out: '' };
+  const ended = new Promise(res => child.on('exit', (code, signal) => res([code, signal])));
+  child.stderr.on('data', d => { seen.out += d; });
+  const url = await new Promise((res, rej) => {
+    child.stdout.on('data', d => { seen.out += d; const m = seen.out.match(/^archlens GUI: (http:\/\/\S+)$/m); if (m) res(m[1]); });
+    void ended.then(() => rej(new Error('saiu: ' + seen.out)));
+  });
+  return { child, url, seen, ended, done: ended.then(([code]) => code) };
+}
+
+/** `serve` over a gbrain base whose push does not end: it waits for `solta` to exist. The write is under way when it returns. */
+async function stuckWrite() {
+  const top = mkdtempSync(join(tmpdir(), 'archlens-preso-'));
+  const at = f => join(top, f);
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' };
+  const git = (cwd, ...args) => {
+    const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git(top, 'init', '-q', '--bare', '-b', 'main', at('remoto.git'));
+  git(top, 'clone', '-q', at('remoto.git'), at('clone'));
+  git(at('clone'), 'config', 'user.name', 'ana');
+  cpSync(join(ROOT, 'examples/telemedicina/architecture'), at('base'), { recursive: true });
+  git(at('clone'), 'config', 'user.email', 'ana@example.com');
+  const r = spawnSync(process.execPath, [CLI, 'store', 'convert', at('base'), '--to', 'gbrain', '--mode', 'git', '--repo', at('clone')], { encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const real = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+  mkdirSync(at('bin'));
+  writeFileSync(at('bin/git'), `#!/bin/sh
+for a in "$@"; do if [ "$a" = push ]; then
+  touch '${at('preso')}'
+  i=0; while [ ! -e '${at('solta')}' ] && [ $i -lt 200 ]; do sleep 0.1; i=$((i+1)); done
+fi; done
+exec '${real}' "$@"
+`);
+  chmodSync(at('bin/git'), 0o755);
+  const before = git(at('remoto.git'), 'rev-parse', 'main');
+  const srv = await serving([at('base'), '--llm', 'anthropic', '--plan'], { cwd: top, env: { ...env, ANTHROPIC_API_KEY: 'x', PATH: `${at('bin')}:${process.env.PATH}` } });
+  const [{ id }] = await (await fetch(`${srv.url}/api/bases`)).json();
+  const post = (path, body) => fetch(`${srv.url}/api/bases/${id}/plan/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const edited = await (await post('edit', { edit: { op: 'properties', id: 'tele.api', properties: { dono: 'ana' } } })).json();
+  assert.ok(edited.opsHash, JSON.stringify(edited));
+  post('apply', { draft: edited.draft, confirm: edited.opsHash }).catch(() => {}); // the connection is cut when the server closes
+  for (let i = 0; i < 200 && !existsSync(at('preso')); i++) await new Promise(ok => setTimeout(ok, 50));
+  assert.ok(existsSync(at('preso')), 'a gravação chegou ao push');
+  return { ...srv, release: () => writeFileSync(at('solta'), ''), pushed: () => git(at('remoto.git'), 'rev-parse', 'main') !== before };
+}
+const POSIX = { skip: process.platform === 'win32' && 'sinais e git de mentira só no POSIX', timeout: 60000 };
+
+test('serve: Ctrl+C durante uma gravação espera ela terminar', POSIX, async () => {
+  const { child, seen, ended, release, pushed } = await stuckWrite();
+  child.kill('SIGINT');
+  await new Promise(r => setTimeout(r, 1500));
+  assert.deepEqual([child.exitCode, child.signalCode], [null, null], 'espera a gravação');
+  assert.match(seen.out, /Ctrl\+C de novo/);
+  release();
+  assert.deepEqual(await ended, [0, null]);
+  assert.ok(pushed(), 'a gravação terminou');
+});
+
+test('serve: o segundo Ctrl+C sai na hora, mesmo com a gravação presa', POSIX, async () => {
+  const { child, ended, release } = await stuckWrite();
+  try {
+    child.kill('SIGINT');
+    await new Promise(r => setTimeout(r, 500));
+    assert.deepEqual([child.exitCode, child.signalCode], [null, null]);
+    const t0 = performance.now();
+    child.kill('SIGINT');
+    const how = await ended;
+    assert.ok(performance.now() - t0 < 2000, `levou ${Math.round(performance.now() - t0)} ms`);
+    assert.deepEqual(how, [null, 'SIGINT'], 'o shell mostra 130');
+  } finally { release(); }
 });
 
 test('serve --llm: sem chave (ambiente vazio e sem .env) sai com 1 citando ANTHROPIC_API_KEY e .env', () => {
