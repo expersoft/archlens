@@ -1,5 +1,5 @@
 // P07: o documento do diagrama não pode alcançar o host. Um script que rode dentro do iframe (uma falha de escape
-// em render.ts bastaria) não deve ler a página da GUI, o armazenamento dela nem chamar a API do servidor.
+// em scripts/lib/render/ bastaria) não deve ler a página da GUI, o armazenamento dela nem chamar a API do servidor.
 // `frame.evaluate` faz o papel do script injetado: roda no contexto do documento do diagrama.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';

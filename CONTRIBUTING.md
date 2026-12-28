@@ -92,7 +92,7 @@ e só então `npm run forward-merge -- --continue`.
 | Na `develop-v2` | Na `next` |
 |---|---|
 | `render.mjs`, a constante `JS` (o script da página) | `scripts/lib/render/client/`: o módulo com o nome da seção (`zoom`, `card`, `trace`, `drawer`, `matrix`, `play`, `export`, `keys`, `bridge`, `theme`, `views`); depois, `npm run client` |
-| `render.mjs`, o resto | `scripts/lib/render/`: `svg.ts` (escape, pontas de linha, textos, marcas), `c4.ts`, `archimate.ts` (e a moldura dos agrupamentos), `edges.ts`, `legend.ts` (e o glossário), `view-data.ts`, `styles.ts` (o CSS) e `page.ts` (`renderHtml` e a CSP). `render.ts` só reexporta |
+| `render.mjs`, o resto | `scripts/lib/render/`: `svg.ts` (escape, pontas de linha, textos, marcas), `c4.ts`, `archimate.ts` (e as faixas, `band`, e a moldura dos agrupamentos), `edges.ts`, `legend.ts` (e o glossário e `viewPending`), `view-data.ts`, `styles.ts` (o CSS) e `page.ts` (`renderHtml`, `viewSvg`, `failedNotice` e a CSP). `render.ts` só reexporta |
 
 ## Obrigações de cada PR
 
