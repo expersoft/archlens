@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { withoutClient } from './compare.mjs';
 
 const HERE = fileURLToPath(new URL('../..', import.meta.url));
 const [tree, out, job] = process.argv.slice(2);
@@ -28,7 +29,8 @@ async function driveClient(name, html, reach) {
   const inner = sel => doc.querySelector(sel)?.innerHTML ?? '';
   const click = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 }));
   const marks = svg => [svg, ...svg.querySelectorAll('.node, .edge, .line')].map(el => `${el.getAttribute('class')}|${el.getAttribute('marker-start')}|${el.getAttribute('marker-end')}`).join('\n');
-  const lines = [`erros: ${page.errors.join()}`, `atalhos: ${Object.keys(archlens)}`, doc.body.className];
+  const errors = () => page.errors.map(e => String(e).replace(/\n\s+at .*/g, '')).join('\n'); // without the lines of the script
+  const lines = [`erros: ${errors()}`, `atalhos: ${Object.keys(archlens)}`, doc.body.className];
   archlens.data.views.forEach((view, i) => {
     archlens.show(i);
     const section = doc.querySelectorAll('.view')[i], svg = section.querySelector('svg');
@@ -41,7 +43,7 @@ async function driveClient(name, html, reach) {
       if (doctab) { click(doctab); lines.push(inner('.drawer-body')); }
       archlens.focusNode(id);
       lines.push(svg.getAttribute('viewBox'));
-      page.window.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      doc.body.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       node.dispatchEvent(new w.FocusEvent('focusin', { bubbles: true }));
       lines.push(inner('.hovercard'), marks(svg));
       node.dispatchEvent(new w.FocusEvent('focusout', { bubbles: true }));
@@ -55,7 +57,7 @@ async function driveClient(name, html, reach) {
     archlens.stop();
     doc.body.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   });
-  lines.push(JSON.stringify(page.posts), page.errors.join());
+  lines.push(JSON.stringify(page.posts), errors());
   page.close();
   items[`client/${name}`] = lines.join('\n');
 }
@@ -119,9 +121,12 @@ async function commands(name) {
   // what changes from one run to the next, or from one tree to the other
   const clean = (text, dir) => text.replaceAll(dir, '<pasta>').replaceAll(work, '<trabalho>').replaceAll(tree.replace(/[\\/]$/, ''), '<archlens>').replace(/\.(tmp|convert|migrate|old)-\d+/g, '.$1-N')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'UUID').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'AGORA').replaceAll(today(), 'HOJE').replace(/^\s+at .*\n?/gm, '');
-  /** One line for each file: its path and the hash of its text. */
+  /** One line for each file: its path and the hash of its text; of a page, the hash without the script of the diagram, and the whole. */
   const snapshot = dir => new Set(readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile() && !e.name.endsWith('.png'))
-    .map(e => join(e.parentPath, e.name)).map(f => `${clean(f, dir).split(sep).join('/')} ${sha(clean(readFileSync(f, 'utf8'), dir))}`));
+    .map(e => join(e.parentPath, e.name)).map(f => {
+      const text = clean(readFileSync(f, 'utf8'), dir), page = withoutClient(text);
+      return `${clean(f, dir).split(sep).join('/')} ${sha(page)}${page === text ? '' : ` script ${sha(text)}`}`;
+    }));
   const built = join(work, 'dist'); // the GUI may not be built in one of the trees
   mkdirSync(built);
   writeFileSync(join(built, 'index.html'), '');

@@ -7,6 +7,7 @@ import { layoutView, legibility, layoutQuality, AM_STYLES } from '../scripts/lib
 import { renderHtml, viewData } from '../scripts/lib/render.ts';
 import { previewModel, annotateView } from '../scripts/lib/preview.ts';
 import { asBase } from './helpers.mjs';
+import { openPage } from './page.mjs';
 import { renderViews } from '../scripts/lib/build.ts';
 import { pageVersion } from '../scripts/lib/outputs.ts';
 
@@ -218,8 +219,13 @@ test('preview marks, banner and drawer data are rendered; a normal render has no
   assert.deepEqual(data.views[0].nodes['loja.web'].changeFields, [{ field: 'technology', before: 'Next.js', after: 'Remix' }]);
   assert.equal(data.views[0].nodes['loja.db'].pending[0].assumed, 'yes');
   assert.deepEqual(data.views[0].nodes['loja.db'].pending[0].options, ['yes', 'no']);
-  assert.match(html, /sai: 'sai'|removed: 'sai'/);
-  assert.match(html, /opções: /);
+  const page = openPage(html);
+  const drawer = id => { page.archlens.trace(id); return page.document.querySelector('.drawer-body').textContent; };
+  assert.match(drawer('loja.db'), /a prévia assume: yes · opções: yes \| no/);
+  assert.match(drawer('loja.web'), /technology: Next\.js → Remix/);
+  const gone = data.views[0].edges.find(e => e.change === 'removed');
+  assert.ok(drawer(gone.from).includes(`${gone.help.sentence}`) && [...page.document.querySelectorAll('.drawer-body li .chip')].some(c => c.textContent === 'sai'));
+  page.close();
   assert.match(html, /\.node\.c4 \.mark text/);
   const plain = renderHtml({ title: 't', views: [await layoutView(resolveView(normalizeModel(asBase(raw())), { key: 'c', notation: 'c4', level: 'container', scope: 'loja' }))] });
   assert.doesNotMatch(plain, /<div class="preview-banner"|<body class="preview"|<g class="mark /);

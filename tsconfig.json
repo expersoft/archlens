@@ -11,5 +11,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["scripts/lib/**/*.ts", "scripts/cli.ts", "apps/gui/server/**/*.ts"]
+  "include": ["scripts/lib/**/*.ts", "scripts/cli.ts", "apps/gui/server/**/*.ts"],
+  "exclude": ["scripts/lib/render/client"]
 }

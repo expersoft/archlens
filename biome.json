@@ -4,7 +4,7 @@
   "files": {
     "includes": [
       "**/*.mjs", "**/*.js", "**/*.cjs", "**/*.ts", "**/*.tsx",
-      "!scripts/vendor", "!examples", "!tests/fixtures", "!graphify-out", "!apps/gui/dist"
+      "!scripts/vendor", "!scripts/lib/render/client.gen.ts", "!examples", "!tests/fixtures", "!graphify-out", "!apps/gui/dist"
     ]
   },
   "formatter": { "enabled": false },

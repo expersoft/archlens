@@ -10,19 +10,12 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SCENES } from './same-output/cli-scenes.mjs';
+import { compare } from './same-output/compare.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 // the bases of collect.mjs, the slow ones first
 const BASES = ['loja-online', 'previa', 'telemedicina', 'loja-online-vault', 'fixture-loja-online', 'repos', 'platforms', 'shop', 'mapa'];
 const PARTS = { views: BASES, cli: SCENES.map(s => `cli:${s.name}`) };
-
-const withoutClient = html => html.replace(/<script>[\s\S]*?<\/script>/g, '<script></script>').replace(/'sha256-[^']*'/g, "'sha256-'");
-
-/** The items that differ, or that only one side has, in order. @param {Record<string, string>} a @param {Record<string, string>} b */
-export function compare(a, b, { ignoreClient = false } = {}) {
-  const text = (side, key) => (side[key] !== undefined && ignoreClient && key.startsWith('html/') ? withoutClient(side[key]) : side[key]);
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().filter(k => text(a, k) !== text(b, k));
-}
 
 const collect = (tree, out, job) => new Promise((ok, no) => {
   const child = spawn(process.execPath, [join(ROOT, 'scripts/same-output/collect.mjs'), tree, out, job], { stdio: 'inherit' });
