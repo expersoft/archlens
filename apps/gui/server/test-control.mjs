@@ -6,8 +6,10 @@ import { join } from 'node:path';
 export const TEST_WORKER = new URL('./test-worker.mjs', import.meta.url);
 
 /**
- * { delayMs, only, dieIn, exitIdleMs }: how long each connector method blocks the thread (`only` these: 'read', 'readIfChanged',
- * 'readDoc', 'apply'); the method in which the worker ends with code 3 (an apply writes first); how long after a call it ends by itself.
+ * { delayMs, only, dieIn, exitIdleMs, failIn, writeFirst, blockDocument, breakAfter }: how long each connector method blocks the thread (`only` these: 'read', 'readIfChanged',
+ * 'readDoc', 'apply'); the method in which the worker ends with code 3 (an apply writes first); how long after a call it ends by itself;
+ * the method that fails; a delta somebody else applies right before the next apply; whether a folder takes the place of the document after an apply;
+ * the method after which model.json cannot be read any more.
  */
 export const control = (top, orders) => writeFileSync(join(top, 'controle.json'), JSON.stringify(orders));
 

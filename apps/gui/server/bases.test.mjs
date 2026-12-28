@@ -309,7 +309,7 @@ test('reload depois de gravar continua lendo a versão nova', async () => {
   try {
     await reg.refresh();
     const { store, version } = reg.get('b');
-    await store.apply([{ op: 'upsertElement', element: { id: 'vendas', type: 'application-component', name: 'Compra', c4: { kind: 'softwareSystem' } } }], { baseVersion: version });
+    await openStore(store.locator).apply([{ op: 'upsertElement', element: { id: 'vendas', type: 'application-component', name: 'Compra', c4: { kind: 'softwareSystem' } } }], { baseVersion: version });
     await reg.reload('b');
     assert.equal(nameOf(reg, 'vendas'), 'Compra');
     const seen = await watching(dir, () => reg.reload('b'));
@@ -323,8 +323,10 @@ test('a leitura local espera a gravação da GUI, e o modelo antigo segue servin
   await reg.ready;
   try {
     await reg.refresh();
-    let release;
-    const write = reg.inTurn('b', () => new Promise(done => { release = done; }));
+    control(dirname(dir), { delayMs: 1500, only: ['read'] });
+    const before = calls(dirname(dir)).length;
+    const write = reg.write('b', 'writeNotes', { notes: { notes: 'x' } });
+    while (calls(dirname(dir)).length === before) await new Promise(done => setTimeout(done, 5)); // a gravação já está no conector
     edit(join(dir, SALES), 'Vendas', 'Compra');
     edit(join(other, SALES), 'Vendas', 'Compra');
     let refreshed;
@@ -336,7 +338,6 @@ test('a leitura local espera a gravação da GUI, e o modelo antigo segue servin
     assert.equal(reg.get('outra').model.elements.get('vendas').name, 'Compra');
     assert.deepEqual([seen.reads, calls(dirname(other)).length - others], [0, 2], 'só as duas leituras da outra base');
     assert.equal(nameOf(reg, 'vendas'), 'Vendas');
-    release();
     await write;
     await refreshed;
     assert.equal(nameOf(reg, 'vendas'), 'Compra');
@@ -355,18 +356,15 @@ test('percorrer os arquivos não segura a fila da base', async () => {
     let write;
     // o pedido da GUI chega com o percurso no meio, e o percurso dá a vez logo depois
     fs.statSync = (path, ...rest) => {
-      if (String(path).endsWith('vendas.md') && !write) {
-        write = reg.inTurn('b', () => order.push('gravação'));
-        const until = performance.now() + 20;
-        while (performance.now() < until);
-      }
+      if (String(path).endsWith('vendas.md') && !write) write = reg.run('b', 'docs', null).then(() => order.push('trabalho'));
+      if (write) for (const until = performance.now() + 30; performance.now() < until;); // o resto do percurso demora mais que o trabalho
       if (String(path).startsWith(dir)) order.push('percurso');
       return original(path, ...rest);
     };
     syncBuiltinESMExports();
     await reg.refresh();
     await write;
-    assert.ok(order.indexOf('gravação') < order.lastIndexOf('percurso'), order.join(' '));
+    assert.ok(order.indexOf('trabalho') < order.lastIndexOf('percurso'), order.join(' '));
     assert.equal(nameOf(reg, 'vendas'), 'Compra');
   } finally {
     fs.statSync = original;
@@ -424,7 +422,7 @@ test('base local que vai para o gbrain (mcp) e volta usa de novo o conector loca
     pointTo(dir, { kind: 'json' });
     await reg.refresh();
     assert.equal(reg.get('b').store.kind, 'json');
-    assert.equal(reg.get('b').store.remote, undefined);
+    assert.deepEqual([reg.get('b').store.remote, reg.get('b').store.mcp], [false, false]);
     assert.equal(nameOf(reg, 'vendas'), 'Vendas');
     await reg.refresh(); // a primeira conferência depois da volta ainda não tem com o que comparar
     const seen = await watching(dir, () => reg.refresh());
@@ -471,10 +469,9 @@ test('base gbrain que muda de branch com o mesmo conteúdo passa a gravar na bra
     const before = reg.get('b');
     pointTo(bia.dir, { ...JSON.parse(readFileSync(manifestOf(bia.dir), 'utf8')).store, branch: 'outra' });
     await reg.refresh();
-    const { store, version } = reg.get('b');
-    assert.equal(version, before.version);
-    await write(store, raw('Compra'));
-    assert.equal((await ana.store().read()).raw.model.elements[0].name, 'Compra');
+    assert.equal(reg.get('b').version, before.version);
+    await reg.write('b', 'writeNotes', { notes: { notes: 'Escrita pela GUI.' } });
+    assert.match((await ana.store().read()).notes.notes, /Escrita pela GUI\./);
   } finally { reg.close(); }
 });
 

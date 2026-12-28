@@ -4,13 +4,14 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { MANIFEST, normalizeModel, openStore, readJson, resolveBase } from '../../../scripts/lib/index.ts';
-import { planJobs } from './plan/jobs.ts';
+import { planJobs, writeJobs } from './plan/jobs.ts';
 import type { MessagePort } from 'node:worker_threads';
-import type { ApplyStep, CodedError, Docs, Locator, Model, OpenedStore, RawModel, StoredSnapshot, StoreInfo } from '../../../scripts/lib/index.ts';
-import type { PlanJobs } from './plan/jobs.ts';
+import type { CodedError, Docs, Locator, Model, OpenedStore, RawModel, StoredSnapshot, StoreInfo } from '../../../scripts/lib/index.ts';
+import type { JobStep, PlanJobs, WriteJobs } from './plan/jobs.ts';
 
-/** What the thread that answers knows of the connector: data, no method at all. `remote`: it goes to a remote on every read. */
-export interface StoreView { kind: string; locator: Locator; supportsDocs: boolean; remote: boolean }
+/** What the thread that answers knows of the connector: data, no method at all. `remote`: it goes to a remote on every read;
+ * `mcp`: a gbrain only the agent can write (planning is off). */
+export interface StoreView { kind: string; locator: Locator; supportsDocs: boolean; remote: boolean; mcp: boolean }
 /** An error as plain data, with what the routes answer (`status`, `extra`); `stack`: only of an unexpected one, for the log. */
 export interface PlainError { message: string; code?: string; status?: number; extra?: object; stack?: string }
 /** The base as the worker has it, sent when it is not the one the thread got before. `settings`: the "store" of the manifest. */
@@ -19,7 +20,7 @@ export type BaseUpdate =
   | { store?: StoreView; error: PlainError };
 
 /** Each job: what goes in and what comes out. */
-export interface Jobs extends PlanJobs {
+export interface Jobs extends PlanJobs, WriteJobs {
   /** Reads the base again if it changed. */
   refresh: { input: null; output: null };
   /** The documentation of a node as it is in the store now. */
@@ -28,24 +29,26 @@ export interface Jobs extends PlanJobs {
   docs: { input: null; output: Docs };
 }
 export type JobName = keyof Jobs;
+export type WriteJob = keyof WriteJobs;
 /** `known`: the base the thread already has, when a worker is opened again. */
 export interface WorkerData { id: string; path: string; known?: { version: string | null; settings?: string } }
 export interface HostMessage { job: JobName; input: unknown }
 /** `started` comes first in every job; a job that ended without it never reached the worker. */
-export type WorkerMessage = { started: true } | { step: ApplyStep } | { base?: BaseUpdate; result: unknown } | { base?: BaseUpdate; error: PlainError };
+export type WorkerMessage = { started: true } | { step: JobStep } | { base?: BaseUpdate; result: unknown } | { base?: BaseUpdate; error: PlainError };
 
 /** What a job that only calculates gets: the base as last read and what is known of the connector. The type leaves no way to read or write. */
 export interface BaseView { id: string; version: string | null; model: Model; snapshot: StoredSnapshot; store: StoreInfo }
 export type SnapshotJob<J extends JobName> = (base: BaseView, input: Jobs[J]['input']) => Jobs[J]['output'];
 /** What a job that uses the connector gets; only these depend on where it lives. */
 export interface BaseAccess {
+  /** The one the manifest names now. */
   store(): OpenedStore;
   /** The base as last read, reading it only if it never was. */
   view(): Promise<BaseView>;
   /** The base as it is now. */
   refresh(): Promise<BaseView>;
 }
-export type ConnectorJob<J extends JobName> = (base: BaseAccess, input: Jobs[J]['input'], onStep: (step: ApplyStep) => void) => Promise<Jobs[J]['output']>;
+export type ConnectorJob<J extends JobName> = (base: BaseAccess, input: Jobs[J]['input'], onStep: (step: JobStep) => void) => Promise<Jobs[J]['output']>;
 
 const baseError = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_BASE' });
 
@@ -67,6 +70,7 @@ const connectorJobs: { [J in JobName]?: ConnectorJob<J> } = {
   // only that the base was read: whether it can be shown is for who builds the context to say
   refresh: async base => { await base.refresh().catch(e => { if (!isUnusable(e)) throw e; }); return null; },
   doc: (base, { id }) => base.store().readDoc(id),
+  ...writeJobs,
 };
 const snapshotJobs: { [J in JobName]?: SnapshotJob<J> } = {
   docs: base => base.snapshot.docs ?? {},
@@ -87,7 +91,7 @@ export function serveBase(port: MessagePort, { id, path, known }: WorkerData, { 
   let sent = known;
   let update: BaseUpdate | undefined; // of the job under way
 
-  const describeStore = (s: OpenedStore): StoreView => ({ kind: s.kind, locator: s.locator, supportsDocs: s.supportsDocs, remote: s.kind === 'gbrain' });
+  const describeStore = (s: OpenedStore): StoreView => ({ kind: s.kind, locator: s.locator, supportsDocs: s.supportsDocs, remote: s.kind === 'gbrain', mcp: !!s.remote });
   /** The "store" the manifest names now: with another one, the same content needs another connector, or a plan would be written to the old place. */
   const settingsNow = (at: Locator) => {
     const manifest = join(at.path, MANIFEST);
@@ -125,7 +129,7 @@ export function serveBase(port: MessagePort, { id, path, known }: WorkerData, { 
     return { id, version: snapshot!.version, model, snapshot: snapshot!, store: store! };
   };
   const access: BaseAccess = {
-    store: () => store ?? connect(),
+    store: connect,
     async view() { if (snapshot === undefined) await readBase(); return view(); },
     async refresh() { await readBase(); return view(); },
   };

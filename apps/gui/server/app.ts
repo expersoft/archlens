@@ -33,7 +33,7 @@ import type { ViewMode, ViewResult } from './views.ts';
 
 export interface ServerOptions {
   /** Without it, only what `registry` and `provider` bring works. */
-  config?: GuiConfig; staticDir?: string; registry?: Registry; provider?: Provider | null; applyWorker?: URL; pool?: ViewPool; viewWaitMs?: number;
+  config?: GuiConfig; staticDir?: string; registry?: Registry; provider?: Provider | null; baseWorker?: URL; pool?: ViewPool; viewWaitMs?: number;
 }
 export interface GuiServer {
   url: string; address: string; telemetry: Telemetry; provider: Provider | null;
@@ -193,8 +193,8 @@ async function serveStatic(res: ServerResponse, staticDir: string, pathname: str
   }
 }
 
-/** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.ts. */
-export async function startServer({ config, staticDir, registry, provider, applyWorker, pool = createViewPool(), viewWaitMs }: ServerOptions = {}): Promise<GuiServer> {
+/** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.ts. `baseWorker`: see createBaseHost. */
+export async function startServer({ config, staticDir, registry, provider, baseWorker, pool = createViewPool(), viewWaitMs }: ServerOptions = {}): Promise<GuiServer> {
   // Throws E_GUI_CONFIG (no key) before anything listens; a test/e2e provider replaces the configured one.
   // A missing key for an `llm` from the config file only turns the search off (`askOff`): the diagrams stay usable.
   let askOff: string | null = null;
@@ -215,7 +215,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
   }
   const planOn = !!config?.plan && !planOff;
   const ownRegistry = !registry;
-  registry ??= createBaseRegistry(config!);
+  registry ??= createBaseRegistry(config!, { worker: baseWorker });
   await registry.ready; // nobody is answered before the bases are loaded
   const views = createViews({ pool, waitMs: viewWaitMs });
   // The logos are read once (size and place were checked at config load): later changes to the files do not matter.
@@ -303,7 +303,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
     }],
     ['GET', /^\/api\/telemetry$/, async () => summarize(telemetry.recent())],
     ['POST', /^\/api\/bases\/([^/]+)\/ask$/, (req, [b], _url, res) => ask(req, res, b)],
-    ...(planOn ? planRoutes({ registry, provider, config, telemetry, applyWorker, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS } } as PlanRoutesOptions) : []),
+    ...(planOn ? planRoutes({ registry, provider, config, telemetry, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS } } as PlanRoutesOptions) : []),
     ['GET', /^\/api\/bases$/, async () => registry.list()],
     ['GET', /^\/api\/bases\/([^/]+)\/catalog$/, async (_req, [b]) => catalog(registry.get(b))],
     ['GET', /^\/api\/bases\/([^/]+)\/find$/, async (_req, [b], url) =>

@@ -4,15 +4,13 @@
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
 import { CORE_WORKER_ARGV } from '../../../scripts/lib/index.ts';
-import type { ApplyStep } from '../../../scripts/lib/index.ts';
-import type { BaseUpdate, HostMessage, JobName, Jobs, WorkerData, WorkerMessage } from './base-jobs.ts';
+import type { BaseUpdate, HostMessage, JobName, Jobs, WorkerData, WorkerMessage, WriteJob } from './base-jobs.ts';
+import type { JobStep } from './plan/jobs.ts';
 
-export interface JobOptions { onStep?: (step: ApplyStep) => void }
+export interface JobOptions { onStep?: (step: JobStep) => void }
 export interface BaseHost {
   run<J extends JobName>(job: J, input: Jobs[J]['input'], opts?: JobOptions): Promise<Jobs[J]['output']>;
-  /** Runs `fn` on this thread, in the line of the base. */
-  exclusive<T>(fn: () => T | Promise<T>): Promise<T>;
-  /** Refuses what is queued and ends the worker. */
+  /** Refuses what is queued, waits for the job under way if it is one that writes, and ends the worker. */
   close(): Promise<void>;
 }
 export interface BaseHostOptions {
@@ -76,13 +74,20 @@ export function createWorkerSlots({ open = 8, loading = Math.max(1, availablePar
 export type WorkerSlots = ReturnType<typeof createWorkerSlots>;
 
 interface Item {
-  message: HostMessage; local?: () => unknown; onStep?: (step: ApplyStep) => void; retried?: boolean;
+  message: HostMessage; onStep?: (step: JobStep) => void; retried?: boolean;
+  /** It may have written something already. */
+  writing?: boolean;
   resolve(value: unknown): void; reject(e: Error): void;
 }
 interface Opened { worker: Worker; seat: Seat; started: boolean; loaded: boolean; exit: Promise<void> }
 
 const closedError = () => Object.assign(new Error('o servidor foi encerrado'), { code: 'E_GUI_CLOSED', status: 503 });
-const crashError = (code: number, cause: unknown) => Object.assign(new Error(`a leitura da base parou (código ${code})`, { cause }), { code: 'E_GUI_BASE' });
+const WRITES: ReadonlySet<JobName> = new Set<WriteJob>(['apply', 'writeNotes', 'document']);
+function crashError({ message: { job }, writing }: Item, code: number, cause: unknown): Error {
+  if (!WRITES.has(job)) return Object.assign(new Error(`a leitura da base parou (código ${code})`, { cause }), { code: 'E_GUI_BASE' });
+  const may = writing ? ' e pode ter sido concluída; a base foi relida, confira antes de aplicar de novo' : '';
+  return Object.assign(new Error(`a gravação parou antes do fim (código ${code})${may}`, { cause }), { code: 'E_GUI_APPLY_WORKER' });
+}
 
 export function createBaseHost({ id, path }: { id: string; path: string }, {
   onBase, known, worker: url = new URL('./base-worker.ts', import.meta.url), idleMs = 600_000, slots = createWorkerSlots(),
@@ -93,7 +98,8 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
   let opened: Opened | null = null;
   /** The job out of the queue, sent or still waiting for a place. */
   let pending: Item | null = null;
-  let draining = false, closed = false;
+  let line: Promise<void> | null = null; // until the queue is empty
+  let closed = false;
   let idleTimer: NodeJS.Timeout | undefined;
   /** Ends the wait of `drain` for the job under way. */
   let settled = () => {};
@@ -123,7 +129,11 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
     worker.on('message', (m: WorkerMessage) => {
       if (opened !== o || !current) return;
       if ('started' in m) { o.started = true; return; }
-      if ('step' in m) { current.onStep?.(m.step); return; }
+      if ('step' in m) {
+        if (m.step.step === 'write') current.writing = true;
+        current.onStep?.(m.step);
+        return;
+      }
       if (m.base) onBase(m.base);
       if (m.base?.error) o.loaded = false;
       else if (current.message.job !== 'doc') o.loaded = true;
@@ -145,7 +155,16 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
       if (!o.started && again(current)) {
         current = null;
         settled();
-      } else finish(crashError(code, cause));
+        return;
+      }
+      const item = current;
+      const error = crashError(item, code, cause);
+      if (closed || !WRITES.has(item.message.job)) { finish(error); return; }
+      // Nobody knows how far it went: the base is read again, and only then the answer goes out.
+      current = null;
+      const answer = () => item.reject(error);
+      queue.unshift({ message: { job: 'refresh', input: null }, resolve: answer, reject: answer });
+      settled();
     });
     return o;
   }
@@ -165,7 +184,6 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
   }
 
   async function perform(item: Item): Promise<void> {
-    if (item.local) return item.resolve(await item.local());
     opened ??= await open();
     if (!opened) return; // closed meanwhile: the job was refused already
     const o = opened;
@@ -176,7 +194,7 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
     try {
       if (closed) return;
       if (opened !== o) { // it ended while waiting
-        if (!again(item)) throw crashError(1, null);
+        if (!again(item)) throw crashError(item, 1, null);
         return;
       }
       current = item;
@@ -188,15 +206,13 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
   }
 
   async function drain() {
-    if (draining) return;
-    draining = true;
     while (queue.length) {
       const item = queue.shift()!;
       pending = item;
       try { await perform(item); } catch (e) { current = null; item.reject(e as Error); }
       pending = null;
     }
-    draining = false;
+    line = null;
     if (!opened) return;
     opened.worker.unref();
     clearTimeout(idleTimer);
@@ -205,25 +221,21 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
     slots.parked(opened.seat);
   }
 
+  const start = () => { line ??= drain(); };
+
   return {
     run<J extends JobName>(job: J, input: Jobs[J]['input'], { onStep }: JobOptions = {}) {
       if (closed) return Promise.reject(closedError());
       return new Promise<Jobs[J]['output']>((resolve, reject) => {
         queue.push({ message: { job, input }, onStep, resolve: resolve as (value: unknown) => void, reject });
-        void drain();
-      });
-    },
-    exclusive<T>(fn: () => T | Promise<T>) {
-      if (closed) return Promise.reject(closedError());
-      return new Promise<T>((resolve, reject) => {
-        queue.push({ message: { job: 'refresh', input: null }, local: fn, resolve: resolve as (value: unknown) => void, reject });
-        void drain();
+        start();
       });
     },
     async close() {
       closed = true;
       for (const item of queue.splice(0)) item.reject(closedError());
-      pending?.reject(closedError());
+      if (current && WRITES.has(current.message.job)) await line;
+      else pending?.reject(closedError());
       end();
       current = null;
       settled();

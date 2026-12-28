@@ -1,12 +1,12 @@
-// The planning jobs of the worker of a base (see ../base-jobs.ts): functions over the base as last read, which they never
-// change. None of them goes to the store, but the plan that comes out is checked against it when it is written.
-import { checkDocText, docsUnsupported, planOn, previewOn, showOn } from '../../../../scripts/lib/index.ts';
-import { checkDraft, draftBytes, newDraft, replanDraft, DRAFT_MAX_BYTES, TOO_BIG } from './draft.ts';
-import { applyEdit, findDeltaElement } from './edits.ts';
-import type { CodedError, Delta, Notes, Plan, PlanPreview } from '../../../../scripts/lib/index.ts';
-import type { BaseView } from '../base-jobs.ts';
+// The jobs of planning in the worker of a base (see ../base-jobs.ts). Those of planJobs are functions over the base as last
+// read, which they never change; those of writeJobs write it, and read it again before and after.
+import { applyAndDocument, checkDocText, describeItem, docsUnsupported, openQuestions, planOn, previewOn, readOutputs, refreshDocument, showOn, writeNotes } from '../../../../scripts/lib/index.ts';
+import { checkDraft, draftBytes, draftOpsHash, newDraft, replanDraft, DRAFT_MAX_BYTES, TOO_BIG } from './draft.ts';
+import { applyEdit, findDeltaElement, screenConflicts } from './edits.ts';
+import type { ApplyStep, CodedError, Delta, Documented, Notes, Plan, PlanPreview } from '../../../../scripts/lib/index.ts';
+import type { BaseAccess, BaseView } from '../base-jobs.ts';
 import type { Draft } from './draft.ts';
-import type { Edit } from './edits.ts';
+import type { Edit, ScreenConflict } from './edits.ts';
 
 /** A draft planned again; `warning`: the base is not the one it was made on. */
 export interface Replanned { draft: Draft; warning?: string }
@@ -27,6 +27,25 @@ export interface PlanJobs {
   report: { input: { plan: Plan }; output: string };
   preview: { input: { draft: PreviewDraft; report?: boolean }; output: Previewed };
   notes: { input: null; output: Notes };
+}
+
+type PlainDocError = { docError?: { code?: string; message: string } };
+type WithPlainError<T> = T extends unknown ? Omit<T, 'docError'> & PlainDocError : never;
+/** The round written, as plain data. */
+export type WrittenRound = WithPlainError<Documented>;
+/** The plan is not the one confirmed any more: what the browser gets to review it again. `opsHash`: null while it is not final. */
+export interface Unconfirmed {
+  draft: Draft; opsHash: string | null; questions: { key: string; class: string; question: string }[]; screenConflicts: ScreenConflict[]; warning?: string;
+}
+/** The steps of a job that writes: `check` is the plan confirmed, right before the core's own. */
+export type JobStep = ApplyStep | { step: 'check'; state: 'done'; detail?: undefined };
+export interface WriteJobs {
+  /** Plans the draft again over the base as it is now, and writes it only when it is the one confirmed. */
+  apply: { input: { draft: unknown; confirm: string }; output: { refused: Unconfirmed; round?: undefined } | { round: WrittenRound; refused?: undefined } };
+  /** The document comes with them when the base keeps it. */
+  writeNotes: { input: { notes: Partial<Notes> }; output: { doc: string | null } & PlainDocError };
+  /** The document regenerated, over a base nobody changes. */
+  document: { input: null; output: { doc: string } };
 }
 
 const refusal = (message: string, code?: string) => Object.assign(new Error(message), { status: 400, code });
@@ -85,4 +104,41 @@ export const planJobs: { [J in keyof PlanJobs]: (base: BaseView, input: PlanJobs
     return { preview, ...(warning ? { warning } : {}), report: report && plan ? showOn(base.store, base.snapshot, plan) as string : null };
   },
   notes: base => base.snapshot.notes ?? {},
+};
+
+/** The chat × screen conflicts of a draft still waiting for the user's answer. */
+export const conflictsOf = (draft: Draft): ScreenConflict[] => screenConflicts(draft.delta, draft.edits ?? {}, draft.kept ?? []);
+const questionsOf = (plan: Plan | null) => (plan ? openQuestions(plan).map(i => ({ key: i.key, class: i.class as string, question: describeItem(i).split('  → ')[0] })) : []);
+const plainDocError = (e: unknown): PlainDocError => (e ? { docError: { code: (e as CodedError).code, message: (e as CodedError).message } } : {});
+
+/**
+ * `write()` and then the base read again, also when the write was refused: whoever plans next does it over what is there.
+ * If that reading fails, what was written stands, and the base is shown with its error.
+ */
+async function thenRead<T>(base: BaseAccess, write: () => Promise<T>): Promise<T> {
+  try { return await write(); } finally { await base.refresh().catch(() => {}); }
+}
+
+export const writeJobs: { [J in keyof WriteJobs]: (base: BaseAccess, input: WriteJobs[J]['input'], onStep: (step: JobStep) => void) => Promise<WriteJobs[J]['output']> } = {
+  async apply(base, { draft, confirm }, onStep) {
+    const { draft: planned, warning } = planJobs.open(await base.refresh(), { draft });
+    const opsHash = draftOpsHash(planned);
+    if (opsHash === null || opsHash !== confirm) {
+      return { refused: { draft: planned, opsHash, questions: questionsOf(planned.plan), screenConflicts: conflictsOf(planned), ...(warning ? { warning } : {}) } };
+    }
+    const store = base.store();
+    const plan = planned.plan!;
+    if (plan.ops?.length) readOutputs(store.locator.path); // an invalid option is refused before anything is said to be under way
+    onStep({ step: 'check', state: 'done' });
+    return thenRead(base, async () => {
+      const { docError, ...round } = await applyAndDocument(store, plan, { onStep });
+      return { round: { ...round, ...plainDocError(docError) } as WrittenRound };
+    });
+  },
+  writeNotes: (base, { notes }, onStep) => thenRead(base, async () => {
+    onStep({ step: 'write', state: 'start' }); // from here on, a crash may come after the write
+    const { doc, docError } = await writeNotes(base.store(), notes);
+    return { doc, ...plainDocError(docError) };
+  }),
+  document: async base => ({ doc: await refreshDocument(base.store()) }),
 };

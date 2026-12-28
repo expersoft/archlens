@@ -3,23 +3,25 @@ import { createHash } from 'node:crypto';
 import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { c4KindOf, openStore, resolveBase } from '../../../scripts/lib/index.ts';
+import { c4KindOf, resolveBase } from '../../../scripts/lib/index.ts';
 import { createBaseHost, createWorkerSlots } from './base-host.ts';
 import { modelOf } from './base-jobs.ts';
 import { hideMachinePaths } from './redact.ts';
-import type { C4Kind, CodedError, Model, ModelElement, OpenedStore, RawModel } from '../../../scripts/lib/index.ts';
+import type { C4Kind, CodedError, Model, ModelElement, RawModel } from '../../../scripts/lib/index.ts';
 import type { BaseHost, JobOptions, WorkerSlots } from './base-host.ts';
-import type { BaseUpdate, JobName, Jobs, StoreView } from './base-jobs.ts';
+import type { BaseUpdate, JobName, Jobs, StoreView, WriteJob } from './base-jobs.ts';
 import type { BaseEntry, GuiConfig } from './config.ts';
 
 /** The C4 kind of an element (null: none), and the id of the system it belongs to. */
 interface NavHelpers { kind(el: ModelElement | null | undefined): C4Kind | null; systemOf(id: string): string | null }
-/** One snapshot of a base, as the routes use it. */
+type NoMethods<T> = { [K in keyof T]: T[K] extends (...args: never[]) => unknown ? never : T[K] };
+/** `T` as it is; does not compile when it has a method. */
+type DataOnly<T extends NoMethods<T>> = T;
+/** One snapshot of a base, as the routes use it. `store` only describes the connector, which is in the worker. */
 export interface BaseContext extends NavHelpers {
-  id: string; name: string; store: OpenedStore; raw: RawModel; model: Model; version: string | null;
-  /** The current documentation of a node. It waits for the turn of the base: who already has it uses `readDocInTurn`. */
+  id: string; name: string; store: DataOnly<StoreView>; raw: RawModel; model: Model; version: string | null;
+  /** The current documentation of a node, read in the turn of the base. */
   readDoc(id: string): Promise<string | null>;
-  readDocInTurn(id: string): Promise<string | null>;
   /** What a job of the worker gives, for who has only the context; see `run` of the registry. */
   run<J extends JobName>(job: J, input: Jobs[J]['input']): Promise<Jobs[J]['output']>;
 }
@@ -117,11 +119,10 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
     const { settings, version, raw } = update;
     try {
       const model = modelOf(raw);
-      const store = openStore(update.store.locator);
       slot.ctx = {
-        id: entry.id, name: entry.name ?? model.name ?? entry.id, store, raw: raw!, model, version, ...navHelpers(model),
+        id: entry.id, name: entry.name ?? model.name ?? entry.id, store: update.store, raw: raw!, model, version, ...navHelpers(model),
         run: async (job, input) => (await run(entry.id, job, input)).out,
-        readDoc: async id => (await run(entry.id, 'doc', { id })).out, readDocInTurn: id => store.readDoc(id),
+        readDoc: async id => (await run(entry.id, 'doc', { id })).out,
       };
       slot.settings = settings;
       slot.error = undefined;
@@ -165,6 +166,22 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
       throw e;
     });
   }
+  /**
+   * The same for a job that writes. What it did is told whatever became of the base meanwhile: `store` instead of a
+   * context, which a base that cannot be read after the write does not have.
+   */
+  async function write<J extends WriteJob>(id: string, job: J, input: Jobs[J]['input'], opts?: JobOptions): Promise<{ store: StoreView; out: Jobs[J]['output'] }> {
+    const slot = slotOf(id);
+    await slot.first;
+    contextOf(slot);
+    try {
+      const out = await slot.host.run(job, input, opts);
+      return { store: slot.store!, out };
+    } catch (e) {
+      if ((e as CodedError).code !== 'E_GUI_APPLY_WORKER') contextOf(slot);
+      throw e;
+    }
+  }
 
   const timers = [
     setInterval(() => { void refresh(s => !s.store?.remote); }, pollMs),
@@ -175,10 +192,8 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
   return {
     /** Every base loaded, or with its error; never rejects. Until then `list` and `get` answer that the base is still loading. */
     ready,
-    run,
+    run, write,
     refresh: () => refresh(),
-    /** Runs `fn` in the line of the base, on this thread: what still uses `ctx.store`. It must not wait on that line (run, reload, ctx.readDoc). */
-    inTurn: async <T>(id: string, fn: () => T | Promise<T>): Promise<T> => slotOf(id).host.exclusive(fn),
     /** One at a time for each base, out of its line: who writes the diagrams, which take longer than anybody should wait. */
     async building<T>(id: string, fn: () => Promise<T>): Promise<T> {
       const slot = slotOf(id);

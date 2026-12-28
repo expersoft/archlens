@@ -52,7 +52,7 @@ test('todo worker da GUI nasce com os caches do núcleo', () => {
       assert.match(line, /execArgv: CORE_WORKER_ARGV/, f);
     }
   }
-  assert.ok(found >= 4);
+  assert.ok(found >= 3);
 });
 
 test('import profundo do núcleo reprova o lint da GUI', () => {

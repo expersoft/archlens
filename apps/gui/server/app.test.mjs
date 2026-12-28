@@ -10,6 +10,7 @@ import { startServer } from './app.ts';
 import { HOST_CSP } from './headers.ts';
 import { CLIENT_SCRIPT_HASH } from '../../../scripts/lib/render.ts';
 import { createBaseRegistry } from './bases.ts';
+import { calls, TEST_WORKER } from './test-control.mjs';
 import { runTool } from './ask/tools.ts';
 import { openStore, resolveBase } from '../../../scripts/lib/store/index.ts';
 import { initBase } from '../../../scripts/lib/store/config.ts';
@@ -189,15 +190,15 @@ test('o cartão sai do snapshot em memória, sem reler o conector', async () => 
   const dir = join(tmp(), 'arch');
   cpSync(ex('loja-online'), dir, { recursive: true });
   const cfg = { port: 0, bases: [{ id: 'l', path: dir }] };
-  const registry = createBaseRegistry(cfg, { pollMs: 100000 });
+  const registry = createBaseRegistry(cfg, { pollMs: 100000, worker: TEST_WORKER });
   await registry.ready;
   const srv = await startServer({ config: cfg, registry });
   try {
     const id = registry.get('l').model.elements.keys().next().value;
-    registry.get('l').store.read = () => { throw new Error('releu o conector'); };
     const r = await fetch(`${srv.url}/api/bases/l/elements/${encodeURIComponent(id)}`);
     assert.equal(r.status, 200);
     assert.equal((await r.json()).card.element.id, id);
+    assert.deepEqual(calls(dirname(dir)), ['read'], 'só a primeira carga');
   } finally { await srv.close(); registry.close(); }
 });
 
@@ -258,8 +259,7 @@ test('base gbrain git: a rota lê fora da thread principal e devolve o texto atu
   await registry.ready;
   const srv = await startServer({ config: cfg, registry });
   try {
-    const { store } = registry.get('g');
-    store.readDoc = store.read = () => assert.fail('leu o remoto na thread principal');
+    assert.deepEqual(Object.values(registry.get('g').store).filter(v => typeof v === 'function'), [], 'não há conector na thread principal');
     const route = async () => (await fetch(docUrl(srv.url, 'vendas', 'g'))).json();
     assert.deepEqual(await route(), { text: 'Primeiro texto' });
     await put('Texto mudou no remoto');
