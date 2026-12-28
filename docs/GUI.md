@@ -20,6 +20,15 @@ bin/archlens serve --config archlens-gui.json   # várias bases
 Os `path` do `archlens-gui.json` valem a partir da pasta do próprio arquivo, não de onde o comando roda; cada base
 precisa de `id` único e `path`.
 
+O endereço sai na hora, e as bases carregam em segundo plano. Quem abre a página antes vê "Carregando a base…", e ela entra
+sozinha assim que puder; com várias bases, as que já carregaram podem ser usadas enquanto as outras carregam. Uma base única que
+não abre encerra o servidor com o erro (código 1); com `--config`, ele só encerra se nenhuma abrir.
+
+**Mudanças feitas por fora** (num editor, pela CLI, por outra pessoa) aparecem sem reiniciar: a GUI confere os arquivos a cada
+5 segundos e um gbrain no modo git a cada 30. Recarregue a página, ou navegue, para ver a versão nova.
+
+**Para encerrar,** `Ctrl+C`. Se uma gravação está em curso, o servidor espera ela terminar; um segundo `Ctrl+C` sai na hora.
+
 > **Atenção:** com `--host` diferente de `localhost`/`127.0.0.1` (por exemplo `0.0.0.0`), a API — só leitura, mas
 > **sem autenticação** — fica aberta a quem alcança a máquina pela rede. Em equipe, ponha um proxy com login na frente.
 
@@ -325,6 +334,9 @@ planejamento é recusado com mensagem clara; use a skill `archlens-plan`.
   recarregar a página. `Salvar` grava o rascunho num arquivo e `Abrir` o restaura em outro navegador ou máquina; ao
   abrir, o servidor o valida e **replaneja** contra a base de agora. `Descartar` apaga o rascunho atual e a conversa
   (depois de confirmar), inclusive um rascunho salvo que o servidor não aceita mais.
+- **O plano sai da base que está na tela.** Uma mudança feita por fora entra no plano depois da próxima conferência (5 segundos numa
+  base local, 30 num gbrain). Isso não arrisca a gravação: Aplicar sempre lê a base de novo e, se o plano mudou, não grava e
+  mostra o plano novo para você confirmar.
 - **Aplicar grava só a base.** O servidor replaneja, confere que o plano é o que você confirmou e grava. O que você vê na
   GUI sai da base, então já aparece atualizado. Se o `ARCHITECTURE.md` ou os diagramas salvos existem e ficaram para
   trás, a GUI diz quais e de que revisão são, e **Atualizar arquivos salvos** os refaz (nunca cria um que não existe).

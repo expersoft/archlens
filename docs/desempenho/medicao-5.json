@@ -1,0 +1,146 @@
+{
+  "versao": 1,
+  "commit": "f89af02",
+  "data": "2026-12-28T01:13:37.806Z",
+  "maquina": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "memoriaGb": 15.7,
+    "so": "Linux 6.18.44-fc-v5796"
+  },
+  "node": "v22.24.0",
+  "raiz": ".",
+  "opcoes": {
+    "repeticoes": 3,
+    "aquecimento": 1,
+    "limiteMs": 600000,
+    "excluir": [
+      "abrir",
+      "buscar",
+      "visao-comum",
+      "visao-central",
+      "unidade",
+      "aplicacao-mapa",
+      "aplicacao-unidade",
+      "interseccao",
+      "paisagem-mapa",
+      "paisagem",
+      "matriz-mapa",
+      "matriz-central",
+      "cli-validate",
+      "cli-resolve",
+      "cli-render",
+      "cli-build",
+      "cli-plan",
+      "cli-apply",
+      "concorrencia"
+    ]
+  },
+  "execucoes": [
+    {
+      "faixa": "grande",
+      "conector": "json",
+      "nivel": 1,
+      "cli": {
+        "base": "leve",
+        "visao": "contexto-comum"
+      },
+      "gestos": [
+        {
+          "gesto": "editar-aplicar",
+          "frio": {
+            "mediana": 2323.2,
+            "p95": 2329,
+            "n": 3,
+            "amostras": [
+              2323.2,
+              2329,
+              2311.4
+            ]
+          },
+          "orcamento": null,
+          "passos": {
+            "check": 692.2,
+            "write": 524.9
+          },
+          "visoes": {
+            "mapa": 0,
+            "falhou": 0
+          },
+          "memoriaMb": 517,
+          "passou": null
+        },
+        {
+          "gesto": "editar-gravar",
+          "frio": {
+            "mediana": 1226.3,
+            "p95": 1244.3,
+            "n": 3,
+            "amostras": [
+              1244.3,
+              1226.3,
+              1184.7
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 517,
+          "passou": true
+        }
+      ],
+      "memoriaMb": 517,
+      "memoriaGesto": "editar-aplicar"
+    },
+    {
+      "faixa": "grande",
+      "conector": "markdown",
+      "nivel": 1,
+      "cli": {
+        "base": "leve",
+        "visao": "contexto-comum"
+      },
+      "gestos": [
+        {
+          "gesto": "editar-aplicar",
+          "frio": {
+            "mediana": 3532.7,
+            "p95": 3875.4,
+            "n": 3,
+            "amostras": [
+              3875.4,
+              3532.7,
+              3002.4
+            ]
+          },
+          "orcamento": null,
+          "passos": {
+            "check": 1069.2,
+            "write": 917.7
+          },
+          "visoes": {
+            "mapa": 0,
+            "falhou": 0
+          },
+          "memoriaMb": 692,
+          "passou": null
+        },
+        {
+          "gesto": "editar-gravar",
+          "frio": {
+            "mediana": 2121.7,
+            "p95": 2141.2,
+            "n": 3,
+            "amostras": [
+              2141.2,
+              2121.7,
+              1717.2
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 692,
+          "passou": false
+        }
+      ],
+      "memoriaMb": 692,
+      "memoriaGesto": "editar-aplicar"
+    }
+  ]
+}

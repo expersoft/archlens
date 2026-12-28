@@ -28,6 +28,16 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 - **Uma gravação só mexe nos arquivos que a mudança toca.** Os commits, inclusive os do gbrain, trazem só as páginas afetadas. Uma página ou um JSON
   formatado à mão fica como está até uma mudança tocá-lo; antes, qualquer gravação o reescrevia. Um texto que alguém escreve durante um apply, numa
   página que ele não toca, não causa mais conflito.
+- **A GUI não trava enquanto lê, planeja ou grava uma base grande.** Cada base tem uma thread própria: as outras bases, e as visões
+  da mesma base, continuam respondendo. Refazer o plano não relê a base; Aplicar continua relendo antes de gravar.
+- **O `archlens serve` mostra o endereço na hora** e carrega as bases em segundo plano; a página avisa e abre sozinha. Uma base única
+  que não abre continua encerrando o servidor com código 1, agora depois de o endereço sair. `Ctrl+C` durante uma gravação espera ela
+  terminar; um segundo sai na hora.
+
+### Corrigido
+
+- **A ordem das visões num gbrain se conserta sozinha** na gravação seguinte, quando a posição guardada nas páginas está errada.
+- **O `gbrain-pack.yaml` apagado ou diferente do esperado volta** na gravação seguinte, numa base markdown ou gbrain.
 
 ## [1.0.0-alpha.0] — 2026-12-25
 
