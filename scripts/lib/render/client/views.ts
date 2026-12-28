@@ -37,5 +37,5 @@ function intro(): void {
 export function followAddress(): void {
   addEventListener('hashchange', () => { const i = inAddress(); if (i >= 0 && i !== state.current) show(i, true); });
   const start = inAddress();
-  show(Math.max(start , 0), true);
+  show(Math.max(start, 0), true);
 }

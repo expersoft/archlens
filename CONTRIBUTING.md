@@ -97,7 +97,7 @@ As regras completas estão no [`AGENTS.md`](AGENTS.md). Em resumo:
 - **archlens-ask:** avaliar se a mudança toca o que ele copia. Se tocar, `npm run ask` e atualizar à mão
   `INSTRUCTIONS.md`, `RULES.md`, `EXAMPLES.md` e, se for o caso, `eval/perguntas.json`. Se não tocar, escrever
   "archlens-ask: sem impacto" na descrição do PR.
-- **GUI:** em mudanças de `render.ts`, `query*.ts`, `view-build.ts` ou `store/`, avaliar o impacto e rodar
+- **GUI:** em mudanças de `render.ts`, `render/`, `query*.ts`, `view-build.ts` ou `store/`, avaliar o impacto e rodar
   `npm run gui:test`; mudou o cliente do diagrama ou o servidor, rodar também `npm --prefix apps/gui run test:e2e`.
   Prompts da GUI desatualizados: `npm --prefix apps/gui run prompt`.
   O código da GUI importa do núcleo só `scripts/lib/index.ts` (o servidor) e `scripts/lib/browser.ts` (a tela, só tipos); o lint recusa os outros módulos.

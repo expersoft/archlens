@@ -28,7 +28,7 @@ Detalhes: `portable/archlens-ask/README.md` e `docs/superpowers/specs/2026-10-25
 ## GUI: avalie o impacto
 
 `apps/gui/` é uma interface web que consome o núcleo (`embed`, `buildView`, `viewData`) e a base. Em mudanças de
-`render.ts`, `query*.ts`, `view-build.ts` ou `store/`:
+`render.ts`, `render/`, `query*.ts`, `view-build.ts` ou `store/`:
 
 1. **Avalie o impacto na GUI:** a ponte com o iframe (`embed`), a forma de `viewData` e do cartão do elemento, o catálogo
    e as ações de navegação.

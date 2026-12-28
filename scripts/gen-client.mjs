@@ -2,18 +2,28 @@
 // npm run client: joins the script of the diagram page (scripts/lib/render/client, in TypeScript) into one text, scripts/lib/render/client.gen.ts,
 // which goes into every page. It is kept in the repository: who installs archlens builds nothing. --check only says whether it is up to date (exit 1).
 import { readFileSync, writeFileSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
-const ENTRY = fileURLToPath(new URL('./lib/render/client/main.ts', import.meta.url));
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const DIR = fileURLToPath(new URL('./lib/render/client/', import.meta.url));
 const OUT = fileURLToPath(new URL('./lib/render/client.gen.ts', import.meta.url));
 
-/** The script, readable (a change must show in the diff) and in a function of its own. */
-export async function bundleClient() {
-  const { outputFiles } = await build({ entryPoints: [ENTRY], bundle: true, write: false, format: 'iife', target: 'es2022', charset: 'utf8', legalComments: 'none', logLevel: 'silent',
-    tsconfigRaw: {}, absWorkingDir: fileURLToPath(new URL('./lib/render/client', import.meta.url)) });
+/**
+ * The script, readable (a change must show in the diff) and in a function of its own. It refuses code from outside client/: the core would go into
+ * every page. `code` is what starts it.
+ */
+export async function bundleClient(code = "import './main.ts';") {
+  const { outputFiles, metafile } = await build({ stdin: { contents: code, resolveDir: DIR, loader: 'ts' }, bundle: true, write: false, metafile: true, format: 'iife', target: 'es2022',
+    charset: 'utf8', legalComments: 'none', logLevel: 'silent', tsconfigRaw: {}, absWorkingDir: DIR });
+  const outside = Object.keys(metafile.inputs).filter(f => f !== '<stdin>' && /[\\/]/.test(f)).map(f => relative(ROOT, resolve(DIR, f)).replaceAll('\\', '/'));
+  if (outside.length) throw new Error(`o cliente do diagrama só leva código de scripts/lib/render/client/, e importa ${outside.join(', ')}; se é só o tipo, use "import type"`);
   return outputFiles[0].text;
 }
+
+/** Whether two texts are the same but for the line ends, which git may change in a checkout on Windows. */
+export const sameText = (a, b) => a.replaceAll('\r\n', '\n') === b.replaceAll('\r\n', '\n');
 
 /** The module that exports the script `js` as CLIENT. */
 export function asModule(js) {
@@ -27,9 +37,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let have = '';
   try { have = readFileSync(OUT, 'utf8'); } catch { /* not there yet */ }
   if (process.argv.includes('--check')) {
-    if (have !== want) console.error('archlens: scripts/lib/render/client.gen.ts não acompanha scripts/lib/render/client/; rode "npm run client"');
-    process.exitCode = have === want ? 0 : 1;
-  } else if (have !== want) {
+    if (!sameText(have, want)) console.error('archlens: scripts/lib/render/client.gen.ts não acompanha scripts/lib/render/client/; rode "npm run client"');
+    process.exitCode = sameText(have, want) ? 0 : 1;
+  } else if (!sameText(have, want)) {
     writeFileSync(OUT, want);
     console.log('✓ scripts/lib/render/client.gen.ts regenerado');
   } else console.log('= scripts/lib/render/client.gen.ts já em dia');

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { asModule, bundleClient } from '../scripts/gen-client.mjs';
+import { asModule, bundleClient, sameText } from '../scripts/gen-client.mjs';
 import { CLIENT } from '../scripts/lib/render/client.gen.ts';
 
 const DIR = new URL('../scripts/lib/render/client/', import.meta.url);
@@ -21,12 +21,16 @@ test('client.gen.ts está em dia com client/', async () => {
   assert.ok(CLIENT === await bundleClient(), 'rode "npm run client"');
 });
 
-test('os módulos do cliente só importam valores uns dos outros: o resto do núcleo não vai para a página', () => {
-  for (const f of modules) {
-    const text = readFileSync(new URL(f, DIR), 'utf8');
-    for (const [line, from] of text.matchAll(/^(?:import|export)\b[^'\n]*from '([^']+)'.*$/gm)) if (!from.startsWith('./')) assert.match(line, /^import type /, f);
-    assert.doesNotMatch(text, /\bimport\(|^import '/m, f);
+test('o resto do núcleo não vai para a página, como quer que o import esteja escrito', async () => {
+  for (const code of ['import { GLOSSARY } from "../../explain.ts";\nconsole.log(GLOSSARY);', "import {\n  GLOSSARY,\n} from '../../explain.ts';\nconsole.log(GLOSSARY);", "export * from '../../icons.ts';\nimport '../../icons.ts';"]) {
+    await assert.rejects(bundleClient(code), /scripts\/lib\/(explain|icons)\.ts.*import type/s, code);
   }
+  await bundleClient("import type { ViewData } from '../../render.ts';\nimport { escH } from './dom.ts';\nconsole.log(escH('x') as unknown as ViewData);");
+});
+
+test('o arquivo gerado com quebra de linha do Windows continua em dia', () => {
+  assert.ok(sameText('a\r\nb\r\n', 'a\nb\n'));
+  assert.ok(!sameText('a\nb\n', 'a\nc\n'));
 });
 
 test('só main.ts toca na página ao carregar: as outras partes se testam sozinhas', async () => {
