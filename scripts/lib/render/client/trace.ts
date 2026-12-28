@@ -31,14 +31,24 @@ export function walk(v: ViewData, start: string, dir: 'down' | 'up'): { nodes: S
   return { nodes: seen, edges: out };
 }
 
+/** What is right next to `id`, itself included: the other end of its lines and, in a nested view, the box around it and the ones right inside it. */
+export function neighbours(v: ViewData, id: string): Set<string> {
+  const near = new Set([id]);
+  for (const e of v.edges) if (e.from === id || e.to === id) near.add(e.from).add(e.to);
+  for (const [other, n] of Object.entries(v.nodes)) if (n.nestedIn === id) near.add(other);
+  const box = v.nodes[id].nestedIn;
+  if (box) near.add(box);
+  return near;
+}
+
 /** `quiet` true: trace() is about to post its own select. Any other value, as the button that called it, is not. */
 export function clearTrace(quiet?: unknown): void {
   state.selected = null;
   if (embedded() && quiet !== true) post({ type: 'select', id: null });
   const s = svg(); if (!s) return;
   s.classList.remove('dimming');
-  $$('.node', s).forEach(n => n.classList.remove('lit', 'sel', 'pulse'));
-  $$('.edge', s).forEach(e => { e.classList.remove('up', 'down', 'lit'); setTone(e, 'base'); });
+  $$('.node', s).forEach(n => n.classList.remove('lit', 'far', 'sel', 'pulse'));
+  $$('.edge', s).forEach(e => { e.classList.remove('up', 'down', 'far', 'lit'); setTone(e, 'base'); });
   tb('.drawer').classList.remove('open');
 }
 
@@ -49,16 +59,23 @@ function setTone(e: SVGElement, tone: 'base' | 'up' | 'down'): void {
   if (line.dataset.me) line.setAttribute('marker-end', `url(#${pre}-${line.dataset.me}-${tone})`);
 }
 
+/** The lens on `id`: its neighbours in full, the rest of the chain at half strength ('far'), everything else dimmed. */
 export function trace(id: string): void {
   clearTrace(true); clearPreview(); hideCard(); state.selected = id;
   const s = svg();
-  const down = walk(view(), id, 'down'), up = walk(view(), id, 'up');
+  const down = walk(view(), id, 'down'), up = walk(view(), id, 'up'), near = neighbours(view(), id);
   s.classList.add('dimming');
-  $$('.node', s).forEach(n => { if (down.nodes.has(n.dataset.node!) || up.nodes.has(n.dataset.node!)) n.classList.add('lit'); });
+  $$('.node', s).forEach(n => {
+    const other = n.dataset.node!;
+    if (near.has(other)) n.classList.add('lit');
+    else if (down.nodes.has(other) || up.nodes.has(other)) n.classList.add('lit', 'far');
+  });
   const sel = nodeIn(s, id); if (sel) sel.classList.add('sel');
   $$('.edge', s).forEach(e => {
     if (down.edges.has(e.dataset.edge!)) { e.classList.add('down'); setTone(e, 'down'); }
     else if (up.edges.has(e.dataset.edge!)) { e.classList.add('up'); setTone(e, 'up'); }
+    else return;
+    if (e.dataset.from !== id && e.dataset.to !== id) e.classList.add('far');
   });
   openDrawer(id);
 }

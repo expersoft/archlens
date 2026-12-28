@@ -80,6 +80,50 @@ test('rastreio no mapa resumido: só as linhas diretas, sem direção', async t 
   assert.equal(edges.length, 2);
   assert.deepEqual([p.document.querySelectorAll('.edge.down').length, p.document.querySelectorAll('.edge.up').length], [1, 0]);
   assert.equal(p.document.querySelector('#glossary').hidden, true);
+  assert.equal(p.document.querySelectorAll('.far').length, 0, 'o mapa só tem ligações diretas: não há meia força');
+});
+
+test('lente: vizinhos cheios, resto da cadeia em meia força', async t => {
+  const p = await page(t, model(['a', 'b', 'c', 'd', 'e'].map(id => system(id)), [uses('a', 'b'), uses('b', 'c'), uses('c', 'd')]), [LANDSCAPE]);
+  p.archlens.trace('a');
+  assert.deepEqual([p.withClass('lit'), p.withClass('far')], [['a', 'b', 'c', 'd'], ['b>c', 'c', 'c>d', 'd']]);
+  p.archlens.trace('c');
+  assert.deepEqual(p.withClass('far'), ['a', 'a>b'], 'a seleção anterior não deixa resto');
+});
+
+test('lente: a linha entre dois vizinhos é da cadeia', async t => {
+  const p = await page(t, model(['a', 'b', 'c'].map(id => system(id)), [uses('a', 'b'), uses('a', 'c'), uses('b', 'c')]), [LANDSCAPE]);
+  p.archlens.trace('a');
+  assert.deepEqual(p.withClass('far'), ['b>c']);
+});
+
+test('lente: limpar devolve o desenho ao estado inicial', async t => {
+  const p = await page(t, chain(), [LANDSCAPE]);
+  const before = p.svg().outerHTML;
+  p.archlens.trace('a');
+  assert.notEqual(p.svg().outerHTML, before);
+  p.key('Escape');
+  assert.equal(p.svg().outerHTML, before);
+});
+
+test('lente: Animar logo depois de selecionar não deixa meia força', async t => {
+  const p = await page(t, chain(), [LANDSCAPE]);
+  p.archlens.trace('a');
+  p.archlens.play();
+  assert.deepEqual([p.withClass('far'), p.withClass('sel')], [[], []]);
+  p.archlens.stop();
+});
+
+test('lente: numa caixa aninhada, os filhos diretos e a caixa em volta são vizinhos, e a cadeia não segue por eles', async t => {
+  const comp = id => ({ id, type: 'application-component', name: id });
+  const m = model(['pai', 'filho', 'neto', 'usa', 'outro'].map(comp), [rel('composition', 'pai', 'filho'), rel('composition', 'filho', 'neto'), rel('serving', 'neto', 'usa')]);
+  const p = await page(t, m, [{ ...LAYERED, nesting: 'nested' }]);
+  p.archlens.trace('pai');
+  assert.deepEqual([p.withClass('lit'), p.withClass('far')], [['filho', 'pai'], []]);
+  p.archlens.trace('filho');
+  assert.deepEqual([p.withClass('lit'), p.withClass('far')], [['filho', 'neto', 'pai'], []]);
+  p.archlens.trace('neto');
+  assert.deepEqual([p.withClass('lit'), p.withClass('far')], [['filho', 'neto', 'usa'], []]);
 });
 
 test('trocar de visão: a seção, o endereço e o destaque', async t => {
