@@ -67,7 +67,28 @@ apenas a sintaxe que se apaga (nada de `enum`, `namespace` ou propriedade no con
 - **Tipos em tudo:** `@ts-nocheck`, `@ts-ignore` e `@ts-expect-error` são proibidos no núcleo e no servidor da GUI, e o lint recusa `any` sem o motivo escrito
   (`// biome-ignore lint/suspicious/noExplicitAny: <motivo>`). Mudou só tipos? `npm run same-js` prova que o JavaScript continua o da `next`.
   Os testes dos dois continuam `.mjs`.
+- **Só moveu código?** `npm run same-output` prova que as páginas, os layouts e a CLI continuam produzindo o mesmo que na `next` (cerca de um minuto;
+  o que difere fica numa pasta temporária que ele informa). `--only views` ou `--only cli` compara uma parte; `--ignore-client` deixa de fora o texto do script do
+  diagrama, mas não o que ele faz. É ferramenta de PR: não roda no CI, porque uma mudança de verdade também difere.
 - **Tipos dos formatos:** `scripts/lib/formats.ts` é gerado, junto com `schemas/`, por `npm run schemas`. Não o edite.
+
+## Cliente do diagrama
+
+O script que roda dentro da página do diagrama é escrito em módulos TypeScript, em `scripts/lib/render/client/`. `npm run client` os junta em
+`scripts/lib/render/client.gen.ts`, um texto só, que vai para toda página. O arquivo gerado é versionado: quem instala não compila nada. Mudou um módulo? Rode
+`npm run client`; o `npm run check-client`, também no CI, acusa o esquecimento.
+
+- **Só `main.ts` roda ao carregar.** Os outros módulos exportam funções e um `initX()`; importar um deles não toca na página. De fora da pasta, só `import type`.
+- **HTML com dado da base** sai de uma função que recebe a visão e devolve o texto (`cardHtml`, `nodeHtml`, `matrixHtml`...), com `escH` em cada valor, e tem um caso em
+  `tests/client-html.test.mjs`, que ataca todos os campos.
+- **Testes:** `tests/client-page.test.mjs` abre a página no `jsdom` e a usa. O que depende de tamanho na tela ou de arrastar fica no e2e da GUI.
+- **Mensagens com a GUI:** os tipos estão em `scripts/lib/render/messages.ts`, e os dois lados os usam.
+
+**Para levar uma correção da 0.x à `next`,** o que mudou de arquivo:
+
+| Na `develop-v2` | Na `next` |
+|---|---|
+| `render.mjs`, a constante `JS` (o script da página) | `scripts/lib/render/client/`: o módulo com o nome da seção (`zoom`, `card`, `trace`, `drawer`, `matrix`, `play`, `export`, `keys`, `bridge`, `theme`, `views`); depois, `npm run client` |
 
 ## Obrigações de cada PR
 
@@ -76,10 +97,10 @@ As regras completas estão no [`AGENTS.md`](AGENTS.md). Em resumo:
 - **archlens-ask:** avaliar se a mudança toca o que ele copia. Se tocar, `npm run ask` e atualizar à mão
   `INSTRUCTIONS.md`, `RULES.md`, `EXAMPLES.md` e, se for o caso, `eval/perguntas.json`. Se não tocar, escrever
   "archlens-ask: sem impacto" na descrição do PR.
-- **GUI:** em mudanças de `render.ts`, `query*.ts`, `view-build.ts` ou `store/`, avaliar o impacto e rodar
+- **GUI:** em mudanças de `render.ts`, `render/`, `query*.ts`, `view-build.ts` ou `store/`, avaliar o impacto e rodar
   `npm run gui:test`; mudou o cliente do diagrama ou o servidor, rodar também `npm --prefix apps/gui run test:e2e`.
   Prompts da GUI desatualizados: `npm --prefix apps/gui run prompt`.
-  O código da GUI importa do núcleo só `scripts/lib/index.ts`; o lint recusa os outros módulos.
+  O código da GUI importa do núcleo só `scripts/lib/index.ts` (o servidor) e `scripts/lib/browser.ts` (a tela, só tipos); o lint recusa os outros módulos.
 - **Exemplos são documentação viva:** testes de snapshot leem `tests/fixtures/`, nunca `examples/`. Quem edita um
   exemplo roda `npm run ask`.
 - **Referência da CLI:** mudou o texto de ajuda em `scripts/cli.ts`? `npm run cli-doc` regenera `docs/cli.md`.
@@ -93,7 +114,7 @@ toca a GUI, `npm run gui:test`.
 ## Verificação automática (CI)
 
 Todo PR roda `.github/workflows/ci.yml`: lint (Biome), tipos do núcleo (`typecheck`), derivados em dia (`check-plugin`, `check-ask`, `check-schemas`,
-`check-cli-doc`, `prompt:check`), links e comandos da documentação (`check-docs`), `npm audit`, a suíte da raiz e a
+`check-client`, `check-cli-doc`, `prompt:check`), links e comandos da documentação (`check-docs`), `npm audit`, a suíte da raiz e a
 suíte e o build da GUI em Node 22.18, 24 e 26, os testes com Chromium (e2e da GUI e checagem visual, com relatório de
 cobertura no resumo do job) e os lançadores no Windows.
 

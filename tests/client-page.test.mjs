@@ -1,0 +1,301 @@
+// The script of the diagram at work: a real page of renderHtml, open in jsdom. What depends on the size of things on the screen, or on
+// the pointer dragging, is in the browser tests (apps/gui/e2e).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { setTimeout as wait } from 'node:timers/promises';
+import { normalizeModel } from '../scripts/lib/model.ts';
+import { resolveView } from '../scripts/lib/query.ts';
+import { layoutView } from '../scripts/lib/layout.ts';
+import { renderHtml } from '../scripts/lib/render.ts';
+import { summarizeView } from '../scripts/lib/view-summary.ts';
+import { asBase } from './helpers.mjs';
+import { openPage } from './page.mjs';
+
+const system = (id, extra) => ({ id, type: 'application-component', name: `Sistema ${id}`, c4: { kind: 'softwareSystem' }, ...extra });
+const rel = (type, from, to) => ({ id: `${from}-${to}`, from, to, type });
+/** `from` uses `to`: in the base, the one that is used serves the other. */
+const uses = (from, to) => ({ id: `${from}-${to}`, from: to, to: from, type: 'serving' });
+const model = (elements, relationships) => normalizeModel({ archlens: '2.0', name: 'Mini', model: { elements, relationships }, views: [] });
+const LANDSCAPE = { key: 'p', title: 'Panorama', notation: 'c4', level: 'landscape' };
+const LAYERED = { key: 'c', title: 'Camadas', notation: 'archimate', viewpoint: 'layered' };
+
+/** The page of the views of `m`, open, and closed when the test ends. */
+async function page(t, m, specs, { html, embed = false, docs, ...opts } = {}) {
+  const views = [];
+  for (const s of specs) views.push(await layoutView(resolveView(m, s)));
+  const text = renderHtml({ title: 'Mini', views, embed, docs });
+  const p = openPage(html ? html(text) : text, opts);
+  t.after(p.close);
+  assert.deepEqual(p.errors, []);
+  const svg = () => p.document.querySelectorAll('.view')[p.archlens.current].querySelector('svg');
+  const withClass = cls => [...svg().querySelectorAll(`.${cls}`)].map(e => e.dataset.node ?? `${e.dataset.from}>${e.dataset.to}`).sort();
+  const key = (k, init = {}) => p.document.body.dispatchEvent(new p.window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }));
+  const click = el => el.dispatchEvent(new p.window.MouseEvent('click', { bubbles: true }));
+  const node = id => [...svg().querySelectorAll('.node')].find(n => n.dataset.node === id);
+  return { ...p, svg, withClass, key, click, node, $: s => p.document.querySelector(s) };
+}
+const shop = () => normalizeModel(asBase(JSON.parse(readFileSync(new URL('./fixtures/shop.json', import.meta.url), 'utf8'))));
+const chain = () => model(['a', 'b', 'c', 'd'].map(id => system(id)), [uses('a', 'b'), uses('b', 'c')]);
+
+test('rastreio em C4: o que o nó usa fica down, quem o usa fica up, e o que é alheio não acende', async t => {
+  const p = await page(t, chain(), [LANDSCAPE]);
+  p.archlens.trace('b');
+  assert.deepEqual([p.withClass('lit'), p.withClass('sel'), p.withClass('down'), p.withClass('up')], [['a', 'b', 'c'], ['b'], ['b>c'], ['a>b']]);
+  assert.ok(p.svg().classList.contains('dimming'));
+  assert.match(p.svg().querySelector('.edge.down .line').getAttribute('marker-end') ?? '', /-down\)$/, 'a ponta segue a cor');
+  p.key('Escape');
+  assert.deepEqual([p.withClass('lit'), p.withClass('down'), p.svg().classList.contains('dimming')], [[], [], false]);
+});
+
+test('rastreio em ArchiMate: down leva a quem sustenta, na direção de cada tipo de relação', async t => {
+  const comp = (id, type = 'application-component') => ({ id, type, name: id });
+  const m = model([comp('meio'), comp('serve'), comp('parte'), comp('grupo'), comp('dado', 'data-object'), comp('todo'), comp('processo', 'business-process')], [
+    rel('serving', 'serve', 'meio'), rel('serving', 'meio', 'processo'),
+    rel('composition', 'meio', 'parte'), rel('composition', 'todo', 'meio'), rel('aggregation', 'meio', 'grupo'), rel('access', 'meio', 'dado'),
+  ]);
+  const p = await page(t, m, [{ ...LAYERED, nesting: 'edges' }]);
+  p.archlens.trace('meio');
+  assert.deepEqual(p.withClass('down'), ['meio>dado', 'meio>grupo', 'meio>parte', 'serve>meio']);
+  assert.deepEqual(p.withClass('up'), ['meio>processo', 'todo>meio']);
+});
+
+test('rastreio com ciclo termina', async t => {
+  const p = await page(t, model([system('a'), system('b')], [uses('a', 'b'), uses('b', 'a')]), [LANDSCAPE]);
+  p.archlens.trace('a');
+  assert.deepEqual(p.withClass('lit'), ['a', 'b']);
+});
+
+test('rastreio no mapa resumido: só as linhas diretas, sem direção', async t => {
+  const unit = id => ({ id, type: 'grouping', name: id });
+  const m = model([unit('u1'), unit('u2'), unit('u3'), system('a', { group: 'u1' }), system('b', { group: 'u2' }), system('c', { group: 'u3' })], [uses('a', 'b'), uses('b', 'c')]);
+  const { view } = summarizeView(m, resolveView(m, LANDSCAPE), LANDSCAPE);
+  const p = openPage(renderHtml({ title: 'Mapa', views: [await layoutView(view)] }));
+  t.after(p.close);
+  const { nodes, edges } = p.archlens.data.views[0];
+  const [first] = Object.keys(nodes).filter(id => nodes[id].name === 'u1');
+  p.archlens.trace(first);
+  const lit = [...p.document.querySelectorAll('.node.lit')].map(n => nodes[n.dataset.node].name).sort();
+  assert.deepEqual(lit, ['u1', 'u2'], 'u3 só se liga a u2');
+  assert.equal(edges.length, 2);
+  assert.deepEqual([p.document.querySelectorAll('.edge.down').length, p.document.querySelectorAll('.edge.up').length], [1, 0]);
+  assert.equal(p.document.querySelector('#glossary').hidden, true);
+});
+
+test('trocar de visão: a seção, o endereço e o destaque', async t => {
+  const p = await page(t, chain(), [LANDSCAPE, LAYERED]);
+  p.archlens.trace('b');
+  p.archlens.show(1);
+  assert.deepEqual([...p.document.querySelectorAll('.view')].map(s => s.hidden), [true, false]);
+  assert.deepEqual([p.window.location.hash, p.archlens.current, p.$('#viewSelect').value], ['#c', 1, 'c']);
+  assert.equal(p.document.querySelectorAll('.lit').length, 0);
+  p.key('ArrowLeft');
+  assert.equal(p.archlens.current, 0);
+  p.key('ArrowRight');
+  assert.equal(p.archlens.current, 1);
+  p.key('ArrowRight');
+  assert.equal(p.archlens.current, 1, 'a última não passa adiante');
+  p.archlens.show(-1); p.archlens.show(99);
+  assert.equal(p.archlens.current, 1);
+  p.$('#viewSelect').value = 'p';
+  p.$('#viewSelect').dispatchEvent(new p.window.Event('change'));
+  assert.equal(p.archlens.current, 0);
+});
+
+test('o endereço escolhe a visão: na abertura, quando muda, e desconhecido abre a primeira', async t => {
+  assert.equal((await page(t, chain(), [LANDSCAPE, LAYERED], { hash: '#c' })).archlens.current, 1);
+  const p = await page(t, chain(), [LANDSCAPE, { ...LAYERED, key: 'ação 1' }], { hash: '#nada' });
+  assert.equal(p.archlens.current, 0);
+  p.window.location.hash = `#${encodeURIComponent('ação 1')}`;
+  p.window.dispatchEvent(new p.window.HashChangeEvent('hashchange'));
+  assert.equal(p.archlens.current, 1);
+});
+
+const legend = p => !p.document.querySelector('.view:not([hidden]) .legend').hidden;
+const act = (a, type = 'act') => ({ source: 'archlens-host', type, act: a });
+
+test('ponte: só a janela que embute a página manda nela', async t => {
+  const p = await page(t, chain(), [LANDSCAPE], { embed: true });
+  assert.deepEqual(p.posts, [{ source: 'archlens', type: 'ready' }]);
+  p.host(act('legend'), null);
+  assert.equal(legend(p), false);
+  const other = p.document.body.appendChild(p.document.createElement('iframe'));
+  p.host(act('legend'), other.contentWindow);
+  assert.equal(legend(p), false);
+  p.host(act('legend'));
+  assert.equal(legend(p), true);
+  assert.deepEqual(p.posts.at(-1), { source: 'archlens', type: 'state', flowing: false, labels: false, legend: true, matrix: false });
+});
+
+test('ponte: mensagem desconhecida não faz nada', async t => {
+  const p = await page(t, chain(), [LANDSCAPE], { embed: true });
+  const before = p.document.documentElement.outerHTML;
+  for (const m of [act('export'), act('help'), act('constructor'), act('__proto__'), act(undefined), act('legend', 'x'), { ...act('legend'), source: 'outro' }, null, 'legend', 7]) p.host(m);
+  assert.equal(p.document.documentElement.outerHTML, before);
+  assert.equal(p.posts.length, 1);
+  assert.deepEqual(p.errors, []);
+});
+
+test('ponte: select destaca, com focus centra, e id que a visão não tem limpa', async t => {
+  const p = await page(t, chain(), [LANDSCAPE], { embed: true });
+  const box = p.svg().getAttribute('viewBox');
+  p.host({ source: 'archlens-host', type: 'select', id: 'b' });
+  assert.deepEqual([p.withClass('sel'), p.svg().getAttribute('viewBox')], [['b'], box]);
+  assert.deepEqual(p.posts.at(-1), { source: 'archlens', type: 'select', id: 'b' });
+  p.svg().getBoundingClientRect = () => ({ width: 800, height: 600 });
+  p.host({ source: 'archlens-host', type: 'select', id: 'd', focus: true });
+  assert.notEqual(p.svg().getAttribute('viewBox'), box);
+  p.host({ source: 'archlens-host', type: 'select', id: 'nada' });
+  assert.deepEqual(p.withClass('sel'), []);
+  assert.deepEqual(p.posts.at(-1), { source: 'archlens', type: 'select', id: null });
+});
+
+test('ponte: tema claro ou escuro, e mais nenhum', async t => {
+  const p = await page(t, chain(), [LANDSCAPE], { embed: true });
+  const { dataset } = p.document.documentElement;
+  for (const [sent, got] of [['dark', 'dark'], ['azul', 'dark'], ['light', 'light']]) {
+    p.host({ source: 'archlens-host', type: 'theme', theme: sent });
+    assert.equal(dataset.theme, got);
+  }
+});
+
+test('embutida: duplo clique e botão direito avisam a GUI; só os atalhos dela saem', async t => {
+  const p = await page(t, chain(), [LANDSCAPE, { key: 'x', title: 'X', notation: 'c4', level: 'context', scope: 'b' }], { embed: true });
+  p.node('b').dispatchEvent(new p.window.MouseEvent('dblclick', { bubbles: true }));
+  assert.deepEqual(p.posts.at(-1), { source: 'archlens', type: 'expand', id: 'b' });
+  p.node('b').dispatchEvent(new p.window.MouseEvent('contextmenu', { bubbles: true, clientX: 3, clientY: 4 }));
+  assert.deepEqual(p.posts.at(-1), { source: 'archlens', type: 'context', id: 'b', x: 3, y: 4 });
+  const keys = () => p.posts.filter(m => m.type === 'key').map(m => m.code || m.key);
+  p.key('k', { code: 'KeyK', ctrlKey: true }); p.key('b', { code: 'KeyB', metaKey: true }); p.key('j', { code: 'KeyJ', ctrlKey: true }); p.key('k', { code: 'KeyK' }); p.key('Escape');
+  assert.deepEqual(keys(), ['KeyK', 'KeyB', 'Escape']);
+});
+
+test('fora da GUI a página não envia mensagem nenhuma nem escuta', async t => {
+  const p = await page(t, chain(), [LANDSCAPE, LAYERED]);
+  p.archlens.trace('b'); p.key('t'); p.key('l'); p.key('Escape'); p.key('k', { code: 'KeyK', ctrlKey: true });
+  p.node('b').dispatchEvent(new p.window.MouseEvent('dblclick', { bubbles: true }));
+  const shown = legend(p);
+  p.host(act('legend'));
+  assert.equal(legend(p), shown);
+  assert.deepEqual(p.posts, []);
+});
+
+test('teclas: matriz, tema, setas, rótulos e animação', async t => {
+  const m = shop();
+  const p = await page(t, m, [{ key: 'i', title: 'Impacto', notation: 'archimate', viewpoint: 'impact', anchor: 'loja.api' }]);
+  p.key('m');
+  assert.equal(p.$('.sheet').hidden, false);
+  assert.ok(p.document.querySelectorAll('.sheet tbody tr').length > 1);
+  const theme = p.document.documentElement.dataset.theme;
+  p.key('t');
+  assert.notEqual(p.document.documentElement.dataset.theme, theme);
+  assert.equal(p.window.localStorage.getItem('archlens-theme'), p.document.documentElement.dataset.theme);
+  p.key('a'); p.key('r');
+  assert.deepEqual(['flowing', 'labels'].map(c => p.document.body.classList.contains(c)), [true, true]);
+  p.key(' ');
+  assert.match(p.$('.caption').textContent, /^Âncora: /);
+  p.key(' ');
+  assert.equal(p.$('.caption').hidden, true);
+  p.key('m', { ctrlKey: true });
+  assert.equal(p.$('.sheet').hidden, false, 'com Ctrl é do navegador');
+  p.key('Escape');
+  assert.equal(p.$('.sheet').hidden, true);
+});
+
+test('zoom: a roda aproxima, f centra o nó escolhido, 0 volta a caber', async t => {
+  const p = await page(t, chain(), [LANDSCAPE]);
+  const svg = p.svg(), width = () => Number(svg.getAttribute('viewBox').split(' ')[2]);
+  svg.getBoundingClientRect = () => ({ width: 800, height: 600 });
+  svg.createSVGPoint = () => ({ matrixTransform() { return this; } });
+  svg.getScreenCTM = () => ({ a: 1, inverse: () => null });
+  p.key('0');
+  const fit = width();
+  svg.dispatchEvent(new p.window.WheelEvent('wheel', { deltaY: -300, bubbles: true, cancelable: true }));
+  assert.ok(width() < fit);
+  p.key('0');
+  assert.equal(width(), fit);
+  p.key('f');
+  assert.equal(width(), fit, 'nada escolhido');
+  p.archlens.trace('d'); p.key('f');
+  assert.notEqual(svg.getAttribute('viewBox').split(' ').slice(0, 2).join(), '0,0');
+});
+
+test('apresentação: p pede tela cheia e, sem ela, usa o modo da própria página', async t => {
+  const p = await page(t, chain(), [LANDSCAPE]);
+  let asked = 0;
+  p.document.documentElement.requestFullscreen = () => { asked++; return Promise.reject(new Error('negado')); };
+  p.key('p');
+  await wait(0);
+  assert.deepEqual([asked, p.document.body.classList.contains('presenting')], [1, true]);
+});
+
+test('cartão: aparece ao passar o mouse, com a frase da relação, e fica quando a linha é clicada', async t => {
+  const p = await page(t, chain(), [LANDSCAPE]);
+  const over = (el, type) => el.dispatchEvent(new p.window.MouseEvent(type, { bubbles: true, clientX: 5, clientY: 5 }));
+  const card = p.$('.hovercard'), edge = p.svg().querySelector('.edge');
+  over(p.node('b'), 'pointerover');
+  assert.equal(card.hidden, true, 'espera um instante');
+  await wait(140);
+  assert.equal(card.hidden, false);
+  assert.match(card.textContent, /Sistema b/);
+  assert.deepEqual([p.withClass('pv-main'), p.withClass('pv').filter(x => !x.includes('>'))], [['b'], ['a', 'b', 'c']]);
+  over(p.node('b'), 'pointerout');
+  await wait(130);
+  assert.deepEqual([card.hidden, p.withClass('pv')], [true, []]);
+  p.node('a').dispatchEvent(new p.window.FocusEvent('focusin', { bubbles: true }));
+  assert.match(card.textContent, /Sistema a/);
+  p.click(edge);
+  p.node('a').dispatchEvent(new p.window.FocusEvent('focusout', { bubbles: true }));
+  assert.equal(card.hidden, false, 'preso');
+  p.click(card.querySelector('[data-act="glossary"]'));
+  assert.equal(p.$('.help').hidden, false);
+  p.key('Escape');
+  assert.equal(card.hidden, true);
+});
+
+test('sem localStorage, como no iframe da GUI: abre, e fica com o tema que o host marcou', async t => {
+  const html = text => text.replace(/<html\b/, '<html data-theme="light"'); // the system asks for the dark one
+  const p = await page(t, chain(), [LANDSCAPE], { embed: true, storage: false, html });
+  assert.equal(p.document.documentElement.dataset.theme, 'light');
+  p.key('t');
+  assert.equal(p.document.documentElement.dataset.theme, 'dark');
+  assert.deepEqual(p.errors, []);
+});
+
+test('sem localStorage nem tema marcado: abre com o do sistema', async t => {
+  const p = await page(t, chain(), [LANDSCAPE], { embed: true, storage: false });
+  assert.equal(p.document.documentElement.dataset.theme, 'dark');
+});
+
+test('id com ponto, aspas e colchete: destaca, mostra o cartão e centra', async t => {
+  const m = model([system('a'), system('b')], [uses('a', 'b')]);
+  const laid = await layoutView(resolveView(m, LANDSCAPE));
+  const id = 'x."y]\\z';
+  const renamed = JSON.parse(JSON.stringify(laid), (k, v) => (v === 'b' && ['id', 'from', 'to'].includes(k) ? id : v));
+  const p = openPage(renderHtml({ title: 'Mini', views: [renamed] }));
+  t.after(p.close);
+  p.archlens.trace(id);
+  assert.equal(p.document.querySelector('.node.sel').dataset.node, id);
+  assert.equal(p.document.querySelectorAll('.node.lit').length, 2);
+  p.archlens.preview('edge', p.archlens.data.views[0].edges[0].id);
+  p.archlens.pinCard(p.archlens.data.views[0].edges[0].id, 0, 0);
+  p.archlens.focusNode(id);
+  p.archlens.play(); p.archlens.stop();
+  p.document.querySelector('.drawer [data-go]').click();
+  assert.equal(p.document.querySelector('.node.sel').dataset.node, 'a');
+  assert.deepEqual(p.errors, []);
+});
+
+test('painel: a documentação só entra na página quando a aba é aberta', async t => {
+  const p = await page(t, chain(), [LANDSCAPE], { docs: { b: '<p>Texto <b>longo</b></p>' } });
+  p.click(p.node('a'));
+  assert.equal(p.$('.drawer [data-tab]'), null, 'sem documentação não há abas');
+  p.click(p.node('b'));
+  assert.ok(p.$('.drawer').classList.contains('open'));
+  const doc = p.$('.drawer [data-pane="doc"]');
+  assert.deepEqual([doc.hidden, doc.innerHTML], [true, '']);
+  p.click(p.$('.drawer [data-tab="doc"]'));
+  assert.deepEqual([doc.hidden, doc.innerHTML, p.$('.drawer [data-pane="details"]').hidden], [false, '<p>Texto <b>longo</b></p>', true]);
+  p.click(p.$('.drawer [data-tab="details"]'));
+  assert.equal(doc.hidden, true);
+});

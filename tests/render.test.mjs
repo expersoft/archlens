@@ -7,6 +7,7 @@ import { layoutView, legibility, layoutQuality, AM_STYLES } from '../scripts/lib
 import { renderHtml, viewData } from '../scripts/lib/render.ts';
 import { previewModel, annotateView } from '../scripts/lib/preview.ts';
 import { asBase } from './helpers.mjs';
+import { openPage } from './page.mjs';
 import { renderViews } from '../scripts/lib/build.ts';
 import { pageVersion } from '../scripts/lib/outputs.ts';
 
@@ -61,7 +62,7 @@ test('legibility reports on-screen font size and suggests splitting', async () =
   assert.match(tiny.suggestion, /divid|focus/i);
 });
 
-test('rendered svg is fluid: viewBox, meet, no fixed size; presentation + navigation wired', async () => {
+test('rendered svg is fluid: viewBox, meet, no fixed size', async () => {
   const m = normalizeModel(asBase(raw()));
   const views = [];
   for (const spec of m.views) views.push(await layoutView(resolveView(m, spec)));
@@ -76,10 +77,6 @@ test('rendered svg is fluid: viewBox, meet, no fixed size; presentation + naviga
   assert.ok(!/[{;]max-width\s*:\s*\d/.test(html), 'no fixed max-width on layout containers (media queries are fine)');
   assert.match(html, /svg\.diagram\{[^}]*width:100%;height:100%/, 'svg fills the stage so zoom/pan use the whole screen');
   assert.ok(!html.includes('--ratio'), 'svg height is not tied to the diagram aspect ratio');
-  assert.ok(html.includes('fitRect') && html.includes('ResizeObserver'), 'viewBox follows the element aspect ratio');
-  for (const needle of ['requestFullscreen', 'ArrowRight', 'ArrowLeft', "case 'p'", "case '0'", "case 'f'", 'wheel']) {
-    assert.ok(html.includes(needle), `missing ${needle}`);
-  }
 });
 
 test('edges carry plain-language help; page has hover card, marker legend and glossary', async () => {
@@ -97,7 +94,6 @@ test('edges carry plain-language help; page has hover card, marker legend and gl
   for (const t of ['serving', 'realization', 'aggregation', 'uses']) assert.match(html, new RegExp(`id="gl-${t}"`), `glossary entry ${t}`);
   assert.match(html, /class="legend"[\s\S]*?marker-end="url\(#lg-/, 'legend draws real markers');
   assert.ok(!/<g class="node[^>]*><title>/.test(html), 'no native tooltips competing with the hover card');
-  for (const needle of ['pointerover', 'focusin', 'previewing', 'pinCard']) assert.ok(html.includes(needle), `missing ${needle}`);
 });
 
 const amSpec = { key: 's', notation: 'archimate', viewpoint: 'layered', anchor: 'venda', traverse: { mode: 'supporters' } };
@@ -223,8 +219,13 @@ test('preview marks, banner and drawer data are rendered; a normal render has no
   assert.deepEqual(data.views[0].nodes['loja.web'].changeFields, [{ field: 'technology', before: 'Next.js', after: 'Remix' }]);
   assert.equal(data.views[0].nodes['loja.db'].pending[0].assumed, 'yes');
   assert.deepEqual(data.views[0].nodes['loja.db'].pending[0].options, ['yes', 'no']);
-  assert.match(html, /sai: 'sai'|removed: 'sai'/);
-  assert.match(html, /opções: /);
+  const page = openPage(html);
+  const drawer = id => { page.archlens.trace(id); return page.document.querySelector('.drawer-body').textContent; };
+  assert.match(drawer('loja.db'), /a prévia assume: yes · opções: yes \| no/);
+  assert.match(drawer('loja.web'), /technology: Next\.js → Remix/);
+  const gone = data.views[0].edges.find(e => e.change === 'removed');
+  assert.ok(drawer(gone.from).includes(`${gone.help.sentence}`) && [...page.document.querySelectorAll('.drawer-body li .chip')].some(c => c.textContent === 'sai'));
+  page.close();
   assert.match(html, /\.node\.c4 \.mark text/);
   const plain = renderHtml({ title: 't', views: [await layoutView(resolveView(normalizeModel(asBase(raw())), { key: 'c', notation: 'c4', level: 'container', scope: 'loja' }))] });
   assert.doesNotMatch(plain, /<div class="preview-banner"|<body class="preview"|<g class="mark /);
@@ -243,7 +244,10 @@ test('a relationship-only change and its open question are visible on the edge, 
   assert.match(g, /<g class="mark m-pending"><circle [^>]*r="10"\/>/);
   assert.match(html, /\.edge\.ch-changed \.sk-edge\{stroke-width:3\}/);
   assert.match(html.slice(html.indexOf('<section class="view"')), /mudanças da prévia/);
-  assert.match(html, /e\.pending && e\.pending\.length/, 'the drawer lists the edge questions');
+  const page = openPage(html);
+  page.archlens.trace('cliente');
+  assert.match(page.document.querySelector('.drawer-body').textContent, /\[1\] /, 'the drawer lists the edge questions');
+  page.close();
 });
 
 import { seedOf } from '../scripts/lib/sketch.ts';
@@ -344,7 +348,11 @@ test('layer steps reveal a nested child with its outermost box\'s layer', async 
   const data = JSON.parse(html.match(/<script id="archlens-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(data.views[0].nodes.app.band, 'technology');
   assert.equal(data.views[0].nodes.proc.band, 'business');
-  assert.match(html, /n\.band === layer/);
+  const page = openPage(html); // the animation shows the bands one by one: App comes with the one it is drawn in
+  const hidden = id => page.document.querySelector(`.node[data-node="${id}"]`).classList.contains('hidden-step');
+  page.archlens.play();
+  assert.deepEqual([page.document.querySelector('.caption').textContent, hidden('proc'), hidden('srv'), hidden('app')], ['NEGÓCIO', false, true, true]);
+  page.close();
 });
 
 const containerView = async () => {
@@ -360,13 +368,6 @@ test('embed omits the page chrome and keeps the diagram', async () => {
   assert.ok(html.includes('"embed":true'));
   assert.ok(html.includes(':root {--bar-h:0px}'), 'no blank band where the bar was');
   assert.ok(!renderHtml({ title: 'Loja Mini', views: [await containerView()] }).includes('--bar-h:0px'));
-});
-
-test('embed bridge: only the parent window commands, and select can center the node', async () => {
-  const html = renderHtml({ title: 'Loja Mini', views: [await containerView()], embed: true });
-  const bridge = html.slice(html.indexOf('const HOST_ACTS'));
-  assert.match(bridge, /ev\.source !== window\.parent\) return/);
-  assert.match(bridge, /m\.type === 'select'\) \{ if \(m\.id && view\(\)\.nodes\[m\.id\]\) \{ trace\(m\.id\); if \(m\.focus\) focusNode\(m\.id\); \}/);
 });
 
 test('embed off is byte-identical to before', async () => {
@@ -449,7 +450,10 @@ test('nó sem texto não ganha aba, e sem textos a página não tem o bloco da d
   assert.equal(docsOf(await withDocs(undefined)), undefined);
   assert.ok(!(await withDocs({})).includes('<script id="archlens-docs"'));
   const html = await withDocs({ 'loja.api': 'x' });
-  assert.match(html, /const docs = pageDocs\(\), doc = docs && docs\[id\]/, 'the script builds tabs only for nodes with docs');
+  const page = openPage(html);
+  const tabs = id => { page.archlens.trace(id); return page.document.querySelectorAll('.drawer-body [data-tab]').length; };
+  assert.deepEqual([tabs('loja.api'), tabs('loja.web')], [2, 0]);
+  page.close();
 });
 
 // ---------- lifecycle dashes and the "inferred" mark ----------

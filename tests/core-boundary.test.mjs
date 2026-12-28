@@ -1,4 +1,4 @@
-// The public boundary of the core: the GUI imports scripts/lib/index.ts and nothing else of scripts/.
+// The public boundary of the core: the server of the GUI imports scripts/lib/index.ts, its screen only types from scripts/lib/browser.ts, and nothing else of scripts/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -43,6 +43,30 @@ test('todo nome da fronteira é usado pelo código de produção da GUI, que nã
   assert.deepEqual([...used].sort(), NAMES);
 });
 
+test('browser.ts, a entrada da tela, só tem tipos, e nada do que ela alcança depende do Node', async () => {
+  const seen = new Set();
+  const reach = f => {
+    if (seen.has(f)) return;
+    seen.add(f);
+    const code = readFileSync(join(ROOT, 'scripts/lib', f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
+    for (const [, from] of code.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+      assert.match(from, /^\./, `${f} importa ${from}`);
+      reach(join(dirname(f), from));
+    }
+    for (const line of code.split('\n').filter(l => /^(import|export)\b/.test(l))) assert.match(line, /^(import type|export type|export interface) /, f);
+  };
+  reach('browser.ts');
+  assert.ok(seen.size > 1);
+  assert.deepEqual(Object.keys(await import('../scripts/lib/browser.ts')), []);
+});
+
+test('a tela só cita browser.ts do núcleo', () => {
+  const screen = join(ROOT, 'apps/gui/web/src');
+  const cited = readdirSync(screen, { recursive: true }).filter(f => /(?<!\.test)\.tsx?$/.test(f)).flatMap(f => [...readFileSync(join(screen, f), 'utf8').matchAll(/^(.*)['"`][./]*scripts\/lib\/([\w./-]+)/gm)].map(m => [f, m[1], m[2]]));
+  assert.ok(cited.length > 0);
+  for (const [f, before, module] of cited) { assert.equal(module, 'browser.ts', f); assert.match(before, /^(import|export) type /, f); }
+});
+
 test('todo worker da GUI nasce com os caches do núcleo', () => {
   const server = join(ROOT, 'apps/gui/server');
   let found = 0;
@@ -66,6 +90,7 @@ test('import profundo do núcleo reprova o lint da GUI', () => {
     'apps/gui/server/script.ts': "import { a } from '../../../scripts/gen-ask.mjs';\na();\n",
     'apps/gui/server/outro-index.ts': "import { a } from '../../../scripts/lib/store/index.ts';\na();\n",
     'apps/gui/web/src/front.ts': "import { a } from '../../../../scripts/lib/model.ts';\na();\n",
+    'apps/gui/web/src/ponte.ts': "import type { HostMessage } from '../../../../scripts/lib/browser.ts';\nexport type A = HostMessage;\n",
     'apps/gui/server/fronteira.ts': "import { a } from '../../../scripts/lib/index.ts';\na();\n",
     'apps/gui/server/x.test.mjs': `import { a } from ${deep};\na();\n`,
   };
