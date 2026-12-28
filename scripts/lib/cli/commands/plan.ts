@@ -1,7 +1,7 @@
-
+// plan: a delta against the base, written as a plan. Never writes the base.
+import { fail } from '../errors.ts';
 import { relPath } from '../files.ts';
 import { planCommand, withArgs } from '../plan-flow.ts';
-import { fail, } from '../errors.ts';
 import type { Command } from '../command.ts';
 
 export const command: Command = {

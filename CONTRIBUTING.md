@@ -105,7 +105,7 @@ e só então `npm run forward-merge -- --continue`.
 | `archlens.mjs`, `main` e a escolha do comando | `scripts/cli.ts` |
 | `archlens.mjs`, o resto | `scripts/lib/cli/`: `args.ts`, `files.ts` (ler e gravar arquivos, `loadSpecs`, `openFile`), `base.ts` (abrir, conferir e o que ela mantém em dia), `report.ts` (o que se imprime), `preview.ts` (`--delta`, `--plan` e a seleção de visões), `delivery.ts` (HTML), `plan-flow.ts`, `apply-flow.ts`, `receipts.ts` (gbrain no modo mcp e `afterConvert`) |
 
-Na CLI da `next`, `fail()` lança um `CliError` em vez de encerrar o processo. Dentro de um `catch`, troque `fail(e.message)` por `failFrom(e)`, que
+Na CLI da `next`, `fail()` (em `scripts/lib/cli/errors.ts`) lança um `CliError` em vez de encerrar o processo. Dentro de um `catch`, troque `fail(e.message)` por `failFrom(e)`, que
 repassa o `CliError` com o código dele.
 
 ## Obrigações de cada PR

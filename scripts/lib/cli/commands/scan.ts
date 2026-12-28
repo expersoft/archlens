@@ -1,15 +1,15 @@
-
-import { atomicWrite, readInventory, relPath } from '../files.ts';
+// scan: the inventory of a repository, or a delta from it.
 import { c4KindOf, normalizeModel } from '../../model.ts';
-import { openStore, resolveBase } from '../../store/index.ts';
 import { scanSource } from '../../scan/index.ts';
 import { formatSummary, summarize } from '../../scan/summary.ts';
 import { toDelta } from '../../scan/to-delta.ts';
+import { openStore, resolveBase } from '../../store/index.ts';
 import { CliError, fail, failFrom } from '../errors.ts';
-import type { Model } from '../../model.ts';
+import { atomicWrite, readInventory, relPath } from '../files.ts';
 import type { CodedError } from '../../coded-error.ts';
-import type { Option } from '../args.ts';
+import type { Model } from '../../model.ts';
 import type { Inventory } from '../../scan/index.ts';
+import type { Option } from '../args.ts';
 import type { Command } from '../command.ts';
 
 export const command: Command = {

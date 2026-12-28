@@ -1,16 +1,16 @@
 // plan and merge --plan, and how the refusals of the api are told.
 import { answersOf, plan as planOf } from '../api.ts';
-import { mergeError } from '../merge.ts';
 import { formatPlanReport } from '../merge-report.ts';
-import { CliError, fail, failFrom } from './errors.ts';
-import { printIssues } from './report.ts';
+import { mergeError } from '../merge.ts';
 import { loadBase } from './base.ts';
+import { CliError, fail, failFrom } from './errors.ts';
 import { atomicWrite, readJson } from './files.ts';
-import type { Answers, Plan } from '../merge.ts';
-import type { Delta } from '../formats.ts';
+import { printIssues } from './report.ts';
 import type { CodedError } from '../coded-error.ts';
-import type { Finding } from '../validate.ts';
+import type { Delta } from '../formats.ts';
+import type { Answers, Plan } from '../merge.ts';
 import type { OpenedStore } from '../store/index.ts';
+import type { Finding } from '../validate.ts';
 import type { Args } from './args.ts';
 
 /** How the messages name the base and the plan of the command line. */

@@ -1,7 +1,7 @@
-
-import { atomicWrite, loadSpecs, } from '../files.ts';
-import { query as queryBase, } from '../../api.ts';
+// query: a view or an element, as markdown or JSON.
+import { query as queryBase } from '../../api.ts';
 import { fail, failFrom } from '../errors.ts';
+import { atomicWrite, loadSpecs } from '../files.ts';
 import type { RawRelationship } from '../../formats.ts';
 import type { Command } from '../command.ts';
 

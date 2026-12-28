@@ -1,11 +1,11 @@
-
-import { openBase, } from '../base.ts';
-import { atomicWrite, readJson, relPath } from '../files.ts';
+// remote: a gbrain base in MCP mode: the mirror and the session, by requests to the agent.
 import { validateStore } from '../../store/config.ts';
 import { gbrainMcpConnector } from '../../store/gbrain-mcp.ts';
+import { openBase } from '../base.ts';
 import { fail, failFrom } from '../errors.ts';
-import type { Pulled, RemoteRequest, RemoteResponse, Session } from '../../store/gbrain-mcp.ts';
+import { atomicWrite, readJson, relPath } from '../files.ts';
 import type { McpStore } from '../../store/config.ts';
+import type { Pulled, RemoteRequest, RemoteResponse, Session } from '../../store/gbrain-mcp.ts';
 import type { Command } from '../command.ts';
 
 export const command: Command = {

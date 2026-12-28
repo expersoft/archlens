@@ -1,6 +1,6 @@
-
+// validate: the schema, the references, the C4 hierarchy and the ArchiMate rules.
 import { validateModel } from '../../validate.ts';
-import { printIssues, } from '../report.ts';
+import { printIssues } from '../report.ts';
 import type { Command } from '../command.ts';
 
 export const command: Command = {

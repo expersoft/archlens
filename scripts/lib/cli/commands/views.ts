@@ -1,4 +1,4 @@
-
+// views: the views of the base, and suggestions.
 import { normalizeModel } from '../../model.ts';
 import { suggestViews } from '../../suggest.ts';
 import type { Command } from '../command.ts';

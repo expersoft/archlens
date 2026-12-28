@@ -1,13 +1,13 @@
-
-import { outputsToKeep, } from '../base.ts';
+// store: convert: the base in another store.
 import { join, relative, resolve } from 'node:path';
-import { atomicWrite, relPath } from '../files.ts';
+import { convertFolder, convertToGbrain } from '../../store/convert.ts';
 import { openStore, resolveBase } from '../../store/index.ts';
-import { convertFolder, convertToGbrain, } from '../../store/convert.ts';
-import { afterConvert, } from '../receipts.ts';
+import { outputsToKeep } from '../base.ts';
 import { fail, failFrom } from '../errors.ts';
-import type { Option } from '../args.ts';
+import { atomicWrite, relPath } from '../files.ts';
+import { afterConvert } from '../receipts.ts';
 import type { ConvertRequested, Converted } from '../../store/convert.ts';
+import type { Option } from '../args.ts';
 import type { Command } from '../command.ts';
 
 export const command: Command = {

@@ -1,8 +1,8 @@
-
-import { loadBase, } from '../base.ts';
-import { atomicWrite, readJson, } from '../files.ts';
+// show: the report of a plan.
 import { show as showPlan } from '../../api.ts';
+import { loadBase } from '../base.ts';
 import { fail, failFrom } from '../errors.ts';
+import { atomicWrite, readJson } from '../files.ts';
 import type { Plan } from '../../merge.ts';
 import type { Command } from '../command.ts';
 

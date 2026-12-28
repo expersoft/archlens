@@ -1,18 +1,18 @@
-
-import { assertWritable, loadBase, outputsToKeep, } from '../base.ts';
-import { join, } from 'node:path';
-import { readJson, relPath } from '../files.ts';
-import { apply as applyPlanTo, isFinal, } from '../../api.ts';
-import { failApi, } from '../plan-flow.ts';
+// apply: a final plan into the base; on a gbrain base in MCP mode, by requests to the agent.
+import { join } from 'node:path';
+import { apply as applyPlanTo, isFinal } from '../../api.ts';
 import { finishConvertToMcp, pendingConvertToMcp } from '../../store/convert.ts';
-import { afterConvert, handOver, remoteApply } from '../receipts.ts';
 import { afterApply, applyCommand } from '../apply-flow.ts';
+import { assertWritable, loadBase, outputsToKeep } from '../base.ts';
 import { fail, failFrom } from '../errors.ts';
-import type { RawChangelogEntry, } from '../../formats.ts';
-import type { OpenedStore } from '../../store/index.ts';
-import type { Converted } from '../../store/convert.ts';
+import { readJson, relPath } from '../files.ts';
+import { failApi } from '../plan-flow.ts';
+import { afterConvert, handOver, remoteApply } from '../receipts.ts';
+import type { RawChangelogEntry } from '../../formats.ts';
 import type { Plan } from '../../merge.ts';
-import type { RemoteResponse, } from '../../store/gbrain-mcp.ts';
+import type { Converted } from '../../store/convert.ts';
+import type { RemoteResponse } from '../../store/gbrain-mcp.ts';
+import type { OpenedStore } from '../../store/index.ts';
 import type { Command } from '../command.ts';
 
 export const command: Command = {

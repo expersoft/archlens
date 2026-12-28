@@ -1,8 +1,8 @@
-
+// deliver: the animated HTML with screenshots and quality checks.
+import { deliverHtml } from '../../build.ts';
 import { normalizeModel } from '../../model.ts';
 import { deliver, deliverOpts } from '../delivery.ts';
-import { deliverHtml } from '../../build.ts';
-import { fail, } from '../errors.ts';
+import { fail } from '../errors.ts';
 import { specsOf } from '../preview.ts';
 import type { Command } from '../command.ts';
 

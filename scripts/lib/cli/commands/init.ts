@@ -1,8 +1,8 @@
-
+// init: a new base, with the store it asks for.
 import { basename, dirname, relative, resolve } from 'node:path';
-import { relPath } from '../files.ts';
-import { initBase, } from '../../store/config.ts';
+import { initBase } from '../../store/config.ts';
 import { fail, failFrom } from '../errors.ts';
+import { relPath } from '../files.ts';
 import type { Option } from '../args.ts';
 import type { Command } from '../command.ts';
 

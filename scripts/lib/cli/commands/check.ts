@@ -1,13 +1,13 @@
-
-import { assertWritable, } from '../base.ts';
-import { relPath } from '../files.ts';
-import { validateModel } from '../../validate.ts';
-import { printIssues, revisionName, updateCommand } from '../report.ts';
-import { MANIFEST, } from '../../store/index.ts';
+// check: the base is valid and the files saved from it are up to date (CI, pre-commit).
 import { outputStates } from '../../outputs.ts';
-import type { Snapshot } from '../../store/ops.ts';
+import { MANIFEST } from '../../store/index.ts';
+import { validateModel } from '../../validate.ts';
+import { assertWritable } from '../base.ts';
+import { relPath } from '../files.ts';
+import { printIssues, revisionName, updateCommand } from '../report.ts';
 import type { CodedError } from '../../coded-error.ts';
 import type { OutputState } from '../../outputs.ts';
+import type { Snapshot } from '../../store/ops.ts';
 import type { Command } from '../command.ts';
 
 export const command: Command = {

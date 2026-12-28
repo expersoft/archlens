@@ -1,21 +1,21 @@
-
-import { assertDocOwned, loadBase, writeDoc } from '../base.ts';
+// migrate: a 1.x base (folder, .md or .json) in the 2.0 format.
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
-import { readJson, relPath } from '../files.ts';
-import { validateModel } from '../../validate.ts';
-import { printIssues, } from '../report.ts';
-import { MANIFEST, openStore, resolveBase } from '../../store/index.ts';
-import { loadFolder, storeKind } from '../../store/folder.ts';
 import { FORMAT, isCanonicalFormat } from '../../canonical.ts';
 import { migrateInPlace } from '../../migrate-base.ts';
 import { migrateRaw, reportLines } from '../../migrate.ts';
+import { loadFolder, storeKind } from '../../store/folder.ts';
+import { MANIFEST, openStore, resolveBase } from '../../store/index.ts';
 import { contentVersion, diffRaw } from '../../store/ops.ts';
+import { validateModel } from '../../validate.ts';
+import { assertDocOwned, loadBase, writeDoc } from '../base.ts';
 import { fail, failFrom } from '../errors.ts';
-import type { MaybeEmpty, } from '../../store/ops.ts';
+import { readJson, relPath } from '../files.ts';
+import { printIssues } from '../report.ts';
+import type { CodedError } from '../../coded-error.ts';
 import type { JsonBase } from '../../store/folder.ts';
 import type { OpenedStore } from '../../store/index.ts';
-import type { CodedError } from '../../coded-error.ts';
+import type { MaybeEmpty } from '../../store/ops.ts';
 import type { Command } from '../command.ts';
 
 export const command: Command = {
@@ -55,7 +55,8 @@ export const command: Command = {
       const to = resolve(args.to && args.to !== true ? args.to : join(dirname(loc.path), 'architecture'));
       let target: ReturnType<typeof resolveBase>;
       try { target = resolveBase(to, { create: true }); } catch (e) {
-        fail((e as CodedError).code === 'E_STORE_NOT_BASE' && !(args.to && args.to !== true) ? `${(e as Error).message}; use --to <pasta> para escolher outro destino` : (e as Error).message);
+        const hint = (e as CodedError).code === 'E_STORE_NOT_BASE' && !(args.to && args.to !== true) ? '; use --to <pasta> para escolher outro destino' : '';
+        failFrom(hint ? new Error(`${(e as Error).message}${hint}`) : e);
       }
       if (target.exists) fail(`E_STORE_EXISTS: ${relPath(to)} já tem uma base (${MANIFEST}); escolha outra pasta com --to`);
       docPath = extname(loc.path).toLowerCase() === '.md' ? loc.path : join(dirname(loc.path), 'ARCHITECTURE.md');

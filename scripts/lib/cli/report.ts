@@ -1,12 +1,12 @@
 // What several commands print the same way.
 import { dirname, resolve } from 'node:path';
-import { relPath } from './files.ts';
 import { fail } from './errors.ts';
+import { relPath } from './files.ts';
+import type { Delivery } from '../build.ts';
+import type { CheckProgress } from '../deliver.ts';
 import type { OutputName, SavedFile } from '../outputs.ts';
 import type { Connector } from '../store/contract.ts';
-import type { CheckProgress } from '../deliver.ts';
 import type { Finding } from '../validate.ts';
-import type { Delivery } from '../build.ts';
 
 /** The revision a saved file came from, as the CLI says it. */
 export const revisionName = (f: SavedFile) => (f.revision === null ? 'revisão desconhecida' : `revisão ${f.revision}`);

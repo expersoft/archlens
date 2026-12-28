@@ -1,12 +1,12 @@
-
-import { assertWritable, loadBase, } from '../base.ts';
-import { readJson, relPath } from '../files.ts';
-import { finalize, } from '../../api.ts';
-import { failApi, planCommand, withArgs } from '../plan-flow.ts';
+// merge: the shortcuts of plan and apply.
+import { finalize } from '../../api.ts';
 import { applyCommand } from '../apply-flow.ts';
-import { fail, } from '../errors.ts';
-import type { Plan } from '../../merge.ts';
+import { assertWritable, loadBase } from '../base.ts';
+import { fail } from '../errors.ts';
+import { readJson, relPath } from '../files.ts';
+import { failApi, planCommand, withArgs } from '../plan-flow.ts';
 import type { FinalPlan } from '../../api.ts';
+import type { Plan } from '../../merge.ts';
 import type { Command } from '../command.ts';
 
 export const command: Command = {

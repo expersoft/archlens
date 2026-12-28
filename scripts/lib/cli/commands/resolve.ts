@@ -1,7 +1,7 @@
-
+// resolve: the view IR of the selected views.
 import { normalizeModel } from '../../model.ts';
-import { resolveView } from '../../query.ts';
 import { annotateView } from '../../preview.ts';
+import { resolveView } from '../../query.ts';
 import { failFrom } from '../errors.ts';
 import { specsOf } from '../preview.ts';
 import type { Command } from '../command.ts';

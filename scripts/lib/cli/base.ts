@@ -1,12 +1,12 @@
 // The base a command works on: opened, read, checked before a write.
-import { assertWritable as storeWritable, openStore, resolveBase } from '../store/index.ts';
 import { assertDocOwned as docOwned, writeDocument } from '../apply-flow.ts';
 import { readOutputs } from '../outputs.ts';
+import { assertWritable as storeWritable, openStore, resolveBase } from '../store/index.ts';
 import { fail, failFrom } from './errors.ts';
-import type { OpenedStore } from '../store/index.ts';
-import type { Connector, ReadOptions } from '../store/contract.ts';
-import type { MaybeEmpty, Snapshot } from '../store/ops.ts';
 import type { OutputName } from '../outputs.ts';
+import type { Connector, ReadOptions } from '../store/contract.ts';
+import type { OpenedStore } from '../store/index.ts';
+import type { MaybeEmpty, Snapshot } from '../store/ops.ts';
 
 /** The knowledge base named by `arg` (or found from the cwd); exits with the store's message on errors. */
 export function openBase(arg: string | undefined, { create = false }: { create?: boolean } = {}): OpenedStore {

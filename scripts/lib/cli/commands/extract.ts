@@ -1,5 +1,5 @@
-
-import { atomicWrite, } from '../files.ts';
+// extract: the canonical model as JSON.
+import { atomicWrite } from '../files.ts';
 import type { Command } from '../command.ts';
 
 export const command: Command = {

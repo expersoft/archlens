@@ -1,18 +1,18 @@
 // The views to draw, and the model with a delta applied (--delta, --plan).
-import { suggestViews } from '../suggest.ts';
+import { basename } from 'node:path';
 import { preview as previewOf } from '../api.ts';
 import { previewSummary } from '../preview.ts';
-import { loadSpecs, readJson } from './files.ts';
-import { CliError, fail, failFrom } from './errors.ts';
+import { suggestViews } from '../suggest.ts';
 import { loadBase } from './base.ts';
+import { CliError, fail, failFrom } from './errors.ts';
+import { loadSpecs, readJson } from './files.ts';
 import { printIssues } from './report.ts';
-import { basename } from 'node:path';
-import type { PlanPreview } from '../preview.ts';
-import type { Model } from '../model.ts';
 import type { Delta, ViewSpec } from '../formats.ts';
-import type { SpecInput } from '../view-ir.ts';
-import type { OpenedStore } from '../store/index.ts';
 import type { Plan } from '../merge.ts';
+import type { Model } from '../model.ts';
+import type { PlanPreview } from '../preview.ts';
+import type { OpenedStore } from '../store/index.ts';
+import type { SpecInput } from '../view-ir.ts';
 import type { Args } from './args.ts';
 import type { Refusal } from './plan-flow.ts';
 

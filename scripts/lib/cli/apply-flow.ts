@@ -1,22 +1,22 @@
 // apply and merge --apply: the write, and what follows it.
-import { behindAfter, readOutputs } from '../outputs.ts';
+import { join } from 'node:path';
+import { isFinal } from '../api.ts';
 import { applyAndDocument, writeDocument } from '../apply-flow.ts';
 import { buildDiagrams } from '../build.ts';
-import { isFinal } from '../api.ts';
-import { printBehind, printCheck, printWarnings, reportDelivery, updateCommand } from './report.ts';
-import { relPath } from './files.ts';
-import { CliError, fail, failFrom } from './errors.ts';
+import { behindAfter, readOutputs } from '../outputs.ts';
 import { assertWritable, loadBase, outputsToKeep } from './base.ts';
-import { join } from 'node:path';
+import { CliError, fail, failFrom } from './errors.ts';
+import { relPath } from './files.ts';
 import { failApi } from './plan-flow.ts';
-import type { OpenedStore } from '../store/index.ts';
-import type { MaybeEmpty } from '../store/ops.ts';
-import type { OutputName } from '../outputs.ts';
+import { printBehind, printCheck, printWarnings, reportDelivery, updateCommand } from './report.ts';
+import type { ApplyStep } from '../apply-flow.ts';
 import type { BuildError } from '../build.ts';
+import type { CodedError } from '../coded-error.ts';
 import type { RawChangelogEntry } from '../formats.ts';
 import type { Plan } from '../merge.ts';
-import type { ApplyStep } from '../apply-flow.ts';
-import type { CodedError } from '../coded-error.ts';
+import type { OutputName } from '../outputs.ts';
+import type { OpenedStore } from '../store/index.ts';
+import type { MaybeEmpty } from '../store/ops.ts';
 import type { Names } from './plan-flow.ts';
 
 /**

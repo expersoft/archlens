@@ -1,13 +1,13 @@
 // The drawing of render, deliver and build.
 import { renderViews } from '../build.ts';
-import { printIssues, printWarnings, reportDelivery } from './report.ts';
 import { CliError, failFrom } from './errors.ts';
 import { openFile } from './files.ts';
-import type { CodedError } from '../coded-error.ts';
+import { printIssues, printWarnings, reportDelivery } from './report.ts';
 import type { BuildError, Delivery, RenderOptions, RenderedViews } from '../build.ts';
+import type { CodedError } from '../coded-error.ts';
 import type { RawModel } from '../formats.ts';
-import type { SpecInput } from '../view-ir.ts';
 import type { Docs } from '../node-doc.ts';
+import type { SpecInput } from '../view-ir.ts';
 import type { Args } from './args.ts';
 import type { BuildPreview } from './preview.ts';
 

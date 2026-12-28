@@ -1,13 +1,13 @@
-
-import { assertWritable, writeDoc } from '../base.ts';
-import { relPath } from '../files.ts';
-import { validateModel } from '../../validate.ts';
-import { printCheck, printIssues, } from '../report.ts';
+// build: the document and the diagrams of the base.
+import { buildDiagrams } from '../../build.ts';
 import { normalizeModel } from '../../model.ts';
+import { validateModel } from '../../validate.ts';
+import { assertWritable, writeDoc } from '../base.ts';
 import { deliver, deliverOpts } from '../delivery.ts';
-import { buildDiagrams, } from '../../build.ts';
-import { fail, } from '../errors.ts';
+import { fail } from '../errors.ts';
+import { relPath } from '../files.ts';
 import { specsOf } from '../preview.ts';
+import { printCheck, printIssues } from '../report.ts';
 import type { Command } from '../command.ts';
 
 export const command: Command = {

@@ -1,8 +1,8 @@
 // The files the command line names: what the commands read and write besides the base.
-import { dirname, relative, resolve } from 'node:path';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { fail } from './errors.ts';
 import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
+import { fail } from './errors.ts';
 import type { Inventory } from '../scan/index.ts';
 import type { SpecInput } from '../view-ir.ts';
 

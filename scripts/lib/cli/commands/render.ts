@@ -1,8 +1,8 @@
-
-import { atomicWrite, openFile, } from '../files.ts';
+// render: the animated HTML.
 import { normalizeModel } from '../../model.ts';
-import { buildHtml, } from '../delivery.ts';
-import { fail, } from '../errors.ts';
+import { buildHtml } from '../delivery.ts';
+import { fail } from '../errors.ts';
+import { atomicWrite, openFile } from '../files.ts';
 import { specsOf } from '../preview.ts';
 import type { Command } from '../command.ts';
 

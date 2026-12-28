@@ -1,10 +1,10 @@
-
-import { existsSync, } from 'node:fs';
-import { join, } from 'node:path';
-import { openFile, } from '../files.ts';
+// serve: the GUI over a base, or several (--config).
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { fail, failFrom } from '../errors.ts';
-import type { GuiConfig } from '../../../../apps/gui/server/config.ts';
+import { openFile } from '../files.ts';
 import type { GuiServer } from '../../../../apps/gui/server/app.ts';
+import type { GuiConfig } from '../../../../apps/gui/server/config.ts';
 import type { Command } from '../command.ts';
 
 interface LlmArgs { provider?: string; model?: string; endpoint?: string }

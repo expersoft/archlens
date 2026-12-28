@@ -1,16 +1,16 @@
 // A gbrain base in MCP mode: the requests the agent runs, and their receipts.
+import { join } from 'node:path';
 import { behindAfter, outputStates, readOutputs } from '../outputs.ts';
 import { openStore, resolveBase } from '../store/index.ts';
-import { atomicWrite, readJson, relPath } from './files.ts';
-import { loadBase, outputsToKeep, writeDoc } from './base.ts';
 import { afterApply, refreshKept } from './apply-flow.ts';
-import { printBehind } from './report.ts';
+import { loadBase, outputsToKeep, writeDoc } from './base.ts';
 import { fail, failFrom } from './errors.ts';
-import { join } from 'node:path';
-import type { OpenedStore } from '../store/index.ts';
-import type { ApplyProgress, RemoteRequest, RemoteResponse } from '../store/gbrain-mcp.ts';
+import { atomicWrite, readJson, relPath } from './files.ts';
+import { printBehind } from './report.ts';
 import type { Locator } from '../store/contract.ts';
 import type { Converted } from '../store/convert.ts';
+import type { ApplyProgress, RemoteRequest, RemoteResponse } from '../store/gbrain-mcp.ts';
+import type { OpenedStore } from '../store/index.ts';
 import type { Snapshot } from '../store/ops.ts';
 import type { Args } from './args.ts';
 import type { Names } from './plan-flow.ts';

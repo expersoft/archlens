@@ -1,9 +1,9 @@
-
-import { assertWritable, writeDoc } from '../base.ts';
-import { relPath } from '../files.ts';
+// doc: the ARCHITECTURE.md, generated again.
 import { validateModel } from '../../validate.ts';
-import { printIssues, } from '../report.ts';
-import { fail, } from '../errors.ts';
+import { assertWritable, writeDoc } from '../base.ts';
+import { fail } from '../errors.ts';
+import { relPath } from '../files.ts';
+import { printIssues } from '../report.ts';
 import type { Command } from '../command.ts';
 
 export const command: Command = {

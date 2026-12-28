@@ -6,6 +6,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { initBase } from '../scripts/lib/store/config.ts';
 import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
 import { fakeGbrain } from './helpers/fake-gbrain.mjs';
@@ -106,8 +107,16 @@ test('só o main encerra o processo; no lib/cli, só o Ctrl+C do serve', () => {
   assert.deepEqual(parts().filter(f => /process\.exitCode/.test(code(f))), []);
 });
 
-test('nenhum catch refaz o erro com fail: é failFrom, que repassa um CliError', () => {
-  assert.deepEqual(['cli.ts', ...parts()].filter(f => f !== 'lib/cli/errors.ts' && /fail\(\((e|err) as Error\)\.message/.test(code(f))), []);
+test('nenhum catch chama fail: é failFrom, que repassa um CliError; fora o de um JSON.parse, que não lança nenhum', () => {
+  const wrong = [];
+  for (const f of ['cli.ts', ...parts()]) {
+    const visit = n => {
+      if (ts.isTryStatement(n) && n.catchClause && /\bfail\(/.test(n.catchClause.block.getText()) && !/^\{ (return|v =) JSON\.parse\([^;]*; \}$/.test(n.tryBlock.getText())) wrong.push(`${f}: ${n.catchClause.getText()}`);
+      ts.forEachChild(n, visit);
+    };
+    visit(ts.createSourceFile(f, readFileSync(join(SCRIPTS, f), 'utf8'), ts.ScriptTarget.Latest, true));
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test('failFrom repassa um CliError intacto e dá o código ao resto', async () => {
