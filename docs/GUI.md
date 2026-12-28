@@ -29,8 +29,9 @@ não abre encerra o servidor com o erro (código 1); com `--config`, ele só enc
 
 **Para encerrar,** `Ctrl+C`. Se uma gravação está em curso, o servidor espera ela terminar; um segundo `Ctrl+C` sai na hora.
 
-> **Atenção:** com `--host` diferente de `localhost`/`127.0.0.1` (por exemplo `0.0.0.0`), a API — só leitura, mas
-> **sem autenticação** — fica aberta a quem alcança a máquina pela rede. Em equipe, ponha um proxy com login na frente.
+> **Em equipe:** escutar fora de `localhost` (`--host 0.0.0.0`) exige o login da empresa, com permissões por base: veja
+> [Login e permissões](login.md). Sem ele o servidor não sobe, a não ser com `--no-auth` (ou `"auth": false`), para quem já tem um
+> proxy com login na frente: aí **todos que alcançam a porta podem tudo**.
 
 O que faz:
 
@@ -265,7 +266,7 @@ Exemplo pronto com OpenRouter: `examples/loja-online/archlens-gui.json`. Copie `
   com a pergunta nova, para o modelo entender continuações ("e quem usa ele?"); `0` manda cada pergunta isolada.
 - **O que sai da máquina:** o catálogo da base (elementos, tipos, visões) e a pergunta, somente para o provedor
   configurado. A telemetria (`GET /api/telemetry` e, se houver `telemetry.file`, uma linha JSON por pergunta) guarda só
-  tempos e contagens; o texto da pergunta só entra com `telemetry.questions: true`.
+  tempos e contagens; o texto da pergunta só entra com `telemetry.questions: true`. Com login, a rota é recusada: fica só o arquivo.
 - **Proteção dos POSTs:** os POSTs da API exigem `Content-Type: application/json` e recusam `Origin` de outro site.
   Atrás de um proxy reverso, preserve o cabeçalho `Host` original.
 
@@ -326,11 +327,12 @@ planejamento é recusado com mensagem clara; use a skill `archlens-plan`.
   URL com credencial embutida (`https://usuário:token@…`) é recusada.
 - **Credenciais da máquina do servidor:** URLs `https` de hosts fora de `gitTokenHosts` e URLs `ssh` são clonadas com
   as credenciais e a configuração git da máquina do servidor (credential helper, chaves e agente ssh, `~/.gitconfig`).
-  Com a GUI ouvindo além de `localhost`, qualquer usuário que alcance a porta consegue ler os repositórios (e os hosts
-  internos) que o servidor alcança.
+  Com [login](login.md#repositórios-do-planejar), o token e essas credenciais só servem aos repositórios que `plan.repositories`
+  libera para a base; fora da lista, só repositório público por `https`. Com `--no-auth`, quem alcança a porta consegue ler os
+  repositórios (e os hosts internos) que o servidor alcança.
 - **`file://` e caminhos locais** são recusados, a não ser com `plan.allowFileUrls: true` (útil em testes e em
   máquina de confiança); sem isso só `https` e `ssh`.
-- **Rascunho:** o delta, as respostas e o repositório ficam no navegador (localStorage, por base) e voltam depois de
+- **Rascunho:** o delta, as respostas e o repositório ficam no navegador (localStorage, por base e, com login, por pessoa) e voltam depois de
   recarregar a página. `Salvar` grava o rascunho num arquivo e `Abrir` o restaura em outro navegador ou máquina; ao
   abrir, o servidor o valida e **replaneja** contra a base de agora. `Descartar` apaga o rascunho atual e a conversa
   (depois de confirmar), inclusive um rascunho salvo que o servidor não aceita mais.
@@ -346,8 +348,8 @@ planejamento é recusado com mensagem clara; use a skill `archlens-plan`.
   chromium`, na máquina do servidor).
 - **Depois de aplicar:** se o Navegar está numa visão, ela é redesenhada com a base nova, e a página inicial, a árvore e
   as visões passam a mostrar o que mudou.
-- **Aviso de host:** com o modo ligado e `--host` diferente de `localhost`/`127.0.0.1`, o terminal avisa que qualquer um
-  que alcance a porta pode aplicar. Não há autenticação: em equipe, ponha um proxy com login na frente.
+- **Quem pode:** com [login](login.md), só quem é `editor` da base vê o Planejar e grava. Sem login e com `--host` diferente de
+  `localhost`/`127.0.0.1` (`--no-auth`), o terminal avisa que qualquer um que alcance a porta pode aplicar.
 
 **O chat só planeja arquitetura.** A barreira não é o prompt, é o que o servidor deixa o agente fazer: ele não tem
 ferramenta de gravar, de rodar comando nem de acessar a rede; lê só a base, `references/` e o clone anexado; tudo o

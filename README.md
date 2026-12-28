@@ -21,6 +21,7 @@ bin/archlens build examples/loja-online/architecture
 | Guia do usuário | [docs/GUIA.md](docs/GUIA.md) |
 | Referência da CLI | [docs/cli.md](docs/cli.md) (gerada de `archlens --help`) |
 | Configurar e operar a GUI | [docs/GUI.md](docs/GUI.md) |
+| Login da empresa e permissões por base | [docs/login.md](docs/login.md) |
 | DSL | [references/notation.md](references/notation.md) |
 | Visões | [references/views.md](references/views.md) |
 | Evolução da base (merge) | [references/merge.md](references/merge.md) |

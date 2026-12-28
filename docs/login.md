@@ -1,0 +1,222 @@
+# Login e permissões da GUI
+
+Num servidor usado por um time, cada pessoa entra com o login da empresa e, em cada base, vê e faz só o que o papel dela
+permite. O archlens fala **OIDC** (OpenID Connect), que Entra ID, Okta, Amazon Cognito e Keycloak oferecem. Sem o bloco `auth` na
+configuração nada disso existe: o uso local, em `localhost`, continua como sempre foi.
+
+- [Ligar](#ligar) · [Papéis](#papéis) · [Provedores](#provedores): [Keycloak](#keycloak-exemplo-pronto),
+  [Entra ID](#microsoft-entra-id), [Okta](#okta), [Cognito](#amazon-cognito), [só SAML](#a-empresa-só-tem-saml)
+- [Repositórios do Planejar](#repositórios-do-planejar) · [No servidor](#no-servidor) · [Sair](#sair-e-computador-compartilhado) ·
+  [Quando algo dá errado](#quando-algo-dá-errado)
+
+## Ligar
+
+1. No provedor, registre um aplicativo **web confidencial** (com segredo), com código de autorização, e o endereço de retorno
+   `https://archlens.empresa.com.br/auth/callback`.
+2. Guarde os dois segredos no ambiente do servidor, ou num `.env` ao lado do arquivo de configuração:
+
+   ```bash
+   ARCHLENS_CLIENT_SECRET=…   # o segredo do aplicativo, do provedor
+   ARCHLENS_SESSION_KEY=…     # openssl rand -base64 32
+   ```
+
+3. No `archlens-gui.json`:
+
+   ```json
+   {
+     "bases": [
+       { "id": "varejo", "path": "bases/varejo/architecture" },
+       { "id": "corporativo", "path": "bases/corporativo/architecture" }
+     ],
+     "auth": {
+       "issuer": "https://login.empresa.com.br/realms/empresa",
+       "clientId": "archlens",
+       "clientSecretEnv": "ARCHLENS_CLIENT_SECRET",
+       "sessionKeyEnv": "ARCHLENS_SESSION_KEY",
+       "publicUrl": "https://archlens.empresa.com.br"
+     },
+     "access": {
+       "*": { "arquitetura-corporativa": "editor" },
+       "varejo": { "arquitetura-varejo": "editor", "tecnologia": "analista", "*": "leitor" }
+     }
+   }
+   ```
+
+4. Suba com `archlens serve --config archlens-gui.json --host 0.0.0.0`. O terminal mostra o endereço público, o emissor e avisa se
+   alguma base ficou sem ninguém com acesso.
+
+| Campo de `auth` | Padrão | O que é |
+|---|---|---|
+| `issuer` | obrigatório | Endereço do emissor, `https` (`http` só em `localhost`). Tem de ser idêntico ao que o provedor publica |
+| `clientId` | obrigatório | O aplicativo registrado no provedor |
+| `clientSecretEnv` | obrigatório | **Nome** da variável com o segredo do aplicativo, nunca o valor |
+| `sessionKeyEnv` | obrigatório | **Nome** da variável com a chave que cifra a sessão, de 32 bytes ou mais |
+| `publicUrl` | obrigatório | O endereço que as pessoas abrem, sem caminho. `https`, ou `http` só em `localhost` |
+| `scopes` | `openid profile email` | Escopos pedidos no login |
+| `groupsClaim` | `groups` | Campo do token de identidade com os grupos ou papéis |
+| `sessionHours` | `8` | Validade da sessão desde o login, de 1 a 24 |
+| `logoutUrl` | o que o emissor publicar | Endereço completo de saída, para provedor com parâmetros próprios (Cognito) |
+
+`auth` e `access` andam juntos: um sem o outro é erro ao iniciar, assim como um papel desconhecido ou uma base que não existe.
+
+## Papéis
+
+| Papel | Pode |
+|---|---|
+| `leitor` | Ver visões, elementos e documentação, buscar pelo nome e exportar |
+| `analista` | O mesmo, e fazer perguntas ao modelo de linguagem |
+| `editor` | O mesmo, e planejar, gravar e atualizar os arquivos salvos |
+
+`access` diz, por base, o papel de cada grupo do provedor.
+
+- `"*"` no lugar da **base** vale para todas. Quem tem mais de um papel numa base fica com o maior.
+- `"*"` no lugar do **grupo** vale para qualquer pessoa que entrou. **Cuidado:** num provedor que aceita cadastro aberto, isso é
+  qualquer pessoa da internet.
+- A permissão vale para a base inteira. Para separar o que cada área pode ver, separe em bases.
+- Quem não tem papel numa base não a vê: para essa pessoa, é como se a base não existisse.
+
+**Quando uma mudança vale.** Tirar alguém de um grupo no provedor vale no próximo login da pessoa, até `sessionHours` depois. Mudar o
+`access` vale ao reiniciar o servidor; se a mudança cita um grupo novo, cada pessoa dele precisa entrar de novo. **Para derrubar
+todas as sessões na hora,** troque a chave de sessão e reinicie.
+
+## Provedores
+
+Os passos abaixo citam as páginas oficiais, lidas em 2026-12-28. As telas dos provedores mudam: na dúvida, vale a página deles. O
+Keycloak é testado a cada mudança do archlens; os outros três, não.
+
+### Keycloak: exemplo pronto
+
+[`docs/login/keycloak/`](login/keycloak/) traz um Keycloak em contêiner, já com grupos e pessoas de exemplo. **Os segredos e as senhas
+desses arquivos são públicos: servem só para experimentar.**
+
+```bash
+docker compose -f docs/login/keycloak/compose.yaml up -d
+export ARCHLENS_CLIENT_SECRET=segredo-de-exemplo
+export ARCHLENS_SESSION_KEY="$(openssl rand -base64 32)"
+bin/archlens serve --config docs/login/keycloak/archlens-gui.json
+```
+
+Abra <http://localhost:5180> e entre com uma destas contas:
+
+| Usuário | Senha | Grupo | O que pode |
+|---|---|---|---|
+| `edi` | `edi-exemplo` | `arquitetura` | Editar as duas bases |
+| `ana` | `ana-exemplo` | `analistas` | Ver e perguntar, só na Loja Online |
+| `leo` | `leo-exemplo` | `leitura` | Ver, só na Loja Online |
+| `sem` | `sem-exemplo` | nenhum | Entra, mas não vê base nenhuma |
+
+Para perguntar e planejar de fato, ligue também um modelo de linguagem ([GUI.md](GUI.md)).
+
+No seu Keycloak, o aplicativo precisa de um mapeador **Group Membership** no token de identidade, com o nome `groups` e o
+caminho completo desligado (`full.path: false`); senão os grupos chegam como `/arquitetura`.
+
+### Microsoft Entra ID
+
+Use **papéis de aplicativo** em vez de grupos. Com grupos, o token traz identificadores no lugar dos nomes, e
+[acima de 200 grupos](https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference) a lista não vem.
+
+1. Em **App registrations**, registre o aplicativo com o retorno `https://…/auth/callback` (plataforma Web) e crie um segredo.
+2. Em **App roles**, [crie os papéis](https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-app-roles-in-apps). O campo
+   **Value**, sem espaços, é o que vai no `access`.
+3. Em **Enterprise apps → o aplicativo → Users and groups**, dê os papéis a pessoas ou grupos.
+
+```json
+"auth": { "issuer": "https://login.microsoftonline.com/<id do diretório>/v2.0", "groupsClaim": "roles", "…": "…" },
+"access": { "varejo": { "Archlens.Varejo.Editor": "editor" } }
+```
+
+No `issuer`, use o [identificador do diretório](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc) (o GUID),
+não o domínio nem `common`: ele tem de ser igual ao emissor que vem no token.
+
+### Okta
+
+Crie um aplicativo OIDC do tipo Web, com o retorno `https://…/auth/callback`, e inclua os grupos no token de identidade
+([guia do Okta](https://developer.okta.com/docs/guides/customize-tokens-groups-claim/main/)):
+
+- **Servidor de autorização da organização** (`issuer` `https://empresa.okta.com`): na aba **Sign On** do aplicativo, acrescente a
+  declaração `groups` com um filtro, e peça o escopo: `"scopes": "openid profile email groups"`.
+- **Servidor de autorização próprio** (`https://empresa.okta.com/oauth2/default`, por exemplo): em **Security → API → Claims**,
+  acrescente `groups` ao **ID Token**, sempre, do tipo Groups.
+
+Filtre só os grupos que o `access` cita, em vez de `.*`.
+
+### Amazon Cognito
+
+```json
+"auth": {
+  "issuer": "https://cognito-idp.<região>.amazonaws.com/<id do user pool>",
+  "groupsClaim": "cognito:groups",
+  "logoutUrl": "https://<domínio>.auth.<região>.amazoncognito.com/logout?client_id=<id do aplicativo>&logout_uri=https%3A%2F%2Farchlens.empresa.com.br%2F",
+  "…": "…"
+}
+```
+
+- O token de identidade traz os [grupos do user pool](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-user-groups.html)
+  em `cognito:groups`.
+- A [saída do Cognito](https://docs.aws.amazon.com/cognito/latest/developerguide/logout-endpoint.html) tem parâmetros próprios, por
+  isso o `logoutUrl`. O `logout_uri` tem de estar entre as URLs de saída permitidas do aplicativo. Ela não encerra a sessão do
+  provedor que o Cognito federa.
+- **Grupos que vêm de outro provedor** (SAML ou OIDC) não viram grupos do Cognito sozinhos: quem entra por ele cai no grupo
+  `<id do pool>_<nome do provedor>`. Para levar os grupos da empresa, use um
+  [gatilho Lambda de pré-geração de token](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-pre-token-generation.html),
+  que devolve `groupsToOverride`.
+
+### A empresa só tem SAML
+
+O archlens não fala SAML. Ponha no meio um agregador que receba SAML e emita OIDC: o Keycloak, ou o
+[Cognito](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-saml-idp.html). O archlens só conhece o agregador.
+Entra ID e Okta falam os dois: registre o archlens neles como aplicativo OIDC, mesmo que os outros sistemas usem SAML.
+
+## Repositórios do Planejar
+
+Com login, anexar um repositório no Planejar não dá acesso a tudo o que o servidor consegue clonar. As credenciais do servidor (o
+token do git, as chaves ssh) só servem aos repositórios que você libera para aquela base:
+
+```json
+"plan": {
+  "repositories": {
+    "*": ["https://github.com/empresa/padroes"],
+    "varejo": ["https://github.com/empresa/varejo-api", "https://github.com/empresa/loja-*", "git@git.interno:varejo/app"]
+  }
+}
+```
+
+- `"*"` no lugar da base vale para todas. `*` no fim do endereço vale para o que começa assim, e precisa vir depois da barra do host.
+- O endereço liberado e o anexado têm de usar o mesmo protocolo: liberar `https://…` não libera `ssh`.
+- **Fora da lista,** o servidor só lê repositório público, por `https`, sem credencial nenhuma.
+- `gitHosts`, `gitTokenHosts` e a recusa de rede interna continuam valendo ([GUI.md](GUI.md#planejar-pela-gui)).
+
+## No servidor
+
+- **TLS.** O archlens serve `http`; o `https` fica num proxy na frente (nginx, balanceador). Preserve o cabeçalho `Host` original: com
+  login, o servidor só aceita o host de `publicUrl`. Cabeçalhos `X-Forwarded-*` são ignorados. A porta do archlens deve ser
+  alcançável só pelo proxy.
+- **Sem login, só em `localhost`.** Escutar em outro endereço sem `auth` é erro ao iniciar. Se um proxy já faz o login na frente, diga
+  isso com `--no-auth` ou `"auth": false`; aí todos que passam pelo proxy podem tudo.
+- **Telemetria.** `GET /api/telemetry` é recusado com o login ligado. Quem administra lê o `telemetry.file`.
+- **Várias cópias do servidor** aceitam a sessão umas das outras se usarem a mesma chave.
+
+## Sair e computador compartilhado
+
+**Sair** apaga a sessão do archlens e leva à saída do provedor. O que acontece com a sessão **do provedor** depende dele: o Keycloak
+pede uma confirmação e a encerra; outros podem mantê-la, e então entrar de novo não pede senha. Num computador compartilhado,
+confira se o provedor pediu a senha outra vez, ou feche a sessão dele também.
+
+O rascunho e a conversa do Planejar ficam no navegador, separados por pessoa: a tela de uma não mostra os da outra. Eles não são
+cifrados, então quem controla o navegador consegue lê-los. Use **Descartar** antes de sair de um computador que não é seu.
+
+Quando a sessão vence com a tela aberta, aparece um aviso com **Entrar de novo**. O login abre em outra aba; ao voltar, o que você
+escrevia continua lá.
+
+## Quando algo dá errado
+
+| O que aparece | O que conferir |
+|---|---|
+| "O login foi recusado pelo provedor da empresa." | A pessoa desistiu, ou o aplicativo não está atribuído a ela no provedor |
+| "O login demorou demais ou foi aberto em outra aba." | Entrar de novo. Se for sempre, o endereço aberto é diferente de `publicUrl` |
+| "Não consegui falar com o provedor de login." | A rede do servidor até o `issuer` e o endereço do `issuer`. Quem já entrou continua trabalhando |
+| "O provedor respondeu, mas o login não pôde ser confirmado." | O segredo do aplicativo, o `issuer` idêntico ao do token e o relógio do servidor. O terminal traz o motivo |
+| "Sua conta não tem acesso a nenhuma base." | A página lista os grupos reconhecidos, que são só os citados no `access`. "Nenhum": confira `groupsClaim` e se o provedor manda os grupos no token de identidade |
+| "O provedor não enviou todos os seus grupos." | Gente com grupos demais. Use papéis de aplicativo, ou um filtro de grupos no provedor. Até lá, valem só as regras de `"*"` |
+
+O que o login protege, e o que não protege: [modelo de ameaças](modelo-de-ameacas.md).
