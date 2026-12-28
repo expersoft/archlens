@@ -207,7 +207,8 @@ async function scanRepo(ctx: BaseContext, session: PlanSession, { url, ref, as, 
   if (problem) return fail(problem);
   // the user's ref wins over the model's
   const at = attached?.ref ?? ref ?? cur?.ref;
-  const checked = checkRepo({ url, ref: at }, { allowFileUrls: !!session.git?.plan?.allowFileUrls });
+  // as the user wrote it, which is what the server judged: the model's may differ in the ssh user
+  const checked = checkRepo({ url: attached?.url ?? cur!.url, ref: at }, { allowFileUrls: !!session.git?.plan?.allowFileUrls });
   const r = await openRepo(checked, session.git ?? {});
   const repo = { url: checked.url, ...(at === undefined ? {} : { ref: at as string }), commit: r.commit };
   const summary = formatSummary(summarize(r.inv, ctx.model)).split('\n').filter(l => !l.startsWith('  próximo passo')).join('\n');

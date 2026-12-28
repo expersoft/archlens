@@ -6,7 +6,9 @@ import { checkAccess, checkAuth } from './auth/config.ts';
 import { loadEnv } from './envfile.ts';
 import type { Access } from './auth/access.ts';
 import type { AuthConfig } from './auth/config.ts';
+import { checkRepoRules } from './plan/repo-access.ts';
 import type { Env } from './envfile.ts';
+import type { RepoRules } from './plan/repo-access.ts';
 
 /** A base to serve: `id` names it in the routes. `name` comes from the config file unchecked, so it may not be text. */
 export interface BaseEntry { id: string; name?: string; path: string }
@@ -20,6 +22,8 @@ export interface PlanConfig {
   maxRounds: number; timeoutMs: number; maxTokens: number;
   gitTokenEnv?: string; gitTokenHosts?: string[]; gitHosts?: string[]; gitUser: string;
   cloneTimeoutMs: number; cloneMaxMb: number; allowFileUrls: boolean;
+  /** With login: what each base may read with the server's credentials. */
+  repositories?: RepoRules;
 }
 export interface TelemetryConfig { file?: string; questions?: boolean }
 /** `logo` and `logoDark`: the real paths of the files. */
@@ -93,7 +97,7 @@ const HOSTNAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?
 const inRange = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 
 /** The `plan` block (`true` or an object): defaults filled, ranges checked; it needs an `llm`. Returns null when off. */
-function checkPlan(plan: unknown, hasLlm: boolean): PlanConfig | null {
+function checkPlan(plan: unknown, hasLlm: boolean, baseIds: string[]): PlanConfig | null {
   if (plan === undefined || plan === false) return null;
   if (plan !== true && !isObj(plan)) throw configError('plan deve ser verdadeiro ou um objeto');
   const p: { [K in keyof PlanConfig]?: unknown } = plan === true ? {} : plan;
@@ -116,6 +120,7 @@ function checkPlan(plan: unknown, hasLlm: boolean): PlanConfig | null {
     bad('gitHosts deve ser uma lista de nomes de host (minúsculos, sem esquema), como ["github.com", "git.interno"]');
   }
   if (p.gitHosts !== undefined && ((p.gitTokenHosts ?? []) as string[]).some(h => !(p.gitHosts as string[]).includes(h))) throw configError('plan.gitTokenHosts deve estar contido em plan.gitHosts');
+  if (p.repositories !== undefined) { const wrong = checkRepoRules(p.repositories, baseIds); if (wrong) bad(`repositories: ${wrong}`); }
   if (p.allowFileUrls !== undefined && typeof p.allowFileUrls !== 'boolean') bad('allowFileUrls deve ser verdadeiro ou falso');
   return {
     maxRounds: p.maxRounds ?? 40, timeoutMs: p.timeoutMs ?? 600000, maxTokens: p.maxTokens ?? 400000,
@@ -123,12 +128,13 @@ function checkPlan(plan: unknown, hasLlm: boolean): PlanConfig | null {
     gitUser: p.gitUser ?? 'x-access-token', cloneTimeoutMs: p.cloneTimeoutMs ?? 120000, cloneMaxMb: p.cloneMaxMb ?? 200,
     allowFileUrls: p.allowFileUrls ?? false,
     ...(p.gitHosts !== undefined ? { gitHosts: p.gitHosts } : {}),
+    ...(p.repositories !== undefined ? { repositories: p.repositories } : {}),
   } as PlanConfig; // every field was checked above
 }
 
 /** The plan part: `plan` + where it came from, only when planning is on. */
-function planPart(plan: unknown, llmCfg: LlmPart, source: Source): PlanPart {
-  const checked = checkPlan(plan, !!llmCfg.llm);
+function planPart(plan: unknown, llmCfg: LlmPart, source: Source, baseIds: string[] = []): PlanPart {
+  const checked = checkPlan(plan, !!llmCfg.llm, baseIds);
   return checked ? { plan: checked, planSource: source } : {};
 }
 
@@ -205,6 +211,7 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth 
       ...(b.name ? { name: b.name } : {}),
       path: resolve(dir, b.path),
     }));
+    const ids = bases.map(b => b.id);
     if (cfg.port !== undefined && !inRange(cfg.port, 0, 65535)) throw configError('port deve ser um inteiro de 0 a 65535');
     if (cfg.host !== undefined && typeof cfg.host !== 'string') throw configError('host deve ser texto');
     const h = host ?? cfg.host;
@@ -215,7 +222,7 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth 
       port: port ?? (cfg.port as number | undefined) ?? DEFAULT_PORT, ...(h ? { host: h } : {}), bases,
       ...llmCfg,
       ...authPart(cfg, noAuth, bases, ef, dir),
-      ...(plan ? planPart(isObj(cfg.plan) ? cfg.plan : true, llmCfg, 'cli') : planPart(cfg.plan, llmCfg, 'file')),
+      ...(plan ? planPart(isObj(cfg.plan) ? cfg.plan : true, llmCfg, 'cli', ids) : planPart(cfg.plan, llmCfg, 'file', ids)),
       ...(cfg.brand !== undefined ? { brand: checkBrand(cfg.brand, dir) } : {}),
       ...(cfg.telemetry !== undefined ? { telemetry: checkTelemetry(cfg.telemetry, dir) } : {}),
     };

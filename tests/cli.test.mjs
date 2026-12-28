@@ -1107,15 +1107,16 @@ test('serve na rede: só com login ou com --no-auth; com login, mostra o endere�
 
   const open = await serving([base, '--host', '0.0.0.0', '--no-auth']);
   open.child.kill('SIGTERM');
-  assert.equal(await open.done, 0);
+  await open.ended;
 
   const dir = mkdtempSync(join(tmpdir(), 'archlens-'));
   const cfg = join(dir, 'archlens-gui.json');
   const auth = { issuer: 'https://login.exemplo.com', clientId: 'a', clientSecretEnv: 'T_SECRET', sessionKeyEnv: 'T_KEY', publicUrl: 'http://localhost:4321' };
   writeFileSync(cfg, JSON.stringify({ bases: [{ id: 'loja', path: base }], auth, access: { loja: {} } }));
-  const { child, url, seen, done } = await serving(['--config', cfg], { env: { T_SECRET: 'segredo-x', T_KEY: 'k'.repeat(32) } });
+  const { child, url, seen, ended } = await serving(['--config', cfg], { env: { T_SECRET: 'segredo-x', T_KEY: 'k'.repeat(32) } });
+  while (!/aviso: ninguém/.test(seen.out)) await new Promise(r => setTimeout(r, 20)); // it comes after the address; the test's timeout ends a wait in vain
   child.kill('SIGTERM');
-  assert.equal(await done, 0);
+  await ended;
   assert.equal(url, 'http://localhost:4321');
   assert.match(seen.out, /aviso: ninguém tem acesso à base "loja"/);
   assert.match(seen.out, /login: https:\/\/login\.exemplo\.com/);

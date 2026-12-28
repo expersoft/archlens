@@ -8,6 +8,7 @@ import { draftOpsHash, DRAFT_MAX_BYTES } from './draft.ts';
 import { runPlan } from './agent.ts';
 import { hideMachinePaths } from '../redact.ts';
 import { checkRepo, scrubCredentials } from './repo.ts';
+import { isReleased } from './repo-access.ts';
 import { ONE_REPO } from './tools.ts';
 import {
   normalizeRepoUrl, buildDiagrams, plainWikilinks, savedFiles, behindAfter,
@@ -30,7 +31,7 @@ import type { Draft } from './draft.ts';
 import type { Edit } from './edits.ts';
 import type { JobStep, Unconfirmed, WrittenRound } from './jobs.ts';
 import type { PreviewOptions } from './preview.ts';
-import type { RepoTarget } from './repo.ts';
+import type { GitSettings, RepoTarget } from './repo.ts';
 
 /** A body of a request: an object, nothing in it checked yet. */
 export type Body = Record<string, unknown>;
@@ -183,6 +184,10 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
     return build;
   }
 
+  /** With login, the server's credentials read only what the config releases to the base: else who edits one base reads the repository of another. */
+  const credentialsOf = (b: string, url: string | undefined): Pick<GitSettings, 'credentials'> =>
+    (config.auth ? { credentials: url && isReleased(config.plan.repositories, b, url) ? 'server' : 'none' } : {});
+
   async function plan(req: IncomingMessage, res: ServerResponse, b: string) {
     const body = await read(req);
     const message = typeof body.message === 'string' ? scrubCredentials(body.message.trim()) : undefined;
@@ -213,7 +218,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
     let outcome: string = 'error';
     try {
       const out = await runPlan(ctx, { draft: replanned.draft, message, answer, history, attach, applied }, {
-        provider, draw: pool.draw, signal: ctl.signal, emit: write, git: { env: config.env ?? {}, plan: config.plan }, maxRounds: config.plan.maxRounds, timeoutMs: config.plan.timeoutMs, maxTokens: config.plan.maxTokens,
+        provider, draw: pool.draw, signal: ctl.signal, emit: write, git: { env: config.env ?? {}, plan: config.plan, ...credentialsOf(b, attach?.url ?? replanned.draft.repo?.url) }, maxRounds: config.plan.maxRounds, timeoutMs: config.plan.timeoutMs, maxTokens: config.plan.maxTokens,
       });
       metrics = out.metrics;
       let { reply } = out;

@@ -3,7 +3,7 @@
 // GIT_ASKPASS, from the child's environment, and only to the hosts listed in plan.gitTokenHosts.
 import { Worker } from 'node:worker_threads';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync, realpathSync, statSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync, realpathSync, statSync, readFileSync } from 'node:fs';
 import { readdir, lstat } from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +19,11 @@ import type { Lookup } from './netguard.ts';
 /** A repository that checkRepo let through. */
 export interface RepoTarget { url: string; ref?: string }
 /** The server's git settings: where the token comes from and the limits of the clone. */
-export interface GitSettings { env?: Env; plan?: Partial<PlanConfig> }
+export interface GitSettings {
+  env?: Env; plan?: Partial<PlanConfig>;
+  /** What a clone may use of this machine: its credentials (absent: the same), or nothing at all, as anybody on the internet. */
+  credentials?: 'server' | 'none';
+}
 export interface RepoOptions extends GitSettings { lookup?: Lookup }
 // What repo-worker.ts gets and gives.
 export interface ScanJob { job: 'scan'; dir: string; url: string }
@@ -46,6 +50,7 @@ const MAX_CLONES = 2;
 const SECRET_NAMES = SECRET_FILES.filter(p => !p.endsWith('/')).map(p => new RegExp(`^${p.replace(/\./g, '\\.').replace(/\*/g, '.*')}$`, 'i'));
 const SECRET_DIRS = SECRET_FILES.filter(p => p.endsWith('/')).map(p => p.slice(0, -1));
 
+const NOT_RELEASED = 'este repositório não está liberado para esta base (plan.repositories); fora da lista, só leio repositórios públicos por https';
 const repoError = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_REPO' });
 
 /** A path (relative, any separator) that is a secret file or lies inside a secret folder. */
@@ -140,13 +145,28 @@ case "$1" in
 esac
 `;
 
+// What of the machine would carry a credential, or lead git to one: its keys, its config, its home (.netrc).
+const PERSONAL = new Set(['HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'GIT_CONFIG_GLOBAL']);
+/** The environment of a clone that only reads what is public: https, an empty home in `tmp`, no config and no key. */
+function anonymousEnv(tmp: string): NodeJS.ProcessEnv {
+  const home = join(tmp, 'home');
+  mkdirSync(home, { recursive: true });
+  const kept = Object.entries(machineEnv()).filter(([k]) => !PERSONAL.has(k) && !/^(SSH_|GIT_SSH)/.test(k));
+  return {
+    ...Object.fromEntries(kept), HOME: home, USERPROFILE: home, GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+    GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https',
+    GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'http.followRedirects', GIT_CONFIG_VALUE_0: 'false', GIT_CONFIG_KEY_1: 'credential.helper', GIT_CONFIG_VALUE_1: '',
+  };
+}
+
 /**
  * The environment of a GUI clone: the machine's git/ssh/proxy variables only, never a prompt, no redirects, only the
  * https and ssh protocols (+ file with `allowFileUrls`). With a token for the url's host, GIT_ASKPASS points to a
  * script in `tmp` (0700) that answers the user (`plan.gitUser`) and the token for that host only, and the machine's
  * credential helpers are set aside. ssh and file urls use the machine's git.
  */
-export function gitEnv(url: string, { env = {}, plan = {} }: GitSettings = {}, tmp: string): NodeJS.ProcessEnv {
+export function gitEnv(url: string, { env = {}, plan = {}, credentials }: GitSettings = {}, tmp: string): NodeJS.ProcessEnv {
+  if (credentials === 'none') return anonymousEnv(tmp);
   const config: [string, string][] = [['http.followRedirects', 'false']];
   const out: NodeJS.ProcessEnv = { ...machineEnv(), GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: plan.allowFileUrls ? 'https:ssh:file' : 'https:ssh' };
   const auth = tokenFor(url, { env, plan });
@@ -256,7 +276,7 @@ async function cloneInto(url: string, ref: string | undefined, tmp: string, opts
   });
   const sha = ref && /^[0-9a-f]{40}$/i.test(ref);
   const r = await run(['clone', '-q', '--depth', '1', ...(ref && !sha ? ['--branch', ref] : []), '--', url, dir], tmp);
-  if (r.code !== 0) throw repoError(`não foi possível clonar ${normalizeRepoUrl(url)}: ${hidePaths(lastLine(r.stderr))}`);
+  if (r.code !== 0) throw repoError(`não foi possível clonar ${normalizeRepoUrl(url)}: ${hidePaths(lastLine(r.stderr))}${opts.credentials === 'none' ? ` (${NOT_RELEASED})` : ''}`);
   if (sha) {
     const f = await run(['fetch', '-q', '--depth', '1', 'origin', ref], dir);
     const c = f.code === 0 ? await run(['checkout', '-q', 'FETCH_HEAD'], dir) : f;
@@ -267,7 +287,7 @@ async function cloneInto(url: string, ref: string | undefined, tmp: string, opts
 }
 
 async function cloneAndScan(url: string, ref: string | undefined, opts: RepoOptions): Promise<Clone> {
-  const token = tokenFor(url, opts)?.token;
+  const token = opts.credentials === 'none' ? null : tokenFor(url, opts)?.token;
   const tmp = mkdtempSync(join(tmpdir(), 'archlens-plan-'));
   await acquire();
   try {
@@ -284,22 +304,26 @@ async function cloneAndScan(url: string, ref: string | undefined, opts: RepoOpti
 
 /**
  * The clone of `{ url, ref }`: `{ dir, commit, inv }` (inv: the scan inventory, without the clone's path). Kept for
- * 30 min under url@commit; a second call within that time reuses it. `opts`: `{ env, plan }` of the server (and
+ * 30 min under url@commit, apart for each `credentials`; a second call within that time reuses it. `opts`: `{ env, plan }` of the server (and
  * `lookup`, the DNS resolver, for the tests).
  */
 export async function openRepo(target: { url?: unknown; ref?: unknown }, opts: RepoOptions = {}): Promise<OpenedRepo> {
   const { url, ref } = checkRepo(target, { allowFileUrls: !!opts.plan?.allowFileUrls });
-  const id = `${normalizeRepoUrl(url)}#${ref ?? ''}`;
+  const { scheme, host } = partsOf(url)!; // checkRepo refuses a url without them
+  const open = opts.credentials === 'none';
+  if (open && scheme !== 'https') throw repoError(NOT_RELEASED);
+  // Two clones of one repository when one was made with the server's credentials: who may not use them never gets that one.
+  const kept = `${open ? 'public ' : ''}${normalizeRepoUrl(url)}`;
+  const id = `${kept}#${ref ?? ''}`;
   const hit = entries.get(latest.get(id)!);
   if (hit) return hit.repo;
   if (pending.has(id)) return pending.get(id)!;
   // Every clone of the GUI passes here: no clone to the server's own network (see netguard.ts).
-  const { scheme, host } = partsOf(url)!; // checkRepo refuses a url without them
   if (scheme !== 'file') {
-    await assertCloneHost(host, { gitHosts: opts.plan?.gitHosts, trusted: opts.plan?.gitTokenHosts, proxied: scheme === 'https' && httpsProxied(machineEnv()), lookup: opts.lookup });
+    await assertCloneHost(host, { gitHosts: opts.plan?.gitHosts, trusted: open ? undefined : opts.plan?.gitTokenHosts, proxied: scheme === 'https' && httpsProxied(machineEnv()), lookup: opts.lookup });
   }
   const p = cloneAndScan(url, ref, opts).then(({ tmp, repo }) => {
-    const key = `${normalizeRepoUrl(url)}@${repo.commit}`;
+    const key = `${kept}@${repo.commit}`;
     if (entries.has(key)) rmSync(tmp, { recursive: true, force: true });
     else {
       const timer = setTimeout(() => forget(key), TTL);
