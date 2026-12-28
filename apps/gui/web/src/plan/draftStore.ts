@@ -26,8 +26,12 @@ export interface ChatMsg {
 /** A message without its notice of the files left behind. */
 export const withoutBehind = ({ behind: _behind, ...m }: ChatMsg): ChatMsg => m;
 
-const draftKey = (b: string) => `archlens-gui-draft:${b}`;
-const chatKey = (b: string) => `archlens-gui-chat:${b}`;
+let owner = '';
+/** Whose drafts this browser reads and writes from now on (the person who logged in; null: a server without login). */
+export function setDraftOwner(id: string | null) { owner = id === null ? '' : `${encodeURIComponent(id)}:`; }
+
+const draftKey = (b: string) => `archlens-gui-draft:${owner}${b}`;
+const chatKey = (b: string) => `archlens-gui-chat:${owner}${b}`;
 
 /**
  * The saved draft and conversation of a base, or null (nothing saved, unreadable, or storage blocked). After an apply
