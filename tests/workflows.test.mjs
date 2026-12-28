@@ -85,6 +85,15 @@ test('ci.yml: a next roda no push, tem a trava e a regressão de desempenho', ()
   assert.match(wf.jobs.desempenho.if, /'develop-v2'.*'next'|'next'.*'develop-v2'/);
 });
 
+test('ci.yml: o login é provado com o Keycloak do exemplo da documentação', () => {
+  const job = load('ci.yml').jobs.login;
+  assert.equal(job.name, 'Login com Keycloak');
+  const all = job.steps.map(s => s.run ?? '').join('\n');
+  assert.match(all, /docker compose -f docs\/login\/keycloak\/compose\.yaml up -d/);
+  const run = job.steps.find(s => (s.run ?? '').includes('e2e/keycloak.test.mjs'));
+  assert.equal(run.env.KEYCLOAK_URL, 'http://localhost:8080', 'sem a variável, os testes se pulam e o job passa sem provar nada');
+});
+
 /** Runs the shell of the step that has `text`, with fake commands ahead in the PATH. Each fake logs its call. */
 function runStep(name, text, { env, fakes }) {
   const dir = mkdtempSync(join(tmpdir(), 'archlens-step-'));

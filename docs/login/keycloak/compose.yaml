@@ -1,0 +1,13 @@
+# Um Keycloak de exemplo, para experimentar o login do archlens no próprio computador. Segredos e senhas são de exemplo e
+# públicos: não use este arquivo nem o realm.json em produção.
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin-exemplo
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./realm.json:/opt/keycloak/data/import/realm.json:ro

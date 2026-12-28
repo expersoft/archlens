@@ -164,6 +164,42 @@ jobs:
       - name: e2e da GUI
         run: npm --prefix apps/gui run test:e2e
 
+  login:
+    name: Login com Keycloak
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/gui/package-lock.json
+      - run: npm ci
+      - run: npm --prefix apps/gui ci
+      - name: Cache do Chromium
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Instalar o Chromium
+        run: npx playwright-core install --with-deps chromium
+      - name: Subir o Keycloak do exemplo
+        run: docker compose -f docs/login/keycloak/compose.yaml up -d
+      - name: Build da GUI
+        run: npm --prefix apps/gui run build
+      - name: Esperar o Keycloak
+        run: curl -fsS --retry 60 --retry-delay 2 --retry-all-errors -o /dev/null http://localhost:8080/realms/archlens/.well-known/openid-configuration
+      - name: Login de ponta a ponta
+        env:
+          KEYCLOAK_URL: http://localhost:8080
+        run: node --test apps/gui/e2e/keycloak.test.mjs
+      - name: Log do Keycloak
+        if: failure()
+        run: docker compose -f docs/login/keycloak/compose.yaml logs
+
   windows:
     name: Lançadores no Windows
     runs-on: windows-latest

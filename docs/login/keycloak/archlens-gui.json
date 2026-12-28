@@ -1,0 +1,31 @@
+{
+  "port": 5180,
+  "bases": [
+    {
+      "id": "loja",
+      "name": "Loja Online",
+      "path": "../../../examples/loja-online/architecture"
+    },
+    {
+      "id": "telemedicina",
+      "name": "Telemedicina",
+      "path": "../../../examples/telemedicina/architecture"
+    }
+  ],
+  "auth": {
+    "issuer": "http://localhost:8080/realms/archlens",
+    "clientId": "archlens",
+    "clientSecretEnv": "ARCHLENS_CLIENT_SECRET",
+    "sessionKeyEnv": "ARCHLENS_SESSION_KEY",
+    "publicUrl": "http://localhost:5180"
+  },
+  "access": {
+    "*": {
+      "arquitetura": "editor"
+    },
+    "loja": {
+      "analistas": "analista",
+      "leitura": "leitor"
+    }
+  }
+}
