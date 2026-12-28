@@ -21,7 +21,7 @@ antes para que cada uma mexa em partes pequenas e testadas.
 2. Todo ponto que grava `innerHTML` tem teste com texto hostil vindo da base.
 3. `render`, `layout` e CLI ficam divididos por responsabilidade. Arquivo escrito à mão com mais de 400 linhas nessas três partes
    só com o motivo escrito no topo dele.
-4. Só o `main` da CLI encerra o processo.
+4. Só o `main` da CLI encerra o processo por erro. A exceção é o Ctrl+C do `serve`, que continua como está.
 5. Quem usa não percebe a mudança (ver "O que tem de ficar igual").
 
 **Fora:** mudar visual, comportamento, comandos ou mensagens; `merge.ts` e o conector `gbrain-mcp.ts`, que ainda recebem correções da
@@ -71,7 +71,8 @@ Vem antes de qualquer divisão, no PR 1: `npm run same-output -- <ref>` compara 
 - **HTML:** todas as visões salvas e sugeridas das bases de `tests/fixtures/` e `examples/`, no modo comum, no embutido e em prévia de
   delta, mais o mapa resumido de uma base sintética. Compara byte a byte.
 - **Layout:** as mesmas visões, com as posições em JSON.
-- **CLI:** uma lista de comandos que cobre os 20 comandos e seus erros, em pastas temporárias. Compara saída, erro, código e arquivos.
+- **CLI:** uma lista de comandos que cobre os 20 comandos e seus erros, em pastas temporárias. Compara saída, erro, código e arquivos, depois
+  de trocar por marcas o que muda a cada rodada: datas, caminhos temporários e identificadores de pedido. O `serve` fica com os testes dele.
 - `--ignore-client` deixa de fora só o conteúdo do script do cliente e o hash dele. Só o PR 1 a usa.
 
 É uma ferramenta de PR, como o `npm run same-js` que já existe, e não um teste da suíte: a comparação só faz sentido contra outra versão.
@@ -80,7 +81,7 @@ Vem antes de qualquer divisão, no PR 1: `npm run same-output -- <ref>` compara 
 
 ```
 scripts/lib/render/
-  client/            módulos do navegador (com tsconfig próprio, que conhece o DOM)
+  client/            módulos do navegador
     main.ts          liga as partes e publica window.archlens
     state.ts         visão atual, seleção, zoom de cada visão, animação em curso
     dom.ts           atalhos de busca e escape
@@ -94,6 +95,7 @@ scripts/lib/render/
   `npm run check-client` acusa arquivo desatualizado e entra no `npm run ci` e no job "Lint e derivados".
 - **`client.gen.ts` é um módulo `.ts`,** porque `scripts/lib` só aceita `.ts`. O gerador escapa o que quebraria o texto e confere que o texto
   lido de volta é o que o `esbuild` produziu. O lint o ignora.
+- **Tipos:** `client/` tem `tsconfig` próprio, que conhece o DOM, e sai do da raiz. `npm run typecheck` roda os dois.
 - **CSP:** o hash continua calculado do texto que vai para o HTML; nada muda em como a GUI o recebe.
 - **Dados:** o cliente usa o tipo `ViewData` que o `render` já exporta. Um campo que muda de nome passa a quebrar os tipos, e não a tela.
 - **Mensagens com a GUI:** `messages.ts` passa a ser a definição única, usada pelo cliente e por `apps/gui/web/src/bridge.ts`. A GUI continua
@@ -111,6 +113,12 @@ scripts/lib/render/
 | Rastreio | quem sustenta e quem é sustentado, em C4, ArchiMate e no mapa resumido, inclusive com ciclos |
 | Navegação | troca de visão, endereço com `#`, visão inexistente |
 | Ponte | ignora mensagem de outra origem ou desconhecida; só executa as ações listadas; não envia nada fora do modo embutido |
+
+O número da pergunta (`q.n`) é o único valor que hoje entra sem escape. Conferido em 2026-12-28: ele não vem do arquivo do plano, porque a
+prévia refaz o plano e renumera. Passa a ser escapado também, sem mudar a saída.
+
+Três trechos de `tests/render.test.mjs` procuram linhas exatas do código do cliente (a lista de ações aceitas e a conferência de origem). Não são
+asserções de comportamento: os testes da ponte os substituem, e provam a mesma coisa executando.
 
 Zoom, arrasto, tela cheia e exportação dependem do navegador de verdade e continuam nos testes com Chromium.
 
@@ -161,8 +169,9 @@ interface Command {
 - **Um arquivo por comando** em `scripts/lib/cli/commands/`. O que vários usam (relato de problemas, caminhos, gravação atômica, prévia)
   fica em módulos ao lado.
 - **Ajuda:** o texto continua num arquivo só, `help.ts`, porque as seções dela agrupam comandos. Um teste confere que todo comando registrado aparece
-  nela, e o contrário.
-- **Erros:** `fail()` passa a lançar `CliError(mensagem, código)`, e só o `main` escreve e encerra. Hoje `fail()` encerra o processo mesmo
+  nela, e o contrário. `tests/entry.test.mjs` e o cabeçalho de `docs/cli.md`, que citam `scripts/cli.ts`, passam a citar `help.ts`.
+- **Erros:** `fail()` passa a lançar `CliError(mensagem, código)`, e só o `main` escreve e encerra. No
+  sucesso, ele só define o código de saída, para o `serve` seguir rodando. Hoje `fail()` encerra o processo mesmo
   dentro de um `try`; como exceção, o `catch` em volta a pegaria e poderia trocar o código. Exemplo: `apply --receipts` com um arquivo
   inexistente sai com 1 e passaria a sair com 2. Por isso, todo `catch` da CLI repassa um `CliError` sem tocar nele, e cada caso desses ganha
   teste antes da mudança.
