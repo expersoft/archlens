@@ -73,6 +73,8 @@ Mock da proposta (canvas privado do dono): telas clara e escura e a folha de cor
 
 ### Corte 2 — diagrama (`scripts/lib/render.mjs`, depois do P03)
 
+Spec: [identidade visual, corte 2](../specs/2026-12-28-identidade-visual-corte-2-design.md). Ele decide os três pontos abaixo.
+
 1. **A lente no diagrama:** o elemento selecionado ganha anel âmbar e halo; os vizinhos ficam cheios e o resto
    esmaece. Vale no HTML autônomo e na GUI.
 2. **A mesma fonte dentro do documento do diagrama**, embutida sem rede, respeitando a CSP do iframe.
