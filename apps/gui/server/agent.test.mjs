@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { raceAbort } from './ask/abort.ts';
 import { createBaseRegistry } from './bases.ts';
 import { scripted } from './ask/scripted.ts';
 import { runAsk } from './ask/agent.ts';
@@ -134,6 +135,17 @@ test('caller abort rejects', async () => {
   const ac = new AbortController();
   setTimeout(() => ac.abort(), 20);
   await assert.rejects(run([], { provider: waiting(), run: { signal: ac.signal } }), { code: 'E_LLM_ABORT' });
+});
+
+test('quem cancela antes de começar não deixa a recusa do provedor sem dono', async () => {
+  const unhandled = [];
+  const onUnhandled = e => unhandled.push(e);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    await assert.rejects(raceAbort(Promise.reject(new Error('do provedor')), AbortSignal.abort()), { code: 'E_LLM_ABORT' });
+    await new Promise(done => setImmediate(done));
+  } finally { process.off('unhandledRejection', onUnhandled); }
+  assert.deepEqual(unhandled, []);
 });
 
 test('provider errors propagate', async () => {

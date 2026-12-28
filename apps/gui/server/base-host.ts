@@ -10,6 +10,8 @@ import type { BaseUpdate, HostMessage, JobName, Jobs, WorkerData, WorkerMessage 
 export interface JobOptions { onStep?: (step: ApplyStep) => void }
 export interface BaseHost {
   run<J extends JobName>(job: J, input: Jobs[J]['input'], opts?: JobOptions): Promise<Jobs[J]['output']>;
+  /** Runs `fn` on this thread, in the line of the base. */
+  exclusive<T>(fn: () => T | Promise<T>): Promise<T>;
   /** Refuses what is queued and ends the worker. */
   close(): Promise<void>;
 }
@@ -74,7 +76,7 @@ export function createWorkerSlots({ open = 8, loading = Math.max(1, availablePar
 export type WorkerSlots = ReturnType<typeof createWorkerSlots>;
 
 interface Item {
-  message: HostMessage; onStep?: (step: ApplyStep) => void; retried?: boolean;
+  message: HostMessage; local?: () => unknown; onStep?: (step: ApplyStep) => void; retried?: boolean;
   resolve(value: unknown): void; reject(e: Error): void;
 }
 interface Opened { worker: Worker; seat: Seat; started: boolean; loaded: boolean; exit: Promise<void> }
@@ -163,6 +165,7 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
   }
 
   async function perform(item: Item): Promise<void> {
+    if (item.local) return item.resolve(await item.local());
     opened ??= await open();
     if (!opened) return; // closed meanwhile: the job was refused already
     const o = opened;
@@ -196,6 +199,7 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
     draining = false;
     if (!opened) return;
     opened.worker.unref();
+    clearTimeout(idleTimer);
     idleTimer = setTimeout(end, idleMs);
     idleTimer.unref();
     slots.parked(opened.seat);
@@ -206,6 +210,13 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
       if (closed) return Promise.reject(closedError());
       return new Promise<Jobs[J]['output']>((resolve, reject) => {
         queue.push({ message: { job, input }, onStep, resolve: resolve as (value: unknown) => void, reject });
+        void drain();
+      });
+    },
+    exclusive<T>(fn: () => T | Promise<T>) {
+      if (closed) return Promise.reject(closedError());
+      return new Promise<T>((resolve, reject) => {
+        queue.push({ message: { job: 'refresh', input: null }, local: fn, resolve: resolve as (value: unknown) => void, reject });
         void drain();
       });
     },

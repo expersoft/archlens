@@ -404,8 +404,7 @@ export async function startServer({ config, staticDir, registry, provider, apply
     close() {
       const closed = new Promise<void>(done => { server.close(() => done()); });
       server.closeAllConnections?.();
-      if (ownRegistry) registry.close();
-      return Promise.all([closed, pool.close()]).then(() => {});
+      return Promise.all([closed, pool.close(), ownRegistry ? registry.close() : null]).then(() => {});
     },
   };
 }
