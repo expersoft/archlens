@@ -112,7 +112,10 @@ destinos internos depende das regras do proxy, ou de `plan.gitHosts`.
    - Sair apaga o cookie do navegador, mas uma cópia roubada dele vale até vencer.
    - `"*"` como grupo é quem o provedor deixar entrar: com cadastro aberto, qualquer pessoa.
    - Com `--no-auth` não há login nem permissão: restrinja quem alcança a porta.
-   - Ainda não há registro de quem entrou e gravou (próximo ciclo do P06).
+   - O nome no histórico informa, não prova: quem escreve na base direto (arquivo, CLI, git) pode pôr qualquer nome. O nome vai junto
+     quando a base é repassada; o email, não.
+   - O registro do servidor (`audit`) fica na mão de quem opera a máquina, que pode alterá-lo. Quem precisa de prova manda as linhas
+     para outro lugar.
 2. **`postMessage` com alvo `'*'`.** Um documento sem origem não pode ser endereçado por origem, e o diagrama não
    conhece a origem de quem o embute. A garantia vem da conferência de `source` e de origem na chegada, de só a GUI
    poder embutir a GUI (`frame-ancestors 'self'`) e de as mensagens levarem apenas ids de nó, tema, teclas de atalho

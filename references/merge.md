@@ -343,7 +343,8 @@ imprime só o JSON. Os comandos de prévia exigem o arquivo da base mesmo que el
   (`yes`/`no`); veja `references/repo-reading.md`.
 - `status`: `draft` (em discussão), `planned`, `active` (padrão), `deprecated`, `retired`. `draft` é desenhado em esboço à mão (hachura na cor do tipo e contorno duplo, como o modo Sketch do draw.io). Visões escondem `retired` por padrão; use
   `status` na view spec para as-is/to-be. O `validate` avisa `W_RETIRED_DEPENDENCY`.
-- Cada apply que muda algo acrescenta uma entrada em `changelog` (seção **Histórico** do `.md`). Aplicar o mesmo
+- Cada apply que muda algo acrescenta uma entrada em `changelog` (seção **Histórico** do `.md`). `author`, opcional, é o nome de quem
+  fez a mudança: vem de `archlens apply … --author "Nome"` ou do login da GUI, nunca do delta nem do plano. Aplicar o mesmo
   delta de novo não muda nada e não cria entrada: o apply imprime `= nada mudou; a base não foi regravada`.
 
 ## Boas práticas

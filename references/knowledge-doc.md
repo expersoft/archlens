@@ -235,7 +235,7 @@ Sob `<prefix>/`, as páginas do conector `markdown`, mais páginas para o resto 
 <prefix>/manifest.md                  ← manifesto (JSON num bloco archlens-json, com um resumo legível)
 <prefix>/views/<key>.md               ← uma visão por página (a lista do que ela mostra, e o JSON)
 <prefix>/notes/<nome>.md              ← overview, notes, assumptions (e notes/removidos/…)
-<prefix>/changelog.md                 ← histórico: uma linha por rodada, com os elementos como [[wikilinks]], e o JSON
+<prefix>/changelog.md                 ← histórico: uma linha por rodada, com quem a gravou, se houver, os elementos como [[wikilinks]], e o JSON
 <prefix>/gbrain-pack.yaml             ← o schema pack, no modo git (ative com gbrain schema use)
 ```
 

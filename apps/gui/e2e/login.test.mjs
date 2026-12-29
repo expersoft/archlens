@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { DIST_DIR } from '../server/index.ts';
 import { scripted } from '../server/ask/scripted.ts';
 import { startWithLogin } from '../server/test-login.ts';
+import { abrirPanorama } from './panorama.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const ANA = { sub: 'ana', name: 'Ana Lima', email: 'ana@exemplo.test', groups: ['ea'] };
@@ -149,6 +150,20 @@ test('login ponta a ponta', async (t) => {
     await enter(ANA);
     await button('Planejar').click();
     await page.getByText('Resposta da conversa da Ana.').waitFor();
+  });
+
+  await t.test('5b. a gravação aparece no elemento com o nome de quem entrou', async () => {
+    const status = await page.evaluate(async () => {
+      const post = (path, body) => fetch(`/api/bases/loja/plan/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const { draft, opsHash } = await (await post('edit', { edit: { op: 'properties', id: 'loja', properties: { dono: 'Vendas' } } })).json();
+      return (await post('apply', { draft, confirm: opsHash })).status;
+    });
+    assert.equal(status, 200);
+    await page.goto(s.url); // fora do Planejar, com a base como ficou
+    await abrirPanorama(page);
+    await page.frameLocator('iframe[title="Diagrama"]').locator('[data-node="loja"]').click();
+    await page.getByRole('button', { name: /Fontes e rodadas/ }).click();
+    await page.getByText('por Ana Lima', { exact: true }).waitFor();
   });
 
   await t.test('6. nada barrado pela CSP nem erro na página', async () => {

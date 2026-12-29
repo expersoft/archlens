@@ -11,6 +11,11 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   da empresa (OIDC: Entra ID, Okta, Cognito, Keycloak) e, em cada base, é `leitor`, `analista` ou `editor`, conforme o grupo. As
   credenciais do servidor só clonam os repositórios que `plan.repositories` libera para a base. O guia
   [`docs/login.md`](docs/login.md) traz o passo a passo e um exemplo pronto com o Keycloak. Sem `auth`, o uso local não muda.
+- **Quem gravou.** Com login, cada rodada do histórico guarda o nome de quem a aplicou, que aparece no cartão do elemento, no
+  `ARCHITECTURE.md`, no `query` e no histórico do gbrain; no gbrain em modo git, a pessoa também é a autora do commit. O email não entra na
+  base. Pela CLI, `archlens apply` e `merge --apply` aceitam `--author "Nome"`.
+- **Registro do servidor.** Com login, cada entrada, saída, recusa e gravação vira uma linha JSON, no arquivo de `audit.file` ou na saída do
+  processo ([`docs/login.md`](docs/login.md#quem-gravou)).
 
 ### Mudado
 
@@ -53,6 +58,7 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 - **A ordem das visões num gbrain se conserta sozinha** na gravação seguinte, quando a posição guardada nas páginas está errada.
 - **O `gbrain-pack.yaml` apagado ou diferente do esperado volta** na gravação seguinte, numa base markdown ou gbrain.
+- **`archlens serve --no-auth <base>` e `--open <base>`** tomavam a base como valor da opção e mostravam o uso.
 
 ## [1.0.0-alpha.0] — 2026-12-25
 
