@@ -5,6 +5,7 @@ import { explainEdge } from './explain.ts';
 import { LAYER_ORDER, LAYER_LABELS } from './registry.ts';
 import { plainWikilinks, demoteHeadings } from './node-doc.ts';
 import { whereEmptyNote } from './query-where.ts';
+import { authorName } from './author.ts';
 import type { C4Kind, ElementType, Status } from './registry.ts';
 import type { Model, Properties } from './model.ts';
 import type { RawChangelogEntry, RawElement, RawModel, RawRelationship, RawSource } from './formats.ts';
@@ -24,7 +25,7 @@ export interface ViewAnswer {
 export interface Peer { id: string; name: string; type: ElementType | null }
 /** Relationships of the element with others, by type. */
 export type RelatedPeers = Record<string, (Omit<Peer, 'type'> & { type: string; label: string | null; technology: string | null; sentence: string })[]>;
-export interface Round { id: string; date: string | null; summary: string; how: string[] }
+export interface Round { id: string; date: string | null; summary: string; how: string[]; author?: string }
 export interface ElementCard {
   element: { id: string; name: string; type: ElementType; kind: C4Kind | null; status: Status; technology: string | null; description: string | null; aliases: string[] };
   parent: Peer | null; children: Peer[]; outgoing: RelatedPeers; incoming: RelatedPeers;
@@ -99,7 +100,8 @@ function roundsOf(history: RawChangelogEntry[] | null | undefined, id: string): 
     if ((h.removed ?? []).includes(id)) how.push('removido');
     if (h.status && Object.hasOwn(h.status, id)) how.push(`status: ${h.status[id]}`);
     if ((h.decisions ?? []).some(d => cites(d, id))) how.push('decisão');
-    if (how.length) out.push({ id: h.id, date: h.date ?? null, summary: h.summary ?? '', how });
+    const author = authorName(h.author);
+    if (how.length) out.push({ id: h.id, date: h.date ?? null, summary: h.summary ?? '', how, ...(author ? { author } : {}) });
   }
   return out;
 }
@@ -177,7 +179,7 @@ export function formatElementCard(c: ElementCard, { doc, docMax }: { doc?: strin
   const props = Object.entries(c.properties);
   if (props.length) out.push('## Propriedades', '', ...table(['Propriedade', 'Valor'], props.map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : v])), '');
   if (c.sources.length) out.push('## Fontes', '', ...c.sources.map(s => `- ${s.kind}${s.ref ? `: ${s.ref}` : ''}${s.date ? ` (${s.date})` : ''}`), '');
-  if (c.rounds.length) out.push('## Rodadas', '', ...c.rounds.map(r => `- ${r.id}${r.date ? ` (${r.date})` : ''}: ${r.summary} [${r.how.join(', ')}]`), '');
+  if (c.rounds.length) out.push('## Rodadas', '', ...c.rounds.map(r => `- ${r.id}${r.date ? ` (${r.date})` : ''}: ${r.summary}${r.author ? ` — por ${r.author}` : ''} [${r.how.join(', ')}]`), '');
   if (c.around.length) out.push('## Em volta', '', ...table(['Nome', 'Tipo', 'Saltos'], c.around.map(r => [r.name, r.kind && (r.kind as string) !== r.type ? `${r.type} (${r.kind})` : r.type, r.distance])), '');
   if (doc) out.push(...docLines(doc, docMax));
   return out.join('\n').replace(/\n+$/, '\n');

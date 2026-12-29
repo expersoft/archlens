@@ -9,6 +9,7 @@ import { writeFilesAtomically } from './atomic.ts';
 import { storeError, docsUnsupported } from './errors.ts';
 import { docOf } from '../node-doc.ts';
 import { objectVersionsOf, checkExpect } from './versions.ts';
+import type { Author } from '../author.ts';
 import type { RawChangelogEntry, RawModel, RawRelationship } from '../formats.ts';
 import type { CodedError } from '../coded-error.ts';
 import type { AppliedOps, MaybeEmpty, Snapshot, StoreOp } from './ops.ts';
@@ -34,6 +35,8 @@ export interface ApplyOptions {
    * It only reads `base`, which is the one the connector keeps: changing it would spoil this write and the next reading.
    */
   check?: (base: Snapshot | null, next: AppliedOps) => (ObjectConflict | DuplicateConflict)[];
+  /** Who the write is of; the round already says it, and only a gbrain in git mode reads this, for the commit. */
+  author?: Author;
   /** Only a gbrain in MCP mode reads these: the plan its journal keeps, and the response to its read-check. */
   plan?: ApplyJournal['plan']; readCheck?: RemoteResponse[];
 }

@@ -20,6 +20,7 @@ Aplicar (grava a base)
             gbrain --mode mcp --server S [--source-id ID] [--prefix archlens]   S: nome do MCP configurado no Claude Code
   apply     <base> p.json                    grava um plano final (se a base mudou, refaça o plano com --answers) e registra o histórico;
             o documento e os diagramas só saem junto com "outputs": ["document", "diagrams"] no archlens.json
+            --author "Nome"   grava na rodada quem fez a mudança (só o nome); vale também em merge --apply
             base gbrain no modo mcp: grava o pedido de releitura; com --read-check resposta.json, o pedido de gravação
             <base> --receipts resposta.json…   confere os recibos do gbrain e atualiza o espelho
             <base> --resume [id] | --undo [id]   pede o que falta gravar, ou devolve as páginas ao que eram (.archlens/applies/)

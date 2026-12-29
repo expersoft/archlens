@@ -256,6 +256,10 @@ export interface RawChangelogEntry {
   date: string;
   source?: RawSource;
   summary?: string;
+  /**
+   * who made the change (a name, never an email)
+   */
+  author?: string;
   added?: string[];
   changed?: string[];
   status?: {

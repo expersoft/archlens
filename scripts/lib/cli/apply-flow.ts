@@ -3,12 +3,14 @@ import { join } from 'node:path';
 import { isFinal } from '../api.ts';
 import { applyAndDocument, writeDocument } from '../apply-flow.ts';
 import { buildDiagrams } from '../build.ts';
+import { authorName } from '../author.ts';
 import { behindAfter, readOutputs } from '../outputs.ts';
 import { assertWritable, loadBase, outputsToKeep } from './base.ts';
 import { CliError, fail, failFrom } from './errors.ts';
 import { relPath } from './files.ts';
 import { failApi } from './plan-flow.ts';
 import { printBehind, printCheck, printWarnings, reportDelivery, updateCommand } from './report.ts';
+import type { Author } from '../author.ts';
 import type { ApplyStep } from '../apply-flow.ts';
 import type { BuildError } from '../build.ts';
 import type { CodedError } from '../coded-error.ts';
@@ -17,6 +19,7 @@ import type { Plan } from '../merge.ts';
 import type { OutputName } from '../outputs.ts';
 import type { OpenedStore } from '../store/index.ts';
 import type { MaybeEmpty } from '../store/ops.ts';
+import type { Args } from './args.ts';
 import type { Names } from './plan-flow.ts';
 
 /**
@@ -69,8 +72,17 @@ export async function afterApply(store: OpenedStore, res: { entry: RawChangelogE
   if (failed.length) fail(failed.join('\narchlens: '));
 }
 
+/** Who made the change, from --author; undefined without the option. An email is refused: the base would keep it. */
+export function authorArg(args: Args): Author | undefined {
+  if (args.author === undefined) return undefined;
+  const name = authorName(args.author);
+  if (!name) fail('--author pede um nome');
+  if (/[<>]|\S@\S/.test(name)) fail('--author leva só o nome, sem o email: ele ficaria gravado na base');
+  return { name };
+}
+
 /** Writes a final plan through the connector and reports it; the kept outputs are only touched when something changed. */
-export async function applyCommand(store: OpenedStore, plan: Plan, names: Names): Promise<void> {
+export async function applyCommand(store: OpenedStore, plan: Plan, names: Names, author?: Author): Promise<void> {
   if (store.remote) fail(`E_STORE_UNSUPPORTED: ${store.describe()} é uma base gbrain no modo mcp; grave com "archlens apply ${names.base} ${names.plan}"`, 2); // the writes go by requests
   await loadBase(store);
   await assertWritable(store);
@@ -84,7 +96,7 @@ export async function applyCommand(store: OpenedStore, plan: Plan, names: Names)
       console.log(`✓ Gravando a base${detail ? ` (${detail})` : ''}`);
     } else if (step === 'doc') console.log('✓ Gerando o ARCHITECTURE.md');
   };
-  try { res = await applyAndDocument(store, plan, { onStep }); } catch (e) { if ((e as CodedError).code === 'E_STORE_DOC_FOREIGN') failFrom(e); failApi(e, names); }
+  try { res = await applyAndDocument(store, plan, { onStep, author }); } catch (e) { if ((e as CodedError).code === 'E_STORE_DOC_FOREIGN') failFrom(e); failApi(e, names); }
   if (!res.entry) { console.log('= nada mudou; a base não foi regravada'); return; }
   await afterApply(store, res);
 }

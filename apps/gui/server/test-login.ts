@@ -11,7 +11,7 @@ import type { TestIssuer } from './test-issuer.ts';
 
 /** The public address goes in the config, so the port is chosen before the server listens. */
 const freePort = () => new Promise<number>(ok => {
-  const s = createServer().listen(0, 'localhost', () => { const { port } = s.address() as AddressInfo; s.close(() => ok(port)); });
+  const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as AddressInfo; s.close(() => ok(port)); });
 });
 /** The `name=value` of the Set-Cookies that keep something. */
 export const cookiesOf = (res: Response): string => res.headers.getSetCookie().map(c => c.split(';')[0]).filter(c => !c.endsWith('=')).join('; ');

@@ -197,6 +197,47 @@ token do git, as chaves ssh) só servem aos repositórios que você libera para 
 - **Telemetria.** `GET /api/telemetry` é recusado com o login ligado. Quem administra lê o `telemetry.file`.
 - **Várias cópias do servidor** aceitam a sessão umas das outras se usarem a mesma chave.
 
+## Quem gravou
+
+Cada plano aplicado pela GUI guarda, na rodada do histórico, o **nome** de quem o aplicou. Ele aparece em "Fontes e rodadas" do elemento, no
+Histórico do `ARCHITECTURE.md`, no `archlens query` e na página de histórico do gbrain. O nome vem do provedor, nunca do que o navegador
+envia.
+
+- **O email não entra na base,** que pode ser repassada. Se o provedor manda o email como nome, fica só o que vem antes do `@`; se o manda junto do
+  nome, ele sai.
+- **Gbrain em modo git:** a pessoa também vira a autora do commit, com nome e email. Quem grava o commit continua sendo o servidor. Sem
+  email no token, o autor do commit é o servidor.
+- **Notas e arquivos salvos** não criam rodada: quem os gravou fica só no registro do servidor e, no caso das notas, no commit do gbrain.
+- **Pela CLI,** `archlens apply <base> plano.json --author "Ana Souza"` faz o mesmo. É opcional, e leva só o nome.
+
+O histórico informa, não prova: quem altera os arquivos da base direto, ou usa a CLI, pode pôr qualquer nome.
+
+### Registro do servidor
+
+Com login, o servidor escreve uma linha JSON a cada entrada, saída, recusa e gravação. Sem configurar nada, elas vão para a saída do
+processo. Para um arquivo, relativo à pasta do `archlens-gui.json`:
+
+```json
+{ "audit": { "file": "logs/acesso.jsonl" } }
+```
+
+```json
+{"at":"2026-12-29T13:02:11.000Z","event":"login","id":"8f2c…","name":"Ana Souza","result":"ok"}
+{"at":"2026-12-29T13:05:40.000Z","event":"write","id":"8f2c…","name":"Ana Souza","base":"varejo","action":"apply","result":"ok","round":"2026-12-29-01"}
+```
+
+| `event` | Quando | `result` |
+|---|---|---|
+| `login`, `logout` | A pessoa entrou ou saiu | `ok` |
+| `login-refused` | O login não terminou; não se sabe de quem | `recusado`, `expirado`, `indisponivel` ou `invalido` |
+| `denied` | A pessoa pediu algo que o papel dela não permite, ou uma base a que não tem acesso; `action` é a permissão pedida | `E_GUI_FORBIDDEN` ou `E_GUI_BASE` |
+| `write` | Aplicou um plano (`apply`), gravou notas (`notes`) ou atualizou os arquivos salvos (`outputs`) | `ok`, `sem-mudanca`, `erro`, `incerto` (parou no meio e pode ter entrado: confira a base) ou o código da recusa |
+
+- **O que nunca entra:** token, cookie, email, pergunta nem conteúdo da base. Se o provedor manda o email no nome, ele aparece em `name`.
+- Recusas iguais no mesmo minuto viram uma linha só. Entradas e gravações nunca são omitidas.
+- Se não der para escrever, o terminal avisa e o trabalho das pessoas continua.
+- Quem opera o servidor cuida de girar, guardar e proteger o arquivo. Ele nasce legível só para o usuário do processo.
+
 ## Sair e computador compartilhado
 
 **Sair** apaga a sessão do archlens e leva à saída do provedor. O que acontece com a sessão **do provedor** depende dele: o Keycloak

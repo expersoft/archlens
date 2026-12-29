@@ -16,6 +16,8 @@ import { normalizeModel } from './model.ts';
 import { suggestViews } from './suggest.ts';
 import { indexTree } from './raw-tree.ts';
 import { RELATIONSHIP_TYPES } from './registry.ts';
+import { authorName } from './author.ts';
+import type { Author } from './author.ts';
 import type { Delta, RawChangelogEntry, RawElement, RawModel, RawRelationship, ViewSpec } from './formats.ts';
 import type { CodedError } from './coded-error.ts';
 import type { Candidate } from './match.ts';
@@ -208,6 +210,17 @@ function conflictLabel(c: PlanConflict, element: (id: string) => string): string
   return `${what}: ${c.planned == null ? 'criado' : c.current == null ? 'removido' : 'alterado'} depois do plano`;
 }
 
+/** `plan` with its round signed by `author`. What the plan itself says of an author is dropped: it may have been written by hand. */
+function signed(plan: FinalPlan, author: Author | undefined): FinalPlan {
+  const name = authorName(author?.name);
+  const sign = <E extends RawChangelogEntry | null | undefined>(entry: E): E => {
+    if (!entry) return entry;
+    const { author: _said, ...rest } = entry;
+    return { ...rest, ...(name ? { author: name } : {}) } as E;
+  };
+  return { ...plan, entry: sign(plan.entry), ops: plan.ops.map(o => (o?.op === 'appendHistory' ? { ...o, entry: sign(o.entry) } : o)) };
+}
+
 /**
  * Writes a final plan through the connector, nothing else: the plan's ops, checked against what it was made for: on a
  * connector with per-object versions, the versions of the objects it read or writes (`objects`) and the possible
@@ -215,22 +228,24 @@ function conflictLabel(c: PlanConflict, element: (id: string) => string): string
  * not replayed, so a hand-edited plan is only checked for the model it would leave. The entry returned is the round as
  * written, with its final id. A connector that cannot write by itself (gbrain MCP: the agent calls the tools) returns the
  * request to hand to the agent instead (`{ request, apply }`): first the read-check, then, given its response
- * (`readCheck`), the writes; the receipts go to the connector (archlens apply <base> --receipts).
+ * (`readCheck`), the writes; the receipts go to the connector (archlens apply <base> --receipts). `author`: who made the
+ * change, told in the round.
  */
-export async function apply(store: OpenedStore, plan: Plan, { readCheck }: { readCheck?: RemoteResponse[] } = {}): Promise<Applied> {
-  if (plan?.['archlens-plan'] !== PLAN_VERSION) {
+export async function apply(store: OpenedStore, given: Plan, { readCheck, author }: { readCheck?: RemoteResponse[]; author?: Author } = {}): Promise<Applied> {
+  if (given?.['archlens-plan'] !== PLAN_VERSION) {
     throw mergeError('E_PLAN_SCHEMA', 'o arquivo não é um plano do archlens (gere com "archlens plan")');
   }
   const redo = 'archlens plan <base> --answers <plano> --out <novo>';
-  if (!isFinal(plan)) {
-    assertPlan(plan);
-    const open = openQuestions(plan);
+  if (!isFinal(given)) {
+    assertPlan(given);
+    const open = openQuestions(given);
     throw mergeError('E_PLAN_OPEN', open.length
       ? `o plano tem ${open.length} pergunta(s) sem resposta: item(ns) ${open.map(i => i.n).join(', ')}; responda e rode ${redo}`
-      : plan.blocked
+      : given.blocked
         ? `o plano está bloqueado por erros do delta; corrija o delta e rode ${redo}`
         : `o plano está aberto, mas todas as perguntas já têm resposta; feche-o com ${redo}`);
   }
+  const plan = signed(given, author);
   if (!plan.ops.length) return { version: null, entry: null, preserved: [] };
   store.assertWrite?.(); // before anything else: a refused plan should not send people to replan for nothing
   const stale = (now: string | null) => storeError('E_STORE_CONFLICT', `a base mudou depois do plano (${short(plan.storeVersion)} → ${short(now)}); `
@@ -254,7 +269,7 @@ export async function apply(store: OpenedStore, plan: Plan, { readCheck }: { rea
   };
   try {
     const res = await store.apply(plan.ops, { ...(expect ? { expect } : { baseVersion: plan.storeVersion ?? null }), check,
-      plan, ...(readCheck ? { readCheck } : {}) });
+      plan, ...(author ? { author } : {}), ...(readCheck ? { readCheck } : {}) });
     if (res.request) return { request: res.request, apply: res.apply ?? null, entry: res.entry ?? null, version: null, preserved: [] };
     return { version: res.version, entry: res.entry ?? plan.entry!, preserved: res.preserved, ...(res.commit ? { commit: res.commit } : {}) };
   } catch (e) {

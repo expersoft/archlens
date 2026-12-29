@@ -73,7 +73,8 @@ export async function startTestIssuer({ port = 0 }: { port?: number } = {}): Pro
     }
     json(404, { error: 'not_found' });
   });
-  await new Promise<void>(ok => { server.listen(port, 'localhost', ok); });
+  // the address of the servers of the GUI: on "localhost" (::1 where there is IPv6) both could get the same port, and answer for each other
+  await new Promise<void>(ok => { server.listen(port, '127.0.0.1', ok); });
   issuer.url = `http://localhost:${(server.address() as AddressInfo).port}`;
   issuer.close = () => new Promise<void>(done => { server.close(() => done()); server.closeAllConnections(); });
   return issuer;

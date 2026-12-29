@@ -28,12 +28,14 @@ export interface PlanConfig {
 export interface TelemetryConfig { file?: string; questions?: boolean }
 /** `logo` and `logoDark`: the real paths of the files. */
 export interface BrandConfig { logo: string; logoDark?: string; name?: string }
+/** The record of who logged in and wrote; without `file` it goes to the output of the process. */
+export interface AuditConfig { file?: string }
 type Source = 'cli' | 'file';
-/** `llm` brings `llmSource`, `env` and `envFile` (null: no .env file read); `plan` brings `planSource`. */
+/** `llm` brings `llmSource` and `env`, and it or `auth` brings `envFile` (null: no .env file read); `plan` brings `planSource`. */
 interface LlmPart { llm?: LlmConfig; llmSource?: Source; env?: Env; envFile?: string | null }
 interface PlanPart { plan?: PlanConfig; planSource?: Source }
 /** `auth`: false when the login was turned off on purpose, absent when nobody spoke of it. */
-interface AuthPart { auth?: AuthConfig | false; access?: Access; /** What whoever starts the server should know. */ warnings?: string[] }
+interface AuthPart { envFile?: string | null; auth?: AuthConfig | false; access?: Access; audit?: AuditConfig; /** What whoever starts the server should know. */ warnings?: string[] }
 export interface GuiConfig extends LlmPart, PlanPart, AuthPart {
   port: number; host?: string; bases: BaseEntry[]; brand?: BrandConfig; telemetry?: TelemetryConfig;
 }
@@ -145,6 +147,12 @@ function checkTelemetry(t: unknown, dir: string): TelemetryConfig {
   return { ...(t.file ? { file: resolve(dir, t.file) } : {}), ...(t.questions !== undefined ? { questions: t.questions } : {}) };
 }
 
+function checkAudit(a: unknown, dir: string): AuditConfig {
+  if (!isObj(a)) throw configError('audit deve ser um objeto');
+  if (a.file !== undefined && (typeof a.file !== 'string' || !a.file)) throw configError('audit.file deve ser texto');
+  return a.file ? { file: resolve(dir, a.file as string) } : {};
+}
+
 const LOGO_EXT = new Set(['.svg', '.png', '.webp']);
 export const LOGO_MAX = 1024 * 1024;
 
@@ -186,17 +194,19 @@ function llmPart(llm: unknown, envFile: string | undefined, dir: string, source:
   return { llm: checkLlm(llm), llmSource: source, env, envFile: file };
 }
 
-/** The login and who opens each base: both, or none. */
-function authPart({ auth, access }: Unread, noAuth: boolean | undefined, bases: BaseEntry[], envFile: string | undefined, dir: string): AuthPart {
+/** The login and who opens each base: both, or none; and the record of it. */
+function authPart({ auth, access, audit }: Unread, noAuth: boolean | undefined, bases: BaseEntry[], envFile: string | undefined, dir: string): AuthPart {
   if (noAuth) return { auth: false };
   if (auth === undefined || auth === false) {
     if (access !== undefined) throw configError('access precisa do login: configure "auth"');
+    if (audit !== undefined) throw configError('audit precisa do login: configure "auth"');
     return auth === false ? { auth } : {};
   }
   if (access === undefined) throw configError('auth sem "access": diga que grupos abrem cada base');
-  const checked = checkAuth(auth, loadEnv({ envFile, dir }).env);
+  const { env, file } = loadEnv({ envFile, dir });
+  const checked = checkAuth(auth, env);
   const { access: rules, unreachable } = checkAccess(access, bases.map(b => b.id));
-  return { auth: checked, access: rules, warnings: unreachable.map(id => `ninguém tem acesso à base "${id}" (access)`) };
+  return { envFile: file, auth: checked, access: rules, ...(audit !== undefined ? { audit: checkAudit(audit, dir) } : {}), warnings: unreachable.map(id => `ninguém tem acesso à base "${id}" (access)`) };
 }
 
 /** The configuration, from `file` or from the options of the command line, which win over it. */

@@ -215,7 +215,7 @@ relação derivada entre os dois visíveis:
 
 **Cartão do elemento** ("me fale de X"): nome, tipo, perfil C4, status, tecnologia, descrição; pai e filhos; relações
 de saída e de entrada agrupadas por tipo; propriedades; fontes (`sources`); as rodadas da página `<prefixo>/changelog` que citam o
-id; com profundidade > 1, "Em volta": os vizinhos a N saltos; por fim, `## Documentação`, se a página tiver texto.
+id, cada uma como `- <id> (<data>): <resumo> — por <author> [adicionado, alterado…]`, sem "— por" se a rodada não tem `author`; com profundidade > 1, "Em volta": os vizinhos a N saltos; por fim, `## Documentação`, se a página tiver texto.
 
 **Documentação do nó.** É o texto livre da página do elemento: em `compiled_truth`, tudo depois de
 `<!-- archlens:end -->`, sem a marca `<!-- timeline -->`, que não faz parte dele. Entra no cartão como foi escrito, sem

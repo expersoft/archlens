@@ -37,6 +37,15 @@ describe('Details', () => {
     expect(screen.getByText('scan')).toBeTruthy();
   });
 
+  it('a rodada diz quem a gravou; a sem autor não ganha elemento nenhum', async () => {
+    const rounds = [{ id: 'r1', date: '2026-01-01', summary: 'primeira', how: [] }, { id: 'r2', date: '2026-01-02', summary: 'segunda', how: [], author: 'Ana Souza' }];
+    render(<Details {...props} card={{ ...card, rounds }} viewNode={node} inView viewEdges={edges} />);
+    await userEvent.click(screen.getByRole('button', { name: /Fontes e rodadas/ }));
+    const [first, second] = ['primeira', 'segunda'].map((t) => screen.getByText(new RegExp(t)).closest('li')!);
+    expect(second.textContent).toBe('2026-01-02 segunda por Ana Souza');
+    expect(first.innerHTML).toBe('<b>2026-01-01</b> primeira');
+  });
+
   it('clicar no pai chama onPick; clicar na relação seleciona o outro nó; glossário', async () => {
     const onPick = vi.fn(); const onSel = vi.fn(); const onGl = vi.fn();
     render(<Details {...props} card={card} viewNode={node} inView viewEdges={edges} onPick={onPick} onSelectInView={onSel} onGlossary={onGl} />);

@@ -48,6 +48,13 @@ test('checkCompat: campo novo no topo do model.json é apontado', () => {
   assert.deepEqual(markdown.lost, []);
 });
 
+test('checkCompat: o autor que a v1 grava na rodada entra na conferência', () => {
+  const seen = {};
+  const res = checkCompat({ v1: ROOT, v0: ROOT, tamper: (dir, store) => { seen[store] = snapshot(dir)['changelog.json'].at(-1).author; } });
+  assert.deepEqual(seen, { json: 'Equipe de Arquitetura', markdown: 'Equipe de Arquitetura' });
+  assert.deepEqual(res.flatMap(r => r.lost), []);
+});
+
 test('checkCompat: a opção da v1 no archlens.json entra na conferência', () => {
   const seen = {};
   checkCompat({ v1: ROOT, v0: ROOT, tamper: (dir, store) => { seen[store] = snapshot(dir)['archlens.json'].outputs; } });

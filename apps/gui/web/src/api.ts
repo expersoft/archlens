@@ -99,7 +99,7 @@ export interface Card {
   incoming: Record<string, RelRef[]>;
   properties?: Record<string, unknown>;
   sources?: { kind?: string; ref?: string; excerpt?: string; date?: string }[];
-  rounds?: { id?: string; date?: string; summary?: string; how?: string[] }[];
+  rounds?: { id?: string; date?: string; summary?: string; how?: string[]; author?: string }[];
 }
 export interface ElementDetail { card: Card | null; actions: Action[]; docs?: boolean }
 

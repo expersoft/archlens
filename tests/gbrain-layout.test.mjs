@@ -315,3 +315,20 @@ test('gbrain: a ordem lida das visões não muda quando uma entra ou sai, mesmo 
   const { out } = write(loose, { op: 'upsertElement', element: { id: 'cliente', type: 'business-actor', name: 'Cliente', description: 'Nova.' } });
   assert.deepEqual([...out.keys()].filter(rel => rel.includes('/views/')), [], 'quem só edita um elemento não toca as visões');
 });
+
+test('histórico: a linha da rodada diz quem a gravou, e a página volta a ser a mesma rodada', () => {
+  const b = small();
+  const last = b.raw.changelog.length - 1;
+  const pageOf = author => {
+    const raw = { ...b.raw, changelog: b.raw.changelog.map((r, i) => (i === last && author !== undefined ? { ...r, author } : r)) };
+    const files = toGbrainFiles(vaultOf({ ...b, raw }), { prefix: 'archlens' });
+    return { raw, files, lines: files.get('archlens/changelog.md').split('\n').filter(l => l.startsWith('- **')) };
+  };
+  const plain = pageOf().lines;
+  const signed = pageOf('Ana [Souza]');
+  assert.deepEqual(signed.lines.slice(0, last), plain.slice(0, last));
+  assert.match(signed.lines[last], / — por Ana Souza/);
+  assert.equal(signed.lines[last].replace(' — por Ana Souza', ''), plain[last]);
+  assert.deepEqual(readGbrainFiles(signed.files, { prefix: 'archlens' }).base.raw.changelog, signed.raw.changelog);
+  for (const author of [7, '']) assert.deepEqual(pageOf(author).lines, plain);
+});

@@ -38,7 +38,7 @@ test('envFileWarning: avisa sem .gitignore, null com ele e fora de repositório'
   assert.equal(envFileWarning(join(d, '.env')), null);
   spawnSync('git', ['init', '-q'], { cwd: d });
   writeFileSync(join(d, '.env'), 'A=1\n');
-  assert.match(envFileWarning(join(d, '.env')), /não está no \.gitignore; a chave pode ir para o repositório/);
+  assert.match(envFileWarning(join(d, '.env')), /não está no \.gitignore; os segredos dele podem ir para o repositório/);
   writeFileSync(join(d, '.gitignore'), '.env\n');
   assert.equal(envFileWarning(join(d, '.env')), null);
 });

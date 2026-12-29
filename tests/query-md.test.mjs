@@ -249,3 +249,14 @@ test('vizinho sem nome aparece em "Em volta" pelo id', () => {
   const raw = { model: { elements: ['a', 'b', 'c'].map(id => ({ id, type: 'node' })), relationships: [{ from: 'a', to: 'b', type: 'flow' }, { from: 'b', to: 'c', type: 'flow' }] } };
   assert.deepEqual(elementCard({ raw }, 'a', { depth: 2 }).around.map(r => [r.id, r.name]), [['c', 'c']]);
 });
+
+test('cartão: a rodada diz quem a gravou, e a sem autor fica como era', async () => {
+  const round = (id, extra) => ({ id, date: '2026-10-02', summary: 'Novo canal', added: ['loja'], ...extra });
+  const base = await lojaMem([round('a', { author: 'Ana Souza' }), round('b'), round('c', { author: 7 }), round('d', { author: '' })]);
+  const md = await query(base, { element: 'loja' });
+  assert.match(md, /^- a \(2026-10-02\): Novo canal — por Ana Souza \[adicionado\]$/m);
+  for (const id of 'bcd') assert.match(md, new RegExp(`^- ${id} \\(2026-10-02\\): Novo canal \\[adicionado\\]$`, 'm'));
+  const { rounds } = await query(base, { element: 'loja', format: 'json' });
+  assert.equal(rounds[0].author, 'Ana Souza');
+  assert.ok(rounds.slice(1).every(r => !('author' in r)));
+});

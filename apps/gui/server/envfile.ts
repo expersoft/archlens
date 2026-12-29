@@ -70,5 +70,5 @@ export function loadEnv({ envFile, dir = process.cwd() }: { envFile?: string; di
 /** Warning when the file sits in a git repository that does not ignore it; null otherwise (or without git). */
 export function envFileWarning(file: string): string | null {
   const r = spawnSync('git', ['check-ignore', '-q', basename(file)], { cwd: dirname(resolve(file)), stdio: 'ignore' });
-  return r.status === 1 ? `${file} não está no .gitignore; a chave pode ir para o repositório` : null;
+  return r.status === 1 ? `${file} não está no .gitignore; os segredos dele podem ir para o repositório` : null;
 }

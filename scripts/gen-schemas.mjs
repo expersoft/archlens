@@ -23,6 +23,7 @@ export function buildSchemas() {
     type: 'object', required: ['id', 'date'],
     properties: {
       id: str, date: str, source: { $ref: '#/$defs/source' }, summary: str,
+      author: { ...str, description: 'who made the change (a name, never an email)' },
       added: { type: 'array', items: str }, changed: { type: 'array', items: str },
       status: { type: 'object', additionalProperties: status }, removed: { type: 'array', items: str },
       decisions: { type: 'array', items: str }, docs: { description: 'nodes whose documentation this round changed (never the text)', type: 'array', items: str },

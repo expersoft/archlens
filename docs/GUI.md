@@ -212,7 +212,7 @@ bin/archlens serve architecture --llm anthropic [--model claude-haiku-5-5] [--en
 **A chave** vem do ambiente ou de um arquivo `.env`, nunca do `archlens-gui.json`, e nunca chega ao navegador nem
 aparece em erro, log ou telemetria. O ambiente do processo vence o `.env`. O `.env` fica, por padrão, ao lado do
 `archlens-gui.json` (ou na pasta atual em `serve <base>`); `--env-file` (ou `envFile` no JSON) aponta outro. Se o
-arquivo não estiver no `.gitignore`, o `serve` avisa, porque a chave poderia ir para o repositório.
+arquivo não estiver no `.gitignore`, o `serve` avisa, porque os segredos dele poderiam ir para o repositório.
 
 **Sem a chave:** com `--llm` na linha de comando, o `serve` não sobe e diz qual variável falta. Com o `llm` vindo do
 `archlens-gui.json` (que o time pode versionar), a GUI sobe com a busca desligada: o terminal avisa e a caixa de

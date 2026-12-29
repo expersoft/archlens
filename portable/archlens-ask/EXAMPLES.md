@@ -302,7 +302,7 @@ C4Container
 **Chamadas:** `get_page archlens/application-component/loja.pedidos` (identidade, `parent`, relações de saída e, em
 `compiled_truth`, a documentação do nó, depois de `<!-- archlens:end -->`);
 `get_backlinks` dela (relações de entrada e filhos, confirmados com `get_page` de cada candidata);
-`get_page archlens/changelog` (rodadas que citam o id).
+`get_page archlens/changelog` (rodadas que citam o id; aqui nenhuma, e a seção `## Rodadas` não aparece).
 
 **Resposta:**
 

@@ -4,6 +4,7 @@ import { plainWikilinks, demoteHeadings } from './node-doc.ts';
 import { filterByStatus, resolveView } from './query.ts';
 import { supportReach } from './query-archimate.ts';
 import { ELEMENT_TYPES, LAYER_ORDER, LAYER_LABELS, C4_LABELS, STORE_TAGS } from './registry.ts';
+import { authorName } from './author.ts';
 import type { Layer } from './registry.ts';
 import type { Model, ModelElement, ModelRelationship } from './model.ts';
 import type { ArchimateView } from './query-archimate.ts';
@@ -59,7 +60,9 @@ export function extractModel(markdown: string): unknown {
   }
 }
 
-const cell = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : String(v).replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' '));
+/** A `\` right before a `|`, or at the end, would undo the escape of the one or eat the border of the cell. */
+const escaped = (s: string) => s.replace(/(\\*)(\||$)/g, (_, bars: string, pipe: string) => bars + bars + (pipe && '\\|'));
+const cell = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : escaped(String(v).replace(/\s*\n\s*/g, ' ')));
 const table = (head: string[], rows: unknown[][]) => rows.length
   ? [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map(r => `| ${r.map(cell).join(' | ')} |`)].join('\n')
   : '_Nenhum._';
@@ -280,8 +283,10 @@ export function generateDoc(raw: RawModel, { notes = {}, source = 'architecture/
   out.push('## Histórico', '');
   if (!changelog.length) out.push('_Nenhuma rodada de merge registrada._', '');
   else {
-    out.push(table(['Data', 'Fonte', 'Resumo', 'Mudanças', 'Decisões'], changelog.slice(-10).reverse().map(e => [
-      e.date, e.source ? `${e.source.kind}${e.source.ref ? ` ${e.source.ref}` : ''}` : '—', e.summary,
+    const shown = changelog.slice(-10).reverse();
+    const authors = shown.some(e => authorName(e.author));
+    out.push(table(['Data', ...(authors ? ['Autor'] : []), 'Fonte', 'Resumo', 'Mudanças', 'Decisões'], shown.map(e => [
+      e.date, ...(authors ? [authorName(e.author) ?? '—'] : []), e.source ? `${e.source.kind}${e.source.ref ? ` ${e.source.ref}` : ''}` : '—', e.summary,
       [`+${e.added?.length ?? 0}`, `~${e.changed?.length ?? 0}`, `−${e.removed?.length ?? 0}`,
         Object.keys(e.status ?? {}).length ? `status ${Object.keys(e.status!).length}` : '',
         e.docs?.length ? `doc ${e.docs.length}` : ''].filter(Boolean).join(' '),

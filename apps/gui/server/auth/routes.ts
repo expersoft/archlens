@@ -2,11 +2,12 @@
 // there is no address of return to be told, nor to be checked.
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import type { User } from './access.ts';
+import type { Audit } from './audit.ts';
 import type { Issuer, LoginFailure } from './issuer.ts';
 import type { Sessions } from './session.ts';
 
 export interface AuthRoutesOptions {
-  issuer: Issuer; sessions: Sessions;
+  issuer: Issuer; sessions: Sessions; audit: Audit;
   send(res: ServerResponse, status: number, body: unknown, headers?: OutgoingHttpHeaders): void;
   /** The guard of every POST; throws when it comes from another site. */
   checkPost(req: IncomingMessage): void;
@@ -16,8 +17,13 @@ export interface AuthRoutesOptions {
 const shown = ({ id, name, email, groups, incomplete }: User) => ({ id, name, ...(email ? { email } : {}), groups, ...(incomplete ? { incomplete } : {}) });
 
 /** Answers a request to /auth; false: there is no such route. */
-export function createAuthRoutes({ issuer, sessions, send, checkPost }: AuthRoutesOptions) {
+export function createAuthRoutes({ issuer, sessions, audit, send, checkPost }: AuthRoutesOptions) {
   const go = (res: ServerResponse, location: string, cookies: string[] = []) => send(res, 302, {}, { location, ...(cookies.length ? { 'set-cookie': cookies } : {}) });
+  /** Back to the page of entry, with why the login did not end. */
+  const refuse = (res: ServerResponse, reason: LoginFailure, cookies?: string[]) => {
+    audit.record({ event: 'login-refused', result: reason });
+    go(res, `/?login=${reason}`, cookies);
+  };
   const reasonOf = (e: unknown): LoginFailure => {
     const { code, reason } = e as { code?: string; reason?: LoginFailure };
     if (code !== 'E_GUI_LOGIN_FAILED' || !reason) throw e;
@@ -29,7 +35,7 @@ export function createAuthRoutes({ issuer, sessions, send, checkPost }: AuthRout
       try {
         const { url, login } = await issuer.start();
         go(res, url.href, [await sessions.sealLogin(login)]);
-      } catch (e) { go(res, `/?login=${reasonOf(e)}`); }
+      } catch (e) { refuse(res, reasonOf(e)); }
     } },
     '/auth/callback': { method: 'GET', async run(req, res, search) {
       const { cookie } = req.headers;
@@ -37,12 +43,19 @@ export function createAuthRoutes({ issuer, sessions, send, checkPost }: AuthRout
       const [, ended] = sessions.clear();
       if (!login || new URLSearchParams(search).get('state') !== login.state) {
         // Another tab began a login after this one, or it took too long.
-        return go(res, await sessions.open(cookie) ? '/' : '/?login=expirado');
+        return await sessions.open(cookie) ? go(res, '/') : refuse(res, 'expirado');
       }
-      try { go(res, '/', [await sessions.seal(await issuer.finish(search, login)), ended]); } catch (e) { go(res, `/?login=${reasonOf(e)}`, [ended]); }
+      try {
+        const user = await issuer.finish(search, login);
+        const session = await sessions.seal(user);
+        audit.record({ event: 'login', user, result: 'ok' });
+        go(res, '/', [session, ended]);
+      } catch (e) { refuse(res, reasonOf(e), [ended]); }
     } },
     '/auth/logout': { method: 'POST', async run(req, res) {
       checkPost(req);
+      const user = await sessions.open(req.headers.cookie);
+      if (user) audit.record({ event: 'logout', user, result: 'ok' });
       send(res, 200, { url: await issuer.logoutUrl() ?? '/' }, { 'set-cookie': sessions.clear() });
     } },
     '/auth/me': { method: 'GET', async run(req, res) {

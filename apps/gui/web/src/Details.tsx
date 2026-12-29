@@ -224,7 +224,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
             )}
             {!!card.rounds?.length && (
               <><h3>Rodadas</h3><ul>{card.rounds.map((r, i) => (
-                <li key={i}><b>{r.date ?? r.id ?? ''}</b> {r.summary ?? ''}{(r.how ?? []).map((h) => <span className="chip" key={h}>{h}</span>)}</li>
+                <li key={i}><b>{r.date ?? r.id ?? ''}</b> {r.summary ?? ''}{r.author && <> <span className="muted">por {r.author}</span></>}{(r.how ?? []).map((h) => <span className="chip" key={h}>{h}</span>)}</li>
               ))}</ul></>
             )}
           </NodeCard>

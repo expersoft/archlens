@@ -188,3 +188,22 @@ test('histórico, premissas e fontes malformados não derrubam o documento', () 
   for (const x of [...withNull.model.elements, ...withNull.model.relationships]) x.sources = [null, 5, ...(x.sources ?? [])];
   assert.equal(generateDoc(withNull), ok);
 });
+
+test('histórico: a coluna "Autor" só aparece quando uma das rodadas mostradas tem autor', () => {
+  const rounds = n => Array.from({ length: n }, (_, i) => ({ id: `r${i}`, date: `2026-10-0${i % 9 + 1}`, summary: `s${i}`, added: [], changed: [], removed: [] }));
+  const historyOf = changelog => /## Histórico\n\n([^]*?)\n\n/.exec(generateDoc({ ...asBase(raw()), changelog }))[1].split('\n');
+  const [before, signed] = rounds(2);
+  const both = historyOf([before, { ...signed, author: 'Ana Souza' }]);
+  assert.equal(both[0], '| Data | Autor | Fonte | Resumo | Mudanças | Decisões |');
+  assert.match(both[2], /^\| 2026-10-02 \| Ana Souza \| — \| s1 \|/);
+  assert.match(both[3], /^\| 2026-10-01 \| — \| — \| s0 \|/);
+  const plain = historyOf(rounds(2));
+  assert.equal(plain[0], '| Data | Fonte | Resumo | Mudanças | Decisões |');
+  for (const author of [7, '', null, ' ']) assert.deepEqual(historyOf([{ ...before, author }, signed]), plain);
+  for (const [name, shown] of [['Ana\\', 'Ana\\\\'], ['a\\|b', 'a\\\\\\|b'], ['a|b', 'a\\|b'], ['C:\\x', 'C:\\x']]) {
+    assert.ok(historyOf([before, { ...signed, author: name }])[2].startsWith(`| 2026-10-02 | ${shown} | — |`), name);
+  }
+  const old = rounds(12);
+  old[0].author = 'Ana Souza';
+  assert.equal(historyOf(old)[0], plain[0], 'o autor de uma rodada que não é mostrada não abre a coluna');
+});

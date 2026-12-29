@@ -14,6 +14,7 @@ import { link, pagePath, parsePage, yamlText } from './markdown-page.ts';
 import { pageCache } from './page-cache.ts';
 import { applyOps } from './ops.ts';
 import { gbrainPack, PACK_FILE } from './gbrain-pack.ts';
+import { authorName } from '../author.ts';
 import type { ElementType } from '../registry.ts';
 import type { NoteName } from '../doc.ts';
 import type { RawModel } from '../formats.ts';
@@ -123,7 +124,8 @@ function basePages(raw: RawModel, p: string): FileMap {
     const lines = changelog.map(r => {
       const parts = ([['adicionados', r.added], ['alterados', r.changed], ['removidos', r.removed]] as [string, string[] | undefined][])
         .map(([label, ids]) => (Array.isArray(ids) && ids.length ? `${label}: ${cite(ids)}` : null)).filter(Boolean);
-      return `- **${display(r.id)}** (${display(r.date ?? '')}): ${display(r.summary ?? '')}${parts.length ? ` — ${parts.join('; ')}` : ''}`;
+      const author = display(authorName(r.author) ?? '');
+      return `- **${display(r.id)}** (${display(r.date ?? '')}): ${display(r.summary ?? '')}${author ? ` — por ${author}` : ''}${parts.length ? ` — ${parts.join('; ')}` : ''}`;
     });
     out.set('changelog.md', page('archlens-changelog', 'Histórico', {}, lines.length ? `${lines.join('\n')}\n\n` : '', changelog));
   }

@@ -752,14 +752,19 @@ test('archlens apply in MCP mode through the CLI: read-check, receipts, resume a
   w.store().remote.checkIngest([w.gbrain.run(w.store().remote.check())]);
   const remote = step => join(w.dir, '.archlens', 'remote', `${step}-request.json`);
   const answer = (step, out) => writeFileSync(join(cwd, out), JSON.stringify(w.gbrain.run(JSON.parse(readFileSync(remote(step), 'utf8')))));
-  r = cli(['apply', 'architecture', 'p.json'], cwd);
+  r = cli(['apply', 'architecture', 'p.json', '--author', 'Ana Souza'], cwd);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /read-check/);
-  assert.match(r.stdout, /--read-check/);
+  assert.match(r.stdout, /p\.json --read-check <resposta\.json> --author "Ana Souza"/, 'o comando seguinte já leva o autor');
   answer('read-check', 'rc.json');
-  r = cli(['apply', 'architecture', 'p.json', '--read-check', 'rc.json'], cwd);
+  r = cli(['apply', 'architecture', 'p.json', '--read-check', 'rc.json', '--author', 'Ana Souza'], cwd);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /--receipts/);
+  for (const flow of ['--receipts', '--resume', '--undo']) {
+    const refused = cli(['apply', 'architecture', flow, 'recibos.json', '--author', 'Outra'], cwd);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /--author vale ao gravar o plano; este apply já tem o seu/);
+  }
   w.gbrain.failAfter(1);
   answer('apply', 'recibos.json');
   r = cli(['apply', 'architecture', '--receipts', 'recibos.json'], cwd);
@@ -774,6 +779,7 @@ test('archlens apply in MCP mode through the CLI: read-check, receipts, resume a
   r = cli(['apply', 'architecture', '--receipts', 'recibos-2.json'], cwd);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /rodada 2026-10-18-01/);
+  assert.equal((await w.store().history()).at(-1).author, 'Ana Souza', 'passa pela releitura, pelos recibos e pelo resume');
   assert.ok(existsSync(join(cwd, 'ARCHITECTURE.md')));
   assert.match(readFileSync(join(cwd, 'ARCHITECTURE.md'), 'utf8'), /Cache de Pedidos/);
   r = cli(['apply', 'architecture', '--undo'], cwd);
