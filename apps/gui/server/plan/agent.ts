@@ -28,6 +28,8 @@ export interface PlanResult { draft: Draft; reply: PlanReply; previews: SpecInpu
 export interface PlanRunOptions {
   provider: Provider; draw: DrawAlerts; maxRounds?: number; timeoutMs?: number; maxTokens?: number; signal?: AbortSignal; git?: GitSettings;
   emit?: (event: AgentEvent) => void;
+  /** Asked before each call to the model: the reason to end here, if any. */
+  stop?: () => string | undefined;
 }
 /** What runPlan throws once the round began: with the work done until then. */
 export type PlanRunError = CodedError & Partial<Pick<PlanResult, 'draft' | 'previews' | 'metrics'>>;
@@ -121,7 +123,7 @@ async function applyAnswer(ctx: BaseContext, draft: Draft, { key, resolution }: 
  * PlanRunError.
  */
 export async function runPlan(ctx: BaseContext, req: PlanRequest,
-  { provider, maxRounds = 12, timeoutMs = 90000, maxTokens = 200000, signal, emit = () => {}, git, draw }: PlanRunOptions = {} as PlanRunOptions): Promise<PlanResult> {
+  { provider, maxRounds = 12, timeoutMs = 90000, maxTokens = 200000, signal, emit = () => {}, git, draw, stop }: PlanRunOptions = {} as PlanRunOptions): Promise<PlanResult> {
   if (typeof draw !== 'function') throw new TypeError('runPlan: informe draw (o do pool, ou drawHere)');
   const t0 = Date.now();
   const metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: NO_USAGE };
@@ -167,6 +169,8 @@ export async function runPlan(ctx: BaseContext, req: PlanRequest,
     while (metrics.rounds < maxRounds) {
       // One turn can go past the cap: it is only checked before each send.
       if (spent() >= maxTokens) return stopped(`teto de ${maxTokens} tokens por mensagem`);
+      const halt = stop?.();
+      if (halt) return stopped(halt);
       const out = await send(input);
       if (!out.calls.length) {
         if (reminded) return finish({ kind: 'text', text: out.text ?? '' });

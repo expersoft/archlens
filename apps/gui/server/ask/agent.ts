@@ -15,6 +15,8 @@ export type AgentEvent = { type: 'stage'; stage: string } | { type: 'tool'; name
 export interface AgentMetrics { total: number; llm: number; tools: number; rounds: number; calls: number; mode: 'tools' | 'json'; usage: Usage }
 export interface AskOptions {
   provider: Provider; draw: DrawAlerts; maxRounds?: number; maxHistory?: number; timeoutMs?: number; signal?: AbortSignal; emit?: (event: AgentEvent) => void;
+  /** Asked before each call to the model: the reason to end here, if any. */
+  stop?: () => string | undefined;
 }
 
 const REMINDER = 'Responda chamando show_view, show_element ou clarify.';
@@ -40,7 +42,7 @@ function firstJson(text: string): ToolInput {
 
 /** `draw`: see tryViewTool; required. Once the search began, what it throws brings `metrics`. */
 export async function runAsk(ctx: BaseContext, req: AskRequest,
-  { provider, maxRounds = 4, maxHistory, timeoutMs = 45000, signal, emit = () => {}, draw }: AskOptions = {} as AskOptions): Promise<{ result: AskResult; metrics: AgentMetrics }> {
+  { provider, maxRounds = 4, maxHistory, timeoutMs = 45000, signal, emit = () => {}, draw, stop }: AskOptions = {} as AskOptions): Promise<{ result: AskResult; metrics: AgentMetrics }> {
   if (typeof draw !== 'function') throw new TypeError('runAsk: informe draw (o do pool, ou drawHere)');
   const t0 = Date.now();
   const mode = provider.tools ? 'tools' : 'json';
@@ -80,6 +82,8 @@ export async function runAsk(ctx: BaseContext, req: AskRequest,
     let input: Message = { text: userMessage(req, ctx, { maxHistory }) };
     let jsonRetried = false;
     while (metrics.rounds < maxRounds) {
+      const halt = stop?.();
+      if (halt) return ceiling(halt);
       const reply = await send(input);
 
       if (mode === 'json') {

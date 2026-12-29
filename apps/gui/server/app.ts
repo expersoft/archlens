@@ -15,6 +15,8 @@ import { ALL_CAPABILITIES, capabilitiesOf, createAuthorizer } from './auth/acces
 import { createIssuer } from './auth/issuer.ts';
 import { createAuthRoutes } from './auth/routes.ts';
 import { createAudit } from './auth/audit.ts';
+import { createUsageMeter } from './usage.ts';
+import { metered } from './ask/metered.ts';
 import { createSessions } from './auth/session.ts';
 import { createTelemetry, summarize } from './ask/telemetry.ts';
 import { planRoutes } from './plan/routes.ts';
@@ -30,6 +32,8 @@ import type { Provider } from './ask/providers.ts';
 import type { AskResult } from './ask/tools.ts';
 import type { Telemetry } from './ask/telemetry.ts';
 import type { Audit } from './auth/audit.ts';
+import type { Quota, UsageCall, UsageMeter } from './usage.ts';
+import type { MeteredLlm } from './ask/metered.ts';
 import type { Registry } from './bases.ts';
 import type { Capability, User } from './auth/access.ts';
 import type { GuiConfig } from './config.ts';
@@ -41,6 +45,8 @@ import type { ViewMode, ViewResult } from './views.ts';
 export interface ServerOptions {
   /** With login: where the record goes, instead of what the config says. */
   audit?: Audit;
+  /** With login: who counts what each person spends, instead of what the config says. */
+  usage?: UsageMeter;
   /** Without it, only what `registry` and `provider` bring works. */
   config?: GuiConfig; staticDir?: string; registry?: Registry; provider?: Provider | null; baseWorker?: URL; pool?: ViewPool; viewWaitMs?: number;
 }
@@ -215,7 +221,7 @@ async function serveStatic(res: ServerResponse, staticDir: string, pathname: str
 }
 
 /** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.ts. `baseWorker`: see createBaseHost. */
-export async function startServer({ config, staticDir, registry, provider, baseWorker, pool = createViewPool(), viewWaitMs, audit: givenAudit }: ServerOptions = {}): Promise<GuiServer> {
+export async function startServer({ config, staticDir, registry, provider, baseWorker, pool = createViewPool(), viewWaitMs, audit: givenAudit, usage: givenUsage }: ServerOptions = {}): Promise<GuiServer> {
   // Throws E_GUI_CONFIG (no key) before anything listens; a test/e2e provider replaces the configured one.
   // A missing key for an `llm` from the config file only turns the search off (`askOff`): the diagrams stay usable.
   let askOff: string | null = null;
@@ -256,6 +262,8 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   }
   const logoType: Record<string, string | undefined> = { logo: config?.brand?.logo, 'logo-dark': config?.brand?.logoDark };
   const telemetry = createTelemetry(config?.telemetry ?? {});
+  const spending = config?.llm?.dailyTokens || config?.usage;
+  const meter = config?.auth ? givenUsage ?? (spending ? await createUsageMeter({ file: config.usage?.file, dailyTokens: config.llm?.dailyTokens }) : undefined) : undefined;
   // Last, as it starts reading the bases: nothing above has to end it when it throws.
   const ownRegistry = !registry;
   registry ??= createBaseRegistry(config!, { worker: baseWorker });
@@ -268,6 +276,8 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     if (!question) throw httpError(400, 'informe a pergunta em {question}');
     if (question.length > QUESTION_MAX) throw httpError(400, `a pergunta passa de ${QUESTION_MAX} caracteres`);
     checkAsked(body);
+    const llm = llmOf(req, b, 'ask');
+    llm.check();
     const ctl = abortOnClose(res);
     const ctx = await registry!.context(b);
     res.writeHead(200, NDJSON_HEADERS);
@@ -278,7 +288,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     let outcome: string = 'error', render = 0;
     try {
       const out = await runAsk(ctx, { ...body, question } as AskRequest, {
-        provider, draw: pool.draw, signal: ctl.signal, emit: write, maxRounds: config?.llm?.maxRounds, maxHistory: config?.llm?.maxHistory, timeoutMs: config?.llm?.timeoutMs,
+        provider: llm.provider, stop: llm.stop, draw: pool.draw, signal: ctl.signal, emit: write, maxRounds: config?.llm?.maxRounds, maxHistory: config?.llm?.maxHistory, timeoutMs: config?.llm?.timeoutMs,
       });
       metrics = out.metrics;
       const { result } = out;
@@ -300,7 +310,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
       if ((e as CodedError).code !== 'E_LLM_ABORT' || !ctl.signal.aborted) write({ type: 'error', ...clientError(e) });
     }
     metrics = { ...metrics, render };
-    write({ type: 'done', metrics });
+    write({ type: 'done', metrics, ...llm.quota() });
     if (!ctl.signal.aborted) {
       telemetry.record({
         at: new Date().toISOString(), base: b, provider: provider.name, model: provider.model, mode, outcome,
@@ -318,6 +328,24 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   /** Who sent each request under way; nobody without login, when everything is allowed. */
   const whoOf = new WeakMap<IncomingMessage, User>();
   const canIn = (user: User | undefined, base: string): readonly Capability[] => (!authorizer ? ALL_CAPABILITIES : user ? capabilitiesOf(authorizer, user, base) : []);
+  const quotaOf = (req: IncomingMessage): { quota?: Quota } => {
+    const user = whoOf.get(req);
+    const quota = user && meter?.quotaOf(user);
+    return quota ? { quota } : {};
+  };
+  function llmOf(req: IncomingMessage, base: string, kind: UsageCall['kind']): MeteredLlm {
+    const user = whoOf.get(req);
+    const reached = () => { const { quota } = quotaOf(req); return quota && quota.used >= quota.limit ? quota : undefined; };
+    return {
+      provider: user && meter ? metered(provider!, (usage, estimated) => meter.record({ user, base, kind, usage, estimated })) : provider!,
+      check() {
+        const quota = reached();
+        if (quota) throw Object.assign(httpError(429, `você atingiu o limite de uso de hoje (${quota.limit} tokens); ele volta à meia-noite UTC`, 'E_GUI_QUOTA'), { extra: { quota } });
+      },
+      stop: () => (reached() ? 'limite de uso de hoje' : undefined),
+      quota: () => quotaOf(req),
+    };
+  }
   /** Throws unless `user` may use the route on `base`. */
   const authorize = (need: Need, user: User, base: string): void => {
     if (need === 'entrar') return;
@@ -334,7 +362,8 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   };
 
   const routes: Route[] = [
-    ['GET', /^\/api\/info$/, 'entrar', async () => ({
+    ['GET', /^\/api\/info$/, 'entrar', async req => ({
+      ...quotaOf(req),
       ask: provider ? { enabled: true, provider: provider.name, model: provider.model, mode: provider.tools ? 'tools' : 'json', maxHistory: config?.llm?.maxHistory ?? DEFAULT_MAX_HISTORY } : { enabled: false, ...(askOff ? { reason: askOff } : {}) },
       ...(config?.brand ? { brand: { ...(config.brand.name ? { name: config.brand.name } : {}), logo: '/api/brand/logo', ...(config.brand.logoDark ? { logoDark: '/api/brand/logo-dark' } : {}) } } : {}),
       plan: planOn ? { enabled: true, maxRounds: config!.plan!.maxRounds, timeoutMs: config!.plan!.timeoutMs } : { enabled: false, ...(planOff ? { reason: planOff } : {}) },
@@ -350,7 +379,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     }],
     ['GET', /^\/api\/telemetry$/, 'sem-login', async () => summarize(telemetry.recent())],
     ['POST', /^\/api\/bases\/([^/]+)\/ask$/, 'perguntar', (req, [b], _url, res) => ask(req, res, b)],
-    ...(planOn ? planRoutes({ registry, provider, config, telemetry, audit, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf: req => whoOf.get(req) } } as PlanRoutesOptions) : []),
+    ...(planOn ? planRoutes({ registry, provider, config, telemetry, audit, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf: req => whoOf.get(req), llmOf } } as PlanRoutesOptions) : []),
     ['GET', /^\/api\/bases$/, 'entrar', async req => registry.list().map(b => ({ ...b, can: canIn(whoOf.get(req), b.id) })).filter(b => b.can.length)],
     ['GET', /^\/api\/bases\/([^/]+)\/catalog$/, 'ver', async (_req, [b]) => catalog(await registry.context(b))],
     ['GET', /^\/api\/bases\/([^/]+)\/find$/, 'ver', async (_req, [b], url) =>

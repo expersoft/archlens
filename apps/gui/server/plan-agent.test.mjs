@@ -250,3 +250,10 @@ test('plan_draft com só edições da tela planeja', () => withBase(async ctx =>
   assert.equal(r.draft.plan.state, 'final');
   assert.match(p.seen[1].input.results[0].content, /^plano final/);
 }));
+
+test('stop: para antes do envio seguinte, com o rascunho', () => withBase(async ctx => {
+  const p = scripted([turn([call('set_delta', { delta: NEW })]), turn([call('reply', { text: 'x' })])]);
+  const r = await runPlan(ctx, req(ctx), opts(p, { stop: () => (p.seen.length ? 'limite de uso de hoje' : undefined) }));
+  assert.deepEqual([r.reply.kind, r.reply.warning, p.seen.length], ['none', 'limite de uso de hoje', 1]);
+  assert.deepEqual(r.draft.delta, NEW);
+}));

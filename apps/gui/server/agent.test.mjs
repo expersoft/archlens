@@ -165,3 +165,11 @@ test('json mode: a second failure ends without a result', async () => {
   assert.equal(result.kind, 'none');
   assert.equal(provider.seen.length, 2);
 });
+
+test('stop: ends before the next send, with the best view and why', async () => {
+  let sent = 0;
+  const { result, provider } = await run(Array.from({ length: 4 }, () => turn([['try_view', { spec: SUPORTE }]])), { run: { stop: () => (sent++ ? 'limite de uso de hoje' : undefined) } });
+  assert.equal(result.spec.anchor, 'bp-checkout');
+  assert.match(result.warning, /^limite de uso de hoje/);
+  assert.equal(provider.seen.length, 1);
+});
