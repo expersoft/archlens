@@ -5,6 +5,7 @@
 import { dirname, relative, sep } from 'node:path';
 import { conflictsOf } from './jobs.ts';
 import { draftOpsHash, DRAFT_MAX_BYTES } from './draft.ts';
+import { createOpenedDrafts } from './opened.ts';
 import { runPlan } from './agent.ts';
 import { hideMachinePaths } from '../redact.ts';
 import { checkRepo, scrubCredentials } from './repo.ts';
@@ -205,13 +206,12 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     return out;
   }
   const read = (req: IncomingMessage, limit = BODY_MAX) => bodyOf(readJson, req, httpError, limit);
-  /** The draft planned again (a new one when `input` has none), and the context it was planned over. */
-  const replan = async (b: string, input: { draft?: unknown }) => {
+  const opened = createOpenedDrafts(registry);
+  /** The draft planned again (a new one when `input` has none), over the base as it is. */
+  const open = async (b: string, input: { draft?: unknown }) => {
     assertLocal(await registry.context(b));
-    return registry.run(b, 'open', input);
+    return opened.open(b, input);
   };
-  /** The base as the draft leaves it; `report`: with the plan told as text. */
-  const previewOf = async (b: string, { delta, plan: planned, edits }: Draft, report = false) => (await registry.run(b, 'preview', { draft: { delta, plan: planned, edits }, report })).out;
 
   /** Sends events as NDJSON lines, while the browser is there. */
   const sender = (res: ServerResponse) => (ev: object): void => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
@@ -256,7 +256,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     const llm = h.llmOf(req, b, () => kind);
     llm.check();
     const ctl = abortOnClose(res); // before the base is waited for: whoever leaves meanwhile spends no LLM
-    const { ctx, out: replanned } = await replan(b, body.draft === undefined ? {} : { draft: body.draft });
+    const { ctx, ...replanned } = await open(b, body.draft === undefined ? {} : { draft: body.draft });
     const had = replanned.draft.repo;
     if (attach && had && normalizeRepoUrl(had.url) !== normalizeRepoUrl(attach.url)) throw httpError(409, ONE_REPO, 'E_GUI_REPO');
 
@@ -365,8 +365,8 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
   async function element(req: IncomingMessage, b: string) {
     const { draft, id } = await read(req);
     if (typeof id !== 'string' || !id) throw httpError(400, 'informe o id do elemento');
-    const { ctx, out: { draft: replanned } } = await replan(b, draft == null ? {} : { draft });
-    const previewed = replanned.plan || replanned.delta ? await previewOf(b, replanned) : null;
+    const { ctx, draft: replanned, changed, preview } = await open(b, draft == null ? {} : { draft });
+    const previewed = changed ? await preview() : null;
     const { card, removed, doc: drafted } = previewElement(ctx, previewed, replanned, id);
     // the draft's text, else the base's read now (not the snapshot in memory); `docRaw` as written (what the editor
     // loads), `doc` with its wikilinks as names (what is shown)
@@ -433,8 +433,8 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     ['POST', /^\/api\/bases\/([^/]+)\/plan$/, 'planejar', (req, [b], _url, res) => plan(req, res, b)],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/open$/, 'planejar', async (req, [b]) => {
       const { draft } = await read(req);
-      const { out } = await replan(b, { draft });
-      return { ...out, opsHash: draftOpsHash(out.draft), screenConflicts: conflictsOf(out.draft) };
+      const { draft: replanned, warning } = await open(b, { draft });
+      return { draft: replanned, ...(warning ? { warning } : {}), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/preview$/, 'planejar', async (req, [b], _url, res) => {
       const { signal } = abortOnClose(res);
@@ -442,22 +442,22 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
       if (specs !== undefined && !(Array.isArray(specs) && specs.every(isObject))) throw httpError(400, 'specs deve ser uma lista de visões');
       if (specs && specs.length > SPECS_MAX) throw httpError(400, `no máximo ${SPECS_MAX} visões por pedido`);
       if (notation !== undefined && !NOTATIONS.has(notation)) throw httpError(400, 'notation deve ser archimate ou c4');
-      const { out: { draft: replanned } } = await replan(b, { draft });
-      return { ...(await buildPreview(await previewOf(b, replanned, true), replanned.edits ?? {}, specs as SpecInput[] | undefined, { notation, draw: pool.draw, signal } as PreviewOptions)), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
+      const { draft: replanned, preview } = await open(b, { draft });
+      return { ...(await buildPreview(await preview(), replanned.edits ?? {}, specs as SpecInput[] | undefined, { notation, draw: pool.draw, signal } as PreviewOptions)), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
     }],
     // Navigation over the preview: the context menu and the notation flip see what the draft adds.
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/actions$/, 'planejar', async (req, [b]) => {
       const { draft, id, spec } = await read(req);
       if (typeof id !== 'string' || !id) throw httpError(400, 'informe o id do elemento');
       if (spec !== undefined && !isObject(spec)) throw httpError(400, 'spec deve ser uma visão');
-      const { out } = await replan(b, { draft });
-      return { actions: previewActions(await previewOf(b, out.draft), id, spec as SpecInput | undefined) };
+      const { preview } = await open(b, { draft });
+      return { actions: previewActions(await preview(), id, spec as SpecInput | undefined) };
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/flip$/, 'planejar', async (req, [b]) => {
       const { draft, spec } = await read(req);
       if (!isObject(spec)) throw httpError(400, 'informe a visão em {spec}');
-      const { out } = await replan(b, { draft });
-      return { spec: previewFlip(await previewOf(b, out.draft), spec as SpecInput) };
+      const { preview } = await open(b, { draft });
+      return { spec: previewFlip(await preview(), spec as SpecInput) };
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/edit$/, 'planejar', async (req, [b]) => edit(req, b)],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/element$/, 'planejar', async (req, [b]) => element(req, b)],
