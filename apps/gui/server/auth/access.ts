@@ -1,5 +1,7 @@
 // What each person may do in each base: the "access" block of the config file. The routes ask for capabilities, never
 // for roles, so that a role can be split without touching them.
+import { authorName } from '../../../../scripts/lib/index.ts';
+import type { Author } from '../../../../scripts/lib/index.ts';
 
 export type Capability = 'ver' | 'perguntar' | 'planejar' | 'aplicar';
 export type Role = 'leitor' | 'analista' | 'editor';
@@ -14,6 +16,11 @@ export const ALL_CAPABILITIES = CAPABILITIES.editor;
 export type Access = Record<string, Record<string, Role>>;
 /** Who asks. `groups`: only the ones the access block names; `incomplete`: the issuer did not send them all (then none is kept). */
 export interface User { org: 'default'; id: string; name: string; email?: string; groups: string[]; incomplete?: true }
+/** The author of what `user` writes. An issuer may send the email as the name, and the base never keeps an email: what comes before the "@" stands for it. */
+export function authorOf({ name, id, email }: User): Author | undefined {
+  const said = [name, id].map(text => authorName(authorName(text)?.replace(/^(\S*?)@\S+$/, '$1'))).find(Boolean);
+  return said ? { name: said, ...(email ? { email } : {}) } : undefined;
+}
 export interface Authorizer { can(user: User, target: { org: string; base: string; capability: Capability }): boolean }
 
 const own = <T>(o: Record<string, T> | undefined, k: string): T | undefined => (o && Object.hasOwn(o, k) ? o[k] : undefined);

@@ -21,7 +21,8 @@ import type {
 import type { AgentMetrics } from '../ask/agent.ts';
 import type { Provider } from '../ask/providers.ts';
 import type { Telemetry } from '../ask/telemetry.ts';
-import type { Capability } from '../auth/access.ts';
+import { authorOf } from '../auth/access.ts';
+import type { Capability, User } from '../auth/access.ts';
 import type { StoreView } from '../base-jobs.ts';
 import type { BaseContext, Registry } from '../bases.ts';
 import type { GuiConfig, PlanConfig } from '../config.ts';
@@ -47,6 +48,8 @@ export type Route = [method: string, path: RegExp, need: Need, handler: (req: In
 export interface ServerHelpers {
   readJson: ReadBody; abortOnClose(res: ServerResponse): AbortController; httpError: MakeHttpError;
   clientError(e: unknown): { error: string; code?: string }; STREAMED: symbol; NDJSON_HEADERS: Record<string, string>;
+  /** Who sent the request; nobody without login. */
+  userOf(req: IncomingMessage): User | undefined;
 }
 export interface PlanRoutesOptions {
   registry: Registry; provider: Provider; config: GuiConfig & { plan: PlanConfig }; telemetry: Telemetry; h: ServerHelpers;
@@ -159,7 +162,9 @@ const NOTATIONS = new Set<unknown>(['archimate', 'c4']);
  * the views (view-pool.ts).
  */
 export function planRoutes({ registry, provider, config, telemetry, h, pool }: PlanRoutesOptions): Route[] {
-  const { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS } = h;
+  const { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf } = h;
+  /** Who signs what the request writes: the session says it, never the request. */
+  const signedBy = (req: IncomingMessage) => { const user = userOf(req); const author = user && authorOf(user); return author ? { author } : {}; };
   const read = (req: IncomingMessage, limit = BODY_MAX) => bodyOf(readJson, req, httpError, limit);
   /** The draft planned again (a new one when `input` has none), and the context it was planned over. */
   const replan = async (b: string, input: { draft?: unknown }) => {
@@ -283,7 +288,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
       send({ type: 'step', ...step });
     };
     try {
-      const { store, out: { refused, round } } = await registry.write(b, 'apply', { draft, confirm }, stream ? { onStep } : {});
+      const { store, out: { refused, round } } = await registry.write(b, 'apply', { draft, confirm, ...signedBy(req) }, stream ? { onStep } : {});
       if (refused) throw unconfirmed(refused);
       const result = await appliedResult(b, store, round, stream ? send : undefined);
       if (!stream) return result;
@@ -331,7 +336,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
     }
     assertLocal(await registry.context(b));
     try {
-      const { store, out: { doc, docError } } = await registry.write(b, 'writeNotes', { notes: Object.fromEntries(given.map(k => [k, body[k]])) });
+      const { store, out: { doc, docError } } = await registry.write(b, 'writeNotes', { notes: Object.fromEntries(given.map(k => [k, body[k]])), ...signedBy(req) });
       return { doc: docError ? { error: DOC_FAILED_AFTER_WRITE } : doc && docName(store, doc), behind: behindOf(store, freshOf(doc, null), 'notes') };
     } catch (e) { throw guiRefusal(e); }
   }

@@ -3,7 +3,7 @@
 import { applyAndDocument, checkDocText, describeItem, docsUnsupported, openQuestions, planOn, previewOn, readOutputs, refreshDocument, showOn, writeNotes } from '../../../../scripts/lib/index.ts';
 import { checkDraft, draftBytes, draftOpsHash, newDraft, replanDraft, DRAFT_MAX_BYTES, TOO_BIG } from './draft.ts';
 import { applyEdit, findDeltaElement, screenConflicts } from './edits.ts';
-import type { ApplyStep, CodedError, Delta, Documented, Notes, Plan, PlanPreview } from '../../../../scripts/lib/index.ts';
+import type { ApplyStep, Author, CodedError, Delta, Documented, Notes, Plan, PlanPreview } from '../../../../scripts/lib/index.ts';
 import type { BaseAccess, BaseView } from '../base-jobs.ts';
 import type { Draft } from './draft.ts';
 import type { Edit, ScreenConflict } from './edits.ts';
@@ -41,9 +41,9 @@ export interface Unconfirmed {
 export type JobStep = ApplyStep | { step: 'check'; state: 'done'; detail?: undefined };
 export interface WriteJobs {
   /** Plans the draft again over the base as it is now, and writes it only when it is the one confirmed. */
-  apply: { input: { draft: unknown; confirm: string }; output: { refused: Unconfirmed; round?: undefined } | { round: WrittenRound; refused?: undefined } };
+  apply: { input: { draft: unknown; confirm: string; author?: Author }; output: { refused: Unconfirmed; round?: undefined } | { round: WrittenRound; refused?: undefined } };
   /** The document comes with them when the base keeps it. */
-  writeNotes: { input: { notes: Partial<Notes> }; output: { doc: string | null } & PlainDocError };
+  writeNotes: { input: { notes: Partial<Notes>; author?: Author }; output: { doc: string | null } & PlainDocError };
   /** The document regenerated, over a base nobody changes. */
   document: { input: null; output: { doc: string } };
 }
@@ -120,7 +120,7 @@ async function thenRead<T>(base: BaseAccess, write: () => Promise<T>): Promise<T
 }
 
 export const writeJobs: { [J in keyof WriteJobs]: (base: BaseAccess, input: WriteJobs[J]['input'], onStep: (step: JobStep) => void) => Promise<WriteJobs[J]['output']> } = {
-  async apply(base, { draft, confirm }, onStep) {
+  async apply(base, { draft, confirm, author }, onStep) {
     const { draft: planned, warning } = planJobs.open(await base.refresh(), { draft });
     const opsHash = draftOpsHash(planned);
     if (opsHash === null || opsHash !== confirm) {
@@ -131,13 +131,13 @@ export const writeJobs: { [J in keyof WriteJobs]: (base: BaseAccess, input: Writ
     if (plan.ops?.length) readOutputs(store.locator.path); // an invalid option is refused before anything is said to be under way
     onStep({ step: 'check', state: 'done' });
     return thenRead(base, async () => {
-      const { docError, ...round } = await applyAndDocument(store, plan, { onStep });
+      const { docError, ...round } = await applyAndDocument(store, plan, { onStep, author });
       return { round: { ...round, ...plainDocError(docError) } as WrittenRound };
     });
   },
-  writeNotes: (base, { notes }, onStep) => thenRead(base, async () => {
+  writeNotes: (base, { notes, author }, onStep) => thenRead(base, async () => {
     onStep({ step: 'write', state: 'start' }); // from here on, a crash may come after the write
-    const { doc, docError } = await writeNotes(base.store(), notes);
+    const { doc, docError } = await writeNotes(base.store(), notes, { author });
     return { doc, ...plainDocError(docError) };
   }),
   document: async base => ({ doc: await refreshDocument(base.store()) }),

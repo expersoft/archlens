@@ -3,6 +3,7 @@
 
 // types: they do not exist at run time, so they are not in the list of names
 export type { CodedError } from './coded-error.ts';
+export type { Author } from './author.ts';
 export type { Answers, Plan } from './merge.ts';
 export type { FinalPlan, StoreInfo } from './api.ts';
 export type { DiffLine, Docs } from './node-doc.ts';
@@ -57,6 +58,7 @@ export { buildDiagrams } from './build.ts';
 
 // plan and apply
 export { answersOf, isFinal, planOn, previewOn, queryOn, showOn } from './api.ts';
+export { authorName } from './author.ts';
 export { applyAndDocument, refreshDocument, writeNotes } from './apply-flow.ts';
 export { objectVersionsOf } from './store/versions.ts';
 export { behindAfter, readOutputs, savedFiles } from './outputs.ts';
