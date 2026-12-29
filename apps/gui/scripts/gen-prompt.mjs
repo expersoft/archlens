@@ -20,18 +20,23 @@ export function skillSections(skillMd) {
   return skillMd.slice(start, end).trimEnd();
 }
 
-export function buildPrompt() {
-  const head = readFileSync(join(ASK, 'prompt-head.md'), 'utf8').trimEnd();
+/** The rules of the views, for both prompts: references/views.md plus the query skill tables. */
+function viewRules() {
   const views = readFileSync(join(ROOT, 'references/views.md'), 'utf8');
   const skill = skillSections(readFileSync(join(ROOT, 'skills/archlens-query/SKILL.md'), 'utf8'));
-  return `${BANNER}\n${head}\n\n# Referência: view specs (references/views.md)\n\n${views}\n\n# Referência: pedido → spec e alertas (skill archlens-query)\n\n${skill}\n`;
+  return `# Referência: view specs (references/views.md)\n\n${views}\n\n# Referência: pedido → spec e alertas (skill archlens-query)\n\n${skill}\n`;
 }
 
-/** The planning prompt: hand-written head plus the archlens-plan SKILL.md without its frontmatter. */
+export function buildPrompt() {
+  const head = readFileSync(join(ASK, 'prompt-head.md'), 'utf8').trimEnd();
+  return `${BANNER}\n${head}\n\n${viewRules()}`;
+}
+
+/** The planning prompt: hand-written head, the archlens-plan SKILL.md without its frontmatter and the rules of the views. */
 export function buildPlanPrompt() {
   const head = readFileSync(join(PLAN, 'prompt-head.md'), 'utf8').trimEnd();
   const skill = readFileSync(join(ROOT, 'skills/archlens-plan/SKILL.md'), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '').trim();
-  return `${BANNER}\n${head}\n\n${skill}\n`;
+  return `${BANNER}\n${head}\n\n${skill}\n\n${viewRules()}`;
 }
 
 /** Problems found (empty: the committed prompt is current). */
