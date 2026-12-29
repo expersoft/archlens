@@ -9,6 +9,9 @@ export type Option = 'answers' | 'apply' | 'as' | 'author' | 'base' | 'branch' |
 /** The command line: `_` has the command and its arguments; an option without a value is true. */
 export type Args = { _: string[] } & { [K in Option]?: string | true };
 
+/** The ones that never take a value: what comes after them is an argument of the command. */
+const FLAGS: ReadonlySet<string> = new Set(['no-auth', 'open']);
+
 export function parseArgs(argv: string[]): Args {
   const args: Args = { _: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -17,7 +20,7 @@ export function parseArgs(argv: string[]): Args {
       const k = a.slice(2);
       if (k === '_') fail('opção desconhecida "--_"'); // args._ is the list of arguments
       const next = argv[i + 1];
-      if (next === undefined || next.startsWith('--')) args[k as Option] = true; else { args[k as Option] = next; i++; }
+      if (FLAGS.has(k) || next === undefined || next.startsWith('--')) args[k as Option] = true; else { args[k as Option] = next; i++; }
     } else args._.push(a);
   }
   return args;

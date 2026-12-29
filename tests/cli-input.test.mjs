@@ -6,6 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from '../scripts/lib/cli/args.ts';
 
 const CLI = fileURLToPath(new URL('../scripts/archlens.mjs', import.meta.url));
 const BASE = fileURLToPath(new URL('../examples/loja-online/architecture', import.meta.url));
@@ -17,6 +18,12 @@ const world = () => {
   return { dir, write, run };
 };
 const noTrace = r => { assert.doesNotMatch(r.stderr, /TypeError|\n\s+at |Cannot |is not (iterable|a function)/); assert.notEqual(r.status, 0); };
+
+test('--no-auth e --open não tomam o argumento seguinte como valor', () => {
+  assert.deepEqual(parseArgs(['serve', '--no-auth', 'base']), { _: ['serve', 'base'], 'no-auth': true });
+  assert.deepEqual(parseArgs(['serve', '--open', 'base']), { _: ['serve', 'base'], open: true });
+  assert.deepEqual(parseArgs(['serve', 'base', '--port', '1']), { _: ['serve', 'base'], port: '1' });
+});
 
 test('query --via refuses a relationship type that does not exist, naming the valid ones', () => {
   const { run } = world();

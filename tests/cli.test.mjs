@@ -1105,7 +1105,7 @@ test('serve na rede: s√≥ com login ou com --no-auth; com login, mostra o endere√
   assert.match(r.stderr, /sem login.*--no-auth/);
   assert.doesNotMatch(r.stdout, /archlens GUI/);
 
-  const open = await serving([base, '--host', '0.0.0.0', '--no-auth']);
+  const open = await serving(['--no-auth', base, '--host', '0.0.0.0']);
   open.child.kill('SIGTERM');
   await open.ended;
 
