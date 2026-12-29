@@ -191,7 +191,8 @@ export interface AskRequest {
   chosen?: string;
   history?: { question: string; title?: string }[];
 }
-export interface Usage { input: number; output: number; cacheRead: number }
+/** `cacheWrite` falta nas conversas guardadas por versões anteriores. */
+export interface Usage { input: number; output: number; cacheRead: number; cacheWrite?: number }
 /** Last event of a call; `usage` is what the provider reported, summed over the rounds. */
 export interface CallMetrics { total: number; usage?: Usage; [k: string]: unknown }
 export type AskEvent =

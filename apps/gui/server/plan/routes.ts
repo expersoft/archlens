@@ -14,6 +14,7 @@ import {
   normalizeRepoUrl, buildDiagrams, plainWikilinks, savedFiles, behindAfter,
 } from '../../../../scripts/lib/index.ts';
 import { buildPreview, previewActions, previewFlip, previewElement } from './preview.ts';
+import { NO_USAGE } from '../ask/providers.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type {
   BuildError, CodedError, DeliverOptions, Delivery, Docs, OutputName, RawModel, SavedFile, SpecInput,
@@ -239,7 +240,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     res.writeHead(200, NDJSON_HEADERS);
     const write = sender(res);
     const t0 = Date.now();
-    let metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: { input: 0, output: 0, cacheRead: 0 } };
+    let metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: NO_USAGE };
     let outcome: string = 'error';
     try {
       const out = await runPlan(ctx, { draft: replanned.draft, message, answer, history, attach, applied }, {

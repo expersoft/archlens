@@ -14,7 +14,16 @@ export interface ToolCall { id: string; name: string; input: unknown }
 export interface ToolReply { id: string; content: string; isError?: boolean }
 /** What goes to the model in one turn: a text, or the answers to all the calls of the last reply. */
 export type Message = { text: string } | { results: ToolReply[] };
-export interface Usage { input: number; output: number; cacheRead: number }
+/** `input`: what neither came from the cache nor was written to it, whatever the provider calls input. */
+export interface Usage { input: number; output: number; cacheRead: number; cacheWrite: number }
+export const NO_USAGE: Readonly<Usage> = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+export const addUsage = (a: Usage, b?: Partial<Usage>): Usage => ({
+  input: a.input + (b?.input ?? 0), output: a.output + (b?.output ?? 0), cacheRead: a.cacheRead + (b?.cacheRead ?? 0), cacheWrite: a.cacheWrite + (b?.cacheWrite ?? 0) });
+/** What counts for every ceiling: reading the cache costs little, and stays out. */
+export const billed = (u: Usage): number => u.input + u.cacheWrite + u.output;
+/** What a call that failed spent: known, or `unknown` when it was sent and nobody told. Absent: nothing. */
+export type SpentError = CodedError & { spent?: Usage | 'unknown' };
+/** `usage`: absent when the provider does not tell it. */
 export interface Reply { text?: string; calls: ToolCall[]; ms?: number; usage?: Usage }
 /** It keeps the turns: `send` gets only the new one. */
 export interface Conversation { send(input: Message, opts?: { signal?: AbortSignal }): Promise<Reply> }
@@ -71,7 +80,15 @@ function resolveConfig(cfg: LlmConfig, env: Env): Settings {
   return c;
 }
 
-const usageOf = (input?: number | null, output?: number | null, cacheRead?: number | null): Usage => ({ input: input ?? 0, output: output ?? 0, cacheRead: cacheRead ?? 0 });
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
+const usageOf = (input: unknown, output: unknown, cacheRead: unknown, cacheWrite?: unknown): Usage | undefined =>
+  (isCount(input) && isCount(output) ? { input, output, cacheRead: isCount(cacheRead) ? cacheRead : 0, cacheWrite: isCount(cacheWrite) ? cacheWrite : 0 } : undefined);
+/** Here the input includes what was read from the cache. */
+const openaiUsage = (u: ChatCompletion['usage']): Usage | undefined => {
+  const usage = usageOf(u?.prompt_tokens, u?.completion_tokens, u?.prompt_tokens_details?.cached_tokens);
+  return usage && { ...usage, input: Math.max(0, usage.input - usage.cacheRead) };
+};
+const spending = (e: Error, spent: Usage | 'unknown' = 'unknown'): SpentError => Object.assign(e, { spent });
 const resultText = (r: ToolReply) => r.content;
 
 // --- Anthropic, through the SDK ---
@@ -101,9 +118,9 @@ function anthropicClient(c: Settings, fetch?: Fetch): Anthropic {
 }
 
 function anthropicError(e: unknown, c: Settings): Error {
-  if (e instanceof Anthropic.APIUserAbortError) return abortError();
+  if (e instanceof Anthropic.APIUserAbortError) return spending(abortError());
   if ((e as CodedError).code === 'E_LLM_REFUSAL') return e as Error;
-  if (e instanceof Anthropic.APIConnectionTimeoutError) return llmError('E_LLM_HTTP', 'o provedor de LLM não respondeu a tempo');
+  if (e instanceof Anthropic.APIConnectionTimeoutError) return spending(llmError('E_LLM_HTTP', 'o provedor de LLM não respondeu a tempo'));
   if (e instanceof Anthropic.APIConnectionError) return llmError('E_LLM_HTTP', 'sem conexão com o provedor de LLM');
   if (e instanceof Anthropic.APIError) {
     const body = typeof e.error === 'string' ? e.error : e.error ? JSON.stringify(e.error) : e.message;
@@ -136,14 +153,15 @@ function anthropicProvider(c: Settings, fetch?: Fetch): Provider {
               output_config: { effort: c.effort as Anthropic.OutputConfig['effort'] }, // the provider checks it
             }, { signal });
           } catch (e) { throw anthropicError(e, c); }
-          if (res.stop_reason === 'refusal') throw llmError('E_LLM_REFUSAL', 'o modelo recusou a pergunta');
+          const usage = usageOf(res.usage?.input_tokens, res.usage?.output_tokens, res.usage?.cache_read_input_tokens, res.usage?.cache_creation_input_tokens);
+          if (res.stop_reason === 'refusal') throw spending(llmError('E_LLM_REFUSAL', 'o modelo recusou a pergunta'), usage);
           // Verbatim: thinking blocks must reach the next turn unchanged.
           messages.push({ role: 'assistant', content: res.content });
           return {
             text: res.content.filter(b => b.type === 'text').map(b => b.text).join(''),
             calls: res.content.filter(b => b.type === 'tool_use').map(b => ({ id: b.id, name: b.name, input: b.input ?? {} })),
             ms: Date.now() - t0,
-            usage: usageOf(res.usage?.input_tokens, res.usage?.output_tokens, res.usage?.cache_read_input_tokens),
+            usage,
           };
         },
       };
@@ -196,23 +214,24 @@ function openaiProvider(c: Settings, fetch: Fetch): Provider {
               });
               raw = await res.text();
             } catch (e) {
-              if (signal?.aborted) throw abortError();
-              if (ctl.timedOut) throw llmError('E_LLM_HTTP', 'o provedor de LLM não respondeu a tempo');
+              if (signal?.aborted) throw spending(abortError());
+              if (ctl.timedOut) throw spending(llmError('E_LLM_HTTP', 'o provedor de LLM não respondeu a tempo'));
               throw llmError('E_LLM_HTTP', redact(`sem conexão com o provedor de LLM: ${((e as Error).cause as CodedError | undefined)?.code ?? (e as Error).message}`, c.secrets));
             }
             if (!res.ok) throw httpError(res.status, raw, c.secrets);
             let data: ChatCompletion;
             try { data = JSON.parse(raw); } catch { throw httpError(res.status, raw, c.secrets); }
+            const usage = openaiUsage(data.usage);
             const choice = data.choices?.[0];
-            if (!choice) throw httpError(res.status, raw, c.secrets);
-            if (choice.finish_reason === 'content_filter' || choice.message?.refusal) throw llmError('E_LLM_REFUSAL', 'o modelo recusou a pergunta');
+            if (!choice) throw spending(httpError(res.status, raw, c.secrets), usage);
+            if (choice.finish_reason === 'content_filter' || choice.message?.refusal) throw spending(llmError('E_LLM_REFUSAL', 'o modelo recusou a pergunta'), usage);
             const m = choice.message!;
             messages.push(m);
             return {
               text: typeof m.content === 'string' ? m.content : '',
               calls: (m.tool_calls ?? []).map(tc => ({ id: tc.id, name: tc.function.name, input: parseArgs(tc.function.arguments) })),
               ms: Date.now() - t0,
-              usage: usageOf(data.usage?.prompt_tokens, data.usage?.completion_tokens, data.usage?.prompt_tokens_details?.cached_tokens),
+              usage,
             };
           } finally {
             clearTimeout(timer);

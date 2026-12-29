@@ -8,7 +8,7 @@ import { catalog, findElements, labelsOf } from './catalog.ts';
 import { createViews, MODES } from './views.ts';
 import { createViewPool } from './view-pool.ts';
 import { actionsFor, crossing, currentOf, flipSpec, folderView } from './navigation.ts';
-import { createProvider } from './ask/providers.ts';
+import { createProvider, NO_USAGE } from './ask/providers.ts';
 import { DEFAULT_MAX_HISTORY } from './ask/context.ts';
 import { runAsk } from './ask/agent.ts';
 import { ALL_CAPABILITIES, capabilitiesOf, createAuthorizer } from './auth/access.ts';
@@ -274,7 +274,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     const write = (ev: object) => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
     const t0 = Date.now();
     const mode = provider.tools ? 'tools' : 'json';
-    let metrics: AgentMetrics & { render?: number } = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode, usage: { input: 0, output: 0, cacheRead: 0 } };
+    let metrics: AgentMetrics & { render?: number } = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode, usage: NO_USAGE };
     let outcome: string = 'error', render = 0;
     try {
       const out = await runAsk(ctx, { ...body, question } as AskRequest, {

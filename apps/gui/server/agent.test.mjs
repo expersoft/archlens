@@ -14,7 +14,7 @@ const open = async () => {
   await registry.ready;
   return { registry, ctx: registry.get('loja') };
 };
-const USAGE = { input: 1, output: 1, cacheRead: 0 };
+const USAGE = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
 const turn = (calls = []) => ({ text: '', calls: calls.map(([name, input], i) => ({ id: `t${i}`, name, input })), ms: 1, usage: USAGE });
 const text = t => ({ text: t, calls: [], ms: 1, usage: USAGE });
 const SUPORTE = { notation: 'archimate', viewpoint: 'layered', anchor: 'bp-checkout', traverse: { mode: 'supporters' }, granularity: 'container' };
