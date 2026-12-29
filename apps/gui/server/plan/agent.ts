@@ -1,15 +1,18 @@
 // The planning agent: drives a provider through the planning tools until a final reply, within round/token/time ceilings.
 import { openQuestions } from '../../../../scripts/lib/index.ts';
-import { compactCatalog } from '../ask/context.ts';
+import { chosenLine, compactCatalog, screenLines } from '../ask/context.ts';
 import { combine, raceAbort } from '../ask/abort.ts';
 import { addUsage, billed, NO_USAGE } from '../ask/providers.ts';
 import { loadPlanPrompt } from './prompt.ts';
-import { PLAN_TOOLS, runPlanTool, external } from './tools.ts';
+import { answerOf } from './after.ts';
+import { PLAN_TOOLS, contextFor, external, onDraft, runPlanTool } from './tools.ts';
 import type { CodedError, Delta, SpecInput } from '../../../../scripts/lib/index.ts';
 import type { AgentEvent, AgentMetrics } from '../ask/agent.ts';
+import type { ScreenContext } from '../ask/context.ts';
 import type { Message, Provider, Reply, ToolReply, Usage } from '../ask/providers.ts';
 import type { DrawAlerts, ToolInput } from '../ask/tools.ts';
 import type { BaseContext } from '../bases.ts';
+import type { AnsweredView } from './after.ts';
 import type { Draft } from './draft.ts';
 import type { EditValue, Edits } from './edits.ts';
 import type { GitSettings, RepoTarget } from './repo.ts';
@@ -20,27 +23,33 @@ export interface Turn { role: 'user' | 'assistant'; text: string }
 export interface PlanAnswer { key: string; resolution: string }
 /** The round just applied, for the notes. */
 export interface AppliedRound { summary: string; added: string[]; changed: string[]; removed: string[] }
-/** `attach`: the repository the user attached, already checked. */
-export interface PlanRequest { draft: Draft; message?: string; answer?: PlanAnswer; history?: Turn[]; attach?: RepoTarget; applied?: AppliedRound }
+/** `showing`: whether the views on screen have the changes of the draft (they do, when it does not say). */
+export type PlanScreen = ScreenContext & { showing?: 'base' | 'draft' };
+/** `attach`: the repository the user attached, already checked; `chosen`: the option picked when asked which element was meant. */
+export interface PlanRequest { screen?: PlanScreen; chosen?: string; draft: Draft; message?: string; answer?: PlanAnswer; history?: Turn[]; attach?: RepoTarget; applied?: AppliedRound }
 /** `none`: a ceiling stopped the round, and `warning` says which. */
 export type PlanReply = (PlanFinal | { kind: 'none' }) & { warning?: string };
-export interface PlanResult { draft: Draft; reply: PlanReply; previews: SpecInput[]; metrics: AgentMetrics }
+/** `asked`: only a question, the draft was not touched; `view`: the table of the view that answers. */
+export interface PlanResult { draft: Draft; reply: PlanReply; previews: SpecInput[]; metrics: AgentMetrics; asked: boolean; view?: AnsweredView }
 export interface PlanRunOptions {
   provider: Provider; draw: DrawAlerts; maxRounds?: number; timeoutMs?: number; maxTokens?: number; signal?: AbortSignal; git?: GitSettings;
   emit?: (event: AgentEvent) => void;
   /** Asked before each call to the model: the reason to end here, if any. */
   stop?: () => string | undefined;
+  /** Once, as soon as the round is more than a question. */
+  onChange?: () => void;
 }
 /** What runPlan throws once the round began: with the work done until then. */
-export type PlanRunError = CodedError & Partial<Pick<PlanResult, 'draft' | 'previews' | 'metrics'>>;
+export type PlanRunError = CodedError & Partial<Pick<PlanResult, 'draft' | 'previews' | 'metrics' | 'asked'>>;
 
-const REMINDER = 'Responda chamando reply, ask_user, ask_decision ou draft_notes.';
+const REMINDER = 'Responda chamando show_view, show_element, clarify, reply, ask_user, ask_decision ou draft_notes.';
 const HISTORY_LIMIT = 12;
 const DELTA_INLINE_MAX = 20000; // a larger delta goes to the model as a summary
 const LIST_MAX = 150;
 const QUERY = new Set(['find_elements', 'element_card', 'relations', 'try_view']);
+const SHOW = new Set(['show_view', 'show_element', 'clarify']);
 const REPO = new Set(['scan_repo', 'read_file', 'grep']);
-const stageOf = (name: string) => (QUERY.has(name) ? 'consultando a base' : REPO.has(name) ? 'lendo o repositório' : 'planejando');
+const stageOf = (name: string) => (QUERY.has(name) ? 'consultando a base' : REPO.has(name) ? 'lendo o repositório' : SHOW.has(name) ? 'montando a visão' : 'planejando');
 const abortError = () => Object.assign(new Error('planejamento cancelado'), { code: 'E_LLM_ABORT' });
 
 const listed = <T>(items: T[], show: (item: T) => unknown) => `${items.slice(0, LIST_MAX).map(show).join(', ')}${items.length > LIST_MAX ? ` (+${items.length - LIST_MAX})` : ''}`;
@@ -95,11 +104,22 @@ function draftState(draft: Draft): string {
   return lines.join('\n');
 }
 
-function userText(req: PlanRequest, draft: Draft): string {
+const hasChanges = (draft: Draft) => !!draft.delta || Object.keys(draft.edits ?? {}).length > 0;
+
+/** What the screen shows; nothing to say when it does not tell and the draft changes nothing. */
+function screenText(screen: PlanScreen | undefined, draft: Draft): string {
+  const changes = hasChanges(draft) && screen?.showing !== 'base';
+  if (!screen && !changes) return '';
+  return [`A tela mostra: ${changes ? 'a base com as mudanças do rascunho' : 'a base gravada'}`, ...screenLines(screen ?? {})].join('\n');
+}
+
+function userText(ctx: BaseContext, req: PlanRequest, draft: Draft): string {
   const history = (req.history ?? []).slice(-HISTORY_LIMIT).map(m => `${m.role === 'user' ? 'Usuário' : 'Assistente'}: ${m.text}`);
   const parts: string[] = [];
   if (history.length) parts.push(`Conversa até aqui:\n${history.join('\n')}`);
   parts.push(`Estado do rascunho:\n${external('rascunho', draftState(draft))}`);
+  const screen = screenText(req.screen, draft);
+  if (screen) parts.push(external('tela', screen));
   if (req.attach) parts.push(`O usuário anexou o repositório ${req.attach.url}${req.attach.ref ? ` (ref ${req.attach.ref})` : ''}: leia-o com scan_repo.`);
   if (req.applied) {
     const { summary, added, changed, removed } = req.applied;
@@ -107,6 +127,7 @@ function userText(req: PlanRequest, draft: Draft): string {
     parts.push(`Rodada aplicada na base:\n${external('rodada', `resumo: ${summary}\nadicionados: ${ids(added)}\nalterados: ${ids(changed)}\nremovidos: ${ids(removed)}`)}`);
   }
   if (req.answer) parts.push(`O usuário respondeu à decisão ${req.answer.key}: ${req.answer.resolution}`);
+  if (req.chosen) parts.push(chosenLine(ctx, req.chosen));
   if (req.message) parts.push(`Mensagem do usuário:\n${req.message}`);
   return parts.join('\n\n');
 }
@@ -123,13 +144,16 @@ async function applyAnswer(ctx: BaseContext, draft: Draft, { key, resolution }: 
  * PlanRunError.
  */
 export async function runPlan(ctx: BaseContext, req: PlanRequest,
-  { provider, maxRounds = 12, timeoutMs = 90000, maxTokens = 200000, signal, emit = () => {}, git, draw, stop }: PlanRunOptions = {} as PlanRunOptions): Promise<PlanResult> {
+  { provider, maxRounds = 12, timeoutMs = 90000, maxTokens = 200000, signal, emit = () => {}, git, draw, stop, onChange }: PlanRunOptions = {} as PlanRunOptions): Promise<PlanResult> {
   if (typeof draw !== 'function') throw new TypeError('runPlan: informe draw (o do pool, ou drawHere)');
   const t0 = Date.now();
   const metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: NO_USAGE };
   const base = req.draft.usage?.tokens ?? 0;
-  const session: PlanSession = { draft: req.draft, previews: [], ...(req.attach ? { attach: req.attach } : {}), ...(git ? { git } : {}) };
+  const session: PlanSession = { draft: req.draft, previews: [], showing: req.screen?.showing, ...(req.attach ? { attach: req.attach } : {}), ...(git ? { git } : {}) };
   let warning: string | undefined;
+  let asked = true;
+  const planning = () => { if (asked) { asked = false; onChange?.(); } };
+  if (req.answer || req.attach || req.applied) planning();
   emit({ type: 'stage', stage: 'lendo o pedido' });
   if (req.answer) {
     const r = await applyAnswer(ctx, session.draft, req.answer);
@@ -143,7 +167,14 @@ export async function runPlan(ctx: BaseContext, req: PlanRequest,
     metrics.total = Date.now() - t0;
     const w = [warning, extra].filter(Boolean).join('; ') || undefined;
     session.draft = { ...session.draft, usage: { tokens: tokens() } };
-    return { draft: session.draft, reply: w && !(reply as PlanReply).warning ? { ...reply, warning: w } : reply, previews: session.previews, metrics };
+    if (reply.kind === 'decision' || reply.kind === 'notes') planning();
+    return { draft: session.draft, reply: w && !(reply as PlanReply).warning ? { ...reply, warning: w } : reply, previews: session.previews, metrics, asked };
+  };
+  /** The table goes along; the view itself is drawn by who shows it. */
+  const answered = async (final: PlanFinal): Promise<PlanResult> => {
+    const out = finish(final);
+    if (final.kind !== 'view') return out;
+    try { return { ...out, view: answerOf(await contextFor(ctx, session, onDraft(session)), final.spec) }; } catch (e) { console.error('archlens: a tabela da resposta:', e); return out; }
   };
   const stopped = (reason: string) => finish({ kind: 'none' }, reason);
 
@@ -164,7 +195,7 @@ export async function runPlan(ctx: BaseContext, req: PlanRequest,
   const tokens = () => base + spent();
 
   try {
-    let input: Message = { text: userText(req, session.draft) };
+    let input: Message = { text: userText(ctx, req, session.draft) };
     let reminded = false;
     while (metrics.rounds < maxRounds) {
       // One turn can go past the cap: it is only checked before each send.
@@ -188,10 +219,11 @@ export async function runPlan(ctx: BaseContext, req: PlanRequest,
         const ms = Date.now() - s;
         metrics.tools += ms;
         emit({ type: 'tool', name: c.name, ok: r.ok, ms });
+        if (session.changed) planning();
         if (r.ok && r.final && !final) final = r.final;
         results.push({ id: c.id, content: r.content ?? 'ok', ...(r.ok ? {} : { isError: true }) });
       }
-      if (final) return finish(final);
+      if (final) return await answered(final);
       input = { results };
     }
     return stopped(`teto de ${maxRounds} rodadas`);
@@ -201,6 +233,7 @@ export async function runPlan(ctx: BaseContext, req: PlanRequest,
     (e as PlanRunError).draft = { ...session.draft, usage: { tokens: tokens() } };
     (e as PlanRunError).previews = session.previews;
     (e as PlanRunError).metrics = metrics;
+    (e as PlanRunError).asked = asked;
     throw e;
   } finally { done(); }
 }

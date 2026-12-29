@@ -69,6 +69,7 @@ test('texto, set_delta, plan_draft e ask_decision terminam em decisão', () => w
   assert.ok(events.some(e => e.type === 'stage' && e.stage === 'planejando'));
   assert.deepEqual(p.seen[0].tools.map(t => t.name).slice(-9), ['ask_decision', 'ask_user', 'reply', 'draft_notes', 'read_notes', 'read_doc', 'scan_repo', 'read_file', 'grep']);
   assert.match(p.seen[0].input.text, /adicione o cliente/);
+  assert.equal(r.asked, false);
 }));
 
 test('answer replaneja antes do modelo', () => withBase(async ctx => {
@@ -256,4 +257,82 @@ test('stop: para antes do envio seguinte, com o rascunho', () => withBase(async 
   const r = await runPlan(ctx, req(ctx), opts(p, { stop: () => (p.seen.length ? 'limite de uso de hoje' : undefined) }));
   assert.deepEqual([r.reply.kind, r.reply.warning, p.seen.length], ['none', 'limite de uso de hoje', 1]);
   assert.deepEqual(r.draft.delta, NEW);
+}));
+
+const LANDSCAPE = { notation: 'c4', level: 'landscape' };
+const NEW_VIEW = { notation: 'archimate', viewpoint: 'layered', anchor: 'sistema-novo' };
+
+test('uma pergunta termina na visão, com a tabela, e não mexe no rascunho', () => withBase(async ctx => {
+  const events = [];
+  const p = scripted([turn([call('show_view', { view: 'contexto', answer: true })])]);
+  const r = await runPlan(ctx, req(ctx, { message: 'qual o contexto?' }), opts(p, { emit: e => events.push(e), onChange: () => assert.fail('não mudou') }));
+  assert.equal(r.reply.kind, 'view');
+  assert.equal(r.reply.answer, true);
+  assert.equal(r.asked, true);
+  assert.ok(r.view.answer.sections.length > 0);
+  assert.match(r.view.markdown, /^# /);
+  assert.equal(r.view.pending, 0);
+  assert.equal(r.draft.delta, null);
+  assert.ok(events.some(e => e.type === 'stage' && e.stage === 'montando a visão'));
+}));
+
+test('uma mensagem pode mudar o rascunho e mostrar o resultado', () => withBase(async ctx => {
+  let changes = 0;
+  const p = scripted([turn([call('set_delta', { delta: NEW }), call('set_note', { text: 'n' })]), turn([call('show_view', { spec: NEW_VIEW, text: 'Assim fica.' })])]);
+  const r = await runPlan(ctx, req(ctx, { screen: { showing: 'base' } }), opts(p, { onChange: () => { changes++; } }));
+  assert.equal(r.reply.kind, 'view');
+  assert.equal(r.reply.text, 'Assim fica.');
+  assert.equal(r.asked, false);
+  assert.ok(r.view.pending >= 1);
+  assert.deepEqual(r.draft.delta, NEW);
+  assert.equal(changes, 1);
+}));
+
+test('responder a uma decisão, anexar ou aplicar é planejamento desde a primeira chamada', () => withBase(async ctx => {
+  const draft = { ...newDraft(ctx), delta: DUP, plan: (await planOver(ctx, DUP)).plan };
+  for (const more of [{ draft, message: undefined, answer: { key: await dupKey(ctx), resolution: 'different' } },
+    { attach: { url: 'https://example.com/a/b' } }, { applied: { summary: 's', added: [], changed: [], removed: [] } }]) {
+    let told = false;
+    const p = scripted([() => { assert.ok(told); return turn([call('reply', { text: 'ok' })]); }]);
+    const r = await runPlan(ctx, req(ctx, more), opts(p, { onChange: () => { told = true; } }));
+    assert.equal(r.asked, false);
+  }
+}));
+
+test('perguntar ao usuário sem tocar o rascunho ainda é consulta; uma decisão do plano não é', () => withBase(async ctx => {
+  const free = await runPlan(ctx, req(ctx), opts(scripted([turn([call('ask_user', { question: 'Qual área?' })])])));
+  assert.equal(free.asked, true);
+  const draft = { ...newDraft(ctx), delta: DUP, plan: (await planOver(ctx, DUP)).plan };
+  const decision = await runPlan(ctx, req(ctx, { draft }), opts(scripted([turn([call('ask_decision', { key: await dupKey(ctx), recommendation: 'same', reason: 'r' })])])));
+  assert.equal(decision.asked, false);
+}));
+
+test('o que a tela mostra vai ao modelo como conteúdo externo', () => withBase(async ctx => {
+  const sent = async more => {
+    const p = scripted([turn([call('reply', { text: 'ok' })])]);
+    await runPlan(ctx, req(ctx, more), opts(p));
+    return p.seen[0].input.text;
+  };
+  const text = await sent({ screen: { spec: LANDSCAPE, nodes: ['loja', ...Array.from({ length: 79 }, (_, i) => `n${i}`)], selected: 'loja', showing: 'base' }, chosen: 'loja' });
+  const block = /<conteudo-externo origem="tela">\n([\s\S]*?)\n<\/conteudo-externo>/.exec(text)[1];
+  assert.match(block, /^A tela mostra: a base gravada\n/);
+  assert.match(block, /Visão atual: \{"notation":"c4","level":"landscape"\}/);
+  assert.match(block, /Nós visíveis: loja, n0, /);
+  assert.ok(block.includes('n58') && !block.includes('n59'));
+  assert.match(block, /Selecionado: loja$/);
+  assert.doesNotMatch(block, /Escolha/);
+  assert.match(text, /Escolha do usuário: loja \(/);
+  assert.doesNotMatch(await sent({}), /A tela mostra/);
+  assert.match(await sent({ draft: { ...newDraft(ctx), delta: NEW } }), /A tela mostra: a base com as mudanças do rascunho/);
+}));
+
+test('o lembrete cita as ferramentas que encerram', () => withBase(async ctx => {
+  const p = scripted([{ text: 'x', calls: [], usage: U, ms: 1 }, { text: 'y', calls: [], usage: U, ms: 1 }]);
+  await runPlan(ctx, req(ctx), opts(p));
+  assert.equal(p.seen[1].input.text, 'Responda chamando show_view, show_element, clarify, reply, ask_user, ask_decision ou draft_notes.');
+}));
+
+test('uma falha diz se a rodada já tinha mexido no rascunho', () => withBase(async ctx => {
+  await assert.rejects(runPlan(ctx, req(ctx), opts(scripted([turn([call('set_delta', { delta: NEW })]), new Error('caiu')]))), e => e.asked === false);
+  await assert.rejects(runPlan(ctx, req(ctx), opts(scripted([new Error('caiu')]))), e => e.asked === true);
 }));
