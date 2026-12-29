@@ -158,6 +158,30 @@ export function contractSuite(name, open) {
     assert.deepEqual((await store.history()).map(e => e.summary), ['início', 'r1', 'r2']);
   });
 
+  const ANA = { name: 'Ana\nSouza', email: 'ana@exemplo.com' };
+  const addNote = [{ op: 'rename', id: 'pagamentos', name: 'Cobrança' }];
+
+  test(`[${name}] a rodada guarda o nome de quem gravou, e não o email`, async () => {
+    const { store, reopen } = await open(sample());
+    const { entry } = await apply(store, await yesPlan(store, 'com autor', addNote), { author: ANA });
+    assert.equal(entry.author, 'Ana Souza');
+    assert.equal((await reopen().history()).at(-1).author, 'Ana Souza');
+    assert.doesNotMatch(JSON.stringify(await reopen().read()), /ana@exemplo/);
+  });
+
+  test(`[${name}] autor escrito no plano não vale: só o de quem grava`, async () => {
+    const forged = async store => {
+      const plan = await yesPlan(store, 'sem autor', addNote);
+      return { ...plan, entry: { ...plan.entry, author: 'Outra' }, ops: plan.ops.map(o => (o.op === 'appendHistory' ? { ...o, entry: { ...o.entry, author: 'Outra' } } : o)) };
+    };
+    const one = await open(sample());
+    await apply(one.store, await forged(one.store));
+    assert.ok(!('author' in (await one.store.history()).at(-1)));
+    const two = await open(sample());
+    await apply(two.store, await forged(two.store), { author: ANA });
+    assert.equal((await two.store.history()).at(-1).author, 'Ana Souza');
+  });
+
   test(`[${name}] recusa ou falha ao preparar: nada muda, nem fica arquivo temporário`, async () => {
     const { store, files } = await open(sample());
     const before = [await store.version(), files?.()];

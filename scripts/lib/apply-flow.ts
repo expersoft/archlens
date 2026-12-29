@@ -6,6 +6,7 @@ import { generateDoc, NOTE_NAMES } from './doc.ts';
 import { apply as applyPlan, isFinal } from './api.ts';
 import { docSource, ownsDocument, readOutputs } from './outputs.ts';
 import { assertWritable, storeError } from './store/index.ts';
+import type { Author } from './author.ts';
 import type { OutputName } from './outputs.ts';
 import type { RawChangelogEntry, RawModel } from './formats.ts';
 import type { Notes } from './doc.ts';
@@ -64,14 +65,14 @@ export async function refreshDocument(store: Connector): Promise<string> {
  * caller's: see buildDiagrams). The option and the document are checked before anything is written. `{ entry: null }` when the plan changes nothing. When the base was written but
  * the document could not be regenerated, `doc` is null and `docError` holds the error. Not for a gbrain MCP base.
  */
-export async function applyAndDocument(store: OpenedStore, plan: Plan, { onStep }: { onStep?: (step: ApplyStep) => void } = {}): Promise<Documented> {
+export async function applyAndDocument(store: OpenedStore, plan: Plan, { onStep, author }: { onStep?: (step: ApplyStep) => void; author?: Author } = {}): Promise<Documented> {
   if (store.remote) throw storeError('E_STORE_UNSUPPORTED', `${store.describe()} é uma base gbrain no modo mcp; grave com "archlens apply"`);
   await assertWritable(store);
   const outputs = isFinal(plan) && plan.ops?.length ? readOutputs(store.locator.path) : [];
   const keepsDoc = outputs.includes('document');
   if (keepsDoc) assertDocOwned(store);
   if (plan?.ops?.length) onStep?.({ step: 'write', state: 'start' });
-  const res = await applyPlan(store, plan);
+  const res = await applyPlan(store, plan, { author });
   if (!res.entry) return { entry: null };
   const commit = res.commit ? { commit: res.commit } : {};
   onStep?.({ step: 'write', state: 'done', detail: res.commit ? `commit ${res.commit.slice(0, 7)}` : store.describe() });
@@ -88,7 +89,7 @@ export async function applyAndDocument(store: OpenedStore, plan: Plan, { onStep 
 }
 
 /** Writes the interpretation notes ({ overview?, notes? }) through the connector (op putNote) and regenerates the document when the base keeps it. */
-export async function writeNotes(store: OpenedStore, notes: Partial<Record<keyof Notes, unknown>> | null | undefined): Promise<{ doc: string | null; docError?: unknown }> {
+export async function writeNotes(store: OpenedStore, notes: Partial<Record<keyof Notes, unknown>> | null | undefined, { author }: { author?: Author } = {}): Promise<{ doc: string | null; docError?: unknown }> {
   if (store.remote) throw storeError('E_STORE_UNSUPPORTED', `${store.describe()} é uma base gbrain no modo mcp; as notas não são gravadas por aqui`);
   await assertWritable(store);
   const keepsDoc = readOutputs(store.locator.path).includes('document');
@@ -96,7 +97,7 @@ export async function writeNotes(store: OpenedStore, notes: Partial<Record<keyof
   const loaded = await store.read();
   if (!loaded?.raw) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${store.describe()}`);
   const ops = NOTE_NAMES.filter(name => typeof notes?.[name] === 'string').map((name): StoreOp => ({ op: 'putNote', name, text: notes![name] as string }));
-  if (ops.length) await store.apply(ops, { baseVersion: loaded.version });
+  if (ops.length) await store.apply(ops, { baseVersion: loaded.version, ...(author ? { author } : {}) });
   if (!keepsDoc) return { doc: null };
   try { return { doc: await refreshDocument(store) }; } catch (e) { return { doc: null, docError: e }; }
 }

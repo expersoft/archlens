@@ -306,3 +306,9 @@ test('base antiga: writeNotes e applyAndDocument rejeitam com E_STORE_LEGACY, e 
   assert.deepEqual(readFileSync(file), before);
   assert.deepEqual(readdirSync(dir), ['modelo.json']);
 });
+
+test('applyAndDocument leva o autor até a rodada', async () => {
+  const store = storeAt(lojaCopy());
+  const res = await applyAndDocument(store, await finalPlan(store), { author: { name: 'Ana Souza', email: 'ana@exemplo.com' } });
+  assert.equal(res.entry.author, 'Ana Souza');
+});

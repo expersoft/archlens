@@ -431,6 +431,10 @@
         "summary": {
           "type": "string"
         },
+        "author": {
+          "type": "string",
+          "description": "who made the change (a name, never an email)"
+        },
         "added": {
           "type": "array",
           "items": {

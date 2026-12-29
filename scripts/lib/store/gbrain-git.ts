@@ -15,7 +15,9 @@ import { storeError } from './errors.ts';
 import { fromGbrainFiles, gbrainChanges, parseGbrainPage, readGbrainFiles, assertGbrainIds } from './gbrain-layout.ts';
 import { pageCache } from './page-cache.ts';
 import { PACK_FILE } from './gbrain-pack.ts';
+import { authorName } from '../author.ts';
 import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from 'node:child_process';
+import type { Author } from '../author.ts';
 import type { RawChangelogEntry } from '../formats.ts';
 import type { ElementType } from '../registry.ts';
 import type { AppliedOps, StoreOp } from './ops.ts';
@@ -98,6 +100,14 @@ function readTree(root: string, sub: string): FileMap {
 /** The commit message of a round: its summary on one line. */
 const subject = (entry: RawChangelogEntry | null) => `docs(arquitetura): ${String(entry?.summary ?? '').replace(/\s+/g, ' ').trim() || 'base atualizada pelo archlens'}`;
 
+/** What tells git the author of a commit: nothing without a name and an email it takes. */
+function authorEnv(author: Author | undefined): NodeJS.ProcessEnv {
+  const name = authorName(author?.name);
+  const email = author?.email ?? '';
+  if (!name || !/[^\s.,:;<>"'\\]/.test(name) || !/^[^\s<>\p{Cc}]+@[^\s<>\p{Cc}]+$/u.test(email)) return {};
+  return { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email };
+}
+
 /**
  * `store` is the validated `store` of archlens.json ({ kind: 'gbrain', mode: 'git', repo, remote, branch, prefix }, `repo`
  * relative to the base folder). `beforePush()` runs right before each push (tests use it to push in between).
@@ -114,9 +124,9 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
   const run = (cwd: string, args: string[], opts?: GitOptions) => spawnGit(cwd, args, { env: (env ??= gitEnvFor(repo, given)), ...opts });
   const git = (cwd: string, args: string[], what: string, opts?: GitOptions) => gitOut(cwd, args, what, { env: (env ??= gitEnvFor(repo, given)), ...opts });
 
-  /** A commit of `tree` over `parent` (none when null), with the identity the user's git has; never one made up. */
-  function commitTree(cwd: string, tree: string, parent: string | null, message: string): string {
-    const r = run(cwd, ['-c', 'user.useConfigOnly=true', 'commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', message], { input: '' });
+  /** A commit of `tree` over `parent` (none when null), with the identity the user's git has; never one made up. `author`: of the change, when it is someone else's. */
+  function commitTree(cwd: string, tree: string, parent: string | null, message: string, author?: Author): string {
+    const r = run(cwd, ['-c', 'user.useConfigOnly=true', 'commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', message], { input: '', env: { ...(env ??= gitEnvFor(repo, given)), ...authorEnv(author) } });
     if (r.error || r.status !== 0) {
       throw gitError('não consegui criar o commit', r, ' (configure a identidade do git: git config user.name "Seu Nome" e git config user.email voce@empresa.com)');
     }
@@ -216,9 +226,9 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
   }
 
   /** Commits the worktree's prefix over `parent` (null: a first commit) and pushes it; false when the push was rejected. */
-  function commitAndPush(parent: string | null, message: string): { sha: string; rejected?: undefined } | { sha: null; rejected: GitRun } {
+  function commitAndPush(parent: string | null, message: string, author?: Author): { sha: string; rejected?: undefined } | { sha: null; rejected: GitRun } {
     git(tip, ['add', '-A', '--', prefix], 'git add falhou');
-    const sha = commitTree(tip, git(tip, ['write-tree'], 'git write-tree falhou'), parent, message);
+    const sha = commitTree(tip, git(tip, ['write-tree'], 'git write-tree falhou'), parent, message, author);
     beforePush?.();
     // To the remote's URL, not its name: a push by name would move the clone's remote-tracking branch.
     const url = git(tip, ['remote', 'get-url', '--push', remote], `o clone não tem o remote "${remote}"`);
@@ -249,7 +259,7 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
      * before the push leaves the remote as it was and the worktree back at the tip. `fresh` (store convert): the prefix
      * must hold no page of the layout at all, base or not (E_STORE_EXISTS, `pages` listed).
      */
-    async apply(ops, { expect, baseVersion = null, check, carry, fresh = false } = {}) {
+    async apply(ops, { expect, baseVersion = null, check, author, carry, fresh = false } = {}) {
       const verify = (base: VaultBase | null, files: FileMap | undefined) => {
         if (fresh) {
           const found = [...(files?.keys() ?? [])].filter(layoutPage).sort();
@@ -281,7 +291,7 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
             mkdirSync(dirname(path), { recursive: true });
             writeFileSync(path, text);
           }
-          const pushed = commitAndPush(cur.sha, subject(result.entry));
+          const pushed = commitAndPush(cur.sha, subject(result.entry), author);
           if (pushed.sha) {
             checkout(pushed.sha);
             return { ...result, commit: pushed.sha };

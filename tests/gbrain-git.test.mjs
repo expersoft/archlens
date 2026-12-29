@@ -11,6 +11,7 @@ import { parseGbrainPage } from '../scripts/lib/store/gbrain-layout.ts';
 import { pageCache } from '../scripts/lib/store/page-cache.ts';
 import { diffRaw, contentVersion } from '../scripts/lib/store/ops.ts';
 import { plan, apply } from '../scripts/lib/api.ts';
+import { writeNotes } from '../scripts/lib/apply-flow.ts';
 import { setOutputs } from './helpers.mjs';
 import { armed, contractSuite, interrupted } from './contract-suite.mjs';
 import { convertToGbrain, convertFromGbrain, convertFolder } from '../scripts/lib/store/convert.ts';
@@ -655,4 +656,34 @@ test('gbrain-pack.yaml estragado volta no commit seguinte; o certo não entra no
   await describe('Dois.');
   assert.ok(committed().includes(pack));
   assert.equal(w.show(pack), good);
+});
+
+test('autor: vira o autor do commit, e quem grava continua sendo o git do servidor', async () => {
+  const w = world();
+  const u = w.user('servidor');
+  await seed(u.store());
+  const identity = () => sh(w.remote, 'log', '-1', '--format=%an|%ae|%cn|%ce', 'main');
+  const own = 'servidor|servidor@example.com|servidor|servidor@example.com';
+  const write = async (name, author) => {
+    const store = u.store();
+    const { plan: open } = await plan(store, delta({ elements: [container(`vendas.${name}`, `Serviço ${name}`, 'vendas')] }), { answers: {} });
+    const { plan: final } = await plan(store, open.delta, { answers: new Map(open.items.filter(i => 'resolution' in i).map(i => [i.key, 'new'])) });
+    await apply(store, final, { author });
+    assert.equal((await u.store().history()).at(-1).author, author.name);
+    return identity();
+  };
+  assert.equal(await write('um', { name: 'Ana Souza', email: 'ana@exemplo.com' }), 'Ana Souza|ana@exemplo.com|servidor|servidor@example.com');
+  assert.equal(await write('dois', { name: 'Ana Souza' }), own);
+  for (const [i, email] of ['a\0b@x', '<>', 'ana @x', ''].entries()) assert.equal(await write(`e${i}`, { name: 'Ana Souza', email }), own, JSON.stringify(email));
+  assert.equal(await write('ponto', { name: '...', email: 'ana@exemplo.com' }), own, 'um nome que o git recusa');
+});
+
+test('autor das notas: muda o commit, e nenhuma rodada nasce', async () => {
+  const w = world();
+  const u = w.user('servidor');
+  await seed(u.store());
+  const before = (await u.store().history()).length;
+  await writeNotes(u.store(), { overview: 'Propósito.' }, { author: { name: 'Ana Souza', email: 'ana@exemplo.com' } });
+  assert.equal(sh(w.remote, 'log', '-1', '--format=%an|%ae|%cn', 'main'), 'Ana Souza|ana@exemplo.com|servidor');
+  assert.equal((await u.store().history()).length, before);
 });
