@@ -30,12 +30,14 @@ export const command: Command = {
       if (str(args.endpoint)) llm.endpoint = args.endpoint as string;
     }
     let config: GuiConfig;
-    try { config = gui.loadConfig({ file: str(args.config), base: str(file), port, host: str(args.host), llm, envFile: str(args['env-file']), plan: args.plan === true || args.plan === 'true' }); } catch (e) { failFrom(e); }
+    try { config = gui.loadConfig({ file: str(args.config), base: str(file), port, host: str(args.host), llm, envFile: str(args['env-file']), plan: args.plan === true || args.plan === 'true', noAuth: args['no-auth'] !== undefined }); } catch (e) { failFrom(e); }
     if (!config.bases.length) fail('uso: archlens serve <base> [--port N] [--host H] [--open] [--llm anthropic|openai [--model M] [--endpoint URL] [--env-file PATH] [--plan]]\n      archlens serve --config archlens-gui.json [--port N]');
     const registry = createBaseRegistry(config);
     let srv: GuiServer;
     try { srv = await gui.startServer({ config, staticDir: dist, registry }); } catch (e) { failFrom(e); }
-    console.log(`archlens GUI: ${srv.url}`);
+    console.log(`archlens GUI: ${srv.publicUrl}`);
+    if (config.auth) console.log(`login: ${config.auth.issuer}`);
+    for (const w of config.warnings ?? []) console.warn(`aviso: ${w}`);
     if (srv.askOff) console.warn(`aviso: busca em texto desligada: ${srv.askOff}`);
     if (srv.provider && config.llm) {
       const keyVar = config.llm.apiKeyEnv ?? (config.llm.provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY');
@@ -45,10 +47,10 @@ export const command: Command = {
       if (warn) console.warn(`aviso: ${warn}`);
     }
     if (srv.planOff) console.warn(`aviso: modo Planejar desligado: ${srv.planOff}`);
-    else if (config.plan && !['localhost', '127.0.0.1', '::1'].includes(config.host ?? 'localhost')) {
+    else if (config.plan && !config.auth && !['localhost', '127.0.0.1', '::1'].includes(config.host ?? 'localhost')) {
       console.warn(`aviso: o modo Planejar grava na base e o servidor escuta em ${config.host}; qualquer um que alcance a porta pode aplicar`);
     }
-    if (args.open) openFile(srv.url);
+    if (args.open) openFile(srv.publicUrl);
     let stopping = false;
     const stop = (signal: NodeJS.Signals) => {
       if (stopping) {

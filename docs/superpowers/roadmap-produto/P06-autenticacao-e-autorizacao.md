@@ -2,6 +2,10 @@
 
 **Linha:** v1 · **Tamanho:** G · **Depende de:** P00 · **Desbloqueia:** P08, P09, P15, P17 · **Requisito:** R2
 
+> **Decidido em 2026-12-28**, no [spec](../specs/2026-12-28-login-e-permissoes-design.md): login no próprio archlens, permissão por
+> base no arquivo de configuração e três ciclos (login e permissões; autoria e registro; limite do LLM por pessoa). Tokens para a CLI
+> vão para o P17; organizações e chave de LLM por cliente, para o P17 e o P18. Onde este texto divergir, vale o spec.
+
 ## Objetivo
 
 Cada pessoa entra com a identidade do provedor que a empresa já usa, vê só as bases a que tem acesso, só planeja,

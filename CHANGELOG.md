@@ -5,8 +5,18 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Login da empresa e permissões por base na GUI.** Com os blocos `auth` e `access` no `archlens-gui.json`, cada pessoa entra pelo provedor
+  da empresa (OIDC: Entra ID, Okta, Cognito, Keycloak) e, em cada base, é `leitor`, `analista` ou `editor`, conforme o grupo. As
+  credenciais do servidor só clonam os repositórios que `plan.repositories` libera para a base. O guia
+  [`docs/login.md`](docs/login.md) traz o passo a passo e um exemplo pronto com o Keycloak. Sem `auth`, o uso local não muda.
+
 ### Mudado
 
+- **Incompatível: o `archlens serve` não escuta mais na rede sem login.** `--host 0.0.0.0` sem `auth` é erro ao iniciar. Se você já tem um
+  proxy com login na frente, acrescente `--no-auth`, ou `"auth": false` no arquivo.
+- **Incompatível: a API da GUI responde 404, e não 400, para uma base que não existe.**
 - **O `ARCHITECTURE.md` e os diagramas salvos saem quando você pede.** Aplicar um plano, pela CLI ou pela GUI, grava só a base, o que
   em bases grandes é bem mais rápido, e diz quais arquivos salvos ficaram para trás. `archlens doc`, `archlens build` e o novo botão
   **Atualizar arquivos salvos** da GUI os refazem. Para refazê-los a cada gravação, como antes, ponha no topo do `archlens.json`

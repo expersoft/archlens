@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clear, load, save, type ChatMsg } from './draftStore';
+import { clear, load, save, setDraftOwner, unreadable, type ChatMsg } from './draftStore';
 
 const draft = { 'archlens-draft': 1, base: { id: 'b', version: 'v' }, delta: null, plan: null };
 const chat: ChatMsg[] = [{ id: 1, role: 'user', text: 'oi' }];
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); setDraftOwner(null); });
 
 describe('draftStore', () => {
   it('guarda e lê o rascunho e a conversa nas chaves da base', () => {
@@ -79,5 +79,37 @@ describe('draftStore', () => {
       localStorage.setItem('archlens-gui-chat:b', JSON.stringify([{ id: 1, role: 'assistant', text: 'a', behind: bad }, { id: 2, role: 'assistant', text: 'b', behind }]));
       expect(load('b')?.chat).toEqual([{ id: 1, role: 'assistant', text: 'a' }, { id: 2, role: 'assistant', text: 'b', behind }]);
     }
+  });
+
+  it('sem dono, a chave é a de hoje; com dono, leva o id', () => {
+    save('b', draft, chat);
+    expect(localStorage.getItem('archlens-gui-draft:b')).toBeTruthy();
+    setDraftOwner('ana|1');
+    save('b', draft, chat);
+    expect(localStorage.getItem('archlens-gui-draft:ana%7C1:b')).toBeTruthy();
+    expect(localStorage.getItem('archlens-gui-chat:ana%7C1:b')).toBeTruthy();
+    setDraftOwner(null);
+    clear('b');
+    expect(localStorage.getItem('archlens-gui-draft:ana%7C1:b')).toBeTruthy();
+  });
+
+  it('uma pessoa não lê o rascunho nem a conversa da outra', () => {
+    setDraftOwner('ana');
+    save('b', draft, chat);
+    setDraftOwner('bia');
+    expect(load('b')).toBeNull();
+    localStorage.setItem('archlens-gui-draft:ana:c', '{ruim');
+    expect(unreadable('c')).toBe(false);
+    clear('b');
+    setDraftOwner('ana');
+    expect(load('b')).toEqual({ draft, chat });
+    expect(unreadable('c')).toBe(true);
+  });
+
+  it('o id com ":" não se confunde com o de outra base', () => {
+    setDraftOwner('ana:b');
+    save('c', draft, chat);
+    setDraftOwner('ana');
+    expect(load('b:c')).toBeNull();
   });
 });

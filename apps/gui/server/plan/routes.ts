@@ -8,6 +8,7 @@ import { draftOpsHash, DRAFT_MAX_BYTES } from './draft.ts';
 import { runPlan } from './agent.ts';
 import { hideMachinePaths } from '../redact.ts';
 import { checkRepo, scrubCredentials } from './repo.ts';
+import { isReleased } from './repo-access.ts';
 import { ONE_REPO } from './tools.ts';
 import {
   normalizeRepoUrl, buildDiagrams, plainWikilinks, savedFiles, behindAfter,
@@ -20,6 +21,7 @@ import type {
 import type { AgentMetrics } from '../ask/agent.ts';
 import type { Provider } from '../ask/providers.ts';
 import type { Telemetry } from '../ask/telemetry.ts';
+import type { Capability } from '../auth/access.ts';
 import type { StoreView } from '../base-jobs.ts';
 import type { BaseContext, Registry } from '../bases.ts';
 import type { GuiConfig, PlanConfig } from '../config.ts';
@@ -29,7 +31,7 @@ import type { Draft } from './draft.ts';
 import type { Edit } from './edits.ts';
 import type { JobStep, Unconfirmed, WrittenRound } from './jobs.ts';
 import type { PreviewOptions } from './preview.ts';
-import type { RepoTarget } from './repo.ts';
+import type { GitSettings, RepoTarget } from './repo.ts';
 
 /** A body of a request: an object, nothing in it checked yet. */
 export type Body = Record<string, unknown>;
@@ -37,8 +39,10 @@ export type Body = Record<string, unknown>;
 export type HttpError = Error & { status: number; code?: string; extra?: object };
 type MakeHttpError = (status: number, message: string, code?: string) => HttpError;
 type ReadBody = (req: IncomingMessage, limit?: number) => Promise<unknown>;
+/** What a route asks of who calls it: a capability in the base (the first group of the pattern), to be logged in, or a server without login. */
+export type Need = Capability | 'entrar' | 'sem-login';
 /** `params`: the groups of the pattern. What it answers goes out as JSON, but STREAMED: it already wrote the answer. */
-export type Route = [method: string, path: RegExp, handler: (req: IncomingMessage, params: string[], url: URL, res: ServerResponse) => unknown];
+export type Route = [method: string, path: RegExp, need: Need, handler: (req: IncomingMessage, params: string[], url: URL, res: ServerResponse) => unknown];
 /** What the routes use of the server. */
 export interface ServerHelpers {
   readJson: ReadBody; abortOnClose(res: ServerResponse): AbortController; httpError: MakeHttpError;
@@ -180,6 +184,10 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
     return build;
   }
 
+  /** With login, the server's credentials read only what the config releases to the base: else who edits one base reads the repository of another. */
+  const credentialsOf = (b: string, url: string | undefined): Pick<GitSettings, 'credentials'> =>
+    (config.auth ? { credentials: url && isReleased(config.plan.repositories, b, url) ? 'server' : 'none' } : {});
+
   async function plan(req: IncomingMessage, res: ServerResponse, b: string) {
     const body = await read(req);
     const message = typeof body.message === 'string' ? scrubCredentials(body.message.trim()) : undefined;
@@ -210,7 +218,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
     let outcome: string = 'error';
     try {
       const out = await runPlan(ctx, { draft: replanned.draft, message, answer, history, attach, applied }, {
-        provider, draw: pool.draw, signal: ctl.signal, emit: write, git: { env: config.env ?? {}, plan: config.plan }, maxRounds: config.plan.maxRounds, timeoutMs: config.plan.timeoutMs, maxTokens: config.plan.maxTokens,
+        provider, draw: pool.draw, signal: ctl.signal, emit: write, git: { env: config.env ?? {}, plan: config.plan, ...credentialsOf(b, attach?.url ?? replanned.draft.repo?.url) }, maxRounds: config.plan.maxRounds, timeoutMs: config.plan.timeoutMs, maxTokens: config.plan.maxTokens,
       });
       metrics = out.metrics;
       let { reply } = out;
@@ -365,13 +373,13 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
   }
 
   return [
-    ['POST', /^\/api\/bases\/([^/]+)\/plan$/, (req, [b], _url, res) => plan(req, res, b)],
-    ['POST', /^\/api\/bases\/([^/]+)\/plan\/open$/, async (req, [b]) => {
+    ['POST', /^\/api\/bases\/([^/]+)\/plan$/, 'planejar', (req, [b], _url, res) => plan(req, res, b)],
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/open$/, 'planejar', async (req, [b]) => {
       const { draft } = await read(req);
       const { out } = await replan(b, { draft });
       return { ...out, opsHash: draftOpsHash(out.draft), screenConflicts: conflictsOf(out.draft) };
     }],
-    ['POST', /^\/api\/bases\/([^/]+)\/plan\/preview$/, async (req, [b], _url, res) => {
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/preview$/, 'planejar', async (req, [b], _url, res) => {
       const { signal } = abortOnClose(res);
       const { draft, specs, notation } = await read(req);
       if (specs !== undefined && !(Array.isArray(specs) && specs.every(isObject))) throw httpError(400, 'specs deve ser uma lista de visões');
@@ -381,23 +389,23 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
       return { ...(await buildPreview(await previewOf(b, replanned, true), replanned.edits ?? {}, specs as SpecInput[] | undefined, { notation, draw: pool.draw, signal } as PreviewOptions)), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
     }],
     // Navigation over the preview: the context menu and the notation flip see what the draft adds.
-    ['POST', /^\/api\/bases\/([^/]+)\/plan\/actions$/, async (req, [b]) => {
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/actions$/, 'planejar', async (req, [b]) => {
       const { draft, id, spec } = await read(req);
       if (typeof id !== 'string' || !id) throw httpError(400, 'informe o id do elemento');
       if (spec !== undefined && !isObject(spec)) throw httpError(400, 'spec deve ser uma visão');
       const { out } = await replan(b, { draft });
       return { actions: previewActions(await previewOf(b, out.draft), id, spec as SpecInput | undefined) };
     }],
-    ['POST', /^\/api\/bases\/([^/]+)\/plan\/flip$/, async (req, [b]) => {
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/flip$/, 'planejar', async (req, [b]) => {
       const { draft, spec } = await read(req);
       if (!isObject(spec)) throw httpError(400, 'informe a visão em {spec}');
       const { out } = await replan(b, { draft });
       return { spec: previewFlip(await previewOf(b, out.draft), spec as SpecInput) };
     }],
-    ['POST', /^\/api\/bases\/([^/]+)\/plan\/edit$/, async (req, [b]) => edit(req, b)],
-    ['POST', /^\/api\/bases\/([^/]+)\/plan\/element$/, async (req, [b]) => element(req, b)],
-    ['POST', /^\/api\/bases\/([^/]+)\/plan\/apply$/, (req, [b], _url, res) => apply(req, res, b)],
-    ['POST', /^\/api\/bases\/([^/]+)\/plan\/notes$/, async (req, [b]) => notes(req, b)],
-    ['POST', /^\/api\/bases\/([^/]+)\/plan\/outputs$/, (req, [b], _url, res) => outputs(req, res, b)],
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/edit$/, 'planejar', async (req, [b]) => edit(req, b)],
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/element$/, 'planejar', async (req, [b]) => element(req, b)],
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/apply$/, 'aplicar', (req, [b], _url, res) => apply(req, res, b)],
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/notes$/, 'aplicar', async (req, [b]) => notes(req, b)],
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/outputs$/, 'aplicar', (req, [b], _url, res) => outputs(req, res, b)],
   ];
 }

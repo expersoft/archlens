@@ -13,7 +13,11 @@ export class ApiError extends Error {
 }
 
 /** `loading`: the server is still reading it for the first time; what is asked of it waits. */
-export interface BaseInfo { id: string; name: string; ok: boolean; loading?: boolean; error?: string }
+export type Capability = 'ver' | 'perguntar' | 'planejar' | 'aplicar';
+/** `can`: o que a pessoa pode fazer nela (sem login no servidor, tudo). Quem impõe é o servidor; a tela só esconde. */
+export interface BaseInfo { id: string; name: string; ok: boolean; loading?: boolean; error?: string; can?: Capability[] }
+/** Quem entrou. `incomplete`: o provedor não enviou todos os grupos. */
+export interface Me { id: string; name: string; email?: string; groups: string[]; incomplete?: boolean }
 export interface ViewEntry { key: string; title: string; spec: ViewSpec; saved: boolean }
 export interface ElementEntry {
   id: string; name: string; type: string; layer: string; kind?: string | null; parent?: string | null; group?: string | null;
@@ -99,6 +103,21 @@ export interface Card {
 }
 export interface ElementDetail { card: Card | null; actions: Action[]; docs?: boolean }
 
+const lost = new Set<() => void>();
+/** Avisa a cada pedido recusado por falta de sessão. Devolve como parar de avisar. */
+export function onSessionLost(fn: () => void): () => void { lost.add(fn); return () => { lost.delete(fn); }; }
+const back = new Set<() => void>();
+/** Avisa quando a sessão que faltava voltou: hora de refazer o que ela recusou. Devolve como parar de avisar. */
+export function onSessionBack(fn: () => void): () => void { back.add(fn); return () => { back.delete(fn); }; }
+export const sessionBack = () => { for (const fn of back) fn(); };
+export const isSessionLost = (e: unknown) => e instanceof ApiError && e.code === 'E_GUI_LOGIN';
+/** O erro de uma resposta recusada; sem sessão, avisa também a tela. */
+function refusal(status: number, data: unknown): ApiError {
+  const { error, code, ...extra } = (data ?? {}) as { error?: string; code?: string };
+  if (status === 401 && code === 'E_GUI_LOGIN') for (const fn of lost) fn();
+  return new ApiError(error ?? `HTTP ${status}`, code, status, extra);
+}
+
 async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, body === undefined ? undefined : {
     method: 'POST',
@@ -109,15 +128,16 @@ async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Prom
   let data: unknown = null;
   try { data = await res.json(); } catch { /* corpo não JSON */ }
   if (signal?.aborted) throw new DOMException('pedido cancelado', 'AbortError');
-  if (!res.ok) {
-    const { error, code, ...extra } = (data ?? {}) as { error?: string; code?: string };
-    throw new ApiError(error ?? `HTTP ${res.status}`, code, res.status, extra);
-  }
+  if (!res.ok) throw refusal(res.status, data);
   return data as T;
 }
 
 const b = (base: string) => `/api/bases/${encodeURIComponent(base)}`;
 
+/** Há login no servidor, e quem entrou (null: ninguém). */
+export const getMe = () => call<{ login: false } | { login: true; user: Me | null }>('/auth/me');
+/** Encerra a sessão; `url`: aonde ir depois (a saída do provedor, quando há). */
+export const logout = () => call<{ url: string }>('/auth/logout', {});
 export const getBases = () => call<BaseInfo[]>('/api/bases');
 export const getCatalog = (base: string) => call<Catalog>(`${b(base)}/catalog`);
 export const find = (base: string, q: string) => call<FindHit[]>(`${b(base)}/find?q=${encodeURIComponent(q)}`);
@@ -187,10 +207,9 @@ async function stream<E>(path: string, body: unknown, onEvent: (e: E) => void, s
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal,
   });
   if (!res.ok) {
-    let data: { error?: string; code?: string } = {};
-    try { data = (await res.json()) ?? {}; } catch { /* corpo não JSON */ }
-    const { error, code, ...extra } = data;
-    throw new ApiError(error ?? `HTTP ${res.status}`, code, res.status, extra);
+    let data: unknown = null;
+    try { data = await res.json(); } catch { /* corpo não JSON */ }
+    throw refusal(res.status, data);
   }
   if (!res.body) throw new ApiError('resposta sem corpo', undefined, res.status);
   const reader = res.body.getReader();

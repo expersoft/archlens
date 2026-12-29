@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve, sep, extname } from 'node:path';
 import { queryOn, resolveFilled, viewAnswer, formatViewAnswer, plainWikilinks } from '../../../scripts/lib/index.ts';
-import { createBaseRegistry } from './bases.ts';
+import { createBaseRegistry, unknownBase } from './bases.ts';
 import { catalog, findElements, labelsOf } from './catalog.ts';
 import { createViews, MODES } from './views.ts';
 import { createViewPool } from './view-pool.ts';
@@ -11,6 +11,10 @@ import { actionsFor, crossing, currentOf, flipSpec, folderView } from './navigat
 import { createProvider } from './ask/providers.ts';
 import { DEFAULT_MAX_HISTORY } from './ask/context.ts';
 import { runAsk } from './ask/agent.ts';
+import { ALL_CAPABILITIES, capabilitiesOf, createAuthorizer } from './auth/access.ts';
+import { createIssuer } from './auth/issuer.ts';
+import { createAuthRoutes } from './auth/routes.ts';
+import { createSessions } from './auth/session.ts';
 import { createTelemetry, summarize } from './ask/telemetry.ts';
 import { planRoutes } from './plan/routes.ts';
 import { configError, LOGO_MAX } from './config.ts';
@@ -25,9 +29,10 @@ import type { Provider } from './ask/providers.ts';
 import type { AskResult } from './ask/tools.ts';
 import type { Telemetry } from './ask/telemetry.ts';
 import type { Registry } from './bases.ts';
+import type { Capability, User } from './auth/access.ts';
 import type { GuiConfig } from './config.ts';
 import type { FolderRequest, Notation } from './navigation.ts';
-import type { Body, HttpError, PlanRoutesOptions, Route } from './plan/routes.ts';
+import type { Body, HttpError, Need, PlanRoutesOptions, Route } from './plan/routes.ts';
 import type { ViewPool } from './view-pool.ts';
 import type { ViewMode, ViewResult } from './views.ts';
 
@@ -37,6 +42,10 @@ export interface ServerOptions {
 }
 export interface GuiServer {
   url: string; address: string; telemetry: Telemetry; provider: Provider | null;
+  /** What people open: `url`, but with login the address of the config. */
+  publicUrl: string;
+  /** The API, as data: what each route asks of who calls it. */
+  routes: readonly { method: string; path: RegExp; need: Need }[];
   /** Why the search and the planning are off; null: they are on, or nobody asked for them. */
   askOff: string | null; planOff: string | null;
   /** Every base loaded, or with its error. The server answers before: what is asked of a base that is loading waits for it. */
@@ -67,10 +76,15 @@ function hostnameOf(header: string | undefined): string {
 }
 
 /**
+ * With login (`site`: the public address), only the name people open is served.
  * DNS rebinding guard: a page on another name that resolves to this machine must not read the API.
  * Bound to all interfaces (0.0.0.0 or ::, team mode behind a proxy) any Host is accepted.
  */
-function hostAllowed(header: string | undefined, configured: string): boolean {
+function hostAllowed(header: string | undefined, configured: string, site?: string): boolean {
+  if (site) {
+    const { hostname } = new URL(site);
+    return hostnameOf(header) === hostname || (LOCAL_HOSTS.has(hostname) && LOCAL_HOSTS.has(hostnameOf(header)));
+  }
   if (configured === '0.0.0.0' || configured === '::') return true;
   const h = hostnameOf(header);
   if (LOCAL_HOSTS.has(h)) return true;
@@ -110,14 +124,15 @@ const DRAW_STATUS: Record<string, number> = { E_VIEW_TIMEOUT: 500, E_VIEW_MEMORY
 const httpError = (status: number, message: string, code?: string): HttpError => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 
 // CSRF guard for every POST: a cross-site page can send text/plain without a preflight and spend the user's LLM quota.
-function checkPostOrigin(req: IncomingMessage): void {
+// `site`: the public address, when the config has one; else the page is on the host the request names.
+function checkPostOrigin(req: IncomingMessage, site?: string): void {
   if (!/^application\/json\s*(;|$)/i.test(req.headers['content-type'] ?? '')) {
     throw httpError(415, 'envie o corpo como application/json', 'E_GUI_CONTENT_TYPE');
   }
   const { origin } = req.headers;
   let cross = req.headers['sec-fetch-site'] === 'cross-site';
   if (origin && !cross) {
-    try { cross = new URL(origin).host.toLowerCase() !== String(req.headers.host ?? '').toLowerCase(); } catch { cross = true; }
+    try { cross = site ? new URL(origin).origin !== site : new URL(origin).host.toLowerCase() !== String(req.headers.host ?? '').toLowerCase(); } catch { cross = true; }
   }
   if (cross) throw httpError(403, 'origem não permitida', 'E_GUI_ORIGIN');
 }
@@ -209,6 +224,11 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     }
   }
   provider ??= null;
+  const host = config?.host ?? '127.0.0.1';
+  // Whoever reaches the port would read the bases, spend the LLM and write: open to the network, that takes a login, or a word.
+  if (!LOCAL_HOSTS.has(host) && !config?.auth && config?.auth !== false) {
+    throw configError(`o servidor escutaria em ${host} sem login: qualquer um na rede leria as bases. Configure "auth" e "access" (docs/login.md) ou, com um proxy com login na frente, use --no-auth ("auth": false no arquivo)`);
+  }
   // Planning needs an LLM with tools; when it cannot run, `planOff` says why (and /plan* stay 404).
   let planOff: string | null = null;
   if (config?.plan) {
@@ -288,13 +308,27 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     return STREAMED;
   }
 
+  const auth = config?.auth || null;
+  const authorizer = auth && createAuthorizer(config?.access ?? {});
+  /** Who sent each request under way; nobody without login, when everything is allowed. */
+  const whoOf = new WeakMap<IncomingMessage, User>();
+  const canIn = (user: User | undefined, base: string): readonly Capability[] => (!authorizer ? ALL_CAPABILITIES : user ? capabilitiesOf(authorizer, user, base) : []);
+  /** Throws unless `user` may use the route on `base`. */
+  function authorize(need: Need, user: User, base: string) {
+    if (need === 'entrar') return;
+    if (need === 'sem-login') throw httpError(403, 'não disponível num servidor com login', 'E_GUI_FORBIDDEN');
+    const can = canIn(user, base);
+    if (!can.length) throw unknownBase(base); // the same answer as for a base that does not exist
+    if (!can.includes(need)) throw httpError(403, `você não tem permissão para ${need} nesta base`, 'E_GUI_FORBIDDEN');
+  }
+
   const routes: Route[] = [
-    ['GET', /^\/api\/info$/, async () => ({
+    ['GET', /^\/api\/info$/, 'entrar', async () => ({
       ask: provider ? { enabled: true, provider: provider.name, model: provider.model, mode: provider.tools ? 'tools' : 'json', maxHistory: config?.llm?.maxHistory ?? DEFAULT_MAX_HISTORY } : { enabled: false, ...(askOff ? { reason: askOff } : {}) },
       ...(config?.brand ? { brand: { ...(config.brand.name ? { name: config.brand.name } : {}), logo: '/api/brand/logo', ...(config.brand.logoDark ? { logoDark: '/api/brand/logo-dark' } : {}) } } : {}),
       plan: planOn ? { enabled: true, maxRounds: config!.plan!.maxRounds, timeoutMs: config!.plan!.timeoutMs } : { enabled: false, ...(planOff ? { reason: planOff } : {}) },
     })],
-    ['GET', /^\/api\/brand\/(logo|logo-dark)$/, async (_req, [which], _url, res) => {
+    ['GET', /^\/api\/brand\/(logo|logo-dark)$/, 'entrar', async (_req, [which], _url, res) => {
       const data = logos[which];
       if (!data) throw httpError(404, 'sem logo configurado');
       send(res, 200, data, {
@@ -303,14 +337,14 @@ export async function startServer({ config, staticDir, registry, provider, baseW
       });
       return STREAMED;
     }],
-    ['GET', /^\/api\/telemetry$/, async () => summarize(telemetry.recent())],
-    ['POST', /^\/api\/bases\/([^/]+)\/ask$/, (req, [b], _url, res) => ask(req, res, b)],
+    ['GET', /^\/api\/telemetry$/, 'sem-login', async () => summarize(telemetry.recent())],
+    ['POST', /^\/api\/bases\/([^/]+)\/ask$/, 'perguntar', (req, [b], _url, res) => ask(req, res, b)],
     ...(planOn ? planRoutes({ registry, provider, config, telemetry, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS } } as PlanRoutesOptions) : []),
-    ['GET', /^\/api\/bases$/, async () => registry.list()],
-    ['GET', /^\/api\/bases\/([^/]+)\/catalog$/, async (_req, [b]) => catalog(await registry.context(b))],
-    ['GET', /^\/api\/bases\/([^/]+)\/find$/, async (_req, [b], url) =>
+    ['GET', /^\/api\/bases$/, 'entrar', async req => registry.list().map(b => ({ ...b, can: canIn(whoOf.get(req), b.id) })).filter(b => b.can.length)],
+    ['GET', /^\/api\/bases\/([^/]+)\/catalog$/, 'ver', async (_req, [b]) => catalog(await registry.context(b))],
+    ['GET', /^\/api\/bases\/([^/]+)\/find$/, 'ver', async (_req, [b], url) =>
       findElements(await registry.context(b), url.searchParams.get('q') ?? '')],
-    ['POST', /^\/api\/bases\/([^/]+)\/view$/, async (req, [b], _url, res) => {
+    ['POST', /^\/api\/bases\/([^/]+)\/view$/, 'ver', async (req, [b], _url, res) => {
       const { signal } = abortOnClose(res);
       const { spec, mode = 'auto' } = await readObject(req) as { spec?: SpecInput; mode?: ViewMode };
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw httpError(400, 'informe {spec} no corpo');
@@ -320,7 +354,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
       resolveFilled(ctx.model, spec); // a refused spec is still a 400
       return sendKeepingAlive(res, () => views.view(ctx, spec, { mode, signal }));
     }],
-    ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)$/, async (_req, [b, id]) => {
+    ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)$/, 'ver', async (_req, [b, id]) => {
       const ctx = await registry.context(b);
       const card = queryOn({ raw: ctx.raw }, { element: id, format: 'json' }) as ElementCard;
       const el = ctx.model.elements.get(id);
@@ -328,20 +362,20 @@ export async function startServer({ config, staticDir, registry, provider, baseW
       return { card, actions: actionsFor(ctx, id), docs: ctx.store.supportsDocs };
     }],
     // The documentation of a node, only when its tab opens: the current text, not the one of the snapshot in memory.
-    ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)\/doc$/, async (_req, [b, id]) => {
+    ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)\/doc$/, 'ver', async (_req, [b, id]) => {
       const ctx = await registry.context(b);
       if (!ctx.model.elements.has(id)) throw httpError(400, `"${id}" não existe na base`, 'E_UNKNOWN_REF');
       const text = await ctx.readDoc(id);
       return { text: text ? plainWikilinks(text) : null };
     }],
     // Only the actions (context menu, double click): from the model in memory, no card.
-    ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)\/actions$/, async (_req, [b, id]) => {
+    ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)\/actions$/, 'ver', async (_req, [b, id]) => {
       const ctx = await registry.context(b);
       if (!ctx.model.elements.has(id)) throw httpError(400, `"${id}" não existe na base`, 'E_UNKNOWN_REF');
       return { actions: actionsFor(ctx, id) };
     }],
     // The same, knowing the view on screen: its notation is kept by the actions. Sem visão na tela, vale só a `notation`.
-    ['POST', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)\/actions$/, async (req, [b, id]) => {
+    ['POST', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)\/actions$/, 'ver', async (req, [b, id]) => {
       const { spec, notation } = await readObject(req) as { spec?: SpecInput; notation?: Notation };
       if (spec !== undefined && (!spec || typeof spec !== 'object' || Array.isArray(spec))) throw httpError(400, 'spec deve ser uma visão');
       if (notation !== undefined && !['archimate', 'c4'].includes(notation)) throw httpError(400, 'notation deve ser archimate ou c4');
@@ -349,33 +383,49 @@ export async function startServer({ config, staticDir, registry, provider, baseW
       if (!ctx.model.elements.has(id)) throw httpError(400, `"${id}" não existe na base`, 'E_UNKNOWN_REF');
       return { actions: actionsFor(ctx, id, spec ? currentOf(ctx.model, spec) : notation && { spec: { notation } }) };
     }],
-    ['POST', /^\/api\/bases\/([^/]+)\/crossing$/, async (req, [b]) => {
+    ['POST', /^\/api\/bases\/([^/]+)\/crossing$/, 'ver', async (req, [b]) => {
       const body = await readJson(req) as Body | null;
       return crossing(await registry.context(b), body?.units);
     }],
-    ['POST', /^\/api\/bases\/([^/]+)\/folder$/, async (req, [b]) => folderView(await registry.context(b), await readJson(req) as FolderRequest | null ?? undefined)],
-    ['POST', /^\/api\/bases\/([^/]+)\/flip$/, async (req, [b]) => {
+    ['POST', /^\/api\/bases\/([^/]+)\/folder$/, 'ver', async (req, [b]) => folderView(await registry.context(b), await readJson(req) as FolderRequest | null ?? undefined)],
+    ['POST', /^\/api\/bases\/([^/]+)\/flip$/, 'ver', async (req, [b]) => {
       const { spec } = await readObject(req) as { spec?: SpecInput };
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw httpError(400, 'informe {spec} no corpo');
       return { spec: flipSpec(await registry.context(b), spec) };
     }],
   ];
 
-  const host = config?.host ?? '127.0.0.1';
+  const sessions = auth && createSessions(auth);
+  const checkPost = (req: IncomingMessage) => checkPostOrigin(req, auth?.publicUrl);
+  const authRoutes = auth && createAuthRoutes({ issuer: createIssuer(auth, config?.access ?? {}), sessions: sessions!, send, checkPost });
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
     try {
-      if (!hostAllowed(req.headers.host, host)) throw httpError(403, `Host não permitido: ${req.headers.host ?? '(ausente)'}`);
+      if (!hostAllowed(req.headers.host, host, auth?.publicUrl)) throw httpError(403, `Host não permitido: ${req.headers.host ?? '(ausente)'}`);
       const url = new URL(req.url!, 'http://localhost');
       const { pathname } = url;
+      if (pathname.startsWith('/auth/')) {
+        res.setHeader('cache-control', 'no-store');
+        if (authRoutes) { if (await authRoutes(req, res, pathname, url.search)) return; }
+        else if (pathname === '/auth/me' && req.method === 'GET') return send(res, 200, { login: false });
+        throw httpError(404, 'rota desconhecida');
+      }
       if (pathname === '/api' || pathname.startsWith('/api/')) {
-        if (req.method === 'POST') checkPostOrigin(req);
+        if (req.method === 'POST') checkPost(req);
+        if (sessions) {
+          res.setHeader('cache-control', 'no-store');
+          const user = await sessions.open(req.headers.cookie);
+          if (!user) throw httpError(401, 'entre para continuar', 'E_GUI_LOGIN');
+          whoOf.set(req, user);
+        }
         let wrongMethod = false;
-        for (const [method, re, fn] of routes) {
+        for (const [method, re, need, fn] of routes) {
           const m = re.exec(pathname);
           if (!m) continue;
           if (req.method !== method) { wrongMethod = true; continue; } // another route may take this path with this method
           let params: string[];
           try { params = m.slice(1).map(decodeURIComponent); } catch { throw httpError(400, 'URL com codificação inválida'); }
+          const user = whoOf.get(req);
+          if (user) authorize(need, user, params[0]);
           const out = await fn(req, params, url, res);
           return out === STREAMED ? undefined : send(res, 200, out);
         }
@@ -403,6 +453,8 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   const url = `http://${host === '127.0.0.1' ? 'localhost' : host}:${port}`;
   return {
     url,
+    publicUrl: auth ? auth.publicUrl : url,
+    routes: routes.map(([method, path, need]) => ({ method, path, need })),
     address,
     telemetry,
     provider,

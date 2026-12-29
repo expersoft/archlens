@@ -1,0 +1,123 @@
+{
+  "realm": "archlens",
+  "displayName": "archlens (exemplo: segredos e senhas públicos, não use em produção)",
+  "enabled": true,
+  "groups": [
+    {
+      "name": "arquitetura"
+    },
+    {
+      "name": "analistas"
+    },
+    {
+      "name": "leitura"
+    }
+  ],
+  "users": [
+    {
+      "username": "edi",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Edi",
+      "lastName": "Prado",
+      "email": "edi@exemplo.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "edi-exemplo",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/arquitetura"
+      ]
+    },
+    {
+      "username": "ana",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Ana",
+      "lastName": "Lima",
+      "email": "ana@exemplo.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "ana-exemplo",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/analistas"
+      ]
+    },
+    {
+      "username": "leo",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Leo",
+      "lastName": "Reis",
+      "email": "leo@exemplo.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "leo-exemplo",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/leitura"
+      ]
+    },
+    {
+      "username": "sem",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Sem",
+      "lastName": "Grupo",
+      "email": "sem@exemplo.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "sem-exemplo",
+          "temporary": false
+        }
+      ],
+      "groups": []
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "archlens",
+      "name": "archlens",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "segredo-de-exemplo",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:5180/auth/callback"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5180/"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ]
+}
