@@ -358,7 +358,7 @@ planejamento é recusado com mensagem clara; use a skill `archlens-plan`.
 **O chat também responde.** Pergunte sobre a base ou sobre o rascunho ("o que depende da loja?", "como fica com essa mudança?"): a
 resposta vem como visão, elemento ou texto, e **uma pergunta não muda o rascunho**. A visão entra na lista da prévia; quando a pergunta
 pede uma lista ou uma análise, ou o rascunho ainda não muda nada, a mensagem traz **Ver a resposta**, com a tabela. A tabela não é guardada
-no navegador: ao recarregar, fica só o texto. Uma pergunta aqui usa os tetos do `plan`, não os do `llm`.
+no navegador: ao recarregar, ou ao editar pelo Navegar, fica só o texto. Uma pergunta aqui usa os tetos do `plan`, não os do `llm`.
 
 **O chat só trata da arquitetura desta base.** A barreira não é o prompt, é o que o servidor deixa o agente fazer: ele não tem
 ferramenta de gravar, de rodar comando nem de acessar a rede; lê só a base, `references/` e o clone anexado; tudo o

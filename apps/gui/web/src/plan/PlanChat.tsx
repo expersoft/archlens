@@ -85,6 +85,7 @@ export function PlanChat({ chat, onSend, onAnswer, onNotes, onRefresh, notice, r
         {chat.map((m) => (
           <li key={m.id} className={`turn ${m.role}`}>
             {m.role === 'user' ? <p className="q">{m.text}</p> : m.text && !m.item && <p>{m.text}</p>}
+            {!!m.pending && <p className="note">{m.pending === 1 ? 'Inclui 1 item do rascunho, ainda não aplicado.' : `Inclui ${m.pending} itens do rascunho, ainda não aplicados.`}</p>}
             {m.markdown && <details className="reply-table"><summary>Ver a resposta</summary><Markdown className="preview-report md" text={m.markdown} /></details>}
             {m.item && (
               <div className="clarify">

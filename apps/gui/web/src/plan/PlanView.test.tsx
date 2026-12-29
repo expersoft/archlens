@@ -116,9 +116,11 @@ describe('PlanView', () => {
     expect(await screen.findByText('Visão: Panorama')).toBeTruthy();
     expect(screen.queryByText('Ver a resposta')).toBeNull();
     await waitFor(() => expect(JSON.stringify(preview.mock.calls)).toContain(JSON.stringify(SPEC)));
-    respond(viewed(changed, true), done);
+    expect(screen.queryByText(/ainda não aplicad/)).toBeNull();
+    respond({ ...viewed(changed, true), pending: 2 } as Ev, done);
     await say(u, 'liste');
     expect(await screen.findByText('Ver a resposta')).toBeTruthy();
+    expect(screen.getByText('Inclui 2 itens do rascunho, ainda não aplicados.')).toBeTruthy();
   });
 
   const QUOTA = { limit: 100, used: 120, resetAt: '2999-01-01T00:00:00.000Z' };

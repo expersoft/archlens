@@ -22,6 +22,10 @@ const times = n => n.toFixed(2).replace('.', ',');
 export function verdictOf(askRows, planRows) {
   const ask = askRows.filter(r => r.ok !== null), plan = planRows.filter(r => r.ok !== null);
   const reasons = [], owner = [];
+  for (const [who, rows] of [['de consulta', ask], ['ampliado', plan]]) {
+    const broke = rows.filter(r => r.kind === 'error').length;
+    if (broke) reasons.push(`${broke} execuções com erro no agente ${who}: rode de novo antes de concluir`);
+  }
   if (!ask.length || !plan.length) reasons.push('nenhuma pergunta conferida automaticamente');
   if (right(plan) < right(ask)) reasons.push(`total: ${right(plan)} acertos contra ${right(ask)} do agente de consulta`);
   const planBy = by(plan);

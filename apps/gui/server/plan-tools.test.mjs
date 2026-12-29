@@ -361,10 +361,12 @@ test('com o plano bloqueado, a consulta ao rascunho diz por quê', () => withBas
 test('show_view encerra com a visão, o título e o texto', () => withBase(async ctx => {
   const show = async (input, s = sessionOf(ctx)) => runPlanTool(ctx, s, 'show_view', input, OPTS);
   const { final } = await show({ spec: SPEC, title: 'T', text: 'frase', answer: true });
-  const { key, ...rest } = final.spec;
+  const { key, title, ...rest } = final.spec;
+  assert.equal(title, 'T'); // the preview list, the table and the conversation call it the same
   assert.match(key, /^ask-[0-9a-f]{10}$/);
   assert.deepEqual({ ...final, spec: rest }, { kind: 'view', title: 'T', text: 'frase', answer: true, spec: SPEC });
-  assert.equal((await show({ spec: SPEC })).final.spec.key, key);
+  assert.equal((await show({ spec: SPEC, title: 'T' })).final.spec.key, key);
+  assert.ok(!('title' in (await show({ spec: SPEC })).final.spec));
   assert.notEqual((await show({ spec: { ...SPEC, granularity: 'system' } })).final.spec.key, key);
   const saved = (await show({ view: 'contexto', text: ' ' })).final;
   assert.equal(saved.spec.key, 'contexto');

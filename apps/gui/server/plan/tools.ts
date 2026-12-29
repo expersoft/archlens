@@ -117,8 +117,11 @@ const query = (run: Query): PlanTool => async (ctx, session, { draft, ...input }
 };
 
 const said = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
-/** A view the model wrote gets a key that stands for it: several are listed side by side. */
-const askedKey = ({ key: _, ...spec }: SpecInput): SpecInput => ({ ...spec, key: `ask-${createHash('sha1').update(JSON.stringify(spec)).digest('hex').slice(0, 10)}` });
+/** A view the model wrote carries its title and a key that stands for it: several are listed side by side. */
+const askedSpec = ({ key: _, ...written }: SpecInput, title: string | undefined): SpecInput => {
+  const spec = title ? { ...written, title } : written;
+  return { ...spec, key: `ask-${createHash('sha1').update(JSON.stringify(spec)).digest('hex').slice(0, 10)}` };
+};
 
 /** The tools that end the search, over what the screen shows or the round changed. */
 const show = (name: string): PlanTool => async (base, session, input) => {
@@ -130,8 +133,9 @@ const show = (name: string): PlanTool => async (base, session, input) => {
   const { result } = r;
   const final = ((): PlanFinal => {
     if (result.kind === 'view') {
-      const spec = said(input.view) ? result.spec : askedKey(result.spec);
-      return { kind: 'view', spec, title: said(result.title) ?? resolveView(ctx.model, spec).title, answer: !!result.answer, ...withText };
+      const title = said(result.title);
+      const spec = said(input.view) ? result.spec : askedSpec(result.spec, title);
+      return { kind: 'view', spec, title: title ?? resolveView(ctx.model, spec).title, answer: !!result.answer, ...withText };
     }
     if (result.kind === 'element') return { kind: 'element', id: result.id, name: ctx.model.elements.get(result.id)!.name, ...withText };
     if (result.kind === 'clarify') return { kind: 'clarify', question: said(result.question) ?? 'Qual deles?', options: result.options };

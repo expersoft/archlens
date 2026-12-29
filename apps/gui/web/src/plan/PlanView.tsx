@@ -298,8 +298,9 @@ export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload
         const msg: Partial<ChatMsg> = { status: undefined, stage: undefined, warning: reply.warning, text: replyText(reply) };
         if (reply.kind === 'notes') msg.notes = { overview: reply.overview, notes: reply.notes };
         else if (reply.kind === 'decision') msg.item = reply.item;
+        if (reply.kind === 'view') msg.pending = e.pending;
         // without changes the preview draws nothing: the table is where the answer shows
-        else if (reply.kind === 'view' && (reply.answer || !hasChanges(e.draft))) msg.markdown = e.markdown;
+        if (reply.kind === 'view' && (reply.answer || !hasChanges(e.draft))) msg.markdown = e.markdown;
         commit(opts.keepDraft === false ? null : e.draft, chatRef.current.map((m) => (m.id === id ? { ...m, ...msg } : m)));
       } else if (e.type === 'error') {
         finished = true; if (run.current?.id === id) run.current = null;

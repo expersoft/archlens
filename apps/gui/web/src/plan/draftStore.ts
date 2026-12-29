@@ -19,6 +19,8 @@ export interface ChatMsg {
   notesState?: 'saved' | 'skipped';
   /** The table that answers a question; only in memory (the browser's storage is small). */
   markdown?: string;
+  /** How many items of the view that answered were not in the base. */
+  pending?: number;
   /** The saved files behind the base: the message offers to update them, until they are. */
   behind?: Behind[];
   /** Start, end and tokens of the agent's call behind this message. */

@@ -48,6 +48,9 @@ const DELTA_INLINE_MAX = 20000; // a larger delta goes to the model as a summary
 const LIST_MAX = 150;
 const QUERY = new Set(['find_elements', 'element_card', 'relations', 'try_view']);
 const SHOW = new Set(['show_view', 'show_element', 'clarify']);
+/** What changes the draft: refused, the answer that came along would tell of a change that did not happen. */
+const CHANGES = new Set(['set_delta', 'set_note', 'scan_repo', 'plan_draft']);
+const NOT_SENT = 'a resposta não foi enviada: uma mudança pedida junto foi recusada; corrija-a, ou explique o problema, e responda de novo';
 const REPO = new Set(['scan_repo', 'read_file', 'grep']);
 const stageOf = (name: string) => (QUERY.has(name) ? 'consultando a base' : REPO.has(name) ? 'lendo o repositório' : SHOW.has(name) ? 'montando a visão' : 'planejando');
 const abortError = () => Object.assign(new Error('planejamento cancelado'), { code: 'E_LLM_ABORT' });
@@ -118,7 +121,8 @@ function userText(ctx: BaseContext, req: PlanRequest, draft: Draft): string {
   const parts: string[] = [];
   if (history.length) parts.push(`Conversa até aqui:\n${history.join('\n')}`);
   parts.push(`Estado do rascunho:\n${external('rascunho', draftState(draft))}`);
-  const screen = screenText(req.screen, draft);
+  // the name of the chosen element comes from the base: it goes inside the marks too
+  const screen = [screenText(req.screen, draft), req.chosen ? chosenLine(ctx, req.chosen) : ''].filter(Boolean).join('\n');
   if (screen) parts.push(external('tela', screen));
   if (req.attach) parts.push(`O usuário anexou o repositório ${req.attach.url}${req.attach.ref ? ` (ref ${req.attach.ref})` : ''}: leia-o com scan_repo.`);
   if (req.applied) {
@@ -127,7 +131,6 @@ function userText(ctx: BaseContext, req: PlanRequest, draft: Draft): string {
     parts.push(`Rodada aplicada na base:\n${external('rodada', `resumo: ${summary}\nadicionados: ${ids(added)}\nalterados: ${ids(changed)}\nremovidos: ${ids(removed)}`)}`);
   }
   if (req.answer) parts.push(`O usuário respondeu à decisão ${req.answer.key}: ${req.answer.resolution}`);
-  if (req.chosen) parts.push(chosenLine(ctx, req.chosen));
   if (req.message) parts.push(`Mensagem do usuário:\n${req.message}`);
   return parts.join('\n\n');
 }
@@ -211,6 +214,7 @@ export async function runPlan(ctx: BaseContext, req: PlanRequest,
       }
       const results: ToolReply[] = [];
       let final: PlanFinal | null = null;
+      const refused = new Set<string>(), ending: ToolReply[] = [];
       for (const c of out.calls) {
         metrics.calls++;
         emit({ type: 'stage', stage: stageOf(c.name) });
@@ -221,9 +225,13 @@ export async function runPlan(ctx: BaseContext, req: PlanRequest,
         emit({ type: 'tool', name: c.name, ok: r.ok, ms });
         if (session.changed) planning();
         if (r.ok && r.final && !final) final = r.final;
-        results.push({ id: c.id, content: r.content ?? 'ok', ...(r.ok ? {} : { isError: true }) });
+        if (CHANGES.has(c.name)) refused[r.ok ? 'delete' : 'add'](c.name);
+        const result: ToolReply = { id: c.id, content: r.content ?? 'ok', ...(r.ok ? {} : { isError: true }) };
+        if (r.ok && r.final) ending.push(result);
+        results.push(result);
       }
-      if (final) return await answered(final);
+      if (final && !refused.size) return await answered(final);
+      for (const r of ending) Object.assign(r, { content: NOT_SENT, isError: true });
       input = { results };
     }
     return stopped(`teto de ${maxRounds} rodadas`);

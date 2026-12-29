@@ -42,6 +42,14 @@ test('tempo ou tokens acima de 1,5 vez não reprovam: vão ao dono', () => {
   assert.match(at(1000, 0).owner[0], /sem medida de tokens/);
 });
 
+test('execução com erro impede a conclusão, dos dois lados', () => {
+  const broke = rows({ a: 0 }, { kind: 'error' });
+  for (const v of [verdictOf(broke, rows({ a: 1 })), verdictOf(rows({ a: 0 }), broke)]) {
+    assert.equal(v.passed, false);
+    assert.match(v.reasons.join(), /3 execuções com erro/);
+  }
+});
+
 test('sem nenhuma pergunta conferida, não passa', () => {
   assert.equal(verdictOf([], []).passed, false);
 });
