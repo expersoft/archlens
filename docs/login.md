@@ -6,7 +6,7 @@ configuração nada disso existe: o uso local, em `localhost`, continua como sem
 
 - [Ligar](#ligar) · [Papéis](#papéis) · [Provedores](#provedores): [Keycloak](#keycloak-exemplo-pronto),
   [Entra ID](#microsoft-entra-id), [Okta](#okta), [Cognito](#amazon-cognito), [só SAML](#a-empresa-só-tem-saml)
-- [Repositórios do Planejar](#repositórios-do-planejar) · [No servidor](#no-servidor) · [Sair](#sair-e-computador-compartilhado) ·
+- [Repositórios do Planejar](#repositórios-do-planejar) · [Limite por pessoa](#limite-por-pessoa) · [No servidor](#no-servidor) · [Sair](#sair-e-computador-compartilhado) ·
   [Quando algo dá errado](#quando-algo-dá-errado)
 
 ## Ligar
@@ -238,6 +238,45 @@ processo. Para um arquivo, relativo à pasta do `archlens-gui.json`:
 - Se não der para escrever, o terminal avisa e o trabalho das pessoas continua.
 - Quem opera o servidor cuida de girar, guardar e proteger o arquivo. Ele nasce legível só para o usuário do processo.
 
+## Limite por pessoa
+
+`llm.dailyTokens` diz quantos tokens cada pessoa pode gastar por dia, somando a pergunta em texto e o Planejar, em todas as bases:
+
+```json
+{
+  "llm": { "provider": "anthropic", "dailyTokens": 1000000 },
+  "usage": { "file": "logs/uso.jsonl" }
+}
+```
+
+- **O que conta:** a entrada que não veio do cache do provedor, a que foi gravada nele e a saída. O que foi **lido** do cache custa
+  pouco e fica de fora. A conta é a mesma na Anthropic e nas APIs compatíveis com a da OpenAI. É a mesma do `plan.maxTokens`.
+- **Perto do limite**, a partir de 80%, a conversa mostra quanto já foi usado e a hora em que ele volta: meia-noite UTC, no
+  horário de quem lê.
+- **Ao atingir**, a pergunta em texto e o chat do Planejar são recusados. O resto continua: navegar, buscar, editar na tela e aplicar um
+  plano que já está pronto. Responder a uma decisão do Planejar chama o modelo e por isso espera. Um planejamento em curso para e devolve
+  o rascunho como está.
+- **`usage.file`** (relativo à pasta do `archlens-gui.json`) guarda uma linha por chamada ao modelo. O servidor a relê ao subir e
+  retoma a conta do dia. Sem ele, a conta recomeça do zero a cada reinício, e o terminal avisa.
+
+```json
+{"at":"2026-12-29T13:02:11.000Z","org":"default","user":"8f2c…","base":"varejo","kind":"ask","input":812,"output":164,"cacheRead":5120,"cacheWrite":0}
+```
+
+`user` é o identificador da pessoa no provedor, o mesmo `id` do [registro](#registro-do-servidor); `kind` é `ask` ou `plan`. Nome, email, pergunta,
+resposta e conteúdo da base nunca entram. `"estimated": true` marca o que o provedor não informou.
+
+**Como escolher o teto:** configure só o `usage.file`, sem `dailyTokens`, por alguns dias. O servidor mede sem limitar. Some por pessoa e
+por dia e escolha um valor acima do uso normal.
+
+**O que ele não garante:**
+
+- O limite é conferido antes de cada chamada, e não durante. Cada pedido em curso pode passá-lo por uma chamada.
+- Quando o provedor não informa o gasto, ou a pessoa cancela no meio, o archlens estima pelo tamanho do texto: um token a cada três
+  caracteres. A estimativa costuma dar um pouco mais do que o real, e não desconta o cache.
+- A conta é de um processo. Dois servidores não a dividem: dê a cada um o seu `usage.file`.
+- O arquivo não é girado nem apagado pelo archlens, e quem o edita muda a conta. Ao girá-lo, faça isso logo depois da meia-noite UTC.
+
 ## Sair e computador compartilhado
 
 **Sair** apaga a sessão do archlens e leva à saída do provedor. O que acontece com a sessão **do provedor** depende dele: o Keycloak
@@ -260,5 +299,6 @@ escrevia continua lá. Quando alguém sai, ou outra pessoa entra, as outras abas
 | "O provedor respondeu, mas o login não pôde ser confirmado." | O segredo do aplicativo, o `issuer` idêntico ao do token e o relógio do servidor. O terminal traz o motivo |
 | "Sua conta não tem acesso a nenhuma base." | A página lista os grupos reconhecidos, que são só os citados no `access`. "Nenhum": confira `groupsClaim` e se o provedor manda os grupos no token de identidade |
 | "O provedor não enviou todos os seus grupos." | Gente com grupos demais. Use papéis de aplicativo, ou um filtro de grupos no provedor. Até lá, valem só as regras de `"*"`, e a tela avisa |
+| "você atingiu o limite de uso de hoje" | O teto de `llm.dailyTokens`. Ele volta à meia-noite UTC; para liberar antes, aumente o valor e reinicie o servidor |
 
 O que o login protege, e o que não protege: [modelo de ameaças](modelo-de-ameacas.md).

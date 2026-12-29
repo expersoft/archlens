@@ -16,6 +16,9 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   base. Pela CLI, `archlens apply` e `merge --apply` aceitam `--author "Nome"`.
 - **Registro do servidor.** Com login, cada entrada, saída, recusa e gravação vira uma linha JSON, no arquivo de `audit.file` ou na saída do
   processo ([`docs/login.md`](docs/login.md#quem-gravou)).
+- **Limite de uso do modelo por pessoa.** Com login, `llm.dailyTokens` é o teto de tokens de cada pessoa por dia, somando perguntas e Planejar.
+  A tela avisa a partir de 80%. `usage.file` guarda o gasto de cada chamada e serve também só para medir, sem limitar
+  ([`docs/login.md`](docs/login.md#limite-por-pessoa)).
 
 ### Mudado
 
@@ -29,6 +32,8 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 - **`archlens check` só falha pelos arquivos que a base mantém em dia.** Quem usa o `check` no CI para garantir o `ARCHITECTURE.md`
   precisa de `"outputs": ["document"]` no `archlens.json`; sem a opção, ele avisa e termina com código 0. Ele agora também compara os
   diagramas salvos.
+- **O teto `plan.maxTokens` conta igual em todos os provedores:** a entrada fora do cache, a gravada nele e a saída. Nas APIs compatíveis com a da
+  OpenAI, o que foi lido do cache deixa de contar; na Anthropic, o que é gravado no cache passa a contar. O rodapé de cada chamada segue a mesma conta.
 - **A v1 exige Node 22.18 ou mais novo** (na linha 23, 23.6 ou mais novo). Antes bastava o 18, que saiu de suporte em 2025. Para atualizar:
   instale a versão LTS de <https://nodejs.org> ou aponte `ARCHLENS_NODE` para um executável mais novo. A 0.x continua aceitando o Node 18.
 - **Comandos que não desenham ficam mais rápidos.** O motor de layout só é carregado na hora de desenhar: `validate`, por exemplo, cai

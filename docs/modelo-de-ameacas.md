@@ -62,6 +62,7 @@ Só existe com `auth` na configuração ([login.md](login.md)).
 | Escutar fora de `localhost` sem login é erro ao iniciar, salvo pedido explícito (`--no-auth`) | `apps/gui/server/auth-access.test.mjs`, `tests/cli.test.mjs` |
 | A telemetria, que pode trazer perguntas de todos, é recusada pela API | `apps/gui/server/auth-access.test.mjs` |
 | O rascunho e a conversa no navegador são separados por pessoa | `apps/gui/e2e/login.test.mjs` |
+| Com `llm.dailyTokens`, quem atingiu o limite do dia não chama mais o modelo, nem cancelando pedidos no meio nem reiniciando o servidor (com `usage.file`) | `apps/gui/server/quota.test.mjs`, `apps/gui/server/usage.test.mjs` |
 | Segredos nunca entram em mensagem, log ou resposta | `apps/gui/server/auth-config.test.mjs`, `apps/gui/server/auth-issuer.test.mjs` |
 
 ### Servidor da GUI → rede (clone de repositórios)
@@ -130,8 +131,9 @@ destinos internos depende das regras do proxy, ou de `plan.gitHosts`.
 6. **Credenciais da máquina do servidor no clone.** URLs `ssh` e `https` de hosts fora de `plan.gitTokenHosts` usam
    as credenciais git da máquina. Com login, só para os repositórios de `plan.repositories`. Num servidor sem login, quem alcança a
    porta lê o que essas credenciais leem.
-7. **Sem limite de uso por pessoa.** Há teto por mensagem (`maxTokens`, `maxRounds`) e por desenho (tempo e memória), não por
-   pessoa nem por período. Só um "Desenhar tudo mesmo assim" roda por vez: quem pedir vários seguidos faz os dos outros esperarem.
+7. **O limite de uso por pessoa é opcional e vale só para o modelo.** Sem `llm.dailyTokens`, ou sem login, há teto por mensagem
+   (`maxTokens`, `maxRounds`), não por pessoa nem por período. Com ele, cada pedido em curso ainda pode passar o teto por uma
+   chamada, e pedidos simultâneos não têm limite de quantidade. O desenho tem teto só por pedido (tempo e memória). Só um "Desenhar tudo mesmo assim" roda por vez: quem pedir vários seguidos faz os dos outros esperarem.
 8. **A recusa do clone distingue "não resolve" de "rede interna".** Quem alcança a porta consegue descobrir se um nome
    existe no DNS interno. Com login, só um `editor`; `plan.gitHosts` o fecha.
 9. **Código guardado em cache na pasta temporária.** `scripts/ts-cache.mjs` liga o cache de compilação do Node e, no Node 22 e 23,
