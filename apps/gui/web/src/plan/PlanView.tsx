@@ -98,7 +98,7 @@ export function PlanView({ owner: { session, conversation, applying }, active = 
   const none = !draft;
   useEffect(() => { if (none) setPreviews([]); }, [none]);
   // The session is back: the preview it refused is drawn again, over the draft planned again.
-  useEffect(() => onSessionBack(() => { if (previewFailed) void session.replan(); }), [previewFailed, session]);
+  useEffect(() => onSessionBack(() => { if (previewFailed) void session.reopen(); }), [previewFailed, session]);
 
   const roundRunning = chat.some((m) => m.status === 'running');
   const writing = held === 'save';

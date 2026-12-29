@@ -20,6 +20,8 @@ type DataOnly<T extends NoMethods<T>> = T;
 /** One snapshot of a base, as the routes use it. `store` only describes the connector, which is in the worker. */
 export interface BaseContext extends NavHelpers {
   id: string; name: string; store: DataOnly<StoreView>; raw: RawModel; model: Model; version: string | null;
+  /** Changes with anything of the base, the documentation included, which `version` leaves out. */
+  stamp: string | null;
   /** The current documentation of a node, read in the turn of the base. */
   readDoc(id: string): Promise<string | null>;
   /** What a job of the worker gives, for who has only the context; see `run` of the registry. */
@@ -127,11 +129,11 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
     slot.store = update.store ?? slot.store;
     if (update.error) { fail(slot, update.error); return; }
     const { entry } = slot;
-    const { settings, version, raw } = update;
+    const { settings, version, stamp, raw } = update;
     try {
       const model = modelOf(raw);
       slot.ctx = {
-        id: entry.id, name: entry.name ?? model.name ?? entry.id, store: update.store, raw: raw!, model, version, ...navHelpers(model),
+        id: entry.id, name: entry.name ?? model.name ?? entry.id, store: update.store, raw: raw!, model, version, stamp, ...navHelpers(model),
         run: async (job, input) => (await run(entry.id, job, input)).out,
         readDoc: async id => (await run(entry.id, 'doc', { id })).out,
       };
@@ -142,7 +144,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
   for (const entry of config.bases) {
     const slot: Slot = {
       entry, loading: true,
-      host: createBaseHost(entry, { onBase: u => onBase(slot, u), known: () => slot.ctx && { version: slot.ctx.version, settings: slot.settings }, worker, idleMs, slots: places }),
+      host: createBaseHost(entry, { onBase: u => onBase(slot, u), known: () => slot.ctx && { stamp: slot.ctx.stamp, settings: slot.settings }, worker, idleMs, slots: places }),
     };
     slots.set(entry.id, slot);
   }

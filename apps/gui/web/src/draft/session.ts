@@ -31,6 +31,10 @@ export interface DraftSession {
   subscribe(fn: () => void): () => void;
   /** Validates and plans the saved draft again (the server never trusts the browser); only the first call does. */
   open(): Promise<void>;
+  /** The login came back: opens again what was refused. Asked twice, does it once; during a write, waits for it. */
+  reopen(): Promise<void>;
+  /** Takes what another tab saved, if it did; not during a write. */
+  sync(): void;
   edit(op: ScreenEdit | ((d: Draft | null) => ScreenEdit)): Promise<Done>;
   /** The draft of a file takes the place of this one, conversation included. What goes wrong is said in the conversation. */
   upload(text: string, confirmReplace: () => boolean): Promise<Done>;
@@ -72,6 +76,8 @@ export function createDraftSession(base: string): DraftSession {
   let seq = lastId(saved.chat);
   let closed = false;
   let opened = false;
+  let reopening: Promise<void> | null = null;
+  let waiting = false; // to reopen, for the write under way
   /** The message of the draft that did not open for want of a session. */
   let unopened: number | null = null;
   let chatting: symbol | null = null, saving: symbol | null = null;
@@ -83,7 +89,9 @@ export function createDraftSession(base: string): DraftSession {
     next.lock = saving ? 'save' : chatting || next.chat.some((m) => m.status === 'running') ? 'chat' : false;
     if (next.draft !== state.draft && !same(changes(next.draft), changes(state.draft))) next.rev = ++revs;
     state = next;
-    if (!closed) for (const fn of [...heard]) fn();
+    if (closed) return;
+    for (const fn of [...heard]) fn();
+    if (waiting && !next.lock) { waiting = false; queueMicrotask(() => { if (!closed) void reopen(); }); } // after what the write commits
   }
   const hold = (kind: 'chat' | 'save', over = false) => {
     if (saving || (kind === 'save' && state.lock && !over)) return null;
@@ -101,15 +109,20 @@ export function createDraftSession(base: string): DraftSession {
   function commit(draft: Draft | null, chat: ChatMsg[], conflicts = state.conflicts): void {
     if (draft !== state.draft) opened = true; // whoever brings a draft got it from the server
     if (!draft && state.unreadable) { set({ draft, chat, conflicts }); return; }
+    if (closed && changedOutside()) { // who came back to the base went on: only the conversation is still ours
+      const now = read();
+      draft = now.draft;
+      chat = joined(now.chat, chat);
+    }
     const stored = save(base, draft, chat.filter((m) => m.status !== 'running'));
     saved = read();
     set({ draft, chat, conflicts, stored, unreadable: false });
     if (closed) live.get(base)?.adopt();
   }
   /** The saved conversation, with the messages that are only in memory, by id: a trimmed one plus the older ones here keeps its order. */
-  const joined = (chat: ChatMsg[]) => {
+  const joined = (chat: ChatMsg[], mine = state.chat) => {
     const ids = new Set(chat.map((m) => m.id));
-    const all = [...chat, ...state.chat.filter((m) => !ids.has(m.id))].sort((a, b) => a.id - b.id);
+    const all = [...chat, ...mine.filter((m) => !ids.has(m.id))].sort((a, b) => a.id - b.id);
     seq = Math.max(seq, lastId(all));
     return all;
   };
@@ -121,18 +134,27 @@ export function createDraftSession(base: string): DraftSession {
   /** Whether another tab changed the saved draft; one that is only in memory has nothing to compare. */
   const changedOutside = () => state.stored !== 'too-big' && (unreadable(base) || !same(read().draft, saved.draft));
 
+  const sync = () => { if (!state.lock && changedOutside()) adopt(); };
+
   const chat = (fn: (c: ChatMsg[]) => ChatMsg[]) => { set({ chat: fn(state.chat) }); };
   const note = (m: Omit<ChatMsg, 'id' | 'role'>) => { const id = ++seq; chat((c) => [...c, { id, role: 'assistant', ...m }]); return id; };
 
   async function open(): Promise<void> {
     if (opened) return;
     opened = true;
+    sync();
     const asked = state.draft;
     if (!asked) return;
     const stale = () => closed || state.draft !== asked || !!chatting;
     try {
       const r = await planOpen(base, asked);
       if (stale()) return;
+      if (changedOutside()) {
+        if (state.lock) return; // the write under way sees it too
+        opened = false;
+        await open();
+        return;
+      }
       commit(r.draft, state.chat, r.screenConflicts ?? []);
       if (r.warning) note({ text: '', warning: r.warning });
     } catch (e) {
@@ -142,9 +164,22 @@ export function createDraftSession(base: string): DraftSession {
     }
   }
 
+  async function openAgain(): Promise<void> {
+    const gone = unopened;
+    unopened = null;
+    if (gone !== null) chat((c) => c.filter((m) => m.id !== gone));
+    opened = false;
+    await open();
+  }
+  async function reopen(): Promise<void> {
+    if (state.lock) { waiting = true; return; }
+    reopening ??= openAgain().finally(() => { reopening = null; });
+    await reopening;
+  }
+
   async function edit(op: ScreenEdit | ((d: Draft | null) => ScreenEdit)): Promise<Done> {
     if (state.lock) return { ok: false, error: lockText(state.lock) };
-    if (changedOutside()) adopt(); // the edit goes over what is saved now
+    sync(); // the edit goes over what is saved now
     if (state.unreadable) return { ok: false, error: UNREADABLE };
     const letGo = hold('save')!;
     try {
@@ -192,19 +227,12 @@ export function createDraftSession(base: string): DraftSession {
     } catch (e) { return { ok: false, error: errMsg(e) }; } finally { letGo(); }
   }
 
-  const stopBack = onSessionBack(() => {
-    if (unopened === null) return;
-    const gone = unopened;
-    unopened = null;
-    chat((c) => c.filter((m) => m.id !== gone));
-    opened = false;
-    void open();
-  });
+  const stopBack = onSessionBack(() => { if (unopened !== null) void reopen(); });
   const me = { busy: () => !!state.lock, adopt: () => { if (!state.lock && state.stored !== 'too-big') adopt(); } };
   live.set(base, me);
 
   return {
-    base, open, edit, upload, replan, commit, chat, note,
+    base, open, reopen, sync, edit, upload, replan, commit, chat, note,
     get: () => state,
     subscribe(fn) { heard.add(fn); return () => { heard.delete(fn); }; },
     hold: (kind) => hold(kind),

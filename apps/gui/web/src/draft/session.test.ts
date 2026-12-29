@@ -254,6 +254,92 @@ describe('abrir o rascunho salvo', () => {
   });
 });
 
+describe('a sessão volta', () => {
+  it('quem mais pedir para abrir de novo divide o pedido e o aviso', async () => {
+    save('b', draft, []);
+    planOpen.mockRejectedValueOnce(new api.ApiError('entre de novo', 'E_GUI_LOGIN', 401));
+    const s = session();
+    await s.open();
+    planOpen.mockResolvedValue({ draft: edited, warning: 'a base mudou' });
+    api.sessionBack();
+    await s.reopen();
+    expect(planOpen).toHaveBeenCalledTimes(2);
+    expect(s.get().chat.map((m) => m.warning)).toEqual(['a base mudou']);
+  });
+
+  it('com uma escrita em andamento, espera ela terminar', async () => {
+    save('b', draft, []);
+    planOpen.mockResolvedValue({ draft: edited });
+    const s = session();
+    const free = s.hold('chat')!;
+    await s.reopen();
+    expect(planOpen).not.toHaveBeenCalled();
+    free();
+    await vi.waitFor(() => expect(s.get().draft).toEqual(edited));
+    expect(planOpen).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('outra aba mudou o rascunho antes de o Planejar abrir', () => {
+  const other: api.Draft = { ...draft, note: 'da outra aba' };
+  it('abre o que está salvo, e não a cópia de quando a base carregou', async () => {
+    save('b', draft, []);
+    const s = session();
+    save('b', other, []);
+    planOpen.mockImplementation(async (_b, d) => ({ draft: d }));
+    await s.open();
+    expect(planOpen).toHaveBeenCalledWith('b', other);
+    expect(load('b')?.draft).toEqual(other);
+  });
+
+  it('o rascunho que nasceu na outra aba aparece, e a conversa daqui não o apaga', async () => {
+    const s = session();
+    save('b', other, []);
+    planOpen.mockImplementation(async (_b, d) => ({ draft: d }));
+    await s.open();
+    s.commit(s.get().draft, [{ id: 1, role: 'user', text: 'oi' }]);
+    expect(load('b')?.draft).toEqual(other);
+  });
+
+  it('muda enquanto abre: abre de novo, com o salvo', async () => {
+    save('b', draft, []);
+    const s = session();
+    planOpen.mockImplementationOnce(async (_b, d) => { save('b', other, []); return { draft: d }; }).mockImplementation(async (_b, d) => ({ draft: d }));
+    await s.open();
+    expect(planOpen).toHaveBeenLastCalledWith('b', other);
+    expect(s.get().draft).toEqual(other);
+    expect(load('b')?.draft).toEqual(other);
+  });
+
+  it('muda enquanto abre, com uma edição em andamento: não insiste, e a edição é recusada', async () => {
+    save('b', draft, []);
+    const s = session();
+    let opened!: (r: { draft: api.Draft }) => void;
+    planOpen.mockImplementation(() => new Promise((r) => { opened = r; }));
+    const finish = waiting();
+    const p = s.open();
+    const e = s.edit(edit);
+    save('b', other, []);
+    opened({ draft });
+    await p;
+    finish();
+    expect(await e).toEqual({ ok: false, error: CHANGED });
+    expect(planOpen).toHaveBeenCalledTimes(1);
+    expect(s.get().draft).toEqual(other);
+  });
+
+  it('sync traz o salvo, menos durante uma escrita', () => {
+    const s = session();
+    const free = s.hold('chat')!;
+    save('b', other, []);
+    s.sync();
+    expect(s.get().draft).toBeNull();
+    free();
+    s.sync();
+    expect(s.get().draft).toEqual(other);
+  });
+});
+
 describe('arquivo, replanejar e descartar', () => {
   const file = JSON.stringify(edited);
   it('o rascunho de um arquivo troca o atual e a conversa, e cancela o que está em andamento', async () => {
@@ -369,6 +455,19 @@ describe('sair da base', () => {
     finish();
     expect(await p).toEqual({ ok: false, error: CHANGED });
     expect(load('b')?.draft).toEqual(draft);
+  });
+
+  it('a conversa que termina depois não apaga a edição de quem já voltou', async () => {
+    save('b', draft, [{ id: 1, role: 'user', text: 'oi' }]);
+    const s = session();
+    s.close();
+    const back = session();
+    planEdit.mockResolvedValue(answer());
+    await back.edit(edit);
+    s.commit(s.get().draft, [...s.get().chat, { id: 2, role: 'assistant', text: 'Notas gravadas.' }]);
+    expect(load('b')?.draft).toEqual(edited);
+    expect(back.get().draft).toEqual(edited);
+    expect(back.get().chat.map((m) => m.text)).toEqual(['oi', 'Notas gravadas.']);
   });
 
   it('a resposta de abrir que chega depois não grava', async () => {

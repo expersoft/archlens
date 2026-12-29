@@ -36,11 +36,11 @@ export function createOpenedDrafts(registry: Pick<Registry, 'context' | 'run'>, 
   }
 
   return {
-    /** Shares the calculation of equal drafts over the same version of the base. The whole draft tells them apart: it comes back in the answer. */
+    /** Shares the calculation of equal drafts over the base as last read, documentation included. The whole draft tells them apart: it comes back in the answer. */
     async open(base: string, input: { draft?: unknown }): Promise<OpenedDraft> {
-      const { version } = await registry.context(base);
+      const { version, stamp } = await registry.context(base);
       if (version === null) return calculate(base, input);
-      const key = `${base}\n${version}\n${createHash('sha1').update(canonical(input)).digest('hex')}`;
+      const key = `${base}\n${stamp}\n${createHash('sha1').update(canonical(input)).digest('hex')}`;
       const opened = kept.get(key) ?? calculate(base, input);
       kept.delete(key);
       kept.set(key, opened);

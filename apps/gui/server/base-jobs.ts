@@ -14,9 +14,9 @@ import type { JobStep, PlanJobs, WriteJobs } from './plan/jobs.ts';
 export interface StoreView { kind: string; locator: Locator; supportsDocs: boolean; remote: boolean; mcp: boolean }
 /** An error as plain data, with what the routes answer (`status`, `extra`); `stack`: only of an unexpected one, for the log. */
 export interface PlainError { message: string; code?: string; status?: number; extra?: object; stack?: string }
-/** The base as the worker has it, sent when it is not the one the thread got before. `settings`: the "store" of the manifest. */
+/** The base as the worker has it, sent when it is not the one the thread got before. `settings`: the "store" of the manifest; `stamp`: changes with anything read, the documentation included, which `version` leaves out. */
 export type BaseUpdate =
-  | { store: StoreView; settings?: string; version: string | null; raw: RawModel | null; error?: undefined }
+  | { store: StoreView; settings?: string; version: string | null; stamp: string | null; raw: RawModel | null; error?: undefined }
   | { store?: StoreView; error: PlainError };
 
 /** Each job: what goes in and what comes out. */
@@ -31,7 +31,7 @@ export interface Jobs extends PlanJobs, WriteJobs {
 export type JobName = keyof Jobs;
 export type WriteJob = keyof WriteJobs;
 /** `known`: the base the thread already has, when a worker is opened again. */
-export interface WorkerData { id: string; path: string; known?: { version: string | null; settings?: string } }
+export interface WorkerData { id: string; path: string; known?: { stamp: string | null; settings?: string } }
 export interface HostMessage { job: JobName; input: unknown }
 /** `started` comes first in every job; a job that ended without it never reached the worker. */
 export type WorkerMessage = { started: true } | { step: JobStep } | { base?: BaseUpdate; result: unknown } | { base?: BaseUpdate; error: PlainError };
@@ -113,10 +113,10 @@ export function serveBase(port: MessagePort, { id, path, known }: WorkerData, { 
         const change = await from.readIfChanged(snapshot?.stamp ?? null);
         if (change.changed) [snapshot, model] = [change.snapshot, undefined];
       }
-      const version = snapshot?.version ?? null;
-      if (!sent || version !== sent.version || settings !== sent.settings) {
-        update = { store: describeStore(from), settings, version, raw: snapshot?.raw ?? null };
-        sent = { version, settings };
+      const stamp = snapshot?.stamp ?? null;
+      if (!sent || stamp !== sent.stamp || settings !== sent.settings) {
+        update = { store: describeStore(from), settings, version: snapshot?.version ?? null, stamp, raw: snapshot?.raw ?? null };
+        sent = { stamp, settings };
       }
     } catch (e) {
       update = { store: store && describeStore(store), error: plainError(e) };

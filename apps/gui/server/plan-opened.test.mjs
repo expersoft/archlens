@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, cpSync } from 'node:fs';
+import { appendFileSync, globSync, mkdtempSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,14 +13,14 @@ const ID = 'loja';
 const delta = (name) => ({ 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'teste' }, model: { elements: [{ id: 'novo', name, type: 'application-component' }], relationships: [] } });
 
 /** `fn(opened, ran, ctx, reg)`; `ran(job)`: how many times it went to the worker. */
-async function withDrafts(fn, max) {
+async function withDrafts(fn, max, example = 'loja-online') {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-opened-')), 'arch');
-  cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
+  cpSync(join(root, 'examples', example, 'architecture'), dir, { recursive: true });
   const reg = createBaseRegistry({ port: 1, bases: [{ id: ID, path: dir }] }, { pollMs: 100000 });
   await reg.ready;
   const jobs = [];
   const run = (id, job, input) => { jobs.push(job); return reg.run(id, job, input); };
-  try { await fn(createOpenedDrafts({ context: reg.context, run }, max), job => jobs.filter(j => j === job).length, reg.get(ID), reg); } finally { await reg.close(); }
+  try { await fn(createOpenedDrafts({ context: reg.context, run }, max), job => jobs.filter(j => j === job).length, reg.get(ID), reg, dir); } finally { await reg.close(); }
 }
 const draftOf = (ctx, name, more = {}) => ({ ...newDraft(ctx), delta: delta(name), ...more });
 
@@ -64,6 +64,18 @@ test('base regravada refaz', () => withDrafts(async (opened, ran, ctx, reg) => {
   assert.notEqual(again.ctx.version, ctx.version);
   assert.ok(again.ctx.model.elements.has('novo'));
 }));
+
+test('só a documentação mudou por fora: refaz sobre o texto novo', () => withDrafts(async (opened, ran, ctx, reg, dir) => {
+  const draft = { ...newDraft(ctx), edits: { gateway: { doc: 'Texto do rascunho' } } };
+  const docOf = async () => JSON.stringify((await opened.open(ID, { draft })).draft.plan);
+  const before = await docOf();
+  const page = globSync('**/gateway.md', { cwd: dir })[0];
+  appendFileSync(join(dir, page), '\n\nEscrito por um colega.\n');
+  await reg.refresh();
+  assert.equal(reg.get(ID).version, ctx.version);
+  assert.notEqual(await docOf(), before);
+  assert.equal(ran('open'), 2);
+}, undefined, 'loja-online-vault'));
 
 test('uma falha não fica guardada', () => withDrafts(async (opened, ran) => {
   for (const _ of [1, 2]) await assert.rejects(opened.open(ID, { draft: { 'archlens-draft': '9' } }), { code: 'E_GUI_DRAFT' });

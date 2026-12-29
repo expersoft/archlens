@@ -28,6 +28,7 @@ export function useBrowseNode(session: DraftSession | null, id: string | null): 
   const [st, setSt] = useState<{ key: string; node: PlanElement | null; fromDraft: boolean; error: string | null } | null>(null);
   useEffect(() => {
     if (!key || !session || !id) return undefined;
+    session.sync(); // another tab may have changed it since
     const { draft }: { draft: Draft | null } = session.get();
     let stale = false;
     planElement(session.base, draft, id).then(
