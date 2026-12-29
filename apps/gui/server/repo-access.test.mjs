@@ -124,7 +124,7 @@ async function httpsRepo() {
       res.end(all.subarray(at + 4));
     });
   });
-  await new Promise(ok => { server.listen(0, 'localhost', ok); });
+  await new Promise(ok => { server.listen(0, '127.0.0.1', ok); });
   const { port } = server.address();
   return { url: `https://localhost:${port}/src/.git`, port, dir, asked, ca: join(dir, 'c.pem'), close: () => new Promise(done => { server.close(done); server.closeAllConnections(); }) };
 }
