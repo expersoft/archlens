@@ -123,6 +123,12 @@ export function previewFlip(previewed: Previewed, spec: SpecInput): SpecInput {
   return keyed(nav, flipSpec(nav, spec));
 }
 
+/** The documentation the draft writes for a node; undefined when it does not touch it. */
+export function docOfDraft({ plan }: Pick<PreviewDraft, 'plan'>, id: string): string | undefined {
+  const kept = plan?.items?.some(i => i.kind === 'doc' && i.target === id && i.resolution === 'keep');
+  return kept ? undefined : plan?.delta?.docs?.find(d => d?.id === id)?.text;
+}
+
 /**
  * A node as the draft leaves it: its card over the preview model (with the type labels), whether the draft removes it,
  * and `doc`, the text the draft writes for it (undefined when the draft does not touch its documentation).
@@ -134,9 +140,7 @@ export function previewElement(ctx: Pick<BaseContext, 'raw' | 'model'>, previewe
   if (!el) throw planError(`"${id}" não existe na base nem no rascunho`, 'E_UNKNOWN_REF');
   const card = queryOn({ raw: p.raw }, { element: id, format: 'json' }) as LabeledCard;
   if (card?.element) Object.assign(card.element, labelsOf(navHelpers(model), el));
-  const written = plan?.delta?.docs?.find(d => d?.id === id);
-  const kept = plan?.items?.some(i => i.kind === 'doc' && i.target === id && i.resolution === 'keep');
-  return { card, removed: p.changes.get(id)?.kind === 'removed', doc: written && !kept ? written.text : undefined };
+  return { card, removed: p.changes.get(id)?.kind === 'removed', doc: docOfDraft({ plan }, id) };
 }
 
 const SIGN: Record<ChangeKind, Sign> = { added: '+', changed: '~', removed: '−', retired: '−' };
