@@ -209,8 +209,8 @@ editar sem gastar tokens.
 - **Instruções.** Geradas, como hoje, a partir das skills e de `references/views.md`: consulta e planejamento no mesmo texto, sem
   repetir o que é comum. As skills e as referências não mudam para isso.
 - **Limites.** Os do Planejar (rodadas, tempo e tokens por mensagem) e o limite diário valem para o agente ampliado.
-- **Registro e uso.** Continuam separando pergunta e planejamento; no agente ampliado, a rodada que não tocou o rascunho conta como
-  pergunta. O registro segue sem o texto; a telemetria só o guarda se ligada para isso, como hoje.
+- **Registro e uso.** Continuam separando pergunta e planejamento. Na telemetria, a mensagem que não tocou o rascunho conta como pergunta;
+  no arquivo de uso, gravado a cada chamada ao modelo, a chamada conta como pergunta até a mensagem mexer no rascunho. O registro segue sem o texto; a telemetria só o guarda se ligada para isso, como hoje.
 - **Injeção.** O conteúdo da base e do rascunho continua marcado como externo. Os casos de `eval/plan-injection.json` valem para o
   agente ampliado, mais um: um texto da base que manda alterar algo durante uma **pergunta**.
 

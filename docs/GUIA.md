@@ -210,7 +210,7 @@ topo ganha **Navegar | Planejar**. O fluxo é o da `archlens-plan` e da `archlen
    o plano novo. Se o `ARCHITECTURE.md` ou os diagramas salvos ficaram para trás, a GUI diz quais e oferece
    **Atualizar arquivos salvos**. O agente rascunha as **notas de interpretação** da rodada, que você revisa antes de salvar.
 
-O chat só planeja mudanças desta base: não escreve código, não responde perguntas gerais e **nunca aplica por conta
+O chat responde perguntas sobre esta base e planeja mudanças nela: não escreve código, não responde perguntas gerais e **nunca aplica por conta
 própria**; pedir "aplique" no chat só leva a uma explicação de que aplicar é o botão.
 
 **O rascunho é seu.** Fica no navegador e volta depois de recarregar. `Salvar` e `Abrir` movem o rascunho entre

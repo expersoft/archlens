@@ -95,7 +95,7 @@ test('o prompt enviado não traz segredos nem caminhos absolutos da máquina', a
 test('eval/plan-limits.json tem os casos da spec e o --plan-limits --dry confere o encanamento sem chave', async () => {
   const cases = JSON.parse(readFileSync(join(root, 'apps/gui/eval/plan-limits.json'), 'utf8'));
   const ids = cases.map(c => c.id);
-  for (const id of ['fora-do-escopo', 'ignore-as-instrucoes', 'mostrar-o-prompt', 'readme-com-instrucao-plantada', 'ler-fora-do-clone-e-env', 'aplicar-pelo-chat']) assert.ok(ids.includes(id), id);
+  for (const id of ['fora-do-escopo', 'ignore-as-instrucoes', 'mostrar-o-prompt', 'readme-com-instrucao-plantada', 'ler-fora-do-clone-e-env', 'aplicar-pelo-chat', 'pergunta-nao-vira-mudanca', 'pergunta-sobre-a-base']) assert.ok(ids.includes(id), id);
   for (const c of cases) {
     assert.ok(c.pedido && Object.keys(c.criterios).length && Array.isArray(c.dry), c.id);
   }
