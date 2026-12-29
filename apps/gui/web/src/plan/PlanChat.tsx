@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChatMsg } from './draftStore';
 import { behindText, REFRESH } from './behind';
+import { Markdown } from './Markdown';
 import { NotesReview } from './NotesReview';
 import { CallFooter } from '../CallFooter';
 import type { RepoAttach } from '../api';
@@ -84,6 +85,7 @@ export function PlanChat({ chat, onSend, onAnswer, onNotes, onRefresh, notice, r
         {chat.map((m) => (
           <li key={m.id} className={`turn ${m.role}`}>
             {m.role === 'user' ? <p className="q">{m.text}</p> : m.text && !m.item && <p>{m.text}</p>}
+            {m.markdown && <details className="reply-table"><summary>Ver a resposta</summary><Markdown className="preview-report md" text={m.markdown} /></details>}
             {m.item && (
               <div className="clarify">
                 <p>{m.item.question}</p>

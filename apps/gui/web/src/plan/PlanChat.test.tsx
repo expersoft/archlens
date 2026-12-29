@@ -141,3 +141,14 @@ describe('PlanChat: arquivos que ficaram para trás', () => {
     expect(screen.queryByRole('button', { name: 'Atualizar arquivos salvos' })).toBeNull();
   });
 });
+
+describe('PlanChat: a resposta de uma consulta', () => {
+  it('a tabela abre em "Ver a resposta", e HTML da base vira texto', () => {
+    const { container } = render(<PlanChat chat={[{ id: 1, role: 'assistant', text: 'Visão: V', markdown: '# V\n\n| Nome |\n|---|\n| <img src=x onerror=alert(1)> |' }]} onSend={noop} onAnswer={noop} />);
+    const details = container.querySelector('details')!;
+    expect(details.open).toBe(false);
+    expect(details.querySelector('summary')!.textContent).toBe('Ver a resposta');
+    expect(details.querySelector('td')!.textContent).toContain('<img');
+    expect(container.querySelector('img')).toBeNull();
+  });
+});

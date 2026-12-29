@@ -214,6 +214,8 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .chg b{display:inline-block;width:1.4em}
 .chg.add b{color:#2a8a3e}.chg.mod b{color:#b7791f}.chg.del{text-decoration:line-through}.chg.del b{color:#c0392b}
 .plan-chat .turn p{white-space:pre-wrap}
+.reply-table summary{cursor:pointer;font-weight:700;font-size:13px}
+.reply-table .preview-report{max-height:50vh;padding:4px 0}
 /* Aplicar: modal centered over everything, like the doc window; nothing behind it is clickable */
 .apply-veil{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(20,23,28,.35);backdrop-filter:blur(3px)}
 :root[data-theme="dark"] .apply-veil{background:rgba(0,0,0,.55)}

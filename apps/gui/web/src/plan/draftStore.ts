@@ -17,6 +17,8 @@ export interface ChatMsg {
   /** The agent's draft of the interpretation notes; `notesState` once the user decided. */
   notes?: { overview: string; notes: string };
   notesState?: 'saved' | 'skipped';
+  /** The table that answers a question; only in memory (the browser's storage is small). */
+  markdown?: string;
   /** The saved files behind the base: the message offers to update them, until they are. */
   behind?: Behind[];
   /** Start, end and tokens of the agent's call behind this message. */
@@ -61,7 +63,8 @@ export const TRIMMED = 'a conversa antiga foi cortada para caber no navegador; o
  * The draft always wins over the conversation: when storage is full the oldest messages go first. Without a draft (after
  * an apply) only the conversation is kept.
  */
-export function save(base: string, draft: Draft | null, chat: ChatMsg[]): 'ok' | 'chat-trimmed' | 'too-big' {
+export function save(base: string, draft: Draft | null, messages: ChatMsg[]): 'ok' | 'chat-trimmed' | 'too-big' {
+  const chat = messages.map(({ markdown: _markdown, ...m }) => m);
   const putDraft = () => { try { localStorage.setItem(draftKey(base), JSON.stringify(draft)); return true; } catch { return false; } };
   let trimmed = false;
   if (!draft) {

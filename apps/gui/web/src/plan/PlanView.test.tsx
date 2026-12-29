@@ -92,6 +92,35 @@ describe('PlanView', () => {
     expect(await screen.findByText('feito')).toBeTruthy();
   });
 
+  const SPEC = { notation: 'c4', level: 'landscape' } as const;
+  const viewed = (d: ReturnType<typeof draft>, answer = false): Ev => ({ type: 'result', draft: d, reply: { kind: 'view', title: 'Panorama', spec: SPEC, answer }, previews: [], markdown: '# Panorama', pending: 0 });
+
+  it('pergunta sem mudanças no rascunho: a resposta aparece na conversa, e o texto vai no histórico', async () => {
+    const u = userEvent.setup();
+    respond(viewed(draft(1)), done);
+    render(<PlanView theme="light" base="pergunta" />);
+    await say(u, 'o panorama');
+    expect(await screen.findByText('Visão: Panorama')).toBeTruthy();
+    expect(screen.getByText('Ver a resposta')).toBeTruthy();
+    await say(u, 'e quem usa?');
+    expect(planTurn.mock.calls[1][1].history).toEqual([{ role: 'user', text: 'o panorama' }, { role: 'assistant', text: 'Visão: Panorama' }]);
+  });
+
+  it('com mudanças, a visão entra na prévia, e a tabela só aparece quando a pergunta pede', async () => {
+    const u = userEvent.setup();
+    const preview = vi.spyOn(api, 'planPreview').mockResolvedValue({ views: [], skipped: [], summary: '', changes: [], questions: [], report: null });
+    const changed = { ...draft(1), delta: { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 't' }, model: { elements: [], relationships: [] } } } as unknown as ReturnType<typeof draft>;
+    respond(viewed(changed), done);
+    render(<PlanView theme="light" base="misto" />);
+    await say(u, 'crie e mostre');
+    expect(await screen.findByText('Visão: Panorama')).toBeTruthy();
+    expect(screen.queryByText('Ver a resposta')).toBeNull();
+    await waitFor(() => expect(JSON.stringify(preview.mock.calls)).toContain(JSON.stringify(SPEC)));
+    respond(viewed(changed, true), done);
+    await say(u, 'liste');
+    expect(await screen.findByText('Ver a resposta')).toBeTruthy();
+  });
+
   const QUOTA = { limit: 100, used: 120, resetAt: '2999-01-01T00:00:00.000Z' };
   const overQuota = () => planTurn.mockRejectedValue(new api.ApiError('você atingiu o limite de uso de hoje', 'E_GUI_QUOTA', 429, { quota: QUOTA }));
 

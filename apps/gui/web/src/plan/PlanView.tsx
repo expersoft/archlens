@@ -13,6 +13,7 @@ import { PlanChat } from './PlanChat';
 import { Split } from './Split';
 import { InfoIcon } from '../icons';
 import { clear, hasChanges, load, save, TRIMMED, withoutBehind, type ChatMsg } from './draftStore';
+import { replyText } from './replyText';
 
 const HISTORY_MAX = 40; // the server's limit
 const TOO_BIG = 'o rascunho não cabe no navegador; baixe-o para não perder o trabalho';
@@ -292,12 +293,13 @@ export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload
         finished = true; if (run.current?.id === id) run.current = null;
         const { reply } = e;
         setConflicts(e.screenConflicts ?? []);
-        if (e.previews?.length) setPreviews((p) => addNew(p, e.previews));
-        const msg: Partial<ChatMsg> = { status: undefined, stage: undefined, warning: reply.warning };
-        if (reply.kind === 'text') msg.text = reply.text;
-        else if (reply.kind === 'question') msg.text = reply.question;
-        else if (reply.kind === 'notes') { msg.text = ''; msg.notes = { overview: reply.overview, notes: reply.notes }; }
-        else if (reply.kind === 'decision') { msg.text = reply.item.question; msg.item = reply.item; }
+        const asked = [...(e.previews ?? []), ...(reply.kind === 'view' ? [reply.spec] : [])];
+        if (asked.length) setPreviews((p) => addNew(p, asked));
+        const msg: Partial<ChatMsg> = { status: undefined, stage: undefined, warning: reply.warning, text: replyText(reply) };
+        if (reply.kind === 'notes') msg.notes = { overview: reply.overview, notes: reply.notes };
+        else if (reply.kind === 'decision') msg.item = reply.item;
+        // without changes the preview draws nothing: the table is where the answer shows
+        else if (reply.kind === 'view' && (reply.answer || !hasChanges(e.draft))) msg.markdown = e.markdown;
         commit(opts.keepDraft === false ? null : e.draft, chatRef.current.map((m) => (m.id === id ? { ...m, ...msg } : m)));
       } else if (e.type === 'error') {
         finished = true; if (run.current?.id === id) run.current = null;
