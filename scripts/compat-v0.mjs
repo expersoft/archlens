@@ -70,7 +70,7 @@ export function checkCompat({ v1, v0, tamper = () => {} }) {
       const write = (line, root, delta) => {
         const plan = join(work, `${line}.json`);
         run(line, root, 'plan', base, join(FIXTURES, delta), '--out', plan);
-        run(line, root, 'apply', base, plan);
+        run(line, root, 'apply', base, plan, ...(line === 'v1' ? ['--author', 'Equipe de Arquitetura'] : [])); // the 0.x does not know the option
       };
       run('v1', v1, 'init', base, '--store', store, '--name', 'Compatibilidade');
       write('v1', v1, 'delta-v1.json');

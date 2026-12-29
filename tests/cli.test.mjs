@@ -1503,3 +1503,33 @@ test('apply com a opção: alerta de legibilidade nas visões é avisado e não 
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(changelog(dir).length, 1);
 });
+
+test('--author: grava na rodada quem fez a mudança, em apply e em merge --apply', () => {
+  const write = (command, ...extra) => {
+    const dir = setup();
+    writeFileSync(join(dir, 'd.json'), JSON.stringify(previewDelta));
+    run(['plan', 'architecture', 'd.json', '--out', 'aberto.json'], dir);
+    const plan = JSON.parse(readFileSync(join(dir, 'aberto.json'), 'utf8'));
+    for (const it of plan.items) if ('resolution' in it && it.resolution == null) it.resolution = 'yes';
+    writeFileSync(join(dir, 'aberto.json'), JSON.stringify(plan));
+    assert.equal(run(['plan', 'architecture', '--answers', 'aberto.json', '--out', 'p.json'], dir).status, 0);
+    const before = snapshot(dir);
+    const r = run([...command, ...extra], dir);
+    return { ...r, dir, intact: JSON.stringify(snapshot(dir)) === JSON.stringify(before) };
+  };
+  for (const command of [['apply', 'architecture', 'p.json'], ['merge', 'architecture', '--apply', 'p.json']]) {
+    const signed = write(command, '--author', 'Ana Souza');
+    assert.equal(signed.status, 0, signed.stderr);
+    assert.equal(changelog(signed.dir).at(-1).author, 'Ana Souza');
+    const plain = write(command);
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.ok(!('author' in changelog(plain.dir).at(-1)));
+    for (const [args, why] of [[[], /--author pede um nome/], [[' '], /--author pede um nome/],
+      [['Ana <ana@exemplo.com>'], /--author leva só o nome, sem o email/], [['ana@exemplo.com'], /--author leva só o nome, sem o email/]]) {
+      const refused = write(command, '--author', ...args);
+      assert.equal(refused.status, 1);
+      assert.match(refused.stderr, why);
+      assert.ok(refused.intact);
+    }
+  }
+});

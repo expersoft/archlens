@@ -1,6 +1,6 @@
 // merge: the shortcuts of plan and apply.
 import { finalize } from '../../api.ts';
-import { applyCommand } from '../apply-flow.ts';
+import { applyCommand, authorArg } from '../apply-flow.ts';
 import { assertWritable, loadBase } from '../base.ts';
 import { fail } from '../errors.ts';
 import { readJson, relPath } from '../files.ts';
@@ -19,6 +19,7 @@ export const command: Command = {
       if (!planned) fail(usage);
       return planned.exitCode;
     } else if (args.apply && args.apply !== true) {
+      const author = authorArg(args);
       const names = { base: file ?? relPath(store.locator.path), plan: args.apply };
       // On the MCP gbrain the agent makes the writes, request by request: only "archlens apply" carries them.
       if (store.remote) {
@@ -35,7 +36,7 @@ export const command: Command = {
         ({ plan: final } = await finalize(store, plan));
         if (!('storeVersion' in final)) final = { ...final, storeVersion: before };
       } catch (e) { failApi(e, names); }
-      await applyCommand(store, final, names);
+      await applyCommand(store, final, names, author);
     } else fail(usage);
     return 0;
   },
