@@ -132,16 +132,15 @@ describe('editar pela tela', () => {
     expect(s.get().chat.map((m) => m.warning ?? m.text)).toEqual(['oi', 'só em memória', 'da outra aba']);
   });
 
-  it('outra aba já tinha mudado o rascunho: recusa sem ir ao servidor, e a próxima parte do salvo', async () => {
+  it('outra aba já tinha mudado o rascunho: a edição entra no que está salvo', async () => {
     save('b', draft, []);
     planEdit.mockResolvedValue(answer());
     const s = session();
     const other = { ...draft, note: 'da outra aba' };
-    save('b', other, []);
-    expect(await s.edit(edit)).toEqual({ ok: false, error: CHANGED });
-    expect(planEdit).not.toHaveBeenCalled();
+    save('b', other, [{ id: 1, role: 'user', text: 'da outra aba' }]);
     expect(await s.edit(edit)).toEqual({ ok: true });
     expect(planEdit).toHaveBeenCalledWith('b', other, edit);
+    expect(s.get().chat.map((m) => m.text)).toEqual(['da outra aba']);
   });
 
   it('a conversa que outra aba salvou com o mesmo rascunho não se perde', async () => {

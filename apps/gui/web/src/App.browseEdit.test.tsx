@@ -119,9 +119,11 @@ describe('App, editar o nó no Navegar', () => {
     expect((screen.getByLabelText('Valor de dono') as HTMLInputElement).value).toBe('rascunho');
     fireEvent.change(screen.getByLabelText('Valor de dono'), { target: { value: 'novo' } });
     fireEvent.click(confirmBtn());
-    await waitFor(() => expect(api.planOpen).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Nó/ }).getAttribute('aria-selected')).toBe('true'));
     expect(api.planEdit).toHaveBeenCalledWith('b', withEdits, { op: 'properties', id: 'A', properties: { canal: 'app', dono: 'novo' } });
-    expect(vi.mocked(api.planOpen).mock.calls[1][1]).toEqual(merged);
+    expect(api.planEdit).toHaveBeenCalledTimes(1);
+    expect(api.planOpen).toHaveBeenCalledTimes(1); // a do início: a edição aparece sem reabrir o rascunho
+    expect(load('b')?.draft).toEqual(merged);
     expect(await screen.findByText('oi')).toBeTruthy();
     expect(load('b')?.chat.map((m) => m.text)).toEqual(['oi']);
   });

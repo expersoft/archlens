@@ -24,11 +24,12 @@ import { send, type BridgeEvent } from './bridge';
 import { typeHint } from './labels';
 import { PlanView } from './plan/PlanView';
 import type { PreviewNav } from './plan/PlanPreview';
-import { LOCKED_SAVE, LOCKED_VIEW as LOADING_VIEW, lockText, type Lock } from './plan/lock';
+import { LOCKED_SAVE, LOCKED_VIEW as LOADING_VIEW, lockText } from './plan/lock';
 import { PropsEditor } from './plan/PropsEditor';
 import { DocEditor } from './plan/DocEditor';
 import { DocTab } from './DocTab';
-import { confirmBrowseEdit, UNSAVED, useBrowseNode } from './browseEdit';
+import { UNSAVED, useBrowseNode } from './browseEdit';
+import { useDraft, useStore } from './draft/useStore';
 import { TRIMMED } from './plan/draftStore';
 import { allLabel, oneLabel, toggleAll, toggleOne } from './nesting';
 import { useDelayed } from './useDelayed';
@@ -98,35 +99,22 @@ export function App({ user }: { user?: Me }) {
   const [mode, setMode] = useState<'browse' | 'plan'>('browse');
   const [planOpened, setPlanOpened] = useState(false); // PlanView stays mounted once opened, so a round in flight finishes
   const [planNav, setPlanNav] = useState<PreviewNav | null>(null);
-  // What PlanView tells the App (busy: a round or a write in flight) and what the App asks of it (re-read the saved
-  // draft, focus a node): the bridge an edit made in Navegar goes through.
-  const [planLock, setPlanLock] = useState<Lock>(false);
-  const [planReload, setPlanReload] = useState(0);
   // the node to focus carries its base: the PlanView of another base (mounted anew) never takes it
   const [planFocus, setPlanFocus] = useState<{ base: string; id: string; n: number } | undefined>(undefined);
-  // the draft lives only in memory (too big to save): a reload would not adopt what Navegar saves
-  const [planUnsaved, setPlanUnsaved] = useState(false);
   // a focus is for the base it was asked on: another base (or coming back, A→B→A) never re-selects it
   useEffect(() => { setPlanFocus(undefined); }, [base]);
-  // Read again at the moment Navegar writes (compare-and-swap): the state of the last render could be stale.
-  const planLockRef = useRef<Lock>(false);
-  const planUnsavedRef = useRef(false);
-  const onPlanBusy = useCallback((l: Lock) => { planLockRef.current = l; setPlanLock(l); }, []);
-  const onPlanUnsaved = useCallback((u: boolean) => { planUnsavedRef.current = u; setPlanUnsaved(u); }, []);
   // Editing the node in Navegar: the editor open (for one node of one base), Navegar's write in flight, its error.
   // The editor keeps what it started from (props, raw doc): a later re-read, failed or not, never swaps or closes it.
   const [browseEdit, setBrowseEdit] = useState<{ base: string; id: string; kind: 'properties' | 'doc'; props: Record<string, PropValue>; docRaw: string } | null>(null);
-  // The base Navegar's write in flight goes to (null: none).
-  const [browseWriting, setBrowseWritingState] = useState<string | null>(null);
-  const browseWritingRef = useRef<string | null>(null);
-  const setBrowseWriting = (w: string | null) => { browseWritingRef.current = w; setBrowseWritingState(w); };
+  // The base whose edit confirmed in Navegar is being written (null: none).
+  const confirming = useRef<string | null>(null);
   const [browseError, setBrowseError] = useState<{ base: string; id: string; text: string } | null>(null);
   // What became of a write whose base was left meanwhile, shown on the base now on screen.
   const [browseNotice, setBrowseNotice] = useState<{ base: string; text: string; warn: boolean } | null>(null);
   const browseDirty = useRef(false);
   const closeBrowseEdit = () => { setBrowseEdit(null); setBrowseError(null); browseDirty.current = false; };
   // Navegar is writing a confirmed edit into the draft of the base on screen.
-  const writingHere = () => !!browseWritingRef.current && browseWritingRef.current === stateRef.current.base;
+  const writingHere = () => !!confirming.current && confirming.current === stateRef.current.base;
   /**
    * Before leaving the node or the mode, hiding the right panel or presenting: a dirty editor asks first. While a
    * confirmed edit of the base on screen is being written nothing leaves it: a failure must show its error on the
@@ -138,8 +126,6 @@ export function App({ user }: { user?: Me }) {
     closeBrowseEdit();
     return true;
   };
-  // Re-reads the node in Navegar on every return from Planejar (Descartar, Limpar, Abrir change the saved draft).
-  const [browseRev, setBrowseRev] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   /** A seleção veio da árvore: só ela mostra o cartão com o mapa resumido na tela. */
   const [fromTree, setFromTree] = useState(false);
@@ -212,6 +198,9 @@ export function App({ user }: { user?: Me }) {
   const may = (c: Capability) => bases.find((x) => x.id === (base ?? opening))?.can?.includes(c) ?? !user;
   const planEnabled = info?.plan?.enabled === true && may('planejar');
   const planning = planEnabled && mode === 'plan';
+  // The one draft of the base on screen: Navegar edits it, Planejar shows it, both change it through here.
+  const owner = useDraft(base, planEnabled, { applied: (b) => { void refreshBase(b); }, quota: setQuota });
+  const drafted = useStore(owner?.session);
   const mayAsk = may('perguntar');
   const askEnabled = info?.ask.enabled === true && mayAsk;
 
@@ -783,23 +772,18 @@ export function App({ user }: { user?: Me }) {
   const brandName = info?.brand?.name;
   useEffect(() => { document.title = brandName ? `${brandName} · archlens` : 'archlens'; }, [brandName]);
 
-  // Editing the node in Navegar (Planejar on): the node as the saved draft leaves it, read again when Planejar gets
-  // free, re-reads the draft or the GUI comes back from Planejar; the edit goes into the draft and the GUI moves to
-  // Planejar.
-  const bn = useBrowseNode(base, selected, planEnabled && !planning, `${String(planLock)}|${planReload}|${planUnsaved}|${browseRev}`);
+  // Editing the node in Navegar (Planejar on): the node as the draft leaves it; the edit goes into the draft and the GUI
+  // moves to Planejar.
+  const bn = useBrowseNode(planning ? null : owner?.session ?? null, selected);
   const saveBrowse = async (edit: (d: Draft | null) => ScreenEdit) => {
-    const b = base, id = selected;
-    if (!b || !id || browseWritingRef.current) return;
-    setBrowseWriting(b);
+    const id = selected;
+    if (!owner || !id || writingHere()) return;
+    const { base: b } = owner.session;
+    confirming.current = b;
     setBrowseError(null);
     setBrowseNotice(null);
-    // Planejar's lock is the one of the base on screen: once the base changed, the original's PlanView is gone (its
-    // draft has no other writer) and the edit still goes into that base's draft.
-    const r = await confirmBrowseEdit(b, edit, {
-      blocked: () => (stateRef.current.base !== b ? null
-        : planLockRef.current ? lockText(planLockRef.current) : planUnsavedRef.current ? UNSAVED : null),
-    });
-    setBrowseWriting(null);
+    const r = await owner.session.edit(edit);
+    if (confirming.current === b) confirming.current = null;
     setNotice((n) => (n === LOCKED_SAVE ? null : n)); // the hint of a blocked click goes with the write
     const now = stateRef.current.base;
     if (now !== b) {
@@ -817,7 +801,6 @@ export function App({ user }: { user?: Me }) {
     setMenu(null);
     cancelLoad();
     setPlanOpened(true);
-    setPlanReload((n) => n + 1);
     setPlanFocus((f) => ({ base: b, id, n: (f?.n ?? 0) + 1 }));
     setMode('plan');
   };
@@ -826,7 +809,7 @@ export function App({ user }: { user?: Me }) {
   const removed = !!bn.el?.removed;
   const shownCard = bn.el ? bn.el.card : card;
   const shownDocs = bn.node ? bn.node.docs : docsEnabled;
-  const editLock = browseWriting ? LOCKED_SAVE : loading ? LOADING_VIEW : planLock ? lockText(planLock) : planUnsaved ? UNSAVED : null;
+  const editLock = drafted?.lock === 'save' ? LOCKED_SAVE : loading ? LOADING_VIEW : drafted?.lock ? lockText(drafted.lock) : drafted?.stored === 'too-big' ? UNSAVED : null;
   // An editor never outlives its dirty flag (closed, or hidden by another node, base or mode).
   useEffect(() => { if (!mine) browseDirty.current = false; }, [mine]);
   const browseErrText = mine && browseError?.base === base && browseError.id === selected ? browseError.text : null;
@@ -885,7 +868,6 @@ export function App({ user }: { user?: Me }) {
     if (m === 'plan' && !leaveBrowseEdit()) return;
     cancelLoad(); // no Planejar ninguém espera a visão nem a resposta: na volta não sobra "Carregando…"
     if (m === 'plan') setPlanOpened(true);
-    else setBrowseRev((n) => n + 1);
     setMode(m);
   };
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -1017,7 +999,7 @@ export function App({ user }: { user?: Me }) {
         </>
       )}
     >
-      {planEnabled && base && planOpened && <div className="plan-host" hidden={!planning}><PlanView key={base} quota={quota} onQuota={setQuota} theme={diagramTheme} onThemeChange={setDiagramTheme} base={base} active={planning} onNav={setPlanNav} onBusy={onPlanBusy} reload={planReload} focusNode={planFocus?.base === base ? planFocus : undefined} onUnsaved={onPlanUnsaved} externalLock={browseWriting === base} onApplied={() => { void refreshBase(base); }} /></div>}
+      {owner && planOpened && <div className="plan-host" hidden={!planning}><PlanView key={base} quota={quota} theme={diagramTheme} onThemeChange={setDiagramTheme} owner={owner} active={planning} onNav={setPlanNav} focusNode={planFocus?.base === base ? planFocus : undefined} /></div>}
       {planning ? null : view ? (
         <div className="browse-pane" ref={pane}>
           {summary && (

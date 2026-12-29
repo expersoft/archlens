@@ -144,8 +144,8 @@ export function createDraftSession(base: string): DraftSession {
 
   async function edit(op: ScreenEdit | ((d: Draft | null) => ScreenEdit)): Promise<Done> {
     if (state.lock) return { ok: false, error: lockText(state.lock) };
+    if (changedOutside()) adopt(); // the edit goes over what is saved now
     if (state.unreadable) return { ok: false, error: UNREADABLE };
-    if (changedOutside()) { adopt(); return { ok: false, error: state.unreadable ? UNREADABLE : CHANGED }; }
     const letGo = hold('save')!;
     try {
       const asked = state.draft;

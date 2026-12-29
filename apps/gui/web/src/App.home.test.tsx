@@ -11,11 +11,17 @@ vi.mock('./api', async (orig) => ({
 vi.mock('./bridge', async (orig) => ({ ...(await orig<typeof import('./bridge')>()), send: vi.fn() }));
 // só o que interessa aqui: o Planejar avisa que aplicou o plano, às vezes depois de sair da tela
 const applied = vi.hoisted(() => ({ last: {} as Record<string, () => void> }));
+vi.mock('./draft/apply', async (orig) => {
+  const { createApplying, ...rest } = await orig<typeof import('./draft/apply')>();
+  return { ...rest, createApplying: (...[session, conversation, on]: Parameters<typeof createApplying>) => {
+    applied.last[session.base] = on.applied;
+    return createApplying(session, conversation, on);
+  } };
+});
 vi.mock('./plan/PlanView', () => ({
-  PlanView: ({ base, onApplied }: { base: string; onApplied: () => void }) => {
-    applied.last[base] = onApplied;
-    return <button type="button" onClick={onApplied}>aplicar o plano</button>;
-  },
+  PlanView: ({ owner }: { owner: { session: { base: string } } }) => (
+    <button type="button" onClick={() => applied.last[owner.session.base]()}>aplicar o plano</button>
+  ),
 }));
 
 import * as api from './api';

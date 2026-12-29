@@ -13,7 +13,7 @@ vi.mock('./PlanPreview', () => ({
 
 import * as api from '../api';
 import { save } from './draftStore';
-import { PlanView } from './PlanView';
+import { PlanView } from './testHost';
 
 declare global { var __shown: unknown; }
 const draft = { 'archlens-draft': 1, base: { id: 'b', version: 'v' }, delta: { x: 1 }, plan: null, note: 'n' };

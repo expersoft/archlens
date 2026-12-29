@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 vi.mock('../api', async (orig) => ({ ...(await orig<typeof import('../api')>()), planTurn: vi.fn(), planOpen: vi.fn() }));
 
 import * as api from '../api';
-import { PlanView } from './PlanView';
+import { PlanView } from './testHost';
 
 const planTurn = vi.mocked(api.planTurn);
 const planOpen = vi.mocked(api.planOpen);

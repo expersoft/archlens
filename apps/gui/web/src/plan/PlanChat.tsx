@@ -34,15 +34,13 @@ export interface PlanChatProps {
   onClear?: () => void;
   /** A screen edit is being written into the draft: sending or answering waits for it. */
   locked?: boolean;
-  /** Why it is locked, when not this screen's own edit (Navegar writing one). */
-  lockedText?: string;
 }
 const LOCKED = 'Aguarde a edição da tela ser gravada';
 
 /** Typed in the composer, clears the conversation like the button. */
 const CLEAR_CMD = /^\/(clear|limpar)$/i;
 
-export function PlanChat({ chat, onSend, onAnswer, onNotes, onRefresh, notice, repo, onClear, locked, lockedText }: PlanChatProps) {
+export function PlanChat({ chat, onSend, onAnswer, onNotes, onRefresh, notice, repo, onClear, locked }: PlanChatProps) {
   const [text, setText] = useState('');
   const [form, setForm] = useState<{ url: string; ref: string; error?: string } | null>(null);
   const [attach, setAttach] = useState<RepoAttach | null>(null);
@@ -93,7 +91,7 @@ export function PlanChat({ chat, onSend, onAnswer, onNotes, onRefresh, notice, r
                 <p className="note">Recomendo <b>{m.item.recommendation}</b>{m.item.reason ? `: ${m.item.reason}` : ''}</p>
                 <div className="acts">
                   {m.item.options.map((o) => (
-                    <button key={o} type="button" className={o === m.item!.recommendation ? 'on' : undefined} disabled={m.answered !== undefined || locked} title={locked && m.answered === undefined ? lockedText ?? LOCKED : undefined} onClick={() => onAnswer(m, o)}>{o}</button>
+                    <button key={o} type="button" className={o === m.item!.recommendation ? 'on' : undefined} disabled={m.answered !== undefined || locked} title={locked && m.answered === undefined ? LOCKED : undefined} onClick={() => onAnswer(m, o)}>{o}</button>
                   ))}
                 </div>
                 {m.answered !== undefined && <p className="meta">respondida: {m.answered}</p>}
@@ -110,7 +108,7 @@ export function PlanChat({ chat, onSend, onAnswer, onNotes, onRefresh, notice, r
             {!!m.behind?.length && (
               <div className="behind">
                 <p className="note">{behindText(m.behind)}</p>
-                <div className="acts"><button type="button" disabled={running || locked} title={locked ? lockedText ?? LOCKED : undefined} onClick={() => onRefresh?.(m)}>{REFRESH}</button></div>
+                <div className="acts"><button type="button" disabled={running || locked} title={locked ? LOCKED : undefined} onClick={() => onRefresh?.(m)}>{REFRESH}</button></div>
               </div>
             )}
             {m.call && <CallFooter call={m.call} />}
@@ -154,7 +152,7 @@ export function PlanChat({ chat, onSend, onAnswer, onNotes, onRefresh, notice, r
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } }}
           />
-          <button type="button" className="send" aria-label="Enviar" title={locked ? lockedText ?? LOCKED : 'Enviar (Ctrl+Enter)'} disabled={locked || (!text.trim() && !attach)} onClick={submit}>
+          <button type="button" className="send" aria-label="Enviar" title={locked ? LOCKED : 'Enviar (Ctrl+Enter)'} disabled={locked || (!text.trim() && !attach)} onClick={submit}>
             <SendIcon size={16} />
           </button>
         </div>
