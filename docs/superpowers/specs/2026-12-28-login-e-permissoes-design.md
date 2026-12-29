@@ -228,8 +228,8 @@ retorno, o campo de grupos, a saída e o caso de quem só tem SAML. Traz um exem
 - **No começo do pedido,** quem já passou do teto recebe 429, `E_GUI_QUOTA`, dizendo quando o limite volta. **Durante o pedido,** a
   conferência é a cada rodada com o modelo: a que passa do teto termina, e o pedido para ali como no teto por mensagem de hoje,
   mantendo o rascunho parcial. O dia vira à meia-noite UTC.
-- **Medição:** cada chamada gera um evento `{at, org, user, base, kind, input, output, cacheRead, cacheWrite}`, e cada gravação e login
-  também. Vão para `usage.file`, quando configurado. Ao reiniciar, o servidor relê o dia corrente desse arquivo; sem o arquivo,
+- **Medição:** cada chamada ao modelo gera um evento `{at, org, user, base, kind, input, output, cacheRead, cacheWrite}`.
+  Gravações e logins já estão no registro do ciclo 2. Os eventos vão para `usage.file`, quando configurado. Ao reiniciar, o servidor relê o dia corrente desse arquivo; sem o arquivo,
   a contagem recomeça do zero, e o servidor avisa isso ao subir.
 - Provedor que não informa o uso: conta-se uma estimativa pelo tamanho do texto, e o evento sai marcado como estimado.
 - A tela mostra quanto resta quando passar de 80% do teto.

@@ -29,9 +29,10 @@ O spec não as fecha, ou elas o ajustam. Estão aqui para o dono conferir:
 2. **`llm.dailyTokens` e `usage` sem `auth` são erro de configuração,** como `access` e `audit`. Com `--no-auth`, são ignorados. `usage.file` sem teto é aceito: serve para medir antes de escolher o número.
 3. **Pedido cancelado conta.** Quem fecha a página no meio de uma chamada já fez o provedor trabalhar, e o provedor não diz quanto. Conta-se a estimativa do que foi enviado. Sem isso, cancelar furaria o limite.
 4. **A estimativa é de 1 token a cada 3 caracteres,** arredondada para cima. Em português e JSON ela tende a sobrar um pouco, e não a faltar.
-5. **O teto por mensagem do Planejar (`plan.maxTokens`) passa a usar a mesma conta.** Hoje ele ignora a gravação no cache da Anthropic e conta em dobro o cache da OpenAI. Efeito: um pouco mais cedo na primeira, mais tarde na segunda.
+5. **O teto por mensagem do Planejar (`plan.maxTokens`) passa a usar a mesma conta.** Hoje ele ignora a gravação no cache da Anthropic e conta inteira a entrada que a OpenAI leu do cache. Efeito: um pouco mais cedo na primeira, mais tarde na segunda.
 6. **O teto pode ser ultrapassado por uma rodada** em cada pedido em curso, porque o gasto só se conhece depois da resposta.
-7. **Quem atingiu o teto continua a navegar, editar na tela, responder a decisões sem o modelo e aplicar o plano pronto.** Só o que chama o modelo é recusado.
+7. **Quem atingiu o teto continua a navegar, editar na tela e aplicar o plano que já está final.** Só o que chama o modelo é recusado,
+   e isso inclui responder às decisões que o assistente pergunta: um plano ainda aberto espera o dia seguinte, com o rascunho guardado.
 
 ## Review Focus
 
@@ -170,11 +171,12 @@ assert.equal(meter.quotaOf(BIA).used, 0);
 - Produces: `interface Quota` em `api.ts`; `quotaText(quota: Quota | undefined, now?: Date): string | null`; `<QuotaNotice quota />`; `PlanView` recebe `quota` e `onQuota(quota: Quota)`.
 
 - [ ] **Step 1: testes que falham.** `quotaText`:
-  - 79% → `null`; 80% → `Você já usou 80% do limite de hoje. Ele volta às 21:00.` (hora local de `resetAt`, com a porcentagem arredondada para baixo);
+  - 79% → `null`; 80% → `Você já usou 80% do limite de hoje. Ele volta às 21:00.` (hora local de `resetAt`, calculada no teste para valer em qualquer fuso; a porcentagem arredondada para baixo);
   - 100% ou mais → `Você atingiu o limite de hoje. Ele volta às 21:00.`;
   - `resetAt` já passou, ou sem `quota` → `null`.
 
-  `App`: o aviso (`role="status"`) aparece na conversa quando `/api/info` já traz 85%; aparece depois de um `done` com 85%; um 429 mostra a mensagem do servidor na pergunta e o aviso de limite atingido. `PlanView`: idem no chat, e a mensagem recusada não apaga o rascunho nem trava o **Aplicar**.
+  `App`: o aviso (`role="status"`) aparece na conversa quando `/api/info` já traz 85%; aparece depois de um `done` com 85%; um 429 mostra a mensagem do servidor na pergunta e o aviso de limite atingido. `PlanView`: idem no chat, e a mensagem recusada não apaga o rascunho nem trava o **Aplicar**. Uma resposta a decisão recusada com 429 volta a ficar
+  sem resposta, com as opções de novo clicáveis: hoje a tela a marca como respondida antes de o servidor aceitar.
 - [ ] **Step 2:** em `apps/gui`, `npx vitest run web/src/QuotaNotice.test.tsx web/src/App.test.tsx web/src/plan/PlanView.test.tsx`. Esperado: FAIL só nos novos.
 - [ ] **Step 3: implementar.** O estado fica no `App`, um para as duas conversas, alimentado por `/api/info`, pelo `done` e por `ApiError.extra.quota`. A caixa de pergunta continua ligada: quem decide é o servidor. O aviso usa o estilo `warn` que já existe.
 - [ ] **Step 4:** o comando do passo 2 e `npm --prefix apps/gui run test:web`. Esperado: PASS.
