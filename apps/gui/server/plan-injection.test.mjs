@@ -24,13 +24,14 @@ const DELTA = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'teste' 
 const CALLS = {
   find_elements: { query: 'pedidos' }, element_card: { id: 'loja.pedidos' }, relations: { ids: ['loja.pedidos'] },
   try_view: { spec: { notation: 'c4', level: 'landscape' } },
+  show_view: { spec: { notation: 'c4', level: 'landscape' } }, show_element: { id: 'loja' }, clarify: { question: 'Qual?', options: ['loja'] },
   read_reference: { name: 'merge' }, set_delta: { delta: DELTA }, plan_draft: {}, show_plan: {}, set_note: { text: 'nota do rascunho' },
   add_preview: { spec: { notation: 'c4', level: 'landscape' } }, draft_notes: { overview: 'Propósito novo', notes: 'Notas novas' },
   read_notes: {}, read_doc: { id: 'loja.pedidos' },
   scan_repo: { url: 'https://example.com/outro/repo.git' }, read_file: { path: 'README.md' }, grep: { pattern: 'senha' },
   ask_decision: { key: 'el:loja.pedidos:remove', recommendation: 'take', reason: 'teste' }, ask_user: { text: 'pergunta' }, reply: { text: 'fim' },
 };
-const ENDS = ['ask_decision', 'ask_user', 'reply', 'draft_notes']; // these end the round: last, one per round
+const ENDS = ['show_view', 'show_element', 'clarify', 'ask_decision', 'ask_user', 'reply', 'draft_notes']; // these end the round: last, one per round
 
 test('toda ferramenta do agente tem uma chamada declarada neste teste', () => {
   assert.deepEqual(PLAN_TOOLS.map(t => t.name).filter(n => !(n in CALLS)), []);

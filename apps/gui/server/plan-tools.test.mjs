@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createBaseRegistry } from './bases.ts';
 import { newDraft, DRAFT_MAX_BYTES } from './plan/draft.ts';
 import { PLAN_TOOLS, runPlanTool, external } from './plan/tools.ts';
-import { drawHere } from './ask/tools.ts';
+import { ALL_TOOLS, drawHere } from './ask/tools.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const SPEC = { notation: 'archimate', viewpoint: 'layered', anchor: 'bp-checkout', traverse: { mode: 'supporters' }, granularity: 'container' };
@@ -30,7 +30,7 @@ async function withBase(fn) {
   const ctx = reg.get('loja-online');
   return Promise.resolve(fn(ctx, dir)).finally(() => reg.close());
 }
-const sessionOf = ctx => ({ draft: newDraft(ctx), previews: [] });
+const sessionOf = (ctx, more = {}) => ({ draft: newDraft(ctx), previews: [], showing: 'draft', changed: false, ...more });
 const hashDir = dir => {
   const h = createHash('sha256');
   const walk = d => { for (const f of readdirSync(d).sort()) {
@@ -42,7 +42,7 @@ const hashDir = dir => {
 };
 
 test('PLAN_TOOLS tem ordem fixa', () => {
-  assert.deepEqual(PLAN_TOOLS.map(t => t.name), ['find_elements', 'element_card', 'relations', 'try_view', 'read_reference',
+  assert.deepEqual(PLAN_TOOLS.map(t => t.name), ['find_elements', 'element_card', 'relations', 'try_view', 'show_view', 'show_element', 'clarify', 'read_reference',
     'set_delta', 'plan_draft', 'show_plan', 'set_note', 'add_preview', 'ask_decision', 'ask_user', 'reply', 'draft_notes', 'read_notes', 'read_doc', 'scan_repo', 'read_file', 'grep']);
 });
 
@@ -315,4 +315,89 @@ test('pergunta de documentação só oferece keep e take', () => withVault('Text
   const good = await runPlanTool(ctx, s, 'ask_decision', { key, recommendation: 'take', reason: 'o texto novo é mais completo' });
   assert.ok(good.ok, good.content);
   assert.deepEqual(good.final.item.options, ['keep', 'take']);
+}));
+
+test('as ferramentas do agente de consulta não falam do rascunho', () => {
+  assert.ok(!JSON.stringify(ALL_TOOLS).includes('"draft"'));
+  assert.deepEqual(PLAN_TOOLS.filter(t => 'draft' in t.input_schema.properties).map(t => t.name), ['find_elements', 'element_card', 'relations', 'try_view']);
+});
+
+const OPTS = { draw: drawHere };
+const withDelta = (ctx, delta, more) => { const s = sessionOf(ctx, more); s.draft = { ...s.draft, delta }; return s; };
+const NEW_VIEW = { notation: 'archimate', viewpoint: 'layered', anchor: 'sistema-novo' };
+
+test('as consultas leem a base gravada, ou o rascunho com draft: true', () => withBase(async ctx => {
+  const s = withDelta(ctx, NEW);
+  const find = input => runPlanTool(ctx, s, 'find_elements', { text: 'Sistema Novo Zeta', ...input }, OPTS);
+  assert.doesNotMatch((await find({})).content, /sistema-novo/);
+  const r = await find({ draft: true });
+  assert.match(r.content, /^<conteudo-externo origem="rascunho">/);
+  assert.match(r.content, /sistema-novo/);
+  assert.equal((await runPlanTool(ctx, s, 'try_view', { spec: NEW_VIEW }, OPTS)).ok, false);
+  assert.ok((await runPlanTool(ctx, s, 'try_view', { spec: NEW_VIEW, draft: true }, OPTS)).ok);
+  assert.match((await runPlanTool(ctx, s, 'element_card', { id: 'sistema-novo', draft: true }, OPTS)).content, /Sistema Novo Zeta/);
+  assert.match((await runPlanTool(ctx, sessionOf(ctx), 'find_elements', { text: 'pedidos', draft: true }, OPTS)).content, /^<conteudo-externo origem="base">/);
+}));
+
+test('o rascunho é calculado uma vez, e de novo quando muda', () => withBase(async ctx => {
+  let previews = 0;
+  const counting = { ...ctx, run: (job, input) => { if (job === 'preview') previews++; return ctx.run(job, input); } };
+  const s = withDelta(ctx, NEW);
+  const ask = () => runPlanTool(counting, s, 'find_elements', { text: 'Zeta', draft: true }, OPTS);
+  await ask(); await ask();
+  assert.equal(previews, 1);
+  await runPlanTool(counting, s, 'set_delta', { delta: NEW }, OPTS);
+  await ask();
+  assert.equal(previews, 2);
+}));
+
+test('com o plano bloqueado, a consulta ao rascunho diz por quê', () => withBase(async ctx => {
+  const s = withDelta(ctx, { ...NEW, model: { elements: [], relationships: [{ from: 'loja', to: 'nao-existe', type: 'serving' }] } });
+  const r = await runPlanTool(ctx, s, 'find_elements', { text: 'x', draft: true }, OPTS);
+  assert.equal(r.ok, false);
+  assert.match(r.content, /bloqueado/);
+}));
+
+test('show_view encerra com a visão, o título e o texto', () => withBase(async ctx => {
+  const show = async (input, s = sessionOf(ctx)) => runPlanTool(ctx, s, 'show_view', input, OPTS);
+  const { final } = await show({ spec: SPEC, title: 'T', text: 'frase', answer: true });
+  const { key, ...rest } = final.spec;
+  assert.match(key, /^ask-[0-9a-f]{10}$/);
+  assert.deepEqual({ ...final, spec: rest }, { kind: 'view', title: 'T', text: 'frase', answer: true, spec: SPEC });
+  assert.equal((await show({ spec: SPEC })).final.spec.key, key);
+  assert.notEqual((await show({ spec: { ...SPEC, granularity: 'system' } })).final.spec.key, key);
+  const saved = (await show({ view: 'contexto', text: ' ' })).final;
+  assert.equal(saved.spec.key, 'contexto');
+  assert.equal(saved.title, ctx.model.views.find(v => v.key === 'contexto').title);
+  assert.equal(saved.answer, false);
+  assert.ok(!('text' in saved));
+  const none = (await show({ spec: { notation: 'c4', level: 'landscape', where: { owner: 'ninguém' } } })).final;
+  assert.equal(none.kind, 'none');
+  assert.match(none.warning, /where/);
+  assert.equal((await show({ view: 'nao-existe' })).ok, false);
+}));
+
+test('o que encerra a rodada segue a tela, ou o rascunho que a rodada mudou', () => withBase(async ctx => {
+  const element = s => runPlanTool(ctx, s, 'show_element', { id: 'sistema-novo' }, OPTS);
+  assert.equal((await element(withDelta(ctx, NEW, { showing: 'base' }))).ok, false);
+  assert.deepEqual((await element(withDelta(ctx, NEW))).final, { kind: 'element', id: 'sistema-novo', name: 'Sistema Novo Zeta' });
+  const s = sessionOf(ctx, { showing: 'base' });
+  await runPlanTool(ctx, s, 'set_delta', { delta: NEW }, OPTS);
+  assert.equal((await element(s)).final.kind, 'element');
+}));
+
+test('clarify devolve as opções com nome e rótulos', () => withBase(async ctx => {
+  const { final } = await runPlanTool(ctx, sessionOf(ctx), 'clarify', { question: 'Qual?', options: ['loja.pedidos', 'nao-existe'] }, OPTS);
+  assert.equal(final.question, 'Qual?');
+  assert.deepEqual(final.options.map(o => [o.id, o.name, o.c4Label]), [['loja.pedidos', 'API de Pedidos', 'Container']]);
+  assert.equal((await runPlanTool(ctx, sessionOf(ctx), 'clarify', { question: 'Qual?', options: ['nao-existe'] }, OPTS)).ok, false);
+}));
+
+test('só o que grava no rascunho conta como mudança', () => withBase(async ctx => {
+  const changed = async (name, input, s = sessionOf(ctx)) => { await runPlanTool(ctx, s, name, input, OPTS); return s.changed; };
+  assert.equal(await changed('set_delta', { delta: NEW }), true);
+  assert.equal(await changed('set_note', { text: 'n' }), true);
+  assert.equal(await changed('set_delta', { delta: { elements: [] } }), false);
+  for (const [name, input] of [['find_elements', { text: 'x' }], ['try_view', { spec: SPEC }], ['show_view', { spec: SPEC }], ['read_notes', {}], ['add_preview', { spec: SPEC }]]) assert.equal(await changed(name, input), false, name);
+  assert.equal(await changed('plan_draft', {}, withDelta(ctx, NEW)), false);
 }));

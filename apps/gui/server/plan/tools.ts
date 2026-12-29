@@ -1,26 +1,37 @@
 // The tools the planning agent can call. Query tools reuse the search executors; none of them writes the base.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   openQuestions, validResolution, resolutionKind, describeItem, summarize, formatSummary,
-  toDelta, normalizeRepoUrl, c4KindOf, docsUnsupported,
+  toDelta, normalizeRepoUrl, c4KindOf, docsUnsupported, resolveView,
 } from '../../../../scripts/lib/index.ts';
-import { QUERY_TOOLS, docForCard, findTool, cardTool, relationsTool, tryViewTool } from '../ask/tools.ts';
+import { FINAL_TOOLS, QUERY_TOOLS, docForCard, finalize, findTool, cardTool, relationsTool, tryViewTool } from '../ask/tools.ts';
+import { afterDraft } from './after.ts';
 import { draftBytes, DRAFT_MAX_BYTES } from './draft.ts';
 import { openRepo, readRepoFile, grepRepo, checkRepo, READ_MAX, GREP_MAX } from './repo.ts';
-import type { Delta, Model, Plan, SpecInput } from '../../../../scripts/lib/index.ts';
-import type { Tool, ToolFailure, ToolInput, ToolOptions, ToolResult } from '../ask/tools.ts';
+import type { Delta, Model, Plan, PlanPreview, SpecInput } from '../../../../scripts/lib/index.ts';
+import type { ClarifyOption, Tool, ToolFailure, ToolInput, ToolOptions, ToolResult } from '../ask/tools.ts';
 import type { BaseContext } from '../bases.ts';
+import type { AfterDraft } from './after.ts';
 import type { Draft } from './draft.ts';
 import type { GitSettings, RepoTarget } from './repo.ts';
 
 /** A question of the plan put to the user, with what the agent recommends. */
 export interface Decision { n: number; key: string; class: string; question: string; options: string[]; recommendation: string; reason: string }
-/** What ends a round of planning. */
-export type PlanFinal = { kind: 'decision'; item: Decision } | { kind: 'question'; question: string } | { kind: 'text'; text: string }
+/** What ends a round. `none`: the view asked for has nothing to show, and `warning` says why. */
+export type PlanFinal = { kind: 'view'; spec: SpecInput; title: string; text?: string; answer: boolean } | { kind: 'element'; id: string; name: string; text?: string }
+  | { kind: 'clarify'; question: string; options: ClarifyOption[] } | { kind: 'none'; warning: string }
+  | { kind: 'decision'; item: Decision } | { kind: 'question'; question: string } | { kind: 'text'; text: string }
   | { kind: 'notes'; overview: string; notes: string };
 export type PlanToolResult = { ok: true; content: string; final?: PlanFinal } | (ToolFailure & { final?: undefined });
-/** The state of a message; the tools change it in place. */
-export interface PlanSession { draft: Draft; previews: SpecInput[]; attach?: RepoTarget; git?: GitSettings }
+/**
+ * The state of a message; the tools change it in place. `showing`: what the screen has, the draft when it does not say; `changed`:
+ * the round wrote the draft; `after`: the last one calculated.
+ */
+export interface PlanSession {
+  draft: Draft; previews: SpecInput[]; attach?: RepoTarget; git?: GitSettings; showing?: 'base' | 'draft'; changed?: boolean;
+  after?: { draft: Draft; value: AfterDraft | null };
+}
 type PlanTool = (ctx: BaseContext, session: PlanSession, input: ToolInput, opts: ToolOptions) => PlanToolResult | Promise<PlanToolResult>;
 type OpenQuestion = ReturnType<typeof openQuestions>[number];
 
@@ -31,6 +42,11 @@ export const REFERENCES = ['merge', 'free-text', 'repo-reading', 'base', 'notati
 
 const OPTIONS: Record<string, string[]> = { conflict: ['keep', 'take', 'value:<x>'], 'view-conflict': ['keep', 'take'], 'possible-duplicate': ['same', 'different'], op: ['yes', 'no'] };
 const optionsOf = (it: OpenQuestion) => OPTIONS[resolutionKind(it) as string] ?? [];
+
+const withInputs = (t: Tool, properties: Record<string, object>): Tool => ({ ...t, input_schema: { ...t.input_schema, properties: { ...t.input_schema.properties, ...properties } } });
+const DRAFT = { draft: { type: 'boolean', description: 'true: a base como o rascunho a deixa; sem ele, a base gravada' } };
+const TEXT = { text: { type: 'string', description: 'uma ou duas frases para a conversa, junto do que é mostrado' } };
+const SHOW_TOOLS = FINAL_TOOLS.map(t => (t.name === 'clarify' ? t : withInputs(t, TEXT)));
 
 const PLAN_ONLY: Tool[] = [
   { name: 'read_reference', description: `Lê uma referência do archlens (references/<nome>.md). Nomes: ${REFERENCES.join(', ')}.`,
@@ -69,7 +85,7 @@ const REPO_TOOLS: Tool[] = [
 ];
 
 // Fixed order: the prompt cache depends on it.
-export const PLAN_TOOLS = [...QUERY_TOOLS, ...PLAN_ONLY, ...REPO_TOOLS];
+export const PLAN_TOOLS = [...QUERY_TOOLS.map(t => withInputs(t, DRAFT)), ...SHOW_TOOLS, ...PLAN_ONLY, ...REPO_TOOLS];
 
 const fail = (content: string): ToolFailure => ({ ok: false, content });
 // A draft the server would refuse on the next request never leaves the tool.
@@ -83,7 +99,46 @@ export function external(origin: string, text: unknown): string {
   return `<conteudo-externo origem="${String(origin).replace(/[^\p{L}\p{N}_.-]/gu, '')}">\n${safe}\n</conteudo-externo>`;
 }
 
-const fromBase = (r: ToolResult): ToolResult => (r.ok ? { ok: true, content: external('base', r.content) } : r);
+/** What a query reads: the base, or the base as the draft leaves it (the same, when it changes nothing). */
+export async function contextFor(ctx: BaseContext, session: PlanSession, draft: boolean): Promise<{ ctx: BaseContext; preview?: PlanPreview }> {
+  if (!draft) return { ctx };
+  if (session.after?.draft !== session.draft) session.after = { draft: session.draft, value: await afterDraft(ctx, session.draft) };
+  return session.after.value ?? { ctx };
+}
+/** Whether what ends the round is about the draft: the round changed it, or it is what the screen shows. */
+export const onDraft = ({ changed, showing }: PlanSession): boolean => !!changed || showing !== 'base';
+
+type Query = (ctx: BaseContext, input: ToolInput, opts: ToolOptions) => ToolResult | Promise<ToolResult>;
+/** A query tool over the base or, with `draft: true`, over the draft. */
+const query = (run: Query): PlanTool => async (ctx, session, { draft, ...input }, opts) => {
+  const over = await contextFor(ctx, session, draft === true);
+  const r = await run(over.ctx, input, opts);
+  return r.ok ? { ok: true, content: external(over.preview ? 'rascunho' : 'base', r.content) } : r;
+};
+
+const said = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+/** A view the model wrote gets a key that stands for it: several are listed side by side. */
+const askedKey = ({ key: _, ...spec }: SpecInput): SpecInput => ({ ...spec, key: `ask-${createHash('sha1').update(JSON.stringify(spec)).digest('hex').slice(0, 10)}` });
+
+/** The tools that end the search, over what the screen shows or the round changed. */
+const show = (name: string): PlanTool => async (base, session, input) => {
+  const { ctx } = await contextFor(base, session, onDraft(session));
+  const r = finalize(ctx, name, input);
+  if (!r.ok) return r;
+  const text = said(input.text);
+  const withText = text ? { text } : {};
+  const { result } = r;
+  const final = ((): PlanFinal => {
+    if (result.kind === 'view') {
+      const spec = said(input.view) ? result.spec : askedKey(result.spec);
+      return { kind: 'view', spec, title: said(result.title) ?? resolveView(ctx.model, spec).title, answer: !!result.answer, ...withText };
+    }
+    if (result.kind === 'element') return { kind: 'element', id: result.id, name: ctx.model.elements.get(result.id)!.name, ...withText };
+    if (result.kind === 'clarify') return { kind: 'clarify', question: said(result.question) ?? 'Qual deles?', options: result.options };
+    return { kind: 'none', warning: result.warning ?? 'nada a mostrar' };
+  })();
+  return { ok: true, content: 'resposta enviada ao usuário', final };
+};
 
 function readReference(_ctx: BaseContext, _session: PlanSession, { name }: ToolInput): PlanToolResult {
   if (!REFERENCES.includes(name as string)) return fail(`referência desconhecida; use uma de: ${REFERENCES.join(', ')}`);
@@ -246,14 +301,15 @@ async function grepTool(_ctx: BaseContext, session: PlanSession, input: ToolInpu
 }
 
 const RUN: Record<string, PlanTool> = {
-  find_elements: (ctx, _s, i) => fromBase(findTool(ctx, i)),
-  element_card: async (ctx, _s, i, opts) => fromBase(await cardTool(ctx, i, opts)),
-  relations: (ctx, _s, i) => fromBase(relationsTool(ctx, i)),
-  try_view: async (ctx, _s, i, opts) => fromBase(await tryViewTool(ctx, i, opts)),
+  find_elements: query(findTool), element_card: query(cardTool), relations: query(relationsTool), try_view: query(tryViewTool),
+  show_view: show('show_view'), show_element: show('show_element'), clarify: show('clarify'),
   read_reference: readReference, set_delta: setDelta, plan_draft: planDraftTool, show_plan: showPlan, set_note: setNote,
   add_preview: addPreview, ask_decision: askDecision, ask_user: askUser, reply, draft_notes: draftNotes, read_notes: readNotes, read_doc: readDoc,
   scan_repo: scanRepo, read_file: readFileTool, grep: grepTool,
 };
+
+/** The tools that write the draft. */
+const WRITES = new Set(['set_delta', 'set_note', 'scan_repo']);
 
 /**
  * Runs one planning tool; `session` ({ draft, previews, attach?, git? }) is changed in place. `attach` is the
@@ -262,5 +318,9 @@ const RUN: Record<string, PlanTool> = {
 export async function runPlanTool(ctx: BaseContext, session: PlanSession, name: string, input: ToolInput | null | undefined, opts: ToolOptions): Promise<PlanToolResult> {
   const fn = Object.hasOwn(RUN, name) ? RUN[name] : null;
   if (!fn) return fail(`ferramenta desconhecida: ${name}`);
-  try { return await fn(ctx, session, input ?? {}, opts); } catch (e) { return fail((e as Error).message); }
+  try {
+    const r = await fn(ctx, session, input ?? {}, opts);
+    if (r.ok && WRITES.has(name)) session.changed = true;
+    return r;
+  } catch (e) { return fail((e as Error).message); }
 }
