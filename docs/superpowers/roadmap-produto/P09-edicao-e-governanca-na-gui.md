@@ -1,6 +1,10 @@
 # P09 — Edição e governança na GUI
 
-**Linha:** v1 · **Tamanho:** G · **Depende de:** P06
+**Linha:** v1 · **Tamanho:** G · **Depende de:** P06, P12 (onde as propostas ficam); depois do P15-2 (mesma tela)
+
+> **Revisto em 2026-12-29.** Cortes 1 e 2 antes da 1.0.0: propostas no servidor e revisão pelo dono do domínio. As rotas novas já nascem no
+> formato da API v1 (P17). A decidir: como a base diz quem é o dono de cada domínio, que hoje ela não guarda; e onde ficam as propostas de quem
+> não usa PostgreSQL. O corte 3 (comparar versões) fica para depois, porque o histórico não guarda o valor anterior de cada mudança.
 
 ## Objetivo
 

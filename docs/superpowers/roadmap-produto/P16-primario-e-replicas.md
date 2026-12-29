@@ -1,6 +1,13 @@
 # P16 — Conector primário com réplicas sincronizadas
 
-**Linha:** v1 · **Tamanho:** G · **Depende de:** P04 (contrato assíncrono), P12 (um primário real, PostgreSQL), P17 (servidor central) · **Requisito:** R3
+**Linha:** v1 · **Tamanho:** G · **Depende de:** P04 (contrato assíncrono); o PostgreSQL do P12 vem antes na ordem · **Requisito:** R3
+
+> **Decidido pelo dono (2026-12-29).** Uma fonte **primária** → **n réplicas**, sempre nesse sentido. Qualquer conector pode ter os dois
+> papéis: json, markdown, PostgreSQL, neo4j, gbrain e os que vierem. O PostgreSQL é o primário recomendado, não obrigatório. O sincronizador
+> fala só com o contrato do conector, sem caso especial por tipo; um conector novo vale nos dois papéis ao passar no teste de contrato.
+> Não depende do P17: o servidor da GUI já pode hospedar o sincronizador. Entra antes da 1.0.0, com PostgreSQL → git/markdown como
+> primeiro caso. Segue em aberto só o gbrain em modo MCP, em que quem grava é um agente (ver decisões). No resto, onde o texto abaixo
+> divergir, vale esta nota.
 
 ## Objetivo
 
@@ -47,6 +54,7 @@ replicando para um gbrain (git ou MCP).
 
 ## Critérios de aceite
 
+- O teste de sincronização roda com pares de conectores diferentes, e com duas réplicas do mesmo primário: uma fora do ar não atrasa a outra.
 - Depois de um `apply` no primário, a réplica chega à mesma `contentVersion` sem ação manual, e o tempo do `apply`
   não aumenta além do orçamento definido (a replicação é assíncrona).
 - Com a réplica fora do ar, o `apply` no primário funciona; quando ela volta, alcança o primário sozinha.
@@ -60,6 +68,9 @@ replicando para um gbrain (git ou MCP).
 - **Onde roda o sincronizador.** No servidor central (natural com P17) ou também na CLI, para quem não tem servidor.
 - **gbrain MCP como réplica.** Opções: o servidor passa a ser cliente MCP do gbrain com credencial própria; ou a
   réplica MCP não é suportada e recomenda-se o modo git, que o gbrain já sincroniza. A segunda é bem mais simples.
+- **Réplica em git com páginas markdown:** o conector gbrain em modo git já faz commit e push; o conector markdown só grava
+  arquivos. Decidir se o commit vira parte dele ou da réplica.
+- **Trocar o primário:** promover uma réplica a primária é o `store convert` de hoje ou um comando novo.
 - Replicar operações (pequeno, exige ordem e idempotência) ou o retrato inteiro (simples, pesado em base grande).
 - Garantia: eventual é suficiente, ou algum consumidor precisa saber que está lendo uma versão exata.
 - O que replica além do modelo: notas, visões salvas, changelog, diagramas gerados.

@@ -1,6 +1,11 @@
 # P12 — Conectores remotos: neo4j, relacional, S3
 
-**Linha:** v1 · **Tamanho:** G (um ciclo por conector) · **Depende de:** P04 · **Desbloqueia:** P16 · **Itens do roadmap:** e.4.2, e.4.3, e.4.4
+**Linha:** v1 · **Tamanho:** G (um ciclo por conector) · **Depende de:** P04 · **Desbloqueia:** P09 (propostas no banco), P16, P08-B · **Itens do roadmap:** e.4.2, e.4.3, e.4.4
+
+> **Decidido pelo dono (2026-12-29).** O PostgreSQL entra antes da 1.0.0, como primário recomendado ("base quente") do servidor; não é
+> obrigatório, e o uso local segue com json ou markdown. Todo conector serve como primário ou como réplica ([P16](P16-primario-e-replicas.md)),
+> inclusive o neo4j, que deixa de ser só destino. S3 e neo4j ficam para depois da 1.0.0. `org_id` e RLS entram no primeiro esquema; a prova com
+> várias organizações e o modo dedicado ficam para depois da 1.0.0. Onde o texto abaixo divergir, vale esta nota.
 
 ## Objetivo
 
@@ -64,7 +69,7 @@ equivalente à RLS; cada um isola de um jeito, e a garantia do serviço é a do 
 |---|---|---|
 | git e gbrain git | repositório (ou prefixo) e credencial por organização | clone em área própria da organização; a credencial vem só do provedor de segredos |
 | S3 e compatíveis | prefixo por organização; bucket próprio no modo dedicado | os ids de organização e de base são validados antes de compor a chave (sem `..`, sem barra); credencial restrita ao prefixo onde o provedor permitir |
-| neo4j | **um banco por organização** | só como destino de réplica; proibido grafo compartilhado com filtro por propriedade, que não tem imposição alguma. Confirmar na documentação atual do neo4j em que edição existem vários bancos |
+| neo4j | **um banco por organização** | primário ou réplica; proibido grafo compartilhado com filtro por propriedade, que não tem imposição alguma. Confirmar na documentação atual do neo4j em que edição existem vários bancos |
 | gbrain MCP | o servidor gbrain | o archlens não consegue garantir nem testar; fora do SaaS como primário |
 | json e markdown | pasta por organização | só self-hosted; ids validados contra travessia de caminho |
 
@@ -98,8 +103,8 @@ Usar o banco para responder consultas no lugar do núcleo (as travessias continu
   thread que atende, com um pool só, e o cálculo nos workers; o P04 já separa os dois tipos de trabalho
   ([spec](../specs/2026-12-27-store-assincrono-design.md)).
 - **Caso de uso de cada conector.** O do PostgreSQL está dado (primário do servidor central). Para S3 e neo4j,
-  pergunte ao dono o caso concreto; sem ele, o conector não deve ser feito. Com réplicas (P16), neo4j faz mais
-  sentido como **destino de réplica** para consulta por outras ferramentas do que como primário.
+  pergunte ao dono o caso concreto; sem ele, o conector não deve ser feito. O neo4j
+  pode ser primário ou réplica (P16).
 - Como distribuir drivers: dependências opcionais, pacote separado por conector, ou conectores como plugins carregados
   por nome.
 - Onde ficam as credenciais (ambiente, perfil da nuvem), nunca no manifesto da base.

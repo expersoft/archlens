@@ -1,6 +1,10 @@
 # P08 — Empacotamento e operação do servidor
 
-**Linha:** v1 · **Tamanho:** M · **Depende de:** P06, P07, P17
+**Linha:** v1 · **Tamanho:** M · **Depende de:** P06 e P07 (parte A); P12 e P09-1 (parte B)
+
+> **Revisto em 2026-12-29.** Duas partes. **A, antes da 1.0.0:** um servidor só, com contêiner, HTTPS, saúde, logs, métricas, guia do
+> administrador e o login testado com o provedor real da empresa (itens 1 a 9 e 12). **B, depois:** várias cópias do servidor, Kubernetes,
+> segredos por organização e coletor de medição (itens 11 e 13 a 15). O item 10 acompanha o P16. O encerramento já espera gravações em curso.
 
 ## Objetivo
 

@@ -1,6 +1,10 @@
 # P15 — Edição gráfica do modelo
 
-**Linha:** v1 · **Tamanho:** G · **Depende de:** P03 (cliente do diagrama modular), P07 (ponte segura) · **Requisito:** R1
+**Linha:** v1 · **Tamanho:** G · **Depende de:** P03 (cliente do diagrama modular), P07 (ponte segura), ambos feitos · **Requisito:** R1
+
+> **Revisto em 2026-12-29.** Entra antes da 1.0.0, a pedido do dono: edições simples não devem gastar tokens. **P15-1:** criar, renomear,
+> mudar o ciclo de vida e excluir elementos. **P15-2:** criar e excluir relações. **P15-3, depois da 1.0.0:** mover de pai, trocar o tipo, desfazer e
+> impacto da exclusão além do aviso simples. As edições seguem na camada `edits` do rascunho, que o P09 leva inteira para o servidor.
 
 ## Objetivo
 
