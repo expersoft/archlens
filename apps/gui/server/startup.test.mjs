@@ -33,6 +33,14 @@ test('.env fora do .gitignore: avisa também quando só o login o usa, e uma vez
   assert.deepEqual(envWarnings(loadConfig({ base: BASE })), []);
 });
 
+test('limite por pessoa sem arquivo: avisa que a conta recomeça ao reiniciar', () => {
+  const said = extra => startupLines({ config: loadConfig({ file: folder(extra).file }), srv: SRV }).map(l => l.text).filter(t => /limite por pessoa/.test(t));
+  const llm = { provider: 'anthropic', dailyTokens: 1000 };
+  assert.deepEqual(said({ llm }), ['aviso: o limite por pessoa recomeça do zero quando o servidor reinicia; para guardar a conta, defina usage.file']);
+  assert.deepEqual(said({ llm, usage: { file: 'uso.jsonl' } }), []);
+  assert.deepEqual(said({ llm: { provider: 'anthropic' } }), []);
+});
+
 /** The server run directly, up to its first line: what it wrote. */
 const direct = args => new Promise(done => {
   const child = spawn(process.execPath, [join(HERE, 'index.ts'), ...args, '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });

@@ -113,3 +113,21 @@ test('audit: o arquivo é relativo ao JSON, e só existe com login', () => {
   for (const auth of [undefined, false]) refused({ audit: {}, auth, access: undefined }, /^audit precisa do login: configure "auth"/);
   assert.equal(load({ audit: { file: 'x' } }, { noAuth: true, env: {} }).audit, undefined);
 });
+
+const LLM = { provider: 'openai', model: 'm', auth: 'none' };
+test('limite por pessoa: dailyTokens e usage só com login, e a linha de comando não tira o teto', () => {
+  assert.equal(load({ llm: { ...LLM, dailyTokens: 500 } }).llm.dailyTokens, 500);
+  for (const dailyTokens of [0, 1.5, -1, '9', null]) refused({ llm: { ...LLM, dailyTokens } }, /llm: dailyTokens deve ser um inteiro positivo/);
+  assert.match(load({ usage: { file: 'logs/uso.jsonl' } }).usage.file, /archlens-auth-.*uso\.jsonl$/);
+  assert.equal(load().usage, undefined);
+  for (const usage of [[], 'x', null]) refused({ usage }, /^usage deve ser um objeto/);
+  refused({ usage: { file: 7 } }, /^usage\.file deve ser texto/);
+  for (const auth of [undefined, false]) {
+    refused({ usage: {}, auth, access: undefined }, /^usage precisa do login: configure "auth"/);
+    refused({ llm: { ...LLM, dailyTokens: 9 }, auth, access: undefined }, /^llm\.dailyTokens precisa do login: configure "auth"/);
+  }
+  const open = load({ llm: { ...LLM, dailyTokens: 9 }, usage: { file: 'x' } }, { noAuth: true, env: {} });
+  assert.equal(open.usage, undefined);
+  assert.equal(open.llm.dailyTokens, undefined);
+  assert.equal(load({ llm: { ...LLM, dailyTokens: 500 } }, { llm: { provider: 'openai', model: 'outro', auth: 'none' } }).llm.dailyTokens, 500);
+});
