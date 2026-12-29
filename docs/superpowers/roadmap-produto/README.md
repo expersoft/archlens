@@ -152,7 +152,8 @@ planejar, aplicar, aprovar, administrar) e uma **política por base** (aprovaç�
 papéis fixos. Clientes que não são navegador (CLI, desktop) precisam de fluxo próprio: código de dispositivo ou
 PKCE com retorno em `localhost`, e tokens de acesso pessoais para automação. *Segurança:* é o achado S1.
 
-**R3 — primário e réplicas.** *Negócio:* resolve a tensão entre "base confiável e transacional" e "base legível por
+**R3 — primário e réplicas.** *Decidido pelo dono (2026-12-29):* uma fonte primária → n réplicas, qualquer conector nos dois papéis, PostgreSQL
+recomendado como primário ([P16](P16-primario-e-replicas.md)). *Negócio:* resolve a tensão entre "base confiável e transacional" e "base legível por
 outras ferramentas e assistentes" (o archlens-ask lê o gbrain). *Arquitetura:* recomenda-se **sentido único**:
 primário → réplicas somente leitura, disparado depois de cada `apply` e conferido por uma reconciliação periódica.
 Sincronismo nos dois sentidos traz conflito de escrita e deve ficar fora. Uma mudança feita direto na réplica é
@@ -259,16 +260,16 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
 | [P05](P05-performance-e-escala.md) | v0 (medição) e v1 (remoto) | Benchmarks, orçamentos de tempo, latência local e remota | P01 | M |
 | [P06](P06-autenticacao-e-autorizacao.md) | v1 | OIDC com um emissor, organização e capacidades por base, aprovação, auditoria, cotas | P00 | G |
 | [P07](P07-hardening-da-gui.md) | v0 | Isolamento do diagrama, CSP, SSRF, modelo de ameaças | P01 | M |
-| [P08](P08-empacotamento-e-operacao.md) | v1 | Contêiner pronto para Kubernetes, saúde, logs, métricas, medição, guia de implantação | P06, P07, P17 | M |
-| [P09](P09-edicao-e-governanca-na-gui.md) | v1 | Propostas no servidor, revisão e aprovação, histórico e diff visual | P06 | G |
+| [P08](P08-empacotamento-e-operacao.md) | v1 | Contêiner pronto para Kubernetes, saúde, logs, métricas, medição, guia de implantação | parte A: P06, P07; parte B: P12, P09-1 | M |
+| [P09](P09-edicao-e-governanca-na-gui.md) | v1 | Propostas no servidor, revisão e aprovação, histórico e diff visual | P06, P12, P15-2 | G |
 | [P10](P10-visoes-que-faltam.md) | v0 (defeitos) e v1 (visões) | Deployment, capacidades, negócio no C4, fluxos de eventos | P01 | G |
 | [P11](P11-exportacoes.md) | v1 | Mermaid, PlantUML, Structurizr DSL, ArchiMate Open Exchange | P00 | M |
 | [P12](P12-conectores-remotos.md) | v1 | PostgreSQL, S3, neo4j (um ciclo por conector) | P04 | G |
 | [P13](P13-app-desktop-electron.md) | v1 | App desktop, local ou ligado a um servidor | P02, P07, P17 | M |
 | [P14](P14-distribuicao-release-e-docs.md) | v0 e v1 | Release automatizado das duas linhas, roadmap vivo, documentação | P01 | P |
 | [P15](P15-edicao-grafica-do-modelo.md) | v1 | Criar, alterar e excluir nós e conexões pela tela | P03, P07 | G |
-| [P16](P16-primario-e-replicas.md) | v1 | Conector primário com réplicas sincronizadas | P04, P12, P17 | G |
-| [P17](P17-api-remota-e-clientes.md) | v1 | API v1, conector remoto, servidor MCP, CLI e GUI como clientes | P02, P04, P06 | G |
+| [P16](P16-primario-e-replicas.md) | v1 | Uma fonte primária → n réplicas, com qualquer conector nos dois papéis | P04; P12 antes, na ordem | G |
+| [P17](P17-api-remota-e-clientes.md) | v1 | API v1, conector remoto, servidor MCP, CLI e GUI como clientes | P02, P04, P06, P09-1 | G |
 | [P18](P18-saas-multi-tenant.md) | depois da 1.0 | Tenants, SSO corporativo, isolamento, cobrança | todos | G |
 | [P19](P19-identidade-visual-da-gui.md) | v0 (corte 1, feito) e v1 (corte 2, feito) | Identidade visual da GUI: moldura neutra, âmbar como lente, diagrama com mais espaço | P07; P03 no corte 2 | M |
 | [P20](P20-arvore-da-arquitetura-e-tela-inicial.md) | v0 | Abrir a base sem o panorama; aba com a árvore da arquitetura e gráficos a partir do nó | P05 (medição), P19 corte 1 | M |
@@ -299,14 +300,27 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
    *Decidido pelo dono (2026-12-27):* o P21 entra antes do P04 porque os dois mexem no fluxo de gravação; o relatório abre
    o P11; as saídas mantidas em dia sozinhas ficam no P16. No P04, o contrato vira assíncrono e as leituras repetidas da
    base acabam; a leitura parcial fica como capacidade opcional do conector, implementada primeiro no PostgreSQL (P12).
-4. **Fase 2, servidor central:** P06 → P17 → P08, com P09 em seguida.
-5. **Fase 3, funcional:** P10 (visões novas), P11, P15, P12 → P16, P13.
-6. **1.0.0** quando as fases 1 a 3 estiverem estáveis (critério no P00).
-7. **Fase 4:** P18.
+4. **P06**, primeiro da fase 2: feito em 2026-12-29 (PRs #100, #101 e #102).
+5. **Até a 1.0.0**, em quatro trilhas (*decidido pelo dono em 2026-12-29*). Antes delas, lançar a `1.0.0-alpha.1`.
 
-**Conflitos a evitar:** P02 ao mesmo tempo que P03, P10 ou P11 nos mesmos arquivos; P09 e P15 antes de P06 fechar o
-modelo de capacidades; P16 antes de existir um primário real (P12); P13 antes de a API v1 (P17) estar estável; P09 e
-P15 antes do corte 1 do P19 (as telas novas seriam refeitas); o corte 2 do P19 antes do P03 (mesmo `render.mjs`).
+   | Trilha | Sequência | Espera por |
+   |---|---|---|
+   | Tela e revisão | P15-1 → P15-2 → P09-1 → P09-2 | P09-1 espera o P12 (PostgreSQL) |
+   | Dados e operação | P08-A → P12 (PostgreSQL) → P16 | nada pendente |
+   | Acesso remoto | P17-1 → P17-2 → P17-3 | P17-1 espera o P09-1 |
+   | Relatório e visões | P11-1 (relatório) → P10 (visões novas, opcionais) | nada pendente |
+
+   Com uma sessão por vez: P15-1, P15-2, P08-A, P12, P16, P09-1, P09-2, P17-1, P17-2, P17-3, com o P11-1 em qualquer intervalo.
+6. **1.0.0** quando essas trilhas estiverem estáveis; as visões do P10 não a seguram. É também o fim da 0.x.
+7. **Depois da 1.0.0:** P08-B (várias cópias do servidor), P15-3, P09-3 (comparar versões), os outros formatos do P11, P17-4 (escrita por MCP),
+   P13, S3 e neo4j (P12) e, por último, o P18.
+
+**Por que esta ordem.** O P08-A não precisa do P17, e o servidor pode ser usado e testado com o login real desde já. As propostas mudam o que
+viaja na API, então vêm antes de a API v1 fixar o formato. O P15 vem antes do P09 porque os dois mexem na tela do Planejar e o P15 não espera o
+banco. O SaaS espera a 1.0.0; desde já entra só o que sairia caro acrescentar depois: `org_id` no esquema e a organização no endereço da API.
+
+**Conflitos a evitar:** P15 ao mesmo tempo que P09 (mesma tela); P17-1 ao mesmo tempo que P09 (mesmas rotas); P13 antes de a API v1 estar
+estável.
 
 ## 5. Como usar os planos
 

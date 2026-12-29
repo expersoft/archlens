@@ -1,6 +1,10 @@
 # P17 — API remota: servidor central, servidor MCP, CLI e GUI como clientes
 
-**Linha:** v1 · **Tamanho:** G · **Depende de:** P02 (fronteira do núcleo), P04 (contrato assíncrono), P06 (identidade) · **Desbloqueia:** P08, P13, P16, P18 · **Requisito:** R4
+**Linha:** v1 · **Tamanho:** G · **Depende de:** P02 (fronteira do núcleo), P04 (contrato assíncrono), P06 (identidade), P09-1 (formato das propostas) · **Desbloqueia:** P13, P18 · **Requisito:** R4
+
+> **Revisto em 2026-12-29.** Três ciclos antes da 1.0.0: **P17-1** API v1 e migração da GUI; **P17-2** login e CLI remota; **P17-3** MCP só de
+> leitura. A escrita por MCP (P17-4) vem depois. A organização entra no endereço desde já. Saem dos critérios destes ciclos, e vão para o P08-B e
+> o P18: duas organizações no mesmo servidor, segredos por organização, duas cópias do servidor e pontos de extensão para o pacote privado.
 
 ## Objetivo
 
