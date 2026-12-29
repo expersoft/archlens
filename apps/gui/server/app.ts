@@ -32,7 +32,7 @@ import type { Provider } from './ask/providers.ts';
 import type { AskResult } from './ask/tools.ts';
 import type { Telemetry } from './ask/telemetry.ts';
 import type { Audit } from './auth/audit.ts';
-import type { Quota, UsageCall, UsageMeter } from './usage.ts';
+import type { Quota, UsageKind, UsageMeter } from './usage.ts';
 import type { MeteredLlm } from './ask/metered.ts';
 import type { Registry } from './bases.ts';
 import type { Capability, User } from './auth/access.ts';
@@ -333,11 +333,11 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     const quota = user && meter?.quotaOf(user);
     return quota ? { quota } : {};
   };
-  function llmOf(req: IncomingMessage, base: string, kind: UsageCall['kind']): MeteredLlm {
+  function llmOf(req: IncomingMessage, base: string, kind: UsageKind | (() => UsageKind)): MeteredLlm {
     const user = whoOf.get(req);
     const reached = () => { const { quota } = quotaOf(req); return quota && quota.used >= quota.limit ? quota : undefined; };
     return {
-      provider: user && meter ? metered(provider!, (usage, estimated) => meter.record({ user, base, kind, usage, estimated })) : provider!,
+      provider: user && meter ? metered(provider!, (usage, estimated) => meter.record({ user, base, kind: typeof kind === 'function' ? kind() : kind, usage, estimated })) : provider!,
       check() {
         const quota = reached();
         if (quota) throw Object.assign(httpError(429, `você atingiu o limite de uso de hoje (${quota.limit} tokens); ele volta à meia-noite UTC`, 'E_GUI_QUOTA'), { extra: { quota } });

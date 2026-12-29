@@ -4,9 +4,9 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { TelemetryConfig } from '../config.ts';
 
-/** One question to the search, or (`route`) one message to the planning. Times in ms. */
+/** One question to the search, or (`route`) one message to the planning, `asked` when it left the draft as it was. Times in ms. */
 export interface TelemetryEntry {
-  at: string; base: string; route?: 'plan'; provider: string; model: string; mode: 'tools' | 'json';
+  at: string; base: string; route?: 'plan'; asked?: true; provider: string; model: string; mode: 'tools' | 'json';
   /** The kind of the answer, or `error`. */
   outcome: string;
   ms: { total: number; llm: number; tools: number; render?: number };

@@ -25,12 +25,13 @@ import type { Provider } from '../ask/providers.ts';
 import type { Telemetry } from '../ask/telemetry.ts';
 import { authorOf } from '../auth/access.ts';
 import type { Capability, User } from '../auth/access.ts';
+import type { UsageKind } from '../usage.ts';
 import type { Audit, AuditEntry } from '../auth/audit.ts';
 import type { StoreView } from '../base-jobs.ts';
 import type { BaseContext, Registry } from '../bases.ts';
 import type { GuiConfig, PlanConfig } from '../config.ts';
 import type { ViewPool } from '../view-pool.ts';
-import type { AppliedRound, PlanAnswer, PlanRunError, Turn } from './agent.ts';
+import type { AppliedRound, PlanAnswer, PlanRunError, PlanScreen, Turn } from './agent.ts';
 import type { Draft } from './draft.ts';
 import type { Edit } from './edits.ts';
 import type { JobStep, Unconfirmed, WrittenRound } from './jobs.ts';
@@ -54,7 +55,7 @@ export interface ServerHelpers {
   /** Who sent the request; nobody without login. */
   userOf(req: IncomingMessage): User | undefined;
   /** The model for a request about `base`: what it spends is counted for who sent it. */
-  llmOf(req: IncomingMessage, base: string, kind: 'ask' | 'plan'): MeteredLlm;
+  llmOf(req: IncomingMessage, base: string, kind: UsageKind | (() => UsageKind)): MeteredLlm;
 }
 export interface PlanRoutesOptions {
   registry: Registry; provider: Provider; config: GuiConfig & { plan: PlanConfig }; telemetry: Telemetry; h: ServerHelpers;
@@ -75,6 +76,7 @@ const SPECS_MAX = 20;
 // A draft (its cap leaves out the plan, about 2.5× the delta) plus the message and the history.
 const BODY_MAX = 4 * DRAFT_MAX_BYTES + 256 * 1024;
 const APPLIED_LIST_MAX = 5000;
+const NODES_MAX = 5000;
 const DOC_FAILED = 'o ARCHITECTURE.md não foi regenerado; rode "archlens doc" na base';
 const DOC_FAILED_AFTER_WRITE = `a base foi gravada, mas ${DOC_FAILED}`;
 const NOTE_MAX = 200_000;
@@ -162,6 +164,19 @@ function appliedOf(applied: unknown, httpError: MakeHttpError): AppliedRound | u
   return { summary, added, changed, removed };
 }
 
+const isId = (v: unknown): v is string => typeof v === 'string' && v.length <= 500;
+/** What the screen shows. An id that is no longer in the base is no error: the model is told, and finds nothing. */
+function screenOf(screen: unknown, httpError: MakeHttpError): PlanScreen | undefined {
+  if (screen == null) return undefined;
+  const ok = (v: unknown, test: (v: unknown) => boolean) => v == null || test(v);
+  if (!isObject(screen) || !ok(screen.spec, s => isObject(s) && JSON.stringify(s).length <= MESSAGE_MAX) || !ok(screen.selected, isId)
+    || !ok(screen.nodes, n => Array.isArray(n) && n.length <= NODES_MAX && n.every(isId)) || !ok(screen.showing, s => s === 'base' || s === 'draft')) {
+    throw httpError(400, 'screen deve ser { spec?, nodes?, selected?, showing? }, com showing "base" ou "draft"');
+  }
+  const { spec, nodes, selected, showing } = screen as PlanScreen;
+  return { spec, nodes, selected, showing: showing ?? undefined };
+}
+
 const NOTATIONS = new Set<unknown>(['archimate', 'c4']);
 
 /**
@@ -235,7 +250,10 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     // `history` holds the prior turns only; the current text goes only in `message` (the agent adds it itself).
     const history = historyOf(body.history, httpError);
     const applied = appliedOf(body.applied, httpError);
-    const llm = h.llmOf(req, b, 'plan');
+    const screen = screenOf(body.screen, httpError);
+    if (body.chosen != null && !isId(body.chosen)) throw httpError(400, 'chosen deve ser o id de um elemento');
+    let kind: UsageKind = 'ask'; // until the round is more than a question
+    const llm = h.llmOf(req, b, () => kind);
     llm.check();
     const ctl = abortOnClose(res); // before the base is waited for: whoever leaves meanwhile spends no LLM
     const { ctx, out: replanned } = await replan(b, body.draft === undefined ? {} : { draft: body.draft });
@@ -247,16 +265,19 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     const t0 = Date.now();
     let metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: NO_USAGE };
     let outcome: string = 'error';
+    let asked = false;
     try {
-      const out = await runPlan(ctx, { draft: replanned.draft, message, answer, history, attach, applied }, {
+      const out = await runPlan(ctx, { draft: replanned.draft, message, answer, history, attach, applied, screen, chosen: body.chosen ?? undefined }, {
+        onChange: () => { kind = 'plan'; },
         provider: llm.provider, stop: llm.stop, draw: pool.draw, signal: ctl.signal, emit: write, git: { env: config.env ?? {}, plan: config.plan, ...credentialsOf(b, attach?.url ?? replanned.draft.repo?.url) }, maxRounds: config.plan.maxRounds, timeoutMs: config.plan.timeoutMs, maxTokens: config.plan.maxTokens,
       });
-      metrics = out.metrics;
+      ({ metrics, asked } = out);
       let { reply } = out;
       if (replanned.warning && !reply.warning) reply = { ...reply, warning: replanned.warning };
       outcome = reply.kind;
-      write({ type: 'result', draft: out.draft, reply, previews: out.previews, opsHash: draftOpsHash(out.draft), screenConflicts: conflictsOf(out.draft) });
+      write({ type: 'result', draft: out.draft, reply, previews: out.previews, opsHash: draftOpsHash(out.draft), screenConflicts: conflictsOf(out.draft), ...out.view });
     } catch (e) {
+      asked = !!(e as PlanRunError).asked;
       metrics = { ...((e as PlanRunError).metrics ?? metrics), total: Date.now() - t0 };
       if ((e as PlanRunError).code !== 'E_LLM_ABORT' || !ctl.signal.aborted) {
         // The work done so far goes back with the error.
@@ -267,7 +288,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     write({ type: 'done', metrics, ...llm.quota() });
     if (!ctl.signal.aborted) {
       telemetry.record({
-        at: new Date().toISOString(), base: b, route: 'plan', provider: provider.name, model: provider.model, mode: 'tools', outcome,
+        at: new Date().toISOString(), base: b, route: 'plan', ...(asked ? { asked: true as const } : {}), provider: provider.name, model: provider.model, mode: 'tools', outcome,
         ms: { total: metrics.total, llm: metrics.llm, tools: metrics.tools }, rounds: metrics.rounds, calls: metrics.calls,
         cacheRead: metrics.usage?.cacheRead ?? 0, question: message,
       });

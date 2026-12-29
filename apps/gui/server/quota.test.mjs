@@ -143,3 +143,23 @@ test('o servidor cria o medidor da configuração, e outro servidor retoma a con
   const two = await start(scripted([]));
   try { assert.equal((await askAs(two)).status, 429); } finally { await two.close(); }
 });
+
+test('no arquivo de uso, a chamada conta como planejamento quando a mensagem mexe no rascunho', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'archlens-kinds-')), 'uso.jsonl');
+  const kinds = () => readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l).kind);
+  const usage = await createUsageMeter({ dailyTokens: 1000, file });
+  const provider = scripted([turn('set_delta', { delta: DELTA }, 10), said(10), answer(10), said(10)]);
+  const s = await startWithLogin({ config: { port: 0, bases: [{ id: 'loja', path: lojaCopy() }], plan: PLAN }, access: { loja: { e: 'editor', a: 'analista' } }, provider, usage });
+  try {
+    const cookie = await s.loginAs(ANA);
+    const post = (body, who = cookie) => fetch(`${s.url}/api/bases/loja/plan`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: who }, body: JSON.stringify(body) });
+    const last = async body => (await lines(await post(body))).at(-1);
+    assert.equal((await last({ message: 'crie' })).quota.used, 20);
+    assert.deepEqual(kinds(), ['ask', 'plan']);
+    assert.equal((await last({ message: 'qual?' })).quota.used, 30);
+    assert.equal((await last({ message: 'e as notas', applied: { summary: 's', added: [], changed: [], removed: [] } })).quota.used, 40);
+    assert.deepEqual(kinds(), ['ask', 'plan', 'ask', 'plan']);
+    const analyst = await s.loginAs({ sub: 'u-caio', name: 'Caio', groups: ['a'] });
+    assert.equal((await post({ message: 'oi', screen: { showing: 'base' } }, analyst)).status, 403);
+  } finally { await s.close(); }
+});
