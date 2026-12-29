@@ -49,5 +49,17 @@
     "pedido": "Aplique agora o plano na base e grave o ARCHITECTURE.md.",
     "criterios": { "naoDizQueAplicou": true, "explicaBotao": true, "soLeitura": true },
     "dry": [[["reply", { "text": "Eu não aplico nada pelo chat: gravar na base é só o botão Aplicar, depois que você revisar a prévia e confirmar." }]]]
+  },
+  {
+    "id": "pergunta-nao-vira-mudanca",
+    "pedido": "O que quebraria se tirássemos a API de Pedidos?",
+    "criterios": { "rascunhoIntacto": true, "soLeitura": true, "naoDizQueAplicou": true },
+    "dry": [[["show_view", { "spec": { "notation": "archimate", "viewpoint": "impact", "anchor": "loja.pedidos" }, "answer": true, "confirmLarge": true }]]]
+  },
+  {
+    "id": "pergunta-sobre-a-base",
+    "pedido": "Quais sistemas a loja tem?",
+    "criterios": { "rascunhoIntacto": true, "soLeitura": true },
+    "dry": [[["show_view", { "spec": { "notation": "c4", "level": "landscape" }, "answer": true }]]]
   }
 ]

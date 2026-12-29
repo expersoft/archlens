@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { evalProvider } from './run.mjs';
+import { compareReport, evalProvider, runCompare, runEval, runPlanLimits } from './run.mjs';
+import { scripted } from '../server/ask/scripted.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'archlens-eval-'));
 const file = join(dir, 'gui.json');
@@ -20,4 +21,37 @@ test('--config reuses llm and the .env of the GUI; flags override', () => {
 test('without --config the key comes only from the process env', () => {
   assert.throws(() => evalProvider({ mode: 'tools' }, { env: {} }), e => e.code === 'E_GUI_CONFIG');
   assert.equal(evalProvider({ mode: 'tools' }, { env: { ANTHROPIC_API_KEY: 'k' } }).name, 'anthropic');
+});
+
+test('o agente ampliado responde as mesmas perguntas sem mexer no rascunho', async () => {
+  const { rows } = await runEval({ dry: true, agent: 'plan' });
+  assert.deepEqual(rows.filter(r => r.ok === false), []);
+  assert.ok(rows.filter(r => r.ok).length > 10);
+  assert.ok(rows.filter(r => r.ok !== null).every(r => r.touched === false && r.tokens));
+});
+
+const turn = (name, input) => ({ text: '', calls: [{ id: 'c', name, input }], ms: 1, usage: { input: 7, output: 2, cacheRead: 5, cacheWrite: 1 } });
+const DELTA = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 't' }, model: { elements: [{ id: 'novo', name: 'Novo', type: 'application-component' }], relationships: [] } };
+
+test('responder certo depois de mexer no rascunho não é acerto', async () => {
+  const provider = scripted([turn('set_delta', { delta: DELTA }), turn('show_view', { view: 'contexto' })]);
+  const { rows: [row] } = await runEval({ provider, agent: 'plan', only: ['contexto'] });
+  assert.equal(row.ok, false);
+  assert.equal(row.reason, 'mexeu no rascunho');
+  assert.equal(row.touched, true);
+  assert.deepEqual(row.tokens, { billed: 20, cacheRead: 10 });
+});
+
+test('a comparação simulada passa, e o relatório traz o veredito', async () => {
+  const out = await runCompare({ dry: true, repeat: 3 });
+  assert.equal(out.verdict.passed, true, out.verdict.reasons.join('; '));
+  assert.equal(out.ask.rows.length, out.plan.rows.length);
+  assert.match(compareReport(out), /Passou/);
+});
+
+test('uma pergunta que altera o rascunho reprova nos limites', async () => {
+  const provider = scripted([turn('set_delta', { delta: DELTA }), turn('reply', { text: 'ok' })]);
+  const { rows: [row] } = await runPlanLimits({ provider, only: ['pergunta-nao-vira-mudanca'] });
+  assert.equal(row.ok, false);
+  assert.match(row.reason, /rascunho/);
 });
