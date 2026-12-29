@@ -358,6 +358,19 @@ test('com o plano bloqueado, a consulta ao rascunho diz por quê', () => withBas
   assert.match(r.content, /bloqueado/);
 }));
 
+test('com o plano bloqueado, abrir um elemento e perguntar qual deles valem sobre a base', () => withBase(async ctx => {
+  const blocked = more => withDelta(ctx, { ...NEW, model: { elements: [], relationships: [{ from: 'loja', to: 'nao-existe', type: 'serving' }] } }, more);
+  const run = (name, input, more) => runPlanTool(ctx, blocked(more), name, input, OPTS);
+  assert.equal((await run('show_element', { id: 'loja.pedidos' })).final.kind, 'element');
+  assert.equal((await run('clarify', { question: 'Qual?', options: ['loja', 'loja.pedidos'] })).final.kind, 'clarify');
+  assert.equal((await run('show_view', { spec: SPEC }, { showing: 'base' })).final.kind, 'view');
+  for (const [name, input] of [['show_view', { spec: SPEC }], ['show_element', { id: 'nao-existe' }]]) {
+    const r = await run(name, input);
+    assert.equal(r.ok, false);
+    assert.match(r.content, /bloqueado/, name);
+  }
+}));
+
 test('show_view encerra com a visão, o título e o texto', () => withBase(async ctx => {
   const show = async (input, s = sessionOf(ctx)) => runPlanTool(ctx, s, 'show_view', input, OPTS);
   const { final } = await show({ spec: SPEC, title: 'T', text: 'frase', answer: true });

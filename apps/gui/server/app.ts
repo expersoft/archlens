@@ -19,7 +19,8 @@ import { createUsageMeter } from './usage.ts';
 import { metered } from './ask/metered.ts';
 import { createSessions } from './auth/session.ts';
 import { createTelemetry, summarize } from './ask/telemetry.ts';
-import { planRoutes } from './plan/routes.ts';
+import { PLAN_MCP, planRoutes } from './plan/routes.ts';
+import { answerOf } from './plan/after.ts';
 import { configError, LOGO_MAX } from './config.ts';
 import { SAFE_HEADERS } from './headers.ts';
 import { hideMachinePaths } from './redact.ts';
@@ -327,6 +328,11 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   const authorizer = auth && createAuthorizer(config?.access ?? {});
   /** Who sent each request under way; nobody without login, when everything is allowed. */
   const whoOf = new WeakMap<IncomingMessage, User>();
+  /** Whether the base takes a plan. */
+  const planOf = (base: string): { ok: boolean; reason?: string } => {
+    if (!planOn) return { ok: false, ...(planOff ? { reason: planOff } : {}) };
+    return registry.get(base).store.mcp ? { ok: false, reason: PLAN_MCP } : { ok: true };
+  };
   const canIn = (user: User | undefined, base: string): readonly Capability[] => (!authorizer ? ALL_CAPABILITIES : user ? capabilitiesOf(authorizer, user, base) : []);
   const quotaOf = (req: IncomingMessage): { quota?: Quota } => {
     const user = whoOf.get(req);
@@ -380,17 +386,25 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     ['GET', /^\/api\/telemetry$/, 'sem-login', async () => summarize(telemetry.recent())],
     ['POST', /^\/api\/bases\/([^/]+)\/ask$/, 'perguntar', (req, [b], _url, res) => ask(req, res, b)],
     ...(planOn ? planRoutes({ registry, provider, config, telemetry, audit, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf: req => whoOf.get(req), llmOf } } as PlanRoutesOptions) : []),
-    ['GET', /^\/api\/bases$/, 'entrar', async req => registry.list().map(b => ({ ...b, can: canIn(whoOf.get(req), b.id) })).filter(b => b.can.length)],
+    ['GET', /^\/api\/bases$/, 'entrar', async req => registry.list().map(b => {
+      const can = canIn(whoOf.get(req), b.id);
+      return { ...b, can, ...(b.ok && can.includes('planejar') ? { plan: planOf(b.id) } : {}) };
+    }).filter(b => b.can.length)],
     ['GET', /^\/api\/bases\/([^/]+)\/catalog$/, 'ver', async (_req, [b]) => catalog(await registry.context(b))],
     ['GET', /^\/api\/bases\/([^/]+)\/find$/, 'ver', async (_req, [b], url) =>
       findElements(await registry.context(b), url.searchParams.get('q') ?? '')],
     ['POST', /^\/api\/bases\/([^/]+)\/view$/, 'ver', async (req, [b], _url, res) => {
       const { signal } = abortOnClose(res);
-      const { spec, mode = 'auto' } = await readObject(req) as { spec?: SpecInput; mode?: ViewMode };
+      const { spec, mode = 'auto', answer } = await readObject(req) as { spec?: SpecInput; mode?: ViewMode; answer?: unknown };
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw httpError(400, 'informe {spec} no corpo');
       if (!MODES.includes(mode)) throw httpError(400, `mode deve ser ${MODES.join(', ')}`);
       const ctx = await registry.context(b);
-      if (mode !== 'force') return views.view(ctx, spec, { mode, signal });
+      if (mode !== 'force') {
+        const drawn = await views.view(ctx, spec, { mode, signal });
+        if (answer !== true) return drawn;
+        const { answer: table, markdown } = answerOf({ ctx }, spec);
+        return { ...drawn, answer: table, markdown };
+      }
       resolveFilled(ctx.model, spec); // a refused spec is still a 400
       return sendKeepingAlive(res, () => views.view(ctx, spec, { mode, signal }));
     }],

@@ -177,7 +177,7 @@ export async function runPlan(ctx: BaseContext, req: PlanRequest,
   const answered = async (final: PlanFinal): Promise<PlanResult> => {
     const out = finish(final);
     if (final.kind !== 'view') return out;
-    try { return { ...out, view: answerOf(await contextFor(ctx, session, onDraft(session)), final.spec) }; } catch (e) { console.error('archlens: a tabela da resposta:', e); return out; }
+    try { return { ...out, view: answerOf({ ...(await contextFor(ctx, session, onDraft(session))), before: ctx }, final.spec) }; } catch (e) { console.error('archlens: a tabela da resposta:', e); return out; }
   };
   const stopped = (reason: string) => finish({ kind: 'none' }, reason);
 

@@ -9,7 +9,7 @@ import { FINAL_TOOLS, QUERY_TOOLS, docForCard, finalize, findTool, cardTool, rel
 import { afterDraft } from './after.ts';
 import { draftBytes, DRAFT_MAX_BYTES } from './draft.ts';
 import { openRepo, readRepoFile, grepRepo, checkRepo, READ_MAX, GREP_MAX } from './repo.ts';
-import type { Delta, Model, Plan, PlanPreview, SpecInput } from '../../../../scripts/lib/index.ts';
+import type { CodedError, Delta, Model, Plan, PlanPreview, SpecInput } from '../../../../scripts/lib/index.ts';
 import type { ClarifyOption, Tool, ToolFailure, ToolInput, ToolOptions, ToolResult } from '../ask/tools.ts';
 import type { BaseContext } from '../bases.ts';
 import type { AfterDraft } from './after.ts';
@@ -125,9 +125,14 @@ const askedSpec = ({ key: _, ...written }: SpecInput, title: string | undefined)
 
 /** The tools that end the search, over what the screen shows or the round changed. */
 const show = (name: string): PlanTool => async (base, session, input) => {
-  const { ctx } = await contextFor(base, session, onDraft(session));
+  let ctx = base, refused: Error | undefined;
+  try { ({ ctx } = await contextFor(base, session, onDraft(session))); } catch (e) {
+    // a blocked plan has no "after"; an element of the base is still one
+    if (name === 'show_view' || (e as CodedError).code !== 'E_PREVIEW_BLOCKED') throw e;
+    refused = e as Error;
+  }
   const r = finalize(ctx, name, input);
-  if (!r.ok) return r;
+  if (!r.ok) { if (refused) throw refused; return r; }
   const text = said(input.text);
   const withText = text ? { text } : {};
   const { result } = r;

@@ -1,4 +1,5 @@
 // The planning routes: /plan (the agent, as NDJSON), /plan/open (restore a draft), /plan/preview (draw it),
+// /plan/catalog, /view, /find, /folder, /crossing, /actions and /flip (the base as the draft leaves it, browsed),
 // /plan/edit (an edit made on screen), /plan/element (a node as the draft leaves it), /plan/apply (write the confirmed
 // plan, then what the base keeps up to date), /plan/notes (the interpretation notes) and /plan/outputs (the saved
 // document and diagrams, brought up to date).
@@ -14,7 +15,9 @@ import { ONE_REPO } from './tools.ts';
 import {
   normalizeRepoUrl, buildDiagrams, plainWikilinks, savedFiles, behindAfter,
 } from '../../../../scripts/lib/index.ts';
-import { buildPreview, previewActions, previewFlip, previewElement } from './preview.ts';
+import { buildPreview, previewFlip, previewElement } from './preview.ts';
+import { browse, draftActions, draftCatalog, draftFind, draftView } from './browse.ts';
+import { crossing, currentOf, folderView } from '../navigation.ts';
 import { NO_USAGE } from '../ask/providers.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type {
@@ -33,10 +36,11 @@ import type { BaseContext, Registry } from '../bases.ts';
 import type { GuiConfig, PlanConfig } from '../config.ts';
 import type { ViewPool } from '../view-pool.ts';
 import type { AppliedRound, PlanAnswer, PlanRunError, PlanScreen, Turn } from './agent.ts';
-import type { Draft } from './draft.ts';
 import type { Edit } from './edits.ts';
 import type { JobStep, Unconfirmed, WrittenRound } from './jobs.ts';
 import type { PreviewOptions } from './preview.ts';
+import type { FolderRequest, Notation } from '../navigation.ts';
+import type { Browsed } from './browse.ts';
 import type { GitSettings, RepoTarget } from './repo.ts';
 
 /** A body of a request: an object, nothing in it checked yet. */
@@ -70,6 +74,7 @@ export type Rebuilt = Pick<Delivery, 'available' | 'problems' | 'summarized' | '
 /** A saved file that is behind the base; `name`: relative to the folder that holds it. */
 export interface Behind { output: OutputName; name: string; revision: number | null }
 
+export const PLAN_MCP = 'planejar ainda não funciona numa base gbrain no modo MCP; use a skill archlens-plan';
 const PLAN_CHANGED = 'E_GUI_PLAN_CHANGED';
 const MESSAGE_MAX = 20000;
 const HISTORY_MAX = 40;
@@ -78,6 +83,7 @@ const SPECS_MAX = 20;
 const BODY_MAX = 4 * DRAFT_MAX_BYTES + 256 * 1024;
 const APPLIED_LIST_MAX = 5000;
 const NODES_MAX = 5000;
+const QUERY_MAX = 200;
 const DOC_FAILED = 'o ARCHITECTURE.md não foi regenerado; rode "archlens doc" na base';
 const DOC_FAILED_AFTER_WRITE = `a base foi gravada, mas ${DOC_FAILED}`;
 const NOTE_MAX = 200_000;
@@ -103,7 +109,7 @@ const NO_VISUAL_CHECK = 'checagem visual indisponível';
 
 function assertLocal(ctx: Pick<BaseContext, 'store'>): void {
   if (ctx.store.mcp) {
-    throw Object.assign(new Error('planejar ainda não funciona numa base gbrain no modo MCP; use a skill archlens-plan'), { status: 409, code: 'E_GUI_PLAN_MCP' });
+    throw Object.assign(new Error(PLAN_MCP), { status: 409, code: 'E_GUI_PLAN_MCP' });
   }
 }
 
@@ -429,6 +435,13 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     return STREAMED;
   }
 
+  /** A route of the base, answered over the draft in the body. */
+  const browsing = (name: string, answer: (over: Browsed, body: Body, res: ServerResponse) => unknown): Route =>
+    ['POST', new RegExp(`^/api/bases/([^/]+)/plan/${name}$`), 'planejar', async (req, [b], _url, res) => {
+      const body = await read(req);
+      return answer(await browse(await open(b, { draft: body.draft })), body, res);
+    }];
+
   return [
     ['POST', /^\/api\/bases\/([^/]+)\/plan$/, 'planejar', (req, [b], _url, res) => plan(req, res, b)],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/open$/, 'planejar', async (req, [b]) => {
@@ -447,12 +460,24 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     }],
     // Navigation over the preview: the context menu and the notation flip see what the draft adds.
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/actions$/, 'planejar', async (req, [b]) => {
-      const { draft, id, spec } = await read(req);
+      const { draft, id, spec, notation } = await read(req);
       if (typeof id !== 'string' || !id) throw httpError(400, 'informe o id do elemento');
       if (spec !== undefined && !isObject(spec)) throw httpError(400, 'spec deve ser uma visão');
-      const { preview } = await open(b, { draft });
-      return { actions: previewActions(await preview(), id, spec as SpecInput | undefined) };
+      if (notation !== undefined && !NOTATIONS.has(notation)) throw httpError(400, 'notation deve ser archimate ou c4');
+      const over = await browse(await open(b, { draft }));
+      return { actions: draftActions(over, id, spec ? currentOf(over.nav.model, spec as SpecInput) : notation ? { spec: { notation: notation as Notation } } : undefined) };
     }],
+    browsing('find', (over, { q }) => {
+      if (typeof q !== 'string' || q.length > QUERY_MAX) throw httpError(400, `q deve ser um texto de até ${QUERY_MAX} caracteres`);
+      return draftFind(over, q);
+    }),
+    browsing('folder', (over, body) => folderView(over.nav, body as FolderRequest)),
+    browsing('crossing', (over, { units }) => crossing(over.nav, units)),
+    browsing('catalog', over => draftCatalog(over)),
+    browsing('view', (over, { spec, answer }, res) => {
+      if (!isObject(spec)) throw httpError(400, 'informe a visão em {spec}');
+      return draftView(over, spec as SpecInput, { answer: answer === true, draw: pool.draw, signal: abortOnClose(res).signal });
+    }),
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/flip$/, 'planejar', async (req, [b]) => {
       const { draft, spec } = await read(req);
       if (!isObject(spec)) throw httpError(400, 'informe a visão em {spec}');

@@ -10,12 +10,12 @@ import { hideMachinePaths } from '../redact.ts';
 import { drawResolved } from '../views.ts';
 import { abortError, raceAbort } from '../ask/abort.ts';
 import { originOf } from './edits.ts';
-import { actionsFor, currentOf, flipSpec, titleFor } from '../navigation.ts';
+import { flipSpec, titleFor } from '../navigation.ts';
 import type {
   Change, ChangeKind, CodedError, DiffLine, ElementCard, ElementType, Model, PendingQuestion, PlanPreview, SpecInput, View,
 } from '../../../../scripts/lib/index.ts';
 import type { BaseContext } from '../bases.ts';
-import type { ElementLabels } from '../catalog.ts';
+import type { ElementLabels, Mark } from '../catalog.ts';
 import type { Action, NavContext, Notation } from '../navigation.ts';
 import type { DrawView, ResolvedDrawing } from '../views.ts';
 import type { Edits } from './edits.ts';
@@ -27,8 +27,7 @@ type LabeledCard = ElementCard & { element: ElementLabels };
 export type Origin = 'tela' | 'chat' | 'ambos';
 /** `before` and `after` as text, '—' when absent. */
 export interface FieldDiff { field: string; before: string; after: string; origin: 'tela' | 'chat' }
-type Sign = '+' | '~' | '−';
-interface ChangeBase { sign: Sign; id: string; name: string; origin: Origin }
+interface ChangeBase { sign: Mark; id: string; name: string; origin: Origin }
 export type DocChange = ChangeBase & { kind: 'doc'; origin: 'tela' | 'chat'; lines: { added: number; removed: number }; diff: DiffLine[] };
 export type DraftChange = DocChange
   | ChangeBase & { kind: 'element'; type: string; description?: string; fields: FieldDiff[] }
@@ -39,18 +38,30 @@ export type PreviewView = { key: string; title: string | null; kind: ViewKind; s
   | { html: ResolvedDrawing['html']; viewData: ResolvedDrawing['data']; alertInfo: ResolvedDrawing['alertInfo']; summary?: ResolvedDrawing['summary']; error?: undefined }
   | { error: string; html?: undefined });
 export interface PreviewOptions { notation?: Notation; draw: DrawView; signal?: AbortSignal }
+export interface AffectedView { key: string; title: string; spec: SpecInput; error?: string }
 export interface PreviewResult {
   views: PreviewView[]; skipped: { key?: string; error: string }[]; summary: string; changes: DraftChange[];
+  /** The saved views the draft touches, not drawn; `error`: why the draft leaves one with nothing to draw. */
+  affected: AffectedView[];
   questions: Omit<PendingQuestion, 'n'>[]; report: string | null; warning?: string;
 }
 
 const TOUCHED = new Set<ChangeKind>(['added', 'changed', 'removed', 'retired']);
 /** The drawing broke, not the spec. */
 const DRAWING_FAILED = new Set<string | undefined>(['E_VIEW_CRASH', 'E_VIEW_TIMEOUT', 'E_VIEW_MEMORY']);
+/** The key of the change view. */
+const CHANGE_KEY = 'delta';
 const planError = (message: string, code: string) => Object.assign(new Error(message), { code });
 
 // Everything below works over what the `preview` job of the base gave (jobs.ts).
-const open = ({ preview, warning }: Previewed) => ({ p: preview, warning, model: normalizeModel(preview.raw) });
+const models = new WeakMap<Previewed, Model>();
+/** The model the preview draws: what the draft removes is still in it. */
+export function previewModel(previewed: Previewed): Model {
+  const model = models.get(previewed) ?? normalizeModel(previewed.preview.raw);
+  models.set(previewed, model);
+  return model;
+}
+const open = (previewed: Previewed) => ({ p: previewed.preview, warning: previewed.warning, model: previewModel(previewed) });
 
 /** `isFocus`: only C4 has it. */
 const nodesOf = (model: Model, p: PlanPreview, spec: SpecInput): (View['nodes'][number] & { isFocus?: boolean })[] => {
@@ -76,7 +87,7 @@ function changeSpec(model: Model, p: PlanPreview, notation?: Notation): SpecInpu
   const touched = touchedIds(model, p);
   const { systemOf } = navHelpers(model);
   const systems = new Set(touched.map(systemOf));
-  const change = { key: 'delta', title: 'O que muda' };
+  const change = { key: CHANGE_KEY, title: 'O que muda' };
   const c4 = { ...change, focus: touched, depth: 1 };
   const candidates: SpecInput[] = [];
   if (systems.size === 1 && !systems.has(null)) candidates.push({ ...c4, notation: 'c4', level: 'container', scope: [...systems][0]! });
@@ -89,10 +100,21 @@ function changeSpec(model: Model, p: PlanPreview, notation?: Notation): SpecInpu
 }
 
 function specsOf(model: Model, p: PlanPreview, notation?: Notation): [SpecInput, ...SpecInput[]] {
-  const ids = new Set(touchedIds(model, p));
-  const saved = p.views.filter(v => p.pending.has(`view:${v.key}`) || nodesOf(model, p, v).some(n => ids.has(n.id)));
-  return [changeSpec(model, p, notation), ...saved];
+  return [changeSpec(model, p, notation), ...savedTouched(model, p)];
 }
+
+function savedTouched(model: Model, p: PlanPreview): PlanPreview['views'] {
+  const ids = new Set(touchedIds(model, p));
+  return p.views.filter(v => p.pending.has(`view:${v.key}`) || nodesOf(model, p, v).some(n => ids.has(n.id)));
+}
+
+const affectedViews = (model: Model, p: PlanPreview): AffectedView[] => savedTouched(model, p).map(spec => {
+  const { key, title = key } = spec;
+  try {
+    const view = resolveView(model, spec, { keep: p.keep });
+    return { key, title, spec, ...(view.nodes.length ? {} : { error: emptyViewMessage(model, spec, view) }) };
+  } catch (e) { return { key, title, spec, error: hideMachinePaths((e as Error).message) }; }
+});
 
 /** The change view, then every saved view whose result holds an element the draft adds, changes or removes, or that has a question of its own. */
 export function defaultPreviewSpecs(previewed: Previewed): SpecInput[] {
@@ -108,18 +130,12 @@ function navOf(previewed: Previewed): { p: PlanPreview; model: Model; nav: NavCo
 
 // A navigated view carries its own key and title, so it can be listed and drawn again with the next draft.
 const keyed = (nav: NavContext, spec: SpecInput): SpecInput => ({ key: `nav-${createHash('sha1').update(JSON.stringify(spec)).digest('hex').slice(0, 10)}`, title: titleFor(nav, spec), ...spec });
-const keyActions = (nav: NavContext, actions: Action[]): Action[] => actions.map(a => ({ ...a, ...(a.spec ? { spec: keyed(nav, a.spec) } : {}), ...(a.sub ? { sub: keyActions(nav, a.sub) } : {}) }));
-
-/** The context-menu actions of an element, over the preview model (it may be one the draft adds). */
-export function previewActions(previewed: Previewed, id: string, spec?: SpecInput): Action[] {
-  const { nav } = navOf(previewed);
-  return keyActions(nav, actionsFor(nav, id, spec ? currentOf(nav.model, spec) : undefined));
-}
+export const keyActions = (nav: NavContext, actions: Action[]): Action[] => actions.map(a => ({ ...a, ...(a.spec ? { spec: keyed(nav, a.spec) } : {}), ...(a.sub ? { sub: keyActions(nav, a.sub) } : {}) }));
 
 /** The same subject in the other notation, over the preview model; the change view gives the change view. */
 export function previewFlip(previewed: Previewed, spec: SpecInput): SpecInput {
   const { p, model, nav } = navOf(previewed);
-  if (spec.key === 'delta') return changeSpec(model, p, spec.notation === 'c4' ? 'archimate' : 'c4');
+  if (spec.key === CHANGE_KEY) return changeSpec(model, p, spec.notation === 'c4' ? 'archimate' : 'c4');
   return keyed(nav, flipSpec(nav, spec));
 }
 
@@ -143,7 +159,7 @@ export function previewElement(ctx: Pick<BaseContext, 'raw' | 'model'>, previewe
   return { card, removed: p.changes.get(id)?.kind === 'removed', doc: docOfDraft({ plan }, id) };
 }
 
-const SIGN: Record<ChangeKind, Sign> = { added: '+', changed: '~', removed: '−', retired: '−' };
+export const SIGN: Record<ChangeKind, Mark> = { added: '+', changed: '~', removed: '−', retired: '−' };
 const VALUE_MAX = 300;
 const text = (v: unknown): string => {
   if (v === undefined || v === null || v === '') return '—';
@@ -222,26 +238,39 @@ function deltaList(model: Model, p: PlanPreview, edits: Edits): Pick<PreviewResu
 }
 
 // Resolved here, with what the draft changes marked; only the drawing goes to the pool, which never sees the draft's model.
-async function drawView(model: Model, p: PlanPreview, spec: SpecInput, kind: ViewKind, draw: DrawView): Promise<PreviewView> {
+async function draw(model: Model, p: PlanPreview, spec: SpecInput, drawing: DrawView) {
   const view = resolveView(model, spec, { keep: p.keep });
   if (!view.nodes.length) throw planError(emptyViewMessage(model, { key: 'view', ...spec }, view), 'E_VIEW_EMPTY');
-  const annotated = annotateView(view, p);
-  const { html, data, alertInfo, summary } = await drawResolved(draw, model, annotated, spec, { title: model.name, subtitle: 'archlens · prévia' });
-  return { key: view.key, title: view.title, html, viewData: data, alertInfo, kind, spec, ...(summary ? { summary } : {}) };
+  return { view, ...(await drawResolved(drawing, model, annotateView(view, p), spec, { title: model.name, subtitle: 'archlens · prévia' })) };
+}
+
+/** `drawing`, given up on when the client leaves. */
+const until = (drawing: DrawView, signal?: AbortSignal): DrawView => job => {
+  if (signal?.aborted) throw abortError();
+  return raceAbort(drawing(job), signal);
+};
+
+/** One view of the preview; `{ key: 'delta', notation? }` is the change view, made for the draft as it is. */
+export async function drawView(previewed: Previewed, asked: SpecInput, { draw: drawing, signal }: Pick<PreviewOptions, 'draw' | 'signal'>): Promise<ResolvedDrawing & { spec: SpecInput; title: string }> {
+  const { p, model, nav } = navOf(previewed);
+  const spec = asked.key === CHANGE_KEY ? changeSpec(model, p, asked.notation) : asked;
+  const { view: _, ...drawn } = await draw(model, p, spec, until(drawing, signal));
+  return { ...drawn, spec, title: spec.title ?? titleFor(nav, spec) };
 }
 
 /**
  * The views of the preview, drawn by `draw` (the pool's). Without `specs`: the defaults (the change view that cannot be drawn
- * comes back with an `error`, a saved one goes to `skipped`). With `specs`: exactly those, drawn with the draft's change on
+ * comes back with an `error`, a saved one goes to `skipped`). With `specs` (none of them, for a list that is empty): exactly those, drawn with the draft's change on
  * them; an invalid one is an error, and one whose drawing broke (its map included) comes back with an `error`. A view that is too large, or was
  * stopped by time or memory, comes back as its map, with `summary`. `signal`: the client gave up.
  */
-export async function buildPreview(previewed: Previewed, edits: Edits, specs: SpecInput[] | undefined, { notation, draw, signal }: PreviewOptions): Promise<PreviewResult> {
+export async function buildPreview(previewed: Previewed, edits: Edits, specs: SpecInput[] | undefined, { notation, draw: drawing, signal }: PreviewOptions): Promise<PreviewResult> {
   const { p, warning, model } = open(previewed);
   const views: PreviewView[] = [], skipped: PreviewResult['skipped'] = [];
-  const drawOne = (spec: SpecInput, kind: ViewKind) => {
+  const drawOne = async (spec: SpecInput, kind: ViewKind): Promise<PreviewView> => {
     if (signal?.aborted) throw abortError();
-    return drawView(model, p, spec, kind, job => raceAbort(draw(job), signal));
+    const { view, html, data, alertInfo, summary } = await draw(model, p, spec, until(drawing, signal));
+    return { key: view.key, title: view.title, html, viewData: data, alertInfo, kind, spec, ...(summary ? { summary } : {}) };
   };
   /** Runs one view; `onFail` gets the message of its failure, which leaves the others alone. */
   const attempt = async (spec: SpecInput, kind: ViewKind, onFail: (error: string) => void, survives: (e: unknown) => boolean = () => true) => {
@@ -260,5 +289,5 @@ export async function buildPreview(previewed: Previewed, edits: Edits, specs: Sp
     await attempt(change, 'change', error => views.push({ kind: 'change', key: 'delta', title: 'O que muda', error, spec: change }));
     for (const s of saved) await attempt(s, 'saved', error => skipped.push({ key: s.key, error }));
   }
-  return { views, skipped, summary: previewSummary(p), ...deltaList(model, p, edits), report: previewed.report, ...(warning ? { warning } : {}) };
+  return { views, skipped, affected: affectedViews(model, p), summary: previewSummary(p), ...deltaList(model, p, edits), report: previewed.report, ...(warning ? { warning } : {}) };
 }
