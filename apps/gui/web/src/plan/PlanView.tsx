@@ -322,7 +322,7 @@ export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload
   const onAnswer = (msg: ChatMsg, resolution: string) => {
     if (!msg.item || held()) return;
     patch(msg.id, { answered: resolution });
-    turn({ answer: { key: msg.item.key, resolution } }, `Resposta: ${resolution}`, { refused: () => patch(msg.id, { answered: undefined }) });
+    turn({ answer: { key: msg.item.key, resolution } }, `Resposta: ${resolution}`, { refused: () => commit(draftRef.current, chatRef.current.map((m) => (m.id === msg.id ? { ...m, answered: undefined } : m))) });
   };
 
   const onNotes = (msg: ChatMsg, notes: { overview: string; notes: string } | null) => {

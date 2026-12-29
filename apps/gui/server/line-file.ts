@@ -1,10 +1,11 @@
 // A file that only grows, one line at a time, for what the server records. Failing to write never stops the request.
-import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync } from 'node:fs';
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 /** The last line has no end: whoever wrote it stopped half way. */
 function endsMidLine(file: string): boolean {
   let fd: number;
+  try { if (!statSync(file).isFile()) return false; } catch { return false; } // opening a pipe to read would wait for who writes
   try { fd = openSync(file, 'r'); } catch { return false; } // no file yet, or one that the write will complain about
   try {
     const { size } = fstatSync(fd);

@@ -122,6 +122,7 @@ describe('PlanView', () => {
     await u.click(screen.getByRole('button', { name: 'new' }));
     await screen.findByText('você atingiu o limite de uso de hoje');
     expect(screen.queryByText(/^respondida/)).toBeNull();
+    expect(localStorage.getItem('archlens-gui-chat:recusada')).not.toContain('answered'); // quem volta amanhã ainda pode responder
     respond(result({ kind: 'text', text: 'feito' }, draft(2)), done);
     await u.click(screen.getByRole('button', { name: 'new' }));
     expect(await screen.findByText('feito')).toBeTruthy();

@@ -272,3 +272,15 @@ test('uso: o erro diz o que a chamada gastou, quando se sabe ou se pode ter gast
     assert.deepEqual(await spentOf(oai(slowUrl, { timeoutMs: 1000 })), ['E_LLM_HTTP', 'unknown']);
   } finally { s.close(); slow.closeAllConnections(); slow.close(); }
 });
+
+test('uso: cancelar com a resposta já começada também conta', async () => {
+  const s = http.createServer((req, res) => { req.resume(); res.writeHead(200, { 'content-type': 'application/json' }); res.write(' '); });
+  await new Promise(ok => s.listen(0, '127.0.0.1', ok));
+  try {
+    for (const make of [anth, oai]) {
+      const ctl = new AbortController();
+      setTimeout(() => ctl.abort(), 150);
+      await assert.rejects(make(`http://127.0.0.1:${s.address().port}`).open({ system: ['s'], tools: null }).send({ text: 'x' }, { signal: ctl.signal }), e => e.code === 'E_LLM_ABORT' && e.spent === 'unknown');
+    }
+  } finally { s.closeAllConnections(); s.close(); }
+});

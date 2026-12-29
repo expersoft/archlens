@@ -152,7 +152,10 @@ function anthropicProvider(c: Settings, fetch?: Fetch): Provider {
               ...(tools ? { tools, tool_choice: { type: 'auto' } } : {}),
               output_config: { effort: c.effort as Anthropic.OutputConfig['effort'] }, // the provider checks it
             }, { signal });
-          } catch (e) { throw anthropicError(e, c); }
+          } catch (e) {
+            // once the answer starts, the SDK lets the raw abort of the body through
+            throw signal?.aborted && !(e instanceof Anthropic.APIError) ? spending(abortError()) : anthropicError(e, c);
+          }
           const usage = usageOf(res.usage?.input_tokens, res.usage?.output_tokens, res.usage?.cache_read_input_tokens, res.usage?.cache_creation_input_tokens);
           if (res.stop_reason === 'refusal') throw spending(llmError('E_LLM_REFUSAL', 'o modelo recusou a pergunta'), usage);
           // Verbatim: thinking blocks must reach the next turn unchanged.

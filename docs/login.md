@@ -274,6 +274,8 @@ por dia e escolha um valor acima do uso normal.
 - O limite é conferido antes de cada chamada, e não durante. Cada pedido em curso pode passá-lo por uma chamada.
 - Quando o provedor não informa o gasto, ou a pessoa cancela no meio, o archlens estima pelo tamanho do texto: um token a cada três
   caracteres. A estimativa costuma dar um pouco mais do que o real, e não desconta o cache.
+- Uma chamada que falha não conta: erro do provedor, conexão que cai ou resposta ilegível. Nem a primeira tentativa, quando a biblioteca da
+  Anthropic repete a chamada sozinha.
 - A conta é de um processo. Dois servidores não a dividem: dê a cada um o seu `usage.file`.
 - O arquivo não é girado nem apagado pelo archlens, e quem o edita muda a conta. Ao girá-lo, faça isso logo depois da meia-noite UTC.
 
