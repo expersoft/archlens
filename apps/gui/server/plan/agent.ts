@@ -2,6 +2,7 @@
 import { openQuestions } from '../../../../scripts/lib/index.ts';
 import { compactCatalog } from '../ask/context.ts';
 import { combine, raceAbort } from '../ask/abort.ts';
+import { addUsage, billed, NO_USAGE } from '../ask/providers.ts';
 import { loadPlanPrompt } from './prompt.ts';
 import { PLAN_TOOLS, runPlanTool, external } from './tools.ts';
 import type { CodedError, Delta, SpecInput } from '../../../../scripts/lib/index.ts';
@@ -27,6 +28,8 @@ export interface PlanResult { draft: Draft; reply: PlanReply; previews: SpecInpu
 export interface PlanRunOptions {
   provider: Provider; draw: DrawAlerts; maxRounds?: number; timeoutMs?: number; maxTokens?: number; signal?: AbortSignal; git?: GitSettings;
   emit?: (event: AgentEvent) => void;
+  /** Asked before each call to the model: the reason to end here, if any. */
+  stop?: () => string | undefined;
 }
 /** What runPlan throws once the round began: with the work done until then. */
 export type PlanRunError = CodedError & Partial<Pick<PlanResult, 'draft' | 'previews' | 'metrics'>>;
@@ -39,7 +42,6 @@ const QUERY = new Set(['find_elements', 'element_card', 'relations', 'try_view']
 const REPO = new Set(['scan_repo', 'read_file', 'grep']);
 const stageOf = (name: string) => (QUERY.has(name) ? 'consultando a base' : REPO.has(name) ? 'lendo o repositório' : 'planejando');
 const abortError = () => Object.assign(new Error('planejamento cancelado'), { code: 'E_LLM_ABORT' });
-const sum = (a: Usage, b?: Usage): Usage => ({ input: a.input + (b?.input ?? 0), output: a.output + (b?.output ?? 0), cacheRead: a.cacheRead + (b?.cacheRead ?? 0) });
 
 const listed = <T>(items: T[], show: (item: T) => unknown) => `${items.slice(0, LIST_MAX).map(show).join(', ')}${items.length > LIST_MAX ? ` (+${items.length - LIST_MAX})` : ''}`;
 
@@ -121,10 +123,10 @@ async function applyAnswer(ctx: BaseContext, draft: Draft, { key, resolution }: 
  * PlanRunError.
  */
 export async function runPlan(ctx: BaseContext, req: PlanRequest,
-  { provider, maxRounds = 12, timeoutMs = 90000, maxTokens = 200000, signal, emit = () => {}, git, draw }: PlanRunOptions = {} as PlanRunOptions): Promise<PlanResult> {
+  { provider, maxRounds = 12, timeoutMs = 90000, maxTokens = 200000, signal, emit = () => {}, git, draw, stop }: PlanRunOptions = {} as PlanRunOptions): Promise<PlanResult> {
   if (typeof draw !== 'function') throw new TypeError('runPlan: informe draw (o do pool, ou drawHere)');
   const t0 = Date.now();
-  const metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: { input: 0, output: 0, cacheRead: 0 } };
+  const metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: NO_USAGE };
   const base = req.draft.usage?.tokens ?? 0;
   const session: PlanSession = { draft: req.draft, previews: [], ...(req.attach ? { attach: req.attach } : {}), ...(git ? { git } : {}) };
   let warning: string | undefined;
@@ -154,11 +156,11 @@ export async function runPlan(ctx: BaseContext, req: PlanRequest,
       throw e;
     }
     metrics.llm += out.ms ?? 0;
-    metrics.usage = sum(metrics.usage, out.usage);
+    metrics.usage = addUsage(metrics.usage, out.usage);
     return out;
   };
   // The cap is per message (long deltas take many rounds); the draft keeps the running total, for information.
-  const spent = () => metrics.usage.input + metrics.usage.output;
+  const spent = () => billed(metrics.usage);
   const tokens = () => base + spent();
 
   try {
@@ -167,6 +169,8 @@ export async function runPlan(ctx: BaseContext, req: PlanRequest,
     while (metrics.rounds < maxRounds) {
       // One turn can go past the cap: it is only checked before each send.
       if (spent() >= maxTokens) return stopped(`teto de ${maxTokens} tokens por mensagem`);
+      const halt = stop?.();
+      if (halt) return stopped(halt);
       const out = await send(input);
       if (!out.calls.length) {
         if (reminded) return finish({ kind: 'text', text: out.text ?? '' });

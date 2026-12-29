@@ -31,7 +31,7 @@ async function withBase(fn) {
   const ctx = reg.get('loja-online');
   return Promise.resolve(fn(ctx)).finally(() => reg.close());
 }
-const U = { input: 10, output: 5, cacheRead: 0 };
+const U = { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 };
 const turn = (calls, usage = U) => ({ text: '', calls: calls.map((c, i) => ({ id: `c${i}`, ...c })), usage, ms: 1 });
 const call = (name, input = {}) => ({ name, input });
 const opts = (provider, extra = {}) => ({ provider, draw: drawHere, maxRounds: 8, timeoutMs: 5000, maxTokens: 100000, ...extra });
@@ -63,7 +63,7 @@ test('texto, set_delta, plan_draft e ask_decision terminam em decisão', () => w
   assert.ok(r.draft.plan);
   assert.deepEqual(r.previews, []);
   assert.equal(r.metrics.rounds, 3);
-  assert.deepEqual(r.metrics.usage, { input: 30, output: 15, cacheRead: 0 });
+  assert.deepEqual(r.metrics.usage, { input: 30, output: 15, cacheRead: 0, cacheWrite: 0 });
   assert.deepEqual(events.filter(e => e.type === 'tool').map(e => e.name), ['set_delta', 'plan_draft', 'ask_decision']);
   assert.ok(events.some(e => e.type === 'stage' && e.stage === 'lendo o pedido'));
   assert.ok(events.some(e => e.type === 'stage' && e.stage === 'planejando'));
@@ -98,6 +98,14 @@ test('teto de tokens por mensagem', () => withBase(async ctx => {
   assert.equal(r.reply.kind, 'none');
   assert.match(r.reply.warning, /teto de 1000 tokens/);
   assert.deepEqual(r.draft.delta, NEW);
+}));
+
+test('teto de tokens por mensagem: o gravado no cache conta, o lido dele não', () => withBase(async ctx => {
+  const p = scripted([turn([call('set_delta', { delta: NEW })], { input: 100, output: 100, cacheRead: 5000, cacheWrite: 800 }), turn([call('reply', { text: 'x' })])]);
+  const r = await runPlan(ctx, req(ctx), opts(p, { maxTokens: 1000 }));
+  assert.equal(r.reply.warning, 'teto de 1000 tokens por mensagem');
+  assert.equal(p.seen.length, 1);
+  assert.equal(r.draft.usage.tokens, 1000);
 }));
 
 test('cancelamento', () => withBase(async ctx => {
@@ -241,4 +249,11 @@ test('plan_draft com só edições da tela planeja', () => withBase(async ctx =>
   const r = await runPlan(ctx, req(ctx, { draft: { ...newDraft(ctx), edits: { loja: { properties: { criticidade: 'média' } } } } }), opts(p));
   assert.equal(r.draft.plan.state, 'final');
   assert.match(p.seen[1].input.results[0].content, /^plano final/);
+}));
+
+test('stop: para antes do envio seguinte, com o rascunho', () => withBase(async ctx => {
+  const p = scripted([turn([call('set_delta', { delta: NEW })]), turn([call('reply', { text: 'x' })])]);
+  const r = await runPlan(ctx, req(ctx), opts(p, { stop: () => (p.seen.length ? 'limite de uso de hoje' : undefined) }));
+  assert.deepEqual([r.reply.kind, r.reply.warning, p.seen.length], ['none', 'limite de uso de hoje', 1]);
+  assert.deepEqual(r.draft.delta, NEW);
 }));

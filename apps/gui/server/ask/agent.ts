@@ -2,6 +2,7 @@
 import { compactCatalog, relationsDigest, userMessage, loadPrompt } from './context.ts';
 import { ALL_TOOLS, QUERY_TOOLS, runTool, finalize } from './tools.ts';
 import { abortError, combine, raceAbort } from './abort.ts';
+import { addUsage, NO_USAGE } from './providers.ts';
 import type { CodedError, SpecInput } from '../../../../scripts/lib/index.ts';
 import type { BaseContext } from '../bases.ts';
 import type { AskRequest } from './context.ts';
@@ -14,12 +15,13 @@ export type AgentEvent = { type: 'stage'; stage: string } | { type: 'tool'; name
 export interface AgentMetrics { total: number; llm: number; tools: number; rounds: number; calls: number; mode: 'tools' | 'json'; usage: Usage }
 export interface AskOptions {
   provider: Provider; draw: DrawAlerts; maxRounds?: number; maxHistory?: number; timeoutMs?: number; signal?: AbortSignal; emit?: (event: AgentEvent) => void;
+  /** Asked before each call to the model: the reason to end here, if any. */
+  stop?: () => string | undefined;
 }
 
 const REMINDER = 'Responda chamando show_view, show_element ou clarify.';
 const FINAL_NAMES = ['show_view', 'show_element', 'clarify'];
 const isQuery = (name: string) => QUERY_TOOLS.some(t => t.name === name);
-const sum = (a: Usage, b?: Usage): Usage => ({ input: a.input + (b?.input ?? 0), output: a.output + (b?.output ?? 0), cacheRead: a.cacheRead + (b?.cacheRead ?? 0) });
 
 // First balanced `{...}` in the text (strings respected), parsed.
 function firstJson(text: string): ToolInput {
@@ -40,11 +42,11 @@ function firstJson(text: string): ToolInput {
 
 /** `draw`: see tryViewTool; required. Once the search began, what it throws brings `metrics`. */
 export async function runAsk(ctx: BaseContext, req: AskRequest,
-  { provider, maxRounds = 4, maxHistory, timeoutMs = 45000, signal, emit = () => {}, draw }: AskOptions = {} as AskOptions): Promise<{ result: AskResult; metrics: AgentMetrics }> {
+  { provider, maxRounds = 4, maxHistory, timeoutMs = 45000, signal, emit = () => {}, draw, stop }: AskOptions = {} as AskOptions): Promise<{ result: AskResult; metrics: AgentMetrics }> {
   if (typeof draw !== 'function') throw new TypeError('runAsk: informe draw (o do pool, ou drawHere)');
   const t0 = Date.now();
   const mode = provider.tools ? 'tools' : 'json';
-  const metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode, usage: { input: 0, output: 0, cacheRead: 0 } };
+  const metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode, usage: NO_USAGE };
   const catalog = compactCatalog(ctx).text;
   const system = mode === 'tools'
     ? [loadPrompt({ mode: 'tools' }), catalog]
@@ -71,7 +73,7 @@ export async function runAsk(ctx: BaseContext, req: AskRequest,
       throw e;
     }
     metrics.llm += reply.ms ?? 0;
-    metrics.usage = sum(metrics.usage, reply.usage);
+    metrics.usage = addUsage(metrics.usage, reply.usage);
     return reply;
   };
 
@@ -80,6 +82,8 @@ export async function runAsk(ctx: BaseContext, req: AskRequest,
     let input: Message = { text: userMessage(req, ctx, { maxHistory }) };
     let jsonRetried = false;
     while (metrics.rounds < maxRounds) {
+      const halt = stop?.();
+      if (halt) return ceiling(halt);
       const reply = await send(input);
 
       if (mode === 'json') {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createProvider } from './ask/providers.ts';
+import { billed, createProvider } from './ask/providers.ts';
 import { scripted } from './ask/scripted.ts';
 
 // Fake HTTP server: records requests, answers with `reply(req, index)`.
@@ -48,7 +48,7 @@ test('anthropic: system blocks cached, tools in order, auto tool choice', async 
     assert.deepEqual(b.tool_choice, { type: 'auto' });
     assert.equal(b.output_config.effort, 'low');
     assert.deepEqual(r.calls, [{ id: 'tu1', name: 'a_tool', input: { x: 'k' } }]);
-    assert.deepEqual(r.usage, { input: 5, output: 3, cacheRead: 2 });
+    assert.deepEqual(r.usage, { input: 5, output: 3, cacheRead: 2, cacheWrite: 0 });
     assert.equal(typeof r.ms, 'number');
   } finally { s.close(); }
 });
@@ -86,7 +86,7 @@ test('openai-compatible: tool calls round trip', async () => {
     assert.equal(b.tool_choice, 'auto');
     assert.deepEqual(b.tools[0], { type: 'function', function: { name: 'b_tool', description: 'B', parameters: TOOLS[0].input_schema } });
     assert.deepEqual(r.calls, [{ id: 'c1', name: 'a_tool', input: { x: 'k' } }]);
-    assert.deepEqual(r.usage, { input: 7, output: 4, cacheRead: 1 });
+    assert.deepEqual(r.usage, { input: 6, output: 4, cacheRead: 1, cacheWrite: 0 });
     const r2 = await conv.send({ results: [{ id: 'c1', content: 'res' }] }, {});
     assert.equal(r2.text, 'pronto');
     assert.deepEqual(s.seen[1].body.messages.at(-1), { role: 'tool', tool_call_id: 'c1', content: 'res' });
@@ -229,4 +229,58 @@ test('openai: stalled body is a timeout or abort error', async () => {
     setTimeout(() => ctl.abort(), 50);
     await assert.rejects(oai(url).open({ system: ['s'], tools: null }).send({ text: 'x' }, { signal: ctl.signal }), e => e.code === 'E_LLM_ABORT');
   } finally { server.closeAllConnections(); server.close(); }
+});
+
+test('uso: a entrada não inclui o cache em nenhum dos provedores, e o gravado no cache conta', async () => {
+  const usages = [];
+  const s = await serve(req => (req.url.includes('chat') ? { status: 200, body: { choices: [{ message: { role: 'assistant', content: 'x' }, finish_reason: 'stop' }], usage: usages.at(-1) } }
+    : aMsg([{ type: 'text', text: 'x' }], { usage: usages.at(-1) })));
+  const usage = async (make, u) => { usages.push(u); return (await ask(make(s.url))).usage; };
+  try {
+    const a = await usage(anth, { input_tokens: 5, output_tokens: 3, cache_read_input_tokens: 2, cache_creation_input_tokens: 40 });
+    assert.deepEqual(a, { input: 5, output: 3, cacheRead: 2, cacheWrite: 40 });
+    assert.equal(billed(a), 48);
+    assert.deepEqual(await usage(oai, { prompt_tokens: 100, completion_tokens: 4, prompt_tokens_details: { cached_tokens: 90 } }), { input: 10, output: 4, cacheRead: 90, cacheWrite: 0 });
+    assert.equal((await usage(oai, { prompt_tokens: 10, completion_tokens: 4, prompt_tokens_details: { cached_tokens: 90 } })).input, 0);
+    for (const u of [undefined, {}, { prompt_tokens: '7', completion_tokens: 4 }, { prompt_tokens: 7 }, { prompt_tokens: -1, completion_tokens: 4 }]) assert.equal(await usage(oai, u), undefined);
+    for (const u of [undefined, {}, { input_tokens: 5 }]) assert.equal(await usage(anth, u), undefined);
+  } finally { s.close(); }
+});
+
+test('uso: o erro diz o que a chamada gastou, quando se sabe ou se pode ter gastado', async () => {
+  const spentOf = async (p, signal) => {
+    try { await p.open({ system: ['s'], tools: null }).send({ text: 'x' }, { signal }); } catch (e) { return [e.code, e.spent]; }
+    throw new Error('era para falhar');
+  };
+  let answer;
+  const s = await serve(() => answer);
+  const slow = http.createServer(() => {}); // it never answers
+  await new Promise(ok => slow.listen(0, '127.0.0.1', ok));
+  const slowUrl = `http://127.0.0.1:${slow.address().port}`;
+  try {
+    answer = aMsg([], { stop_reason: 'refusal' });
+    assert.deepEqual(await spentOf(anth(s.url)), ['E_LLM_REFUSAL', { input: 5, output: 3, cacheRead: 2, cacheWrite: 0 }]);
+    answer = oMsg({ role: 'assistant', content: null, refusal: 'não' });
+    assert.deepEqual(await spentOf(oai(s.url)), ['E_LLM_REFUSAL', { input: 6, output: 4, cacheRead: 1, cacheWrite: 0 }]);
+    answer = { status: 400, body: '{}' };
+    for (const make of [anth, oai]) {
+      assert.deepEqual(await spentOf(make(s.url)), ['E_LLM_HTTP', undefined]);
+      assert.deepEqual(await spentOf(make(s.url), AbortSignal.abort()), ['E_LLM_ABORT', undefined]);
+      assert.deepEqual(await spentOf(make(slowUrl, { timeoutMs: 1000 }), AbortSignal.timeout(150)), ['E_LLM_ABORT', 'unknown']);
+      assert.deepEqual(await spentOf(make('http://127.0.0.1:1')), ['E_LLM_HTTP', undefined]);
+    }
+    assert.deepEqual(await spentOf(oai(slowUrl, { timeoutMs: 1000 })), ['E_LLM_HTTP', 'unknown']);
+  } finally { s.close(); slow.closeAllConnections(); slow.close(); }
+});
+
+test('uso: cancelar com a resposta já começada também conta', async () => {
+  const s = http.createServer((req, res) => { req.resume(); res.writeHead(200, { 'content-type': 'application/json' }); res.write(' '); });
+  await new Promise(ok => s.listen(0, '127.0.0.1', ok));
+  try {
+    for (const make of [anth, oai]) {
+      const ctl = new AbortController();
+      setTimeout(() => ctl.abort(), 150);
+      await assert.rejects(make(`http://127.0.0.1:${s.address().port}`).open({ system: ['s'], tools: null }).send({ text: 'x' }, { signal: ctl.signal }), e => e.code === 'E_LLM_ABORT' && e.spent === 'unknown');
+    }
+  } finally { s.closeAllConnections(); s.close(); }
 });

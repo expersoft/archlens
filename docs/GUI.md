@@ -262,6 +262,8 @@ Exemplo pronto com OpenRouter: `examples/loja-online/archlens-gui.json`. Copie `
   e as relações vão no prompt e o modelo responde um objeto JSON).
 - **Tetos:** `maxRounds` (padrão 4 rodadas de modelo) e `timeoutMs` (padrão 45 s) por pergunta; ao bater o teto, a GUI
   mostra o melhor resultado obtido, com aviso.
+- **Limite por pessoa:** com login, `dailyTokens` é o teto de tokens de cada pessoa por dia, somando perguntas e Planejar
+  ([docs/login.md](login.md#limite-por-pessoa)).
 - **Histórico da conversa:** `maxHistory` (padrão 4, de 0 a 50) diz quantas perguntas anteriores da conversa vão junto
   com a pergunta nova, para o modelo entender continuações ("e quem usa ele?"); `0` manda cada pergunta isolada.
 - **O que sai da máquina:** o catálogo da base (elementos, tipos, visões) e a pergunta, somente para o provedor
@@ -310,7 +312,7 @@ planejamento fica desligado com aviso no terminal e na GUI (a mesma regra da bus
 planejamento é recusado com mensagem clara; use a skill `archlens-plan`.
 
 - **Tetos de uso:** `maxRounds` (rodadas de modelo, 1 a 100), `timeoutMs` (10 s a 30 min) e `maxTokens`, todos por
-  mensagem. Ao bater um teto o agente para e a GUI mostra o rascunho como está, com aviso.
+  mensagem. O `maxTokens` conta a entrada que não veio do cache do provedor, a gravada nele e a saída. Ao bater um teto o agente para e a GUI mostra o rascunho como está, com aviso.
 - **Anexar repositório:** o botão "Anexar repositório" do chat recebe uma URL git (`https://…` ou ssh) e, opcional, um
   ref. O servidor faz um clone raso e o agente lê **só dentro dele** (`scan_repo`, `read_file`, `grep`), recusando
   `.env*`, chaves, `.git/` e links que saem do clone. **Um repositório por rascunho:** aplique ou descarte o atual

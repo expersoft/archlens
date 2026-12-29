@@ -418,6 +418,7 @@ describe('App: busca em texto', () => {
   type Ev = Record<string, unknown>;
   const bodies: Record<string, unknown>[] = [];
   const signals: AbortSignal[] = [];
+  let info: Partial<api.Info>;
   let handler: (n: number, signal: AbortSignal) => Response;
   const nd = (...evs: Ev[]) => new Response(evs.map((e) => JSON.stringify(e)).join('\n') + '\n', { headers: { 'content-type': 'application/x-ndjson' } });
   const hang = (signal: AbortSignal) => new Response(new ReadableStream({
@@ -430,10 +431,10 @@ describe('App: busca em texto', () => {
   ];
 
   beforeEach(() => {
-    bodies.length = 0; signals.length = 0;
+    bodies.length = 0; signals.length = 0; info = {};
     handler = () => nd(...viewEv('Resposta'));
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      if (String(url).endsWith('/api/info')) return Response.json({ ask: { enabled: true, provider: 'scripted', model: 'm1', mode: 'tools' } });
+      if (String(url).endsWith('/api/info')) return Response.json({ ...info, ask: { enabled: true, provider: 'scripted', model: 'm1', mode: 'tools' } });
       if (String(url).endsWith('/ask')) {
         const h = new Headers(init?.headers);
         expect(h.get('content-type')).toBe('application/json');
@@ -527,6 +528,32 @@ describe('App: busca em texto', () => {
     await waitFor(() => expect(trail()).toBe('Inicial › Escolhida'));
     expect(bodies[1]).toMatchObject({ question: 'quem usa pedidos?', chosen: 'loja.pedidos' });
     expect(bodies[1].history).toEqual([{ question: 'quem usa pedidos?' }]);
+  });
+
+  describe('limite do dia', () => {
+    const quota = (used: number) => ({ limit: 100, used, resetAt: new Date(Date.now() + 3_600_000).toISOString() });
+    const notice = (t: RegExp) => screen.findByText(t);
+
+    it('o que /api/info traz já aparece na conversa, e o fim de uma pergunta atualiza', async () => {
+      info = { quota: quota(85) };
+      handler = () => nd({ type: 'error', error: 'x' }, { type: 'done', metrics: { total: 1 }, quota: quota(93) });
+      render(<App />);
+      await openPanorama();
+      expect((await notice(/já usou 85%/)).getAttribute('role')).toBe('status');
+      await userEvent.type(await askBox(), 'oi{Enter}');
+      expect(await notice(/já usou 93%/)).toBeTruthy();
+    });
+
+    it('a recusa mostra a mensagem do servidor e o aviso, e a caixa continua ligada', async () => {
+      handler = () => Response.json({ error: 'você atingiu o limite de uso de hoje (100 tokens)', code: 'E_GUI_QUOTA', quota: quota(120) }, { status: 429 });
+      render(<App />);
+      await openPanorama();
+      const box = await askBox();
+      await userEvent.type(box, 'oi{Enter}');
+      expect(await notice(/^Você atingiu o limite de hoje/)).toBeTruthy();
+      expect(document.querySelector('.turns')!.textContent).toContain('limite de uso de hoje (100 tokens)');
+      expect(box.disabled).toBe(false);
+    });
   });
 
   it('erro do agente aparece no status e a navegação segue', async () => {

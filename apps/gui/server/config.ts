@@ -17,6 +17,8 @@ export interface LlmConfig {
   auth?: 'x-api-key' | 'bearer' | 'none' | { header: string };
   headers?: Record<string, string>; headersEnv?: Record<string, string>; query?: Record<string, string>;
   tools?: boolean; effort?: string; maxRounds?: number; maxHistory?: number; timeoutMs?: number;
+  /** With login: what each person may spend a day, in tokens. */
+  dailyTokens?: number;
 }
 export interface PlanConfig {
   maxRounds: number; timeoutMs: number; maxTokens: number;
@@ -30,12 +32,14 @@ export interface TelemetryConfig { file?: string; questions?: boolean }
 export interface BrandConfig { logo: string; logoDark?: string; name?: string }
 /** The record of who logged in and wrote; without `file` it goes to the output of the process. */
 export interface AuditConfig { file?: string }
+/** With login: what each call to the model spent, one line each; read again at the start. */
+export interface UsageConfig { file?: string }
 type Source = 'cli' | 'file';
 /** `llm` brings `llmSource` and `env`, and it or `auth` brings `envFile` (null: no .env file read); `plan` brings `planSource`. */
 interface LlmPart { llm?: LlmConfig; llmSource?: Source; env?: Env; envFile?: string | null }
 interface PlanPart { plan?: PlanConfig; planSource?: Source }
 /** `auth`: false when the login was turned off on purpose, absent when nobody spoke of it. */
-interface AuthPart { envFile?: string | null; auth?: AuthConfig | false; access?: Access; audit?: AuditConfig; /** What whoever starts the server should know. */ warnings?: string[] }
+interface AuthPart { envFile?: string | null; auth?: AuthConfig | false; access?: Access; audit?: AuditConfig; usage?: UsageConfig; /** What whoever starts the server should know. */ warnings?: string[] }
 export interface GuiConfig extends LlmPart, PlanPart, AuthPart {
   port: number; host?: string; bases: BaseEntry[]; brand?: BrandConfig; telemetry?: TelemetryConfig;
 }
@@ -92,6 +96,7 @@ function checkLlm(llm: unknown): LlmConfig {
   if (llm.maxRounds !== undefined && !(Number.isInteger(llm.maxRounds) && (llm.maxRounds as number) >= 1 && (llm.maxRounds as number) <= 10)) bad('maxRounds deve ser um inteiro de 1 a 10');
   if (llm.maxHistory !== undefined && !(Number.isInteger(llm.maxHistory) && (llm.maxHistory as number) >= 0 && (llm.maxHistory as number) <= 50)) bad('maxHistory deve ser um inteiro de 0 a 50');
   if (llm.timeoutMs !== undefined && !(Number.isInteger(llm.timeoutMs) && (llm.timeoutMs as number) >= 1000 && (llm.timeoutMs as number) <= 300000)) bad('timeoutMs deve ser um inteiro de 1000 a 300000');
+  if (llm.dailyTokens !== undefined && !(Number.isInteger(llm.dailyTokens) && (llm.dailyTokens as number) >= 1)) bad('dailyTokens deve ser um inteiro positivo');
   return llm as unknown as LlmConfig; // every field was checked above
 }
 
@@ -147,9 +152,9 @@ function checkTelemetry(t: unknown, dir: string): TelemetryConfig {
   return { ...(t.file ? { file: resolve(dir, t.file) } : {}), ...(t.questions !== undefined ? { questions: t.questions } : {}) };
 }
 
-function checkAudit(a: unknown, dir: string): AuditConfig {
-  if (!isObj(a)) throw configError('audit deve ser um objeto');
-  if (a.file !== undefined && (typeof a.file !== 'string' || !a.file)) throw configError('audit.file deve ser texto');
+function checkFileOnly(key: 'audit' | 'usage', a: unknown, dir: string): { file?: string } {
+  if (!isObj(a)) throw configError(`${key} deve ser um objeto`);
+  if (a.file !== undefined && (typeof a.file !== 'string' || !a.file)) throw configError(`${key}.file deve ser texto`);
   return a.file ? { file: resolve(dir, a.file as string) } : {};
 }
 
@@ -195,18 +200,27 @@ function llmPart(llm: unknown, envFile: string | undefined, dir: string, source:
 }
 
 /** The login and who opens each base: both, or none; and the record of it. */
-function authPart({ auth, access, audit }: Unread, noAuth: boolean | undefined, bases: BaseEntry[], envFile: string | undefined, dir: string): AuthPart {
+function authPart({ auth, access, audit, usage }: Unread, dailyTokens: number | undefined, noAuth: boolean | undefined, bases: BaseEntry[], envFile: string | undefined, dir: string): AuthPart {
   if (noAuth) return { auth: false };
   if (auth === undefined || auth === false) {
     if (access !== undefined) throw configError('access precisa do login: configure "auth"');
     if (audit !== undefined) throw configError('audit precisa do login: configure "auth"');
+    if (usage !== undefined) throw configError('usage precisa do login: configure "auth"');
+    if (dailyTokens !== undefined) throw configError('llm.dailyTokens precisa do login: configure "auth"');
     return auth === false ? { auth } : {};
   }
   if (access === undefined) throw configError('auth sem "access": diga que grupos abrem cada base');
   const { env, file } = loadEnv({ envFile, dir });
   const checked = checkAuth(auth, env);
   const { access: rules, unreachable } = checkAccess(access, bases.map(b => b.id));
-  return { envFile: file, auth: checked, access: rules, ...(audit !== undefined ? { audit: checkAudit(audit, dir) } : {}), warnings: unreachable.map(id => `ninguém tem acesso à base "${id}" (access)`) };
+  const spending = usage !== undefined ? checkFileOnly('usage', usage, dir) : undefined;
+  return {
+    envFile: file, auth: checked, access: rules, ...(audit !== undefined ? { audit: checkFileOnly('audit', audit, dir) } : {}), ...(spending ? { usage: spending } : {}),
+    warnings: [
+      ...unreachable.map(id => `ninguém tem acesso à base "${id}" (access)`),
+      ...(dailyTokens && !spending?.file ? ['o limite por pessoa recomeça do zero quando o servidor reinicia; para guardar a conta, defina usage.file'] : []),
+    ],
+  };
 }
 
 /** The configuration, from `file` or from the options of the command line, which win over it. */
@@ -227,11 +241,14 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth 
     const h = host ?? cfg.host;
     if (cfg.envFile !== undefined && typeof cfg.envFile !== 'string') throw configError('envFile deve ser texto');
     const ef = envFile ? resolve(envFile) : cfg.envFile ? resolve(dir, cfg.envFile) : undefined;
-    const llmCfg = llmPart(llm ?? cfg.llm, ef, dir, llm ? 'cli' : 'file');
+    // --llm takes the place of the block of the file, but not of the limit it sets
+    const fileDaily = isObj(cfg.llm) && cfg.llm.dailyTokens !== undefined ? { dailyTokens: cfg.llm.dailyTokens } : {};
+    const llmCfg = llmPart(llm ? { ...llm, ...fileDaily } : cfg.llm, ef, dir, llm ? 'cli' : 'file');
+    if (noAuth) delete llmCfg.llm?.dailyTokens; // nobody to count it for
     return {
       port: port ?? (cfg.port as number | undefined) ?? DEFAULT_PORT, ...(h ? { host: h } : {}), bases,
       ...llmCfg,
-      ...authPart(cfg, noAuth, bases, ef, dir),
+      ...authPart(cfg, llmCfg.llm?.dailyTokens, noAuth, bases, ef, dir),
       ...(plan ? planPart(isObj(cfg.plan) ? cfg.plan : true, llmCfg, 'cli', ids) : planPart(cfg.plan, llmCfg, 'file', ids)),
       ...(cfg.brand !== undefined ? { brand: checkBrand(cfg.brand, dir) } : {}),
       ...(cfg.telemetry !== undefined ? { telemetry: checkTelemetry(cfg.telemetry, dir) } : {}),

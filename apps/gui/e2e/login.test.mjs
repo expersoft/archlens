@@ -171,3 +171,38 @@ test('login ponta a ponta', async (t) => {
     assert.deepEqual(problems, []);
   });
 });
+
+test('limite do dia: quem o atinge vê o aviso e a recusa; outra pessoa pergunta normalmente', async (t) => {
+  if (skip) return t.skip(skip);
+  const reply = () => ({ text: '', calls: [{ id: 't', name: 'clarify', input: { question: 'Qual API?', options: ['loja.pedidos', 'loja.catalogo'] } }], ms: 1, usage: { input: 900, output: 200, cacheRead: 0, cacheWrite: 0 } });
+  const srv = await startWithLogin({
+    staticDir: DIST_DIR, provider: scripted([reply(), reply()]), access: { loja: { ea: 'editor' } },
+    config: { port: 0, env: {}, llm: { provider: 'anthropic', dailyTokens: 1000 }, bases: [{ id: 'loja', path: copy('loja-online') }] },
+  });
+  const open = async (claims) => {
+    srv.idp.claims = claims;
+    const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    ctx.setDefaultTimeout(15000);
+    const p = await ctx.newPage();
+    await p.goto(srv.url);
+    await enterLink(p).click();
+    await p.getByRole('button', { name: 'Sair', exact: true }).waitFor();
+    await abrirPanorama(p);
+    await p.getByRole('button', { name: 'Conversa e histórico' }).click();
+    const box = p.getByRole('textbox', { name: 'Pergunta' });
+    return { p, ask: async (q) => { await box.fill(q); await box.press('Enter'); }, reached: p.getByRole('status').filter({ hasText: 'Você atingiu o limite de hoje.' }) };
+  };
+  try {
+    const ana = await open(ANA);
+    assert.equal(await ana.reached.count(), 0);
+    await ana.ask('mostre a API');
+    await ana.p.getByRole('button', { name: /API de Pedidos ·/ }).waitFor();
+    await ana.reached.waitFor();
+    await ana.ask('e quem usa?');
+    await ana.p.locator('.turns').getByText(/você atingiu o limite de uso de hoje \(1000 tokens\)/).waitFor();
+    const bia = await open(BIA);
+    assert.equal(await bia.reached.count(), 0);
+    await bia.ask('mostre a API');
+    await bia.p.getByRole('button', { name: /API de Pedidos ·/ }).waitFor();
+  } finally { await srv.close(); }
+});

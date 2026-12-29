@@ -14,11 +14,13 @@ import {
   normalizeRepoUrl, buildDiagrams, plainWikilinks, savedFiles, behindAfter,
 } from '../../../../scripts/lib/index.ts';
 import { buildPreview, previewActions, previewFlip, previewElement } from './preview.ts';
+import { NO_USAGE } from '../ask/providers.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type {
   BuildError, CodedError, DeliverOptions, Delivery, Docs, OutputName, RawModel, SavedFile, SpecInput,
 } from '../../../../scripts/lib/index.ts';
 import type { AgentMetrics } from '../ask/agent.ts';
+import type { MeteredLlm } from '../ask/metered.ts';
 import type { Provider } from '../ask/providers.ts';
 import type { Telemetry } from '../ask/telemetry.ts';
 import { authorOf } from '../auth/access.ts';
@@ -51,6 +53,8 @@ export interface ServerHelpers {
   clientError(e: unknown): { error: string; code?: string }; STREAMED: symbol; NDJSON_HEADERS: Record<string, string>;
   /** Who sent the request; nobody without login. */
   userOf(req: IncomingMessage): User | undefined;
+  /** The model for a request about `base`: what it spends is counted for who sent it. */
+  llmOf(req: IncomingMessage, base: string, kind: 'ask' | 'plan'): MeteredLlm;
 }
 export interface PlanRoutesOptions {
   registry: Registry; provider: Provider; config: GuiConfig & { plan: PlanConfig }; telemetry: Telemetry; h: ServerHelpers;
@@ -231,6 +235,8 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     // `history` holds the prior turns only; the current text goes only in `message` (the agent adds it itself).
     const history = historyOf(body.history, httpError);
     const applied = appliedOf(body.applied, httpError);
+    const llm = h.llmOf(req, b, 'plan');
+    llm.check();
     const ctl = abortOnClose(res); // before the base is waited for: whoever leaves meanwhile spends no LLM
     const { ctx, out: replanned } = await replan(b, body.draft === undefined ? {} : { draft: body.draft });
     const had = replanned.draft.repo;
@@ -239,11 +245,11 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     res.writeHead(200, NDJSON_HEADERS);
     const write = sender(res);
     const t0 = Date.now();
-    let metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: { input: 0, output: 0, cacheRead: 0 } };
+    let metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: NO_USAGE };
     let outcome: string = 'error';
     try {
       const out = await runPlan(ctx, { draft: replanned.draft, message, answer, history, attach, applied }, {
-        provider, draw: pool.draw, signal: ctl.signal, emit: write, git: { env: config.env ?? {}, plan: config.plan, ...credentialsOf(b, attach?.url ?? replanned.draft.repo?.url) }, maxRounds: config.plan.maxRounds, timeoutMs: config.plan.timeoutMs, maxTokens: config.plan.maxTokens,
+        provider: llm.provider, stop: llm.stop, draw: pool.draw, signal: ctl.signal, emit: write, git: { env: config.env ?? {}, plan: config.plan, ...credentialsOf(b, attach?.url ?? replanned.draft.repo?.url) }, maxRounds: config.plan.maxRounds, timeoutMs: config.plan.timeoutMs, maxTokens: config.plan.maxTokens,
       });
       metrics = out.metrics;
       let { reply } = out;
@@ -258,7 +264,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
           ...(replanned.warning ? { warning: replanned.warning } : {}) });
       }
     }
-    write({ type: 'done', metrics });
+    write({ type: 'done', metrics, ...llm.quota() });
     if (!ctl.signal.aborted) {
       telemetry.record({
         at: new Date().toISOString(), base: b, route: 'plan', provider: provider.name, model: provider.model, mode: 'tools', outcome,

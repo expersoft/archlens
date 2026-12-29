@@ -92,6 +92,43 @@ describe('PlanView', () => {
     expect(await screen.findByText('feito')).toBeTruthy();
   });
 
+  const QUOTA = { limit: 100, used: 120, resetAt: '2999-01-01T00:00:00.000Z' };
+  const overQuota = () => planTurn.mockRejectedValue(new api.ApiError('você atingiu o limite de uso de hoje', 'E_GUI_QUOTA', 429, { quota: QUOTA }));
+
+  it('limite do dia: mostra o aviso, diz o que o servidor informou, e a recusa não apaga o rascunho', async () => {
+    const u = userEvent.setup();
+    const onQuota = vi.fn();
+    respond(result({ kind: 'text', text: 'ok' }, draft(3)), { ...done, quota: { ...QUOTA, used: 85 } });
+    render(<PlanView theme="light" base="limite" quota={QUOTA} onQuota={onQuota} />);
+    expect(screen.getByText(/^Você atingiu o limite de hoje/).getAttribute('role')).toBe('status');
+    await say(u, 'oi');
+    await screen.findByText('ok');
+    expect(onQuota).toHaveBeenLastCalledWith({ ...QUOTA, used: 85 });
+    overQuota();
+    await say(u, 'mais');
+    expect(await screen.findByText('você atingiu o limite de uso de hoje')).toBeTruthy();
+    expect(onQuota).toHaveBeenLastCalledWith(QUOTA);
+    expect(JSON.parse(localStorage.getItem('archlens-gui-draft:limite')!)).toEqual(draft(3));
+    expect(screen.getByRole('button', { name: 'Descartar rascunho' })).toHaveProperty('disabled', false);
+  });
+
+  it('resposta a decisão que o servidor recusou volta a ficar sem resposta', async () => {
+    const u = userEvent.setup();
+    respond(result({ kind: 'decision', item: { n: 1, key: 'k1', question: 'Mesmo elemento?', options: ['merge', 'new'], recommendation: 'merge', reason: 'x' } }), done);
+    render(<PlanView theme="light" base="recusada" />);
+    await say(u, 'adicione');
+    await screen.findByText('Mesmo elemento?');
+    overQuota();
+    await u.click(screen.getByRole('button', { name: 'new' }));
+    await screen.findByText('você atingiu o limite de uso de hoje');
+    expect(screen.queryByText(/^respondida/)).toBeNull();
+    expect(localStorage.getItem('archlens-gui-chat:recusada')).not.toContain('answered'); // quem volta amanhã ainda pode responder
+    respond(result({ kind: 'text', text: 'feito' }, draft(2)), done);
+    await u.click(screen.getByRole('button', { name: 'new' }));
+    expect(await screen.findByText('feito')).toBeTruthy();
+    expect(planTurn.mock.calls.at(-1)![1]).toMatchObject({ answer: { key: 'k1', resolution: 'new' } });
+  });
+
   it('rascunho salvo a cada resultado', async () => {
     const u = userEvent.setup();
     respond(result({ kind: 'text', text: 'ok' }, draft(3)), done);
