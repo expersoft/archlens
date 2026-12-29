@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import type { AskOption, ViewAnswer } from './api';
+import type { AskOption, Quota, ViewAnswer } from './api';
 import { CallFooter } from './CallFooter';
+import { QuotaNotice } from './QuotaNotice';
 import type { Turn } from './question';
 
 export interface ConversationProps {
@@ -9,6 +10,7 @@ export interface ConversationProps {
   model?: string;
   /** Why a configured search is off (e.g. the missing key variable). */
   offReason?: string;
+  quota?: Quota;
   onAsk: (q: string) => void;
   onChoose: (turn: Turn, id: string) => void;
   onOpen: (turn: Turn) => void;
@@ -101,7 +103,7 @@ function TurnView({ turn, onChoose, onOpen }: { turn: Turn; onChoose: Conversati
   );
 }
 
-export function Conversation({ turns, enabled, model, offReason, onAsk, onChoose, onOpen }: ConversationProps) {
+export function Conversation({ turns, enabled, model, offReason, quota, onAsk, onChoose, onOpen }: ConversationProps) {
   const [text, setText] = useState('');
   return (
     <div className="conversation">
@@ -110,6 +112,7 @@ export function Conversation({ turns, enabled, model, offReason, onAsk, onChoose
           {turns.map((t) => <TurnView key={t.id} turn={t} onChoose={onChoose} onOpen={onOpen} />)}
         </ol>
       )}
+      <QuotaNotice quota={quota} />
       <div className="askbox">
         <textarea
           aria-label="Pergunta"

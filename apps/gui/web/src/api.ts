@@ -165,7 +165,11 @@ export const getCrossing = (base: string, units: string[]) => call<Crossing>(`${
 export const getFolder = (base: string, folder: { title: string; ids: string[]; around: boolean; near?: string; notation?: Notation }) =>
   call<FolderView>(`${b(base)}/folder`, folder);
 
-export interface Info { brand?: { name?: string; logo: string; logoDark?: string }
+/** O limite do dia de quem está na sessão; ausente quando o servidor não limita. `resetAt`: quando a conta recomeça. */
+export interface Quota { limit: number; used: number; resetAt: string }
+/** O que uma recusa diz do limite. */
+export const quotaIn = (e: unknown) => (e instanceof ApiError ? e.extra.quota as Quota | undefined : undefined);
+export interface Info { quota?: Quota; brand?: { name?: string; logo: string; logoDark?: string }
   ask: { enabled: false; reason?: string } | { enabled: true; provider: string; model: string; mode: 'tools' | 'json'; /** Perguntas anteriores enviadas junto (llm.maxHistory). */ maxHistory?: number }
   plan?: { enabled: false; reason?: string } | { enabled: true; maxRounds: number; timeoutMs: number; } }
 export const getInfo = () => call<Info>('/api/info');
@@ -200,7 +204,7 @@ export type AskEvent =
   | { type: 'tool'; name: string; ok: boolean; ms: number }
   | { type: 'result'; result: AskResult; view?: ViewResult; answer?: ViewAnswer; markdown?: string }
   | { type: 'error'; error: string; code?: string }
-  | { type: 'done'; metrics: CallMetrics };
+  | { type: 'done'; metrics: CallMetrics; quota?: Quota };
 
 /** POST que responde em NDJSON: um evento por linha. Abortar o sinal fecha a conexão (e o servidor para o agente). */
 async function stream<E>(path: string, body: unknown, onEvent: (e: E) => void, signal: AbortSignal): Promise<void> {
@@ -273,7 +277,7 @@ export type PlanEvent =
   | { type: 'tool'; name: string; ok: boolean; ms: number }
   | { type: 'result'; draft: Draft; reply: PlanReply; previews: ViewSpec[]; opsHash?: string | null; screenConflicts?: ScreenConflict[] }
   | { type: 'error'; error: string; code?: string; draft: Draft; previews: ViewSpec[]; warning?: string }
-  | { type: 'done'; metrics: CallMetrics };
+  | { type: 'done'; metrics: CallMetrics; quota?: Quota };
 
 export const planTurn = (base: string, body: PlanRequest, onEvent: (e: PlanEvent) => void, signal: AbortSignal) =>
   stream<PlanEvent>(`${b(base)}/plan`, body, onEvent, signal);

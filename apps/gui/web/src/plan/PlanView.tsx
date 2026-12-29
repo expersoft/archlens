@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, isSessionLost, onSessionBack, planApplyStream, planEdit, planNotes, planOpen, planRefresh, planTurn, type AppliedRound, type ApplyEvent, type ApplyStepId, type Behind, type Draft, type PlanApplyResult, type PlanEvent, type PlanPreviewResult, type PlanRequest, type RefreshEvent, type RepoAttach, type ScreenConflict, type ViewSpec } from '../api';
+import { ApiError, isSessionLost, onSessionBack, planApplyStream, planEdit, planNotes, planOpen, planRefresh, planTurn, quotaIn, type AppliedRound, type ApplyEvent, type ApplyStepId, type Behind, type Draft, type PlanApplyResult, type PlanEvent, type PlanPreviewResult, type PlanRequest, type Quota, type RefreshEvent, type RepoAttach, type ScreenConflict, type ViewSpec } from '../api';
+import { QuotaNotice } from '../QuotaNotice';
 import { ApplyDialog, type ApplyDialogProps, type ApplyStepView } from './ApplyDialog';
 import type { Theme } from '../theme';
 import { PlanPreview, type PreviewNav } from './PlanPreview';
@@ -106,6 +107,9 @@ export interface PlanViewProps {
   /** Tema do diagrama (estado do App), repassado à prévia. */
   theme: Theme;
   onThemeChange?: (t: Theme) => void;
+  /** O limite do dia, que o App guarda para as duas conversas. */
+  quota?: Quota;
+  onQuota?: (quota: Quota) => void;
   base: string;
   /** The base was written: reload it in the GUI. */
   onApplied?: () => void;
@@ -134,7 +138,7 @@ export interface PlanViewProps {
   externalLock?: boolean;
 }
 
-export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload, focusNode, onUnsaved, externalLock = false, theme, onThemeChange }: PlanViewProps) {
+export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload, focusNode, onUnsaved, externalLock = false, theme, onThemeChange, quota, onQuota }: PlanViewProps) {
   const [saved] = useState(() => load(base));
   const [draft, setDraft] = useState<Draft | null>(saved?.draft ?? null);
   const [chat, setChat] = useState<ChatMsg[]>(saved?.chat ?? []);
@@ -263,7 +267,8 @@ export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload
       .finally(() => { if (alive.current && n === opening.current) setWriting(false); });
   }, [base, commit, note, notOpened, setWriting]);
 
-  const turn = (req: { message?: string; answer?: { key: string; resolution: string }; attach?: RepoAttach; applied?: AppliedRound }, userText: string, opts: { keepDraft?: boolean } = {}) => {
+  /** `refused`: the server did not take the request. */
+  const turn = (req: { message?: string; answer?: { key: string; resolution: string }; attach?: RepoAttach; applied?: AppliedRound }, userText: string, opts: { keepDraft?: boolean; refused?: () => void } = {}) => {
     if (held()) return;
     cancel();
     const history: PlanRequest['history'] = chatRef.current
@@ -280,6 +285,7 @@ export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload
       if (!live()) return;
       if (e.type === 'stage') patch(id, { stage: e.stage });
       else if (e.type === 'done') {
+        if (e.quota) onQuota?.(e.quota);
         const call = { startedAt, endedAt: Date.now(), usage: e.metrics.usage };
         commit(draftRef.current, chatRef.current.map((m) => (m.id === id ? { ...m, call } : m)));
       } else if (e.type === 'result') {
@@ -304,13 +310,19 @@ export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload
     };
     planTurn(base, { ...(draftRef.current ? { draft: draftRef.current } : {}), ...req, history }, onEvent, ctl.signal)
       .then(() => { if (live() && !finished) fail('o planejamento terminou sem resposta'); })
-      .catch((e) => { if (live()) fail(errMsg(e)); });
+      .catch((e) => {
+        if (!live()) return;
+        const left = quotaIn(e);
+        if (left) onQuota?.(left);
+        if (e instanceof ApiError) opts.refused?.();
+        fail(errMsg(e));
+      });
   };
 
   const onAnswer = (msg: ChatMsg, resolution: string) => {
     if (!msg.item || held()) return;
     patch(msg.id, { answered: resolution });
-    turn({ answer: { key: msg.item.key, resolution } }, `Resposta: ${resolution}`);
+    turn({ answer: { key: msg.item.key, resolution } }, `Resposta: ${resolution}`, { refused: () => patch(msg.id, { answered: undefined }) });
   };
 
   const onNotes = (msg: ChatMsg, notes: { overview: string; notes: string } | null) => {
@@ -603,11 +615,11 @@ export function PlanView({ base, onApplied, active = true, onNav, onBusy, reload
             onNotes={onNotes}
             onRefresh={() => void refresh()}
             onClear={clearChat}
-            notice={stored === 'too-big' ? (
+            notice={<><QuotaNotice quota={quota} />{stored === 'too-big' ? (
               <div className="warn plan-notice" role="alert">
                 <span>{TOO_BIG}</span> <button type="button" aria-label="Salvar rascunho" onClick={() => draft && download(base, draft)}>Salvar</button>
               </div>
-            ) : stored === 'chat-trimmed' ? <div className="warn plan-notice" role="status">{TRIMMED}</div> : null}
+            ) : stored === 'chat-trimmed' ? <div className="warn plan-notice" role="status">{TRIMMED}</div> : null}</>}
           />
         )}
         right={(

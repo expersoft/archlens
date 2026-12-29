@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ask as askApi, find, flip, getActions, getBases, getCatalog, getCrossing, getFolder, getElement, getInfo, getView, logout, type Action, type Capability, type Me, type AskEvent, type Info, type Notation, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec, type ViewSummary } from './api';
+import { ask as askApi, find, flip, getActions, getBases, getCatalog, getCrossing, getFolder, getElement, getInfo, getView, logout, quotaIn, type Action, type Capability, type Me, type AskEvent, type Info, type Notation, type BaseInfo, type Card, type Catalog, type Draft, type FindHit, type PropValue, type Quota, type ScreenEdit, type ViewData, type ViewResult, type ViewSpec, type ViewSummary } from './api';
 import { Diagram } from './Diagram';
 import { barFocus, SummaryBar } from './SummaryBar';
 import { SystemList } from './SystemList';
@@ -90,6 +90,7 @@ export function App({ user }: { user?: Me }) {
   const [rightRequest, setRightRequest] = useState(0);
   const [cardPinned, setCardPinned] = useCardPinned();
   const [info, setInfo] = useState<Info | null>(null);
+  const [quota, setQuota] = useState<Quota>();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [status, setStatus] = useState('Carregando…');
@@ -316,7 +317,7 @@ export function App({ user }: { user?: Me }) {
 
   useEffect(() => {
     let dead = false;
-    getInfo().then((i) => { if (!dead) setInfo(i); }).catch(() => { /* sem /api/info: busca em texto desligada */ });
+    getInfo().then((i) => { if (!dead) { setInfo(i); if (i.quota) setQuota(i.quota); } }).catch(() => { /* sem /api/info: busca em texto desligada */ });
     return () => { dead = true; };
   }, []);
 
@@ -568,7 +569,7 @@ export function App({ user }: { user?: Me }) {
     const onAskEvent = (e: AskEvent) => {
       if (ctl.signal.aborted) return;
       if (e.type === 'stage') patch({ stage: e.stage });
-      else if (e.type === 'done') patch({ call: { startedAt, endedAt: Date.now(), usage: e.metrics.usage } });
+      else if (e.type === 'done') { patch({ call: { startedAt, endedAt: Date.now(), usage: e.metrics.usage } }); if (e.quota) setQuota(e.quota); }
       else if (e.type === 'error') {
         finished = true; release();
         patch({ status: 'error', stage: undefined, error: e.error });
@@ -598,6 +599,8 @@ export function App({ user }: { user?: Me }) {
       .catch((err) => {
         release();
         if (ctl.signal.aborted) return;
+        const left = quotaIn(err);
+        if (left) setQuota(left);
         const msg = err instanceof Error ? err.message : String(err);
         patch({ status: 'error', stage: undefined, error: msg });
         dispatch({ type: 'failed', ticket: t, error: msg });
@@ -962,6 +965,7 @@ export function App({ user }: { user?: Me }) {
             {mayAsk && <Conversation
               turns={turns}
               enabled={askEnabled}
+              quota={quota}
               model={info?.ask.enabled ? info.ask.model : undefined}
               offReason={info?.ask.enabled === false ? info.ask.reason : undefined}
               onAsk={(q) => askQuestion(q)}
@@ -1013,7 +1017,7 @@ export function App({ user }: { user?: Me }) {
         </>
       )}
     >
-      {planEnabled && base && planOpened && <div className="plan-host" hidden={!planning}><PlanView key={base} theme={diagramTheme} onThemeChange={setDiagramTheme} base={base} active={planning} onNav={setPlanNav} onBusy={onPlanBusy} reload={planReload} focusNode={planFocus?.base === base ? planFocus : undefined} onUnsaved={onPlanUnsaved} externalLock={browseWriting === base} onApplied={() => { void refreshBase(base); }} /></div>}
+      {planEnabled && base && planOpened && <div className="plan-host" hidden={!planning}><PlanView key={base} quota={quota} onQuota={setQuota} theme={diagramTheme} onThemeChange={setDiagramTheme} base={base} active={planning} onNav={setPlanNav} onBusy={onPlanBusy} reload={planReload} focusNode={planFocus?.base === base ? planFocus : undefined} onUnsaved={onPlanUnsaved} externalLock={browseWriting === base} onApplied={() => { void refreshBase(base); }} /></div>}
       {planning ? null : view ? (
         <div className="browse-pane" ref={pane}>
           {summary && (
