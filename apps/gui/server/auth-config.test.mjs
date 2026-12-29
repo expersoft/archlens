@@ -102,3 +102,14 @@ test('--no-auth vence o arquivo e nem lê o segredo', () => {
   assert.equal(load({ auth: undefined, access: undefined }).auth, undefined);
   assert.equal(loadConfig({ base: 'x', noAuth: true }).auth, false);
 });
+
+test('audit: o arquivo é relativo ao JSON, e só existe com login', () => {
+  assert.equal(load().audit, undefined);
+  assert.ok(load({ audit: { file: 'logs/acesso.jsonl' } }).audit.file.endsWith(join('logs', 'acesso.jsonl')));
+  assert.match(load({ audit: { file: 'logs/acesso.jsonl' } }).audit.file, /archlens-auth-/);
+  assert.deepEqual(load({ audit: {} }).audit, {});
+  for (const audit of [[], 'x', null]) refused({ audit }, /^audit deve ser um objeto/);
+  for (const file of [7, '']) refused({ audit: { file } }, /^audit\.file deve ser texto/);
+  for (const auth of [undefined, false]) refused({ audit: {}, auth, access: undefined }, /^audit precisa do login: configure "auth"/);
+  assert.equal(load({ audit: { file: 'x' } }, { noAuth: true, env: {} }).audit, undefined);
+});

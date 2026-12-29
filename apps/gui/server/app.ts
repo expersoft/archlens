@@ -14,6 +14,7 @@ import { runAsk } from './ask/agent.ts';
 import { ALL_CAPABILITIES, capabilitiesOf, createAuthorizer } from './auth/access.ts';
 import { createIssuer } from './auth/issuer.ts';
 import { createAuthRoutes } from './auth/routes.ts';
+import { createAudit } from './auth/audit.ts';
 import { createSessions } from './auth/session.ts';
 import { createTelemetry, summarize } from './ask/telemetry.ts';
 import { planRoutes } from './plan/routes.ts';
@@ -28,6 +29,7 @@ import type { AskRequest } from './ask/context.ts';
 import type { Provider } from './ask/providers.ts';
 import type { AskResult } from './ask/tools.ts';
 import type { Telemetry } from './ask/telemetry.ts';
+import type { Audit } from './auth/audit.ts';
 import type { Registry } from './bases.ts';
 import type { Capability, User } from './auth/access.ts';
 import type { GuiConfig } from './config.ts';
@@ -37,6 +39,8 @@ import type { ViewPool } from './view-pool.ts';
 import type { ViewMode, ViewResult } from './views.ts';
 
 export interface ServerOptions {
+  /** With login: where the record goes, instead of what the config says. */
+  audit?: Audit;
   /** Without it, only what `registry` and `provider` bring works. */
   config?: GuiConfig; staticDir?: string; registry?: Registry; provider?: Provider | null; baseWorker?: URL; pool?: ViewPool; viewWaitMs?: number;
 }
@@ -211,7 +215,7 @@ async function serveStatic(res: ServerResponse, staticDir: string, pathname: str
 }
 
 /** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.ts. `baseWorker`: see createBaseHost. */
-export async function startServer({ config, staticDir, registry, provider, baseWorker, pool = createViewPool(), viewWaitMs }: ServerOptions = {}): Promise<GuiServer> {
+export async function startServer({ config, staticDir, registry, provider, baseWorker, pool = createViewPool(), viewWaitMs, audit: givenAudit }: ServerOptions = {}): Promise<GuiServer> {
   // Throws E_GUI_CONFIG (no key) before anything listens; a test/e2e provider replaces the configured one.
   // A missing key for an `llm` from the config file only turns the search off (`askOff`): the diagrams stay usable.
   let askOff: string | null = null;
@@ -309,18 +313,25 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   }
 
   const auth = config?.auth || null;
+  const audit = auth ? givenAudit ?? createAudit(config?.audit) : undefined;
   const authorizer = auth && createAuthorizer(config?.access ?? {});
   /** Who sent each request under way; nobody without login, when everything is allowed. */
   const whoOf = new WeakMap<IncomingMessage, User>();
   const canIn = (user: User | undefined, base: string): readonly Capability[] => (!authorizer ? ALL_CAPABILITIES : user ? capabilitiesOf(authorizer, user, base) : []);
   /** Throws unless `user` may use the route on `base`. */
-  function authorize(need: Need, user: User, base: string) {
+  const authorize = (need: Need, user: User, base: string): void => {
     if (need === 'entrar') return;
     if (need === 'sem-login') throw httpError(403, 'não disponível num servidor com login', 'E_GUI_FORBIDDEN');
     const can = canIn(user, base);
-    if (!can.length) throw unknownBase(base); // the same answer as for a base that does not exist
-    if (!can.includes(need)) throw httpError(403, `você não tem permissão para ${need} nesta base`, 'E_GUI_FORBIDDEN');
-  }
+    const denied = (result: string) => audit!.record({ event: 'denied', user, base, action: need, result });
+    if (!can.length) {
+      if (registry.list().some(b => b.id === base)) denied('E_GUI_BASE');
+      throw unknownBase(base); // the same answer as for a base that does not exist
+    }
+    if (can.includes(need)) return;
+    denied('E_GUI_FORBIDDEN');
+    throw httpError(403, `você não tem permissão para ${need} nesta base`, 'E_GUI_FORBIDDEN');
+  };
 
   const routes: Route[] = [
     ['GET', /^\/api\/info$/, 'entrar', async () => ({
@@ -339,7 +350,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     }],
     ['GET', /^\/api\/telemetry$/, 'sem-login', async () => summarize(telemetry.recent())],
     ['POST', /^\/api\/bases\/([^/]+)\/ask$/, 'perguntar', (req, [b], _url, res) => ask(req, res, b)],
-    ...(planOn ? planRoutes({ registry, provider, config, telemetry, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf: req => whoOf.get(req) } } as PlanRoutesOptions) : []),
+    ...(planOn ? planRoutes({ registry, provider, config, telemetry, audit, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf: req => whoOf.get(req) } } as PlanRoutesOptions) : []),
     ['GET', /^\/api\/bases$/, 'entrar', async req => registry.list().map(b => ({ ...b, can: canIn(whoOf.get(req), b.id) })).filter(b => b.can.length)],
     ['GET', /^\/api\/bases\/([^/]+)\/catalog$/, 'ver', async (_req, [b]) => catalog(await registry.context(b))],
     ['GET', /^\/api\/bases\/([^/]+)\/find$/, 'ver', async (_req, [b], url) =>
@@ -397,7 +408,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
 
   const sessions = auth && createSessions(auth);
   const checkPost = (req: IncomingMessage) => checkPostOrigin(req, auth?.publicUrl);
-  const authRoutes = auth && createAuthRoutes({ issuer: createIssuer(auth, config?.access ?? {}), sessions: sessions!, send, checkPost });
+  const authRoutes = auth && createAuthRoutes({ issuer: createIssuer(auth, config?.access ?? {}), sessions: sessions!, audit: audit!, send, checkPost });
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
     try {
       if (!hostAllowed(req.headers.host, host, auth?.publicUrl)) throw httpError(403, `Host não permitido: ${req.headers.host ?? '(ausente)'}`);

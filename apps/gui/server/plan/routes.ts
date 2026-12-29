@@ -23,6 +23,7 @@ import type { Provider } from '../ask/providers.ts';
 import type { Telemetry } from '../ask/telemetry.ts';
 import { authorOf } from '../auth/access.ts';
 import type { Capability, User } from '../auth/access.ts';
+import type { Audit, AuditEntry } from '../auth/audit.ts';
 import type { StoreView } from '../base-jobs.ts';
 import type { BaseContext, Registry } from '../bases.ts';
 import type { GuiConfig, PlanConfig } from '../config.ts';
@@ -54,6 +55,8 @@ export interface ServerHelpers {
 export interface PlanRoutesOptions {
   registry: Registry; provider: Provider; config: GuiConfig & { plan: PlanConfig }; telemetry: Telemetry; h: ServerHelpers;
   pool: Pick<ViewPool, 'draw' | 'layout'>;
+  /** With login: the record of who wrote. */
+  audit?: Audit;
 }
 /** What became of the diagrams after a write. `error`: none was rebuilt. */
 export type Rebuilt = Pick<Delivery, 'available' | 'problems' | 'summarized' | 'failed' | 'reason'>
@@ -61,6 +64,7 @@ export type Rebuilt = Pick<Delivery, 'available' | 'problems' | 'summarized' | '
 /** A saved file that is behind the base; `name`: relative to the folder that holds it. */
 export interface Behind { output: OutputName; name: string; revision: number | null }
 
+const PLAN_CHANGED = 'E_GUI_PLAN_CHANGED';
 const MESSAGE_MAX = 20000;
 const HISTORY_MAX = 40;
 const SPECS_MAX = 20;
@@ -161,10 +165,26 @@ const NOTATIONS = new Set<unknown>(['archimate', 'c4']);
  * `h` brings the server's helpers (readJson, httpError, streaming headers) so this file does not import app.ts. `pool` calculates
  * the views (view-pool.ts).
  */
-export function planRoutes({ registry, provider, config, telemetry, h, pool }: PlanRoutesOptions): Route[] {
+export function planRoutes({ registry, provider, config, telemetry, h, pool, audit }: PlanRoutesOptions): Route[] {
   const { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf } = h;
   /** Who signs what the request writes: the session says it, never the request. */
   const signedBy = (req: IncomingMessage) => { const user = userOf(req); const author = user && authorOf(user); return author ? { author } : {}; };
+  /**
+   * `write()`, told in the record as soon as it ends: whoever asked may be gone by then. A malformed request or draft
+   * wrote nothing and is not told.
+   */
+  async function audited<T>(req: IncomingMessage, base: string, action: string, write: () => Promise<T>, told: (out: T) => Pick<AuditEntry, 'result' | 'round' | 'commit'>): Promise<T> {
+    const user = userOf(req);
+    const record = (what: ReturnType<typeof told>) => { if (user) audit?.record({ event: 'write', user, base, action, ...what }); };
+    let out: T;
+    try { out = await write(); } catch (e) {
+      const { status, code } = e as Partial<HttpError>;
+      if (status !== 400 && code !== 'E_GUI_DRAFT') record({ result: code ?? 'erro' });
+      throw e;
+    }
+    record(told(out));
+    return out;
+  }
   const read = (req: IncomingMessage, limit = BODY_MAX) => bodyOf(readJson, req, httpError, limit);
   /** The draft planned again (a new one when `input` has none), and the context it was planned over. */
   const replan = async (b: string, input: { draft?: unknown }) => {
@@ -267,7 +287,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
     const message = refused.screenConflicts.length ? SCREEN_CONFLICT : refused.opsHash === null
       ? `o plano não está final; responda as perguntas abertas antes de aplicar${refused.warning ? ` (${refused.warning})` : ''}`
       : 'o plano mudou desde a confirmação (a base mudou); revise o plano novo e confirme de novo';
-    return Object.assign(httpError(409, message, 'E_GUI_PLAN_CHANGED'), { extra: refused });
+    return Object.assign(httpError(409, message, PLAN_CHANGED), { extra: refused });
   }
 
   /**
@@ -288,7 +308,10 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
       send({ type: 'step', ...step });
     };
     try {
-      const { store, out: { refused, round } } = await registry.write(b, 'apply', { draft, confirm, ...signedBy(req) }, stream ? { onStep } : {});
+      const { store, out: { refused, round } } = await audited(req, b, 'apply',
+        () => registry.write(b, 'apply', { draft, confirm, ...signedBy(req) }, stream ? { onStep } : {}),
+        ({ out }) => (out.refused ? { result: PLAN_CHANGED } : !out.round.entry ? { result: 'sem-mudanca' }
+          : { result: 'ok', round: out.round.entry.id, ...(out.round.commit ? { commit: out.round.commit } : {}) }));
       if (refused) throw unconfirmed(refused);
       const result = await appliedResult(b, store, round, stream ? send : undefined);
       if (!stream) return result;
@@ -336,7 +359,8 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
     }
     assertLocal(await registry.context(b));
     try {
-      const { store, out: { doc, docError } } = await registry.write(b, 'writeNotes', { notes: Object.fromEntries(given.map(k => [k, body[k]])), ...signedBy(req) });
+      const { store, out: { doc, docError } } = await audited(req, b, 'notes',
+        () => registry.write(b, 'writeNotes', { notes: Object.fromEntries(given.map(k => [k, body[k]])), ...signedBy(req) }), () => ({ result: 'ok' }));
       return { doc: docError ? { error: DOC_FAILED_AFTER_WRITE } : doc && docName(store, doc), behind: behindOf(store, freshOf(doc, null), 'notes') };
     } catch (e) { throw guiRefusal(e); }
   }
@@ -351,7 +375,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
     assertLocal(await registry.context(b));
     const send = sender(res);
     try {
-      await registry.building(b, async () => {
+      await audited(req, b, 'outputs', () => registry.building(b, async () => {
         const { ctx: { store } } = await registry.run(b, 'refresh', null); // the files are compared with what is there now
         const saved = savedFiles(store).map(f => f.output);
         res.writeHead(200, NDJSON_HEADERS);
@@ -368,7 +392,8 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool }: P
         }
         const build = saved.includes('diagrams') ? await rebuilt(b, send) : null;
         send({ type: 'result', doc, build, behind: behindOf(store, freshOf(typeof doc === 'string', build)) });
-      });
+        return !saved.length ? 'sem-mudanca' : (doc && typeof doc !== 'string') || build?.error ? 'erro' : 'ok';
+      }), result => ({ result }));
     } catch (e) {
       if (!res.headersSent) throw e;
       send({ type: 'error', ...clientError(e) });
