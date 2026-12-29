@@ -178,8 +178,8 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     const record = (what: ReturnType<typeof told>) => { if (user) audit?.record({ event: 'write', user, base, action, ...what }); };
     let out: T;
     try { out = await write(); } catch (e) {
-      const { status, code } = e as Partial<HttpError>;
-      if (status !== 400 && code !== 'E_GUI_DRAFT') record({ result: code ?? 'erro' });
+      const { status, code, uncertain } = e as Partial<HttpError> & { uncertain?: boolean };
+      if (status !== 400 && code !== 'E_GUI_DRAFT') record({ result: uncertain ? 'incerto' : code ?? 'erro' });
       throw e;
     }
     record(told(out));

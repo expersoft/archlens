@@ -86,7 +86,7 @@ const WRITES: ReadonlySet<JobName> = new Set<WriteJob>(['apply', 'writeNotes', '
 function crashError({ message: { job }, writing }: Item, code: number, cause: unknown): Error {
   if (!WRITES.has(job)) return Object.assign(new Error(`a leitura da base parou (código ${code})`, { cause }), { code: 'E_GUI_BASE' });
   const may = writing ? ' e pode ter sido concluída; a base foi relida, confira antes de aplicar de novo' : '';
-  return Object.assign(new Error(`a gravação parou antes do fim (código ${code})${may}`, { cause }), { code: 'E_GUI_APPLY_WORKER' });
+  return Object.assign(new Error(`a gravação parou antes do fim (código ${code})${may}`, { cause }), { code: 'E_GUI_APPLY_WORKER', uncertain: !!writing });
 }
 
 export function createBaseHost({ id, path }: { id: string; path: string }, {

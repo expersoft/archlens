@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 import type { User } from './access.ts';
 
 export type AuditEvent = 'login' | 'login-refused' | 'logout' | 'denied' | 'write';
-/** `action`: the capability asked for, or what was written; `result`: "ok", "sem-mudanca", "erro" or the code of the refusal. */
+/** `action`: the capability asked for, or what was written; `result`: "ok", "sem-mudanca", "erro", "incerto" (it stopped half way: the base may have it) or the code of the refusal. */
 export interface AuditEntry { event: AuditEvent; user?: User; base?: string; action?: string; result: string; round?: string; commit?: string }
 export interface Audit { record(entry: AuditEntry): void }
 

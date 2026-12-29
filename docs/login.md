@@ -203,7 +203,8 @@ Cada plano aplicado pela GUI guarda, na rodada do histórico, o **nome** de quem
 Histórico do `ARCHITECTURE.md`, no `archlens query` e na página de histórico do gbrain. O nome vem do provedor, nunca do que o navegador
 envia.
 
-- **O email não entra na base,** que pode ser repassada. Se o provedor manda o email como nome, fica só o que vem antes do `@`.
+- **O email não entra na base,** que pode ser repassada. Se o provedor manda o email como nome, fica só o que vem antes do `@`; se o manda junto do
+  nome, ele sai.
 - **Gbrain em modo git:** a pessoa também vira a autora do commit, com nome e email. Quem grava o commit continua sendo o servidor. Sem
   email no token, o autor do commit é o servidor.
 - **Notas e arquivos salvos** não criam rodada: quem os gravou fica só no registro do servidor e, no caso das notas, no commit do gbrain.
@@ -230,9 +231,9 @@ processo. Para um arquivo, relativo à pasta do `archlens-gui.json`:
 | `login`, `logout` | A pessoa entrou ou saiu | `ok` |
 | `login-refused` | O login não terminou; não se sabe de quem | `recusado`, `expirado`, `indisponivel` ou `invalido` |
 | `denied` | A pessoa pediu algo que o papel dela não permite, ou uma base a que não tem acesso; `action` é a permissão pedida | `E_GUI_FORBIDDEN` ou `E_GUI_BASE` |
-| `write` | Aplicou um plano (`apply`), gravou notas (`notes`) ou atualizou os arquivos salvos (`outputs`) | `ok`, `sem-mudanca`, `erro` ou o código da recusa |
+| `write` | Aplicou um plano (`apply`), gravou notas (`notes`) ou atualizou os arquivos salvos (`outputs`) | `ok`, `sem-mudanca`, `erro`, `incerto` (parou no meio e pode ter entrado: confira a base) ou o código da recusa |
 
-- **O que nunca entra:** token, cookie, email, pergunta nem conteúdo da base. Se o provedor manda o email como nome, ele aparece em `name`.
+- **O que nunca entra:** token, cookie, email, pergunta nem conteúdo da base. Se o provedor manda o email no nome, ele aparece em `name`.
 - Recusas iguais no mesmo minuto viram uma linha só. Entradas e gravações nunca são omitidas.
 - Se não der para escrever, o terminal avisa e o trabalho das pessoas continua.
 - Quem opera o servidor cuida de girar, guardar e proteger o arquivo. Ele nasce legível só para o usuário do processo.

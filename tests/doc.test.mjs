@@ -200,6 +200,9 @@ test('histórico: a coluna "Autor" só aparece quando uma das rodadas mostradas 
   const plain = historyOf(rounds(2));
   assert.equal(plain[0], '| Data | Fonte | Resumo | Mudanças | Decisões |');
   for (const author of [7, '', null, ' ']) assert.deepEqual(historyOf([{ ...before, author }, signed]), plain);
+  for (const [name, shown] of [['Ana\\', 'Ana\\\\'], ['a\\|b', 'a\\\\\\|b'], ['a|b', 'a\\|b'], ['C:\\x', 'C:\\x']]) {
+    assert.ok(historyOf([before, { ...signed, author: name }])[2].startsWith(`| 2026-10-02 | ${shown} | — |`), name);
+  }
   const old = rounds(12);
   old[0].author = 'Ana Souza';
   assert.equal(historyOf(old)[0], plain[0], 'o autor de uma rodada que não é mostrada não abre a coluna');

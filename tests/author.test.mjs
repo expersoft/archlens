@@ -8,5 +8,7 @@ test('authorName: uma linha, sem controle nem marca de direção, até 120 carac
   assert.equal(authorName('Ana\u0000Souza\u2028Lima'), 'Ana Souza Lima');
   assert.equal(authorName('é'.repeat(300)), 'é'.repeat(120));
   assert.equal(authorName('😀'.repeat(300)), '😀'.repeat(120));
-  for (const v of ['', ' \n ', '\u202e', null, undefined, 7, {}]) assert.equal(authorName(v), null);
+  assert.equal(authorName('Ana\u200e \u200fSouza\u061c'), 'Ana Souza');
+  assert.equal(authorName('علی\u200cرضا'), 'علی\u200cرضا');
+  for (const v of ['\u200b', '\u2060 \u200d', '', ' \n ', '\u202e', null, undefined, 7, {}]) assert.equal(authorName(v), null);
 });

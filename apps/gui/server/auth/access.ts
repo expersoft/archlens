@@ -16,9 +16,13 @@ export const ALL_CAPABILITIES = CAPABILITIES.editor;
 export type Access = Record<string, Record<string, Role>>;
 /** Who asks. `groups`: only the ones the access block names; `incomplete`: the issuer did not send them all (then none is kept). */
 export interface User { org: 'default'; id: string; name: string; email?: string; groups: string[]; incomplete?: true }
-/** The author of what `user` writes. An issuer may send the email as the name, and the base never keeps an email: what comes before the "@" stands for it. */
+/** An address in the middle of a name, with the marks around it. */
+const ADDRESS = /[<(["']*([^\s<>()[\]"',;]*)@[^\s<>()[\]"',;]+[>)\]"']*/g;
+/** The base never keeps an email, and an issuer may send one in the name: it goes, or what comes before its "@" stands for it when the name starts by it. */
+const withoutEmail = (name: string) => name.replace(ADDRESS, (_, local: string, at: number) => (at ? ' ' : local));
+/** The author of what `user` writes. */
 export function authorOf({ name, id, email }: User): Author | undefined {
-  const said = [name, id].map(text => authorName(authorName(text)?.replace(/^(\S*?)@\S+$/, '$1'))).find(Boolean);
+  const said = [name, id].map(text => authorName(withoutEmail(authorName(text) ?? ''))).find(Boolean);
   return said ? { name: said, ...(email ? { email } : {}) } : undefined;
 }
 export interface Authorizer { can(user: User, target: { org: string; base: string; capability: Capability }): boolean }

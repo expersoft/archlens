@@ -1525,7 +1525,8 @@ test('--author: grava na rodada quem fez a mudança, em apply e em merge --apply
     assert.equal(plain.status, 0, plain.stderr);
     assert.ok(!('author' in changelog(plain.dir).at(-1)));
     for (const [args, why] of [[[], /--author pede um nome/], [[' '], /--author pede um nome/],
-      [['Ana <ana@exemplo.com>'], /--author leva só o nome, sem o email/], [['ana@exemplo.com'], /--author leva só o nome, sem o email/]]) {
+      [['Ana <ana@exemplo.com>'], /--author leva só o nome, sem o email/], [['ana@exemplo.com'], /--author leva só o nome, sem o email/],
+      [['Ana (ana@exemplo.com)'], /--author leva só o nome, sem o email/]]) {
       const refused = write(command, '--author', ...args);
       assert.equal(refused.status, 1);
       assert.match(refused.stderr, why);

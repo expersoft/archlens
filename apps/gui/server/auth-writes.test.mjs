@@ -10,6 +10,7 @@ import { scripted } from './ask/scripted.ts';
 import { authorOf } from './auth/access.ts';
 import { newDraft } from './plan/draft.ts';
 import { startWithLogin } from './test-login.ts';
+import { control, TEST_WORKER } from './test-control.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PLAN = { maxRounds: 2, timeoutMs: 10000, maxTokens: 1000, gitUser: 'x', cloneTimeoutMs: 1000, cloneMaxMb: 1, allowFileUrls: false };
@@ -37,6 +38,10 @@ const user = extra => ({ org: 'default', id: 'u-1', name: 'Ana', groups: [], ...
 test('authorOf: o nome da pessoa, e um email só até o @', () => {
   assert.deepEqual(authorOf(user({ name: 'Ana Souza', email: 'ana@exemplo.com' })), { name: 'Ana Souza', email: 'ana@exemplo.com' });
   assert.deepEqual(authorOf(user({ name: 'ana.souza@exemplo.com' })), { name: 'ana.souza' });
+  for (const name of ['Ana Souza <ana@exemplo.com>', 'Ana Souza (ana@exemplo.com)', 'Ana Souza ana@exemplo.com', 'Ana Souza<ana@exemplo.com>']) assert.equal(authorOf(user({ name })).name, 'Ana Souza');
+  assert.equal(authorOf(user({ name: 'ana@exemplo.com (externo)' })).name, 'ana (externo)');
+  assert.equal(authorOf(user({ name: '<ana@exemplo.com>' })).name, 'ana');
+  assert.equal(authorOf(user({ name: 'Ana @ Loja' })).name, 'Ana @ Loja');
   assert.equal(authorOf(user({ name: '\n' })).name, 'u-1');
   assert.equal(authorOf(user({ name: '', id: 'ana@exemplo.com' })).name, 'ana');
   assert.equal(authorOf(user({ name: '@x', id: '\n' })), undefined);
@@ -144,6 +149,17 @@ test('registro: quem fecha a conexão no meio ainda tem a gravação registrada'
   for (let i = 0; i < 500 && !log.length; i++) await new Promise(ok => setTimeout(ok, 20));
   assert.deepEqual(log, [{ event: 'write', base: 'loja', action: 'apply', result: 'ok', round: lastRound(dir).id, who: 'Ana Souza' }]);
 }));
+
+for (const [dieIn, result] of [['apply', 'incerto'], ['readIfChanged', 'E_GUI_APPLY_WORKER']]) {
+  test(`registro: a gravação interrompida (${dieIn}) diz se pode ter entrado`, () => recorded(async ({ url, loginAs, log, dir }) => {
+    const ana = await loginAs(ANA);
+    const { draft, opsHash } = await opened(url, 'novo-um', ana);
+    log.length = 0;
+    control(dirname(dir), { dieIn });
+    await (await post(url, 'apply', { draft, confirm: opsHash }, ana)).text();
+    assert.deepEqual(log, [{ event: 'write', base: 'loja', action: 'apply', result, who: 'Ana Souza' }]);
+  }, { baseWorker: TEST_WORKER }));
+}
 
 test('registro: o arquivo da configuração recebe as linhas, sem cookie nem email', async () => {
   const file = join(mkdtempSync(join(tmpdir(), 'archlens-log-')), 'acesso.jsonl');

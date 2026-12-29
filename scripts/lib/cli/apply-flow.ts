@@ -77,7 +77,7 @@ export function authorArg(args: Args): Author | undefined {
   if (args.author === undefined) return undefined;
   const name = authorName(args.author);
   if (!name) fail('--author pede um nome');
-  if (/[<>]|^\S+@\S+$/.test(name)) fail('--author leva só o nome, sem o email: ele ficaria gravado na base');
+  if (/[<>]|\S@\S/.test(name)) fail('--author leva só o nome, sem o email: ele ficaria gravado na base');
   return { name };
 }
 

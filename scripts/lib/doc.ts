@@ -60,7 +60,9 @@ export function extractModel(markdown: string): unknown {
   }
 }
 
-const cell = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : String(v).replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' '));
+/** A `\` right before a `|`, or at the end, would undo the escape of the one or eat the border of the cell. */
+const escaped = (s: string) => s.replace(/(\\*)(\||$)/g, (_, bars: string, pipe: string) => bars + bars + (pipe && '\\|'));
+const cell = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : escaped(String(v).replace(/\s*\n\s*/g, ' ')));
 const table = (head: string[], rows: unknown[][]) => rows.length
   ? [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map(r => `| ${r.map(cell).join(' | ')} |`)].join('\n')
   : '_Nenhum._';
