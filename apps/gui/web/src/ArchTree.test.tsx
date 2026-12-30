@@ -446,7 +446,7 @@ describe('ArchTree: o que o rascunho muda', () => {
   it('removido fica riscado e continua selecionável; no filtro também', async () => {
     const { user, props } = setup({ catalog: draft(...change('erp', '−')) });
     await user.type(filterBox(), 'erp');
-    expect(marks('ERP')).toEqual([['del', 'ERP, removido, Sistema, Atacado']]);
+    expect(marks('ERP')).toEqual([['del', 'ERP, removido, Application-component, Atacado']]);
     await user.click(item('ERP'));
     expect(props.onSelect).toHaveBeenCalledWith('erp');
   });
