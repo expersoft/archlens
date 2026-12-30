@@ -138,15 +138,16 @@ lá, havendo modelo, o aviso oferece levar o pedido pronto para a Conversa.
 
 O servidor confere o nome antes de aceitar, sem distinguir acento, maiúscula e pontuação:
 
-- **Igual a um nome antigo (apelido) ou identificador** de outro elemento: não cria. Aqui o núcleo trata o novo como o existente e
+- **Igual a um nome antigo (apelido)** de outro elemento: não cria. Aqui o núcleo trata o novo como o existente e
   passaria a alterá-lo. "Comprador é um nome antigo de Cliente", com "Abrir". É preciso outro nome.
+- **Igual ao identificador** de outro: cria, com um identificador livre. O ator `cliente` não impede o processo "Cliente".
 - **Igual ou parecido, do mesmo tipo:** pergunta antes. "Já existe API de Pedidos" ou "Parecido com API de Pedidos", com "Abrir" e "É
   outro, criar". A resposta fica guardada, e o plano não pergunta de novo. Assim dá para ter um "Redis" em cada sistema.
 - **Igual, de outro tipo:** cria. Um processo e um serviço "Checkout" convivem; o cartão só informa que o outro existe.
 - **Numa lista colada**, os nomes livres são criados e os outros ficam numa lista curta, cada um com seus botões.
 - **Ao renomear**, vale o mesmo.
 - Se a base mudar depois e o nome virar apelido ou identificador nela, o elemento novo aparece em Mudanças como conflito ("Este nome já é
-  de Cliente na base: renomeie o seu ou desfaça"), e o Aplicar fica bloqueado até resolver. Se só surgir um parecido, é uma
+  de Cliente na base: renomeie o seu ou desfaça"; se foi o identificador, só desfazer), e o Aplicar fica bloqueado até resolver. Se só surgir um parecido, é uma
   pergunta comum do plano.
 
 ### Excluir ou aposentar
@@ -154,7 +155,7 @@ O servidor confere o nome antes de aceitar, sem distinguir acento, maiúscula e 
 Ao pedir para excluir, o cartão mostra o que some junto e o diagrama pinta de vermelho o que está à vista:
 
 > **Excluir API de Pedidos?**
-> Somem junto 5 elementos dentro dele e 12 relações, 4 delas só visíveis em ArchiMate.
+> Somem junto 5 elementos dentro dele e 12 relações, 4 delas não aparecem nesta visão.
 > 3 visões salvas mudam; 1 deixa de existir: Componentes de Pedidos.
 > [Excluir] [Aposentar no lugar] [Cancelar]
 
@@ -203,11 +204,11 @@ interface NodeEdits {
   distinct?: string[];                           // iguais ou parecidos que a pessoa disse serem outros
   status?: 'draft' | 'planned' | 'active' | 'deprecated' | 'retired';
   remove?: true;
-  create?: { type: string; kind?: string; tags?: string[]; parent?: string; group?: string };
+  create?: { type: string; tags?: string[]; parent?: string; group?: string };
 }
 ```
 
-O elemento criado guarda o nome e o resto nos mesmos campos dos outros. O identificador nasce no servidor, a partir do nome (com o pai na frente, como nos exemplos: `loja.busca`), único na base e no rascunho,
+O elemento criado guarda o nome e o resto nos mesmos campos dos outros. O papel no C4 não é guardado: o núcleo o deduz do tipo e do pai. O identificador nasce no servidor, a partir do nome (com o pai na frente, como nos exemplos: `loja.busca`), único na base e no rascunho,
 e não muda quando se renomeia. A versão do formato do rascunho continua `1.0`: um rascunho antigo abre na tela nova; um novo
 aberto numa versão anterior é recusado com mensagem, como já acontece com campo desconhecido.
 
@@ -269,7 +270,7 @@ composição põe a fonte da tela **em cada elemento criado nela**. O elemento q
 
 - diagrama → GUI: `box` (identificador, retângulo na tela e se está visível), a cada mudança de zoom, arrasto, tamanho ou
   seleção, no máximo uma por quadro; e `key` passa a aceitar F2 e Delete, só com um nó selecionado.
-- GUI → diagrama: `mark` (elementos e relações a pintar de vermelho; vazio limpa). `select` passa a valer também para molduras, que hoje
+- GUI → diagrama: `mark` (elementos a pintar de vermelho, com as linhas que chegam neles; vazio limpa). `select` passa a valer também para molduras, que hoje
   perdem o destaque quando a GUI as seleciona.
 
 As mensagens só levam identificadores e números. Nada de edição entra no diagrama: o HTML exportado continua sem ela, o iframe segue
@@ -297,7 +298,7 @@ Um PR por entrega, para a `next`. A 1 não muda a tela.
   `archlens check` passa. (A relação entre os containers, pedida no critério original do P15, vem com o P15-2.)
 - Nenhuma edição chama o modelo: teste no servidor com um provedor que falha se chamado.
 - O mesmo roteiro em ArchiMate e em C4, só com o teclado.
-- Criar com o nome antigo ou o identificador de um elemento existente é recusado, mesmo mudando só acento; com o nome atual de um do mesmo tipo,
+- Criar com o nome antigo de um elemento existente é recusado, mesmo mudando só acento; com o nome atual de um do mesmo tipo,
   pergunta. Em nenhum caso o existente muda.
 - Um rascunho do chat com pergunta em aberto é respondido e aplicado num servidor sem modelo.
 - Editar pela tela e pelo chat o mesmo nome, ciclo de vida ou exclusão gera conflito nos dois sentidos (quem veio antes).
