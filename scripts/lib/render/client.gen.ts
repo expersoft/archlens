@@ -204,10 +204,6 @@ export const CLIENT = `(() => {
   function openFrame(id) {
     const v = view();
     if (!v.frames?.[id]) return;
-    if (embedded()) {
-      post({ type: "select", id });
-      return;
-    }
     $(".drawer-body").innerHTML = frameHtml(v, id);
     $(".drawer").classList.add("open");
   }
@@ -358,11 +354,12 @@ export const CLIENT = `(() => {
   function clearTrace(quiet) {
     state.selected = null;
     if (embedded() && quiet !== true) post({ type: "select", id: null });
+    postBox();
     const s = svg();
     if (!s) return;
     s.classList.remove("dimming");
     clearRing(s);
-    $$(".node", s).forEach((n) => n.classList.remove("lit", "far", "sel", "pulse"));
+    $$(".node, .gframe, .boundary", s).forEach((n) => n.classList.remove("lit", "far", "sel", "pulse"));
     $$(".edge", s).forEach((e) => {
       e.classList.remove("up", "down", "far", "lit");
       setTone(e, "base");
@@ -514,6 +511,7 @@ export const CLIENT = `(() => {
     clearTrace(state.selected === null);
     clearPreview();
     unpin();
+    markGone([]);
     state.sections.forEach((s, k) => {
       s.hidden = k !== i;
     });
@@ -549,10 +547,12 @@ export const CLIENT = `(() => {
 
   // zoom.ts
   var anim = 0;
+  var held = () => \`.node, .edge, \${FRAME_LABEL}\`;
   var fitting = (i) => svgOf(state.sections[i]);
   function setVB(i, r) {
     state.vb[i] = r;
     fitting(i).setAttribute("viewBox", [r.x, r.y, r.w, r.h].map((n) => Math.round(n * 10) / 10).join(" "));
+    postBox();
   }
   function animateVB(target, ms = 380) {
     cancelAnimationFrame(anim);
@@ -646,7 +646,7 @@ export const CLIENT = `(() => {
       }, { passive: false });
       let drag = null;
       s.addEventListener("pointerdown", (e) => {
-        if (e.button !== 0 || around(e, ".node, .edge")) return;
+        if (e.button !== 0 || around(e, held())) return;
         drag = { x: e.clientX, y: e.clientY, r: { ...vb[i] }, moved: false, scale: s.getScreenCTM().a };
         s.setPointerCapture(e.pointerId);
         s.classList.add("panning");
@@ -671,19 +671,27 @@ export const CLIENT = `(() => {
         const { moved } = drag;
         drag = null;
         state.dragging = false;
+        postBox();
         s.classList.remove("panning");
-        if (!moved && !around(e, ".node, .edge")) {
+        if (!moved && !around(e, held())) {
           clearTrace();
           unpin();
         }
       };
       s.addEventListener("pointerup", end);
       s.addEventListener("pointercancel", end);
-      const frameOf = (chip2) => openFrame(chip2.closest("[data-frame]").dataset.frame);
+      const choose = (label) => {
+        const id = frameOf(label);
+        if (embedded()) {
+          stop();
+          unpin();
+          selectFrame(id);
+        } else openFrame(id);
+      };
       s.addEventListener("click", (e) => {
-        const chip2 = around(e, ".f-chip");
-        if (chip2) {
-          frameOf(chip2);
+        const label = around(e, FRAME_LABEL);
+        if (label) {
+          choose(label);
           return;
         }
         const g = around(e, ".node");
@@ -708,16 +716,16 @@ export const CLIENT = `(() => {
         if (target >= 0) show(target);
       });
       if (embedded()) s.addEventListener("contextmenu", (e) => {
-        const g = around(e, ".node");
+        const g = around(e, \`.node, \${FRAME_LABEL}\`);
         if (!g) return;
         e.preventDefault();
-        post({ type: "context", id: g.dataset.node, x: e.clientX, y: e.clientY });
+        post({ type: "context", id: g.dataset.node ?? frameOf(g), x: e.clientX, y: e.clientY });
       });
       s.addEventListener("keydown", (e) => {
-        const chip2 = around(e, ".f-chip");
-        if (chip2 && (e.key === "Enter" || e.key === " ")) {
+        const label = around(e, FRAME_LABEL);
+        if (label && (e.key === "Enter" || e.key === " ")) {
           e.preventDefault();
-          frameOf(chip2);
+          choose(label);
           return;
         }
         const g = around(e, ".node");
@@ -958,14 +966,83 @@ export const CLIENT = `(() => {
         if (m.id && view().nodes[m.id]) {
           trace(m.id);
           if (m.focus) focusNode(m.id);
-        } else clearTrace();
-      }
+        } else if (m.id && frameIn(svg(), String(m.id))) selectFrame(String(m.id));
+        else clearTrace();
+      } else if (m.type === "mark" && Array.isArray(m.ids)) markGone(m.ids.filter((id) => typeof id === "string"));
     });
     addEventListener("keydown", (e) => {
       const gui = (e.ctrlKey || e.metaKey) && (e.code === "KeyB" || e.code === "KeyK");
-      if (!gui && e.key !== "Escape") return;
-      if (gui) e.preventDefault();
+      const edit = state.selected !== null && (e.key === "F2" || e.key === "Delete") && !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (!gui && !edit && e.key !== "Escape") return;
+      if (gui || edit) e.preventDefault();
       post({ type: "key", key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey });
+    });
+  }
+
+  // box.ts
+  var ENOUGH = 24;
+  var NOWHERE = { id: null, x: 0, y: 0, w: 0, h: 0, visible: false };
+  var round = (n) => Math.round(n * 10) / 10;
+  var frameIn = (s, id) => $(\`.gframe[data-frame="\${CSS.escape(id)}"], .boundary[data-boundary="\${CSS.escape(id)}"]\`, s);
+  var FRAME_LABEL = ".f-chip, .b-title[role]";
+  function frameOf(label) {
+    const { dataset } = label.closest("[data-frame], [data-boundary]");
+    return dataset.frame ?? dataset.boundary;
+  }
+  function rectOf(id) {
+    const n = view().nodes[id];
+    if (n) return n;
+    const r = frameIn(svg(), id)?.querySelector("rect");
+    if (!r) return null;
+    const [x, y, w, h] = ["x", "y", "width", "height"].map((a) => Number(r.getAttribute(a)));
+    return { x, y, w, h };
+  }
+  function boxNow() {
+    const id = state.selected, r = id === null ? null : rectOf(id);
+    if (!r) return NOWHERE;
+    const stage = svg().getBoundingClientRect(), vb = state.vb[state.current], k = Math.min(stage.width / vb.w, stage.height / vb.h);
+    const x = stage.left + (stage.width - vb.w * k) / 2 + (r.x - vb.x) * k, y = stage.top + (stage.height - vb.h * k) / 2 + (r.y - vb.y) * k, w = r.w * k, h = r.h * k;
+    const inX = Math.min(x + w, stage.right ?? stage.left + stage.width) - Math.max(x, stage.left), inY = Math.min(y + h, stage.bottom ?? stage.top + stage.height) - Math.max(y, stage.top);
+    const visible = !state.dragging && w > 0 && inX >= Math.min(ENOUGH, w) - 0.5 && inY >= Math.min(ENOUGH, h) - 0.5;
+    return { id, x: round(x), y: round(y), w: round(w), h: round(h), visible };
+  }
+  var waiting = false;
+  var told = JSON.stringify(NOWHERE);
+  function postBox() {
+    if (waiting || !embedded()) return;
+    waiting = true;
+    requestAnimationFrame(() => {
+      waiting = false;
+      const box = boxNow(), text = JSON.stringify(box);
+      if (text === told) return;
+      told = text;
+      post({ type: "box", ...box });
+    });
+  }
+  function selectFrame(id) {
+    const frame = frameIn(svg(), id);
+    if (!frame) return;
+    clearTrace(true);
+    clearPreview();
+    hideCard();
+    state.selected = id;
+    frame.classList.add("sel");
+    post({ type: "select", id });
+    postBox();
+  }
+  function markGone(ids) {
+    const s = svg();
+    $$(".gone", s).forEach((e) => e.classList.remove("gone"));
+    const gone = new Set(ids);
+    for (const id of gone) (nodeIn(s, id) ?? frameIn(s, id))?.classList.add("gone");
+    $$(".edge", s).forEach((e) => {
+      if (gone.has(e.dataset.from) || gone.has(e.dataset.to)) e.classList.add("gone");
+    });
+  }
+  function initFrames() {
+    if (!embedded()) return;
+    for (const section of state.sections) $$(".boundary .b-title", svgOf(section)).forEach((t) => {
+      for (const [k, v] of Object.entries({ role: "button", tabindex: "0", "aria-label": \`\${t.textContent}, em volta\` })) t.setAttribute(k, v);
     });
   }
 
@@ -973,6 +1050,7 @@ export const CLIENT = `(() => {
   initState();
   initRings();
   initTheme();
+  initFrames();
   initZoom();
   initCard();
   watchSize();

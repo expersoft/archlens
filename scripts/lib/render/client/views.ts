@@ -1,4 +1,5 @@
 // Which view is on the page, and its address.
+import { markGone } from './box.ts';
 import { clearPreview, unpin } from './card.ts';
 import { $, $$, tb } from './dom.ts';
 import { renderMatrix } from './matrix.ts';
@@ -12,6 +13,7 @@ const inAddress = () => state.data.views.findIndex(v => `#${encodeURIComponent(v
 export function show(i: number, fromHash?: boolean): void {
   if (i < 0 || i >= state.sections.length) return;
   stop(); clearTrace(state.selected === null); clearPreview(); unpin(); // nothing selected (the page loading): the host's selection stays
+  markGone([]);
   state.sections.forEach((s, k) => { s.hidden = k !== i; });
   state.current = i;
   (tb('#viewSelect') as HTMLSelectElement).value = view().key;

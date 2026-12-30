@@ -1,4 +1,5 @@
 // The viewBox: zoom and pan (animated, no CSS transforms: text stays crisp), and whether the text can be read at that size.
+import { FRAME_LABEL, frameOf, postBox, selectFrame } from './box.ts';
 import { clearPreview, hideCard, pinCard, unpin } from './card.ts';
 import { $, around, tb } from './dom.ts';
 import { openFrame } from './drawer.ts';
@@ -9,9 +10,11 @@ import { clearTrace, trace } from './trace.ts';
 import { show } from './views.ts';
 
 let anim = 0;
+/** What a press on is not the start of a drag. */
+const held = () => `.node, .edge, ${FRAME_LABEL}`;
 const fitting = (i: number) => svgOf(state.sections[i]);
 
-function setVB(i: number, r: Rect): void { state.vb[i] = r; fitting(i).setAttribute('viewBox', [r.x, r.y, r.w, r.h].map(n => Math.round(n * 10) / 10).join(' ')); }
+function setVB(i: number, r: Rect): void { state.vb[i] = r; fitting(i).setAttribute('viewBox', [r.x, r.y, r.w, r.h].map(n => Math.round(n * 10) / 10).join(' ')); postBox(); }
 function animateVB(target: Rect, ms = 380): void {
   cancelAnimationFrame(anim);
   const i = state.current, from = { ...state.vb[i] }, t0 = performance.now();
@@ -93,7 +96,7 @@ export function initZoom(): void {
     }, { passive: false });
     let drag: { x: number; y: number; r: Rect; moved: boolean; scale: number } | null = null;
     s.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || around(e, '.node, .edge')) return;
+      if (e.button !== 0 || around(e, held())) return;
       drag = { x: e.clientX, y: e.clientY, r: { ...vb[i] }, moved: false, scale: s.getScreenCTM()!.a };
       s.setPointerCapture(e.pointerId); s.classList.add('panning');
     });
@@ -103,12 +106,12 @@ export function initZoom(): void {
       if (Math.abs(dx) + Math.abs(dy) > 2) { if (!drag.moved) { clearTimeout(state.hoverTimer); clearPreview(); hideCard(); } drag.moved = true; state.dragging = true; fitted[i] = false; }
       setVB(i, { ...drag.r, x: drag.r.x - dx, y: drag.r.y - dy });
     });
-    const end = (e: Event) => { if (!drag) return; const { moved } = drag; drag = null; state.dragging = false; s.classList.remove('panning'); if (!moved && !around(e, '.node, .edge')) { clearTrace(); unpin(); } };
+    const end = (e: Event) => { if (!drag) return; const { moved } = drag; drag = null; state.dragging = false; postBox(); s.classList.remove('panning'); if (!moved && !around(e, held())) { clearTrace(); unpin(); } };
     s.addEventListener('pointerup', end); s.addEventListener('pointercancel', end);
-    const frameOf = (chip: SVGElement) => openFrame(chip.closest<SVGElement>('[data-frame]')!.dataset.frame!);
+    const choose = (label: SVGElement) => { const id = frameOf(label); if (embedded()) { stop(); unpin(); selectFrame(id); } else openFrame(id); };
     s.addEventListener('click', e => {
-      const chip = around(e, '.f-chip');
-      if (chip) { frameOf(chip); return; }
+      const label = around(e, FRAME_LABEL);
+      if (label) { choose(label); return; }
       const g = around(e, '.node'); if (g) { stop(); unpin(); trace(g.dataset.node!); return; }
       const ed = around(e, '.edge'); if (ed) pinCard(ed.dataset.edge!, e.clientX, e.clientY);
     });
@@ -120,12 +123,12 @@ export function initZoom(): void {
       if (target >= 0) show(target);
     });
     if (embedded()) s.addEventListener('contextmenu', e => {
-      const g = around(e, '.node'); if (!g) return;
-      e.preventDefault(); post({ type: 'context', id: g.dataset.node!, x: e.clientX, y: e.clientY });
+      const g = around(e, `.node, ${FRAME_LABEL}`); if (!g) return;
+      e.preventDefault(); post({ type: 'context', id: g.dataset.node ?? frameOf(g), x: e.clientX, y: e.clientY });
     });
     s.addEventListener('keydown', e => {
-      const chip = around(e, '.f-chip');
-      if (chip && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); frameOf(chip); return; }
+      const label = around(e, FRAME_LABEL);
+      if (label && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choose(label); return; }
       const g = around(e, '.node');
       if (e.key === 'Enter' && g) trace(g.dataset.node!);
     });

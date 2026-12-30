@@ -1,5 +1,6 @@
 // The highlight of everything a node depends on and of everything that depends on it.
 // C4: follow calls (consumer → provider). ArchiMate: follow support (supported → supporter).
+import { postBox } from './box.ts';
 import { post } from './bridge.ts';
 import { clearPreview, hideCard } from './card.ts';
 import { $, $$, nodeIn, tb } from './dom.ts';
@@ -46,10 +47,11 @@ export function neighbours(v: ViewData, id: string): Set<string> {
 export function clearTrace(quiet?: unknown): void {
   state.selected = null;
   if (embedded() && quiet !== true) post({ type: 'select', id: null });
+  postBox();
   const s = svg(); if (!s) return;
   s.classList.remove('dimming');
   clearRing(s);
-  $$('.node', s).forEach(n => n.classList.remove('lit', 'far', 'sel', 'pulse'));
+  $$('.node, .gframe, .boundary', s).forEach(n => n.classList.remove('lit', 'far', 'sel', 'pulse'));
   $$('.edge', s).forEach(e => { e.classList.remove('up', 'down', 'far', 'lit'); setTone(e, 'base'); });
   tb('.drawer').classList.remove('open');
 }

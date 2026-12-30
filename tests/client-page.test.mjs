@@ -400,3 +400,111 @@ test('painel: a documentação só entra na página quando a aba é aberta', asy
   p.click(p.$('.drawer [data-tab="details"]'));
   assert.equal(doc.hidden, true);
 });
+
+const unitShop = () => model([{ id: 'u', type: 'grouping', name: 'Vendas' }, system('a', { group: 'u', }), { id: 'a.x', type: 'application-component', name: 'X', parent: 'a', c4: { kind: 'container' } }, system('b'), system('c')],
+  [uses('b', 'a.x'), uses('a.x', 'c')]);
+const CONTAINERS = { key: 'k', title: 'Containers', notation: 'c4', level: 'container', scope: 'a', groups: { frames: true } };
+/** The embedded page with a stage of 1000 × 500, and the places it told since the last look. */
+async function placed(t, m, spec) {
+  const p = await page(t, m, [spec], { embed: true });
+  p.svg().getBoundingClientRect = () => ({ left: 0, top: 0, x: 0, y: 0, width: 1000, height: 500 });
+  p.archlens.fit();
+  await wait(40);
+  const news = async () => { await wait(40); const out = p.posts.filter(m => m.type === 'box').map(({ source: _, type: __, ...b }) => b); p.posts.length = 0; return out; };
+  await news();
+  const pointer = (type, x, y, el = p.svg()) => el.dispatchEvent(Object.assign(new p.window.MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y }), { pointerId: 1 }));
+  Object.assign(p.svg(), { setPointerCapture() {}, getScreenCTM: () => ({ a: 1, inverse: () => ({}) }), createSVGPoint: () => ({ x: 0, y: 0, matrixTransform: () => ({ x: 0, y: 0 }) }) });
+  return { ...p, news, pointer };
+}
+const HIDDEN = { id: null, x: 0, y: 0, w: 0, h: 0, visible: false };
+
+test('lugar do nó: ao selecionar, no zoom, no arrasto, no tamanho novo e ao limpar', async t => {
+  const p = await placed(t, chain(), LANDSCAPE);
+  p.host({ source: 'archlens-host', type: 'select', id: 'b' });
+  const [first, ...more] = await p.news();
+  assert.deepEqual(more, []);
+  const n = p.archlens.data.views[0].nodes.b, [vx, vy, vw, vh] = p.svg().getAttribute('viewBox').split(' ').map(Number), k = Math.min(1000 / vw, 500 / vh);
+  assert.equal(first.id, 'b'); assert.equal(first.visible, true);
+  for (const [got, want] of [[first.x, (n.x - vx) * k], [first.y, (n.y - vy) * k], [first.w, n.w * k], [first.h, n.h * k]]) assert.ok(Math.abs(got - want) < 1, `${got} ${want}`);
+
+  for (let i = 0; i < 5; i++) p.svg().dispatchEvent(new p.window.WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }));
+  const zoomed = await p.news();
+  assert.equal(zoomed.length, 1, 'um por quadro'); assert.ok(zoomed[0].w > first.w);
+
+  p.pointer('pointerdown', 10, 10); p.pointer('pointermove', 40, 10);
+  assert.equal((await p.news()).at(-1).visible, false);
+  p.pointer('pointerup', 40, 10);
+  const dropped = (await p.news()).at(-1);
+  assert.equal(dropped.x > zoomed[0].x, true);
+
+  p.svg().getBoundingClientRect = () => ({ left: 0, top: 0, x: 0, y: 0, width: 600, height: 500 });
+  p.key('0');
+  assert.equal((await p.news()).length, 1);
+  p.key('0');
+  assert.deepEqual(await p.news(), [], 'nada mudou');
+  p.host({ source: 'archlens-host', type: 'select', id: null });
+  assert.deepEqual(await p.news(), [HIDDEN]);
+});
+
+test('lugar do nó: fora da tela não é visível, e um nó minúsculo é', async t => {
+  const p = await placed(t, chain(), LANDSCAPE);
+  p.svg().getBoundingClientRect = () => ({ left: 0, top: 0, x: 0, y: 0, width: 40, height: 20 });
+  p.archlens.fit(); p.archlens.trace('b');
+  assert.equal((await p.news()).at(-1).visible, true);
+  p.pointer('pointerdown', 0, 0); p.pointer('pointermove', 5000, 0); p.pointer('pointerup', 5000, 0);
+  assert.equal((await p.news()).at(-1).visible, false);
+});
+
+test('na GUI, a moldura e o título do sistema C4 se selecionam, com clique, Enter, botão direito e pelo host', async t => {
+  const p = await placed(t, unitShop(), CONTAINERS);
+  const chip = p.svg().querySelector('.f-chip'), title = p.svg().querySelector('.b-title');
+  assert.deepEqual([title.getAttribute('role'), title.getAttribute('tabindex'), title.getAttribute('aria-label')], ['button', '0', 'Sistema a, em volta']);
+  const chosen = () => [...p.svg().querySelectorAll('.sel')].map(e => e.dataset.frame ?? e.dataset.boundary ?? e.dataset.node);
+  for (const [el, id] of [[chip, 'u'], [title, 'a']]) {
+    p.click(el);
+    assert.deepEqual([chosen(), p.posts.filter(m => m.type === 'select').at(-1).id, p.svg().classList.contains('dimming')], [[id], id, false]);
+    assert.equal((await p.news()).at(-1).id, id);
+    el.dispatchEvent(new p.window.MouseEvent('contextmenu', { bubbles: true, clientX: 3, clientY: 4 }));
+    assert.deepEqual(p.posts.at(-1), { source: 'archlens', type: 'context', id, x: 3, y: 4 });
+    p.host({ source: 'archlens-host', type: 'select', id: null });
+    el.dispatchEvent(new p.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    assert.deepEqual(chosen(), [id]);
+    p.archlens.trace('a.x');
+    assert.deepEqual(chosen(), ['a.x']);
+    p.host({ source: 'archlens-host', type: 'select', id });
+    assert.deepEqual(chosen(), [id]);
+  }
+});
+
+test('mark: pinta o que sai e as linhas que chegam nele, sem mexer na seleção', async t => {
+  const p = await placed(t, unitShop(), CONTAINERS);
+  p.archlens.trace('b');
+  const mark = ids => p.host({ source: 'archlens-host', type: 'mark', ids });
+  const gone = () => [...p.svg().querySelectorAll('.gone')].map(e => e.dataset.node ?? e.dataset.boundary ?? e.dataset.frame ?? `${e.dataset.from}>${e.dataset.to}`).sort();
+  mark(['a', 'a.x', 'nada']);
+  assert.deepEqual([gone(), p.withClass('sel')], [['a', 'a.x', 'a.x>c', 'b>a.x'], ['b']]);
+  for (const bad of [undefined, 'a', [7, null], {}]) mark(bad);
+  assert.deepEqual(p.errors, []);
+  mark(['b']); assert.deepEqual(gone(), ['b', 'b>a.x']);
+  mark([]); assert.deepEqual(gone(), []);
+});
+
+test('F2 e Delete só saem com algo selecionado, e sem Ctrl, Meta ou Alt', async t => {
+  const p = await placed(t, chain(), LANDSCAPE);
+  const keys = () => p.posts.filter(m => m.type === 'key').map(m => m.key);
+  p.key('F2'); p.key('Delete');
+  assert.deepEqual(keys(), []);
+  p.archlens.trace('b');
+  p.key('F2'); p.key('Delete'); p.key('F2', { ctrlKey: true }); p.key('Delete', { altKey: true }); p.key('Delete', { metaKey: true });
+  assert.deepEqual(keys(), ['F2', 'Delete']);
+});
+
+test('fora da GUI: o título do sistema não é botão, e nada de lugar é dito', async t => {
+  const p = await page(t, unitShop(), [CONTAINERS]);
+  const title = p.svg().querySelector('.b-title');
+  assert.equal(title.getAttribute('role'), null);
+  p.click(title); p.archlens.trace('b'); p.click(p.svg().querySelector('.f-chip')); await wait(40);
+  assert.deepEqual(p.posts, []);
+  assert.equal(p.svg().querySelector('.gframe.sel'), null);
+  assert.ok(p.$('.drawer').classList.contains('open'));
+});

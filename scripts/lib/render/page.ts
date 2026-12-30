@@ -8,7 +8,7 @@ import { edge } from './edges.ts';
 import { esc, markerDefs } from './svg.ts';
 import { viewData } from './view-data.ts';
 import { glossaryHtml, legend, viewPending } from './legend.ts';
-import { CSS, FAILED_CSS, PENDING_CSS, SUMMARY_CSS } from './styles.ts';
+import { CSS, EMBED_CSS, FAILED_CSS, PENDING_CSS, SUMMARY_CSS } from './styles.ts';
 import { FONT_CSS } from './font.ts';
 import { CLIENT } from './client.gen.ts';
 import type { LaidNode, LaidView } from '../layout.ts';
@@ -69,7 +69,7 @@ export function renderHtml({ title, subtitle = '', views, preview, embed = false
 <meta http-equiv="Content-Security-Policy" content="${DIAGRAM_CSP}">
 <meta name="viewport" content="width=device-width, initial-scale=1">${from ? `\n<meta name="archlens-source" content="revision=${from.revision} version=${esc(from.version)}">` : ''}
 <title>${esc(title)}</title>
-<style>${CSS}</style>${embed ? '\n<style>:root {--bar-h:0px}</style>' : ''}${views.some(v => v.summary) ? `\n<style>${SUMMARY_CSS}</style>` : ''}${views.some(v => v.pending?.length) ? `\n<style>${PENDING_CSS}</style>` : ''}${failed.length ? `\n<style>${FAILED_CSS}</style>` : ''}
+<style>${CSS}</style>${embed ? `\n<style>${EMBED_CSS}</style>` : ''}${views.some(v => v.summary) ? `\n<style>${SUMMARY_CSS}</style>` : ''}${views.some(v => v.pending?.length) ? `\n<style>${PENDING_CSS}</style>` : ''}${failed.length ? `\n<style>${FAILED_CSS}</style>` : ''}
 <style>${FONT_CSS}</style>
 </head>
 <body${preview ? ' class="preview"' : ''}>
