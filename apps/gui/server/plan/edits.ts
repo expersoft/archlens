@@ -1,10 +1,11 @@
 // What the user edits on screen: a layer of the draft apart from the agent's delta (a set_delta never
 // erases it). The plan is made from the agent's delta with these edits on top; an edit answers its own question.
 //
-// Edits = { [id]: { properties?: { [k]: string | number | boolean | string[] | null }, doc?: string } }
-//   (a null property removes the key from the base node)
-// Kept  = { id, field, value }[]: "keep mine" answers to a chat proposal (`field` is `properties.<k>` or `doc`,
-//   `value` the chat's proposed value); a different proposal opens a new conflict.
+// Edits = { [id]: NodeEdits }: only what the screen changed of each element (a null property removes the key from the base
+//   node). A created element keeps its name and the rest in the same fields as the others.
+// Kept  = { id, field, value }[]: "keep mine" answers to a chat proposal (`field` as fieldsOf names it, `value` what the
+//   chat proposed); a different proposal opens a new conflict. `remove`: `value` lists what the chat proposed in an element
+//   the person removed; `remove-chat`: the removal the chat proposed does not hold.
 
 // Only the fields used here, and no type of the core: a test of the interface imports this file, and the core would come
 // along into the type check of the interface.
@@ -16,7 +17,15 @@ interface PlanShape { items: { key: string; resolution?: string | null }[] }
 
 /** `null` removes the property from the base node. */
 export type EditValue = string | number | boolean | string[] | null;
-export interface NodeEdits { properties?: Record<string, EditValue>; doc?: string }
+export type EditStatus = 'draft' | 'planned' | 'active' | 'deprecated' | 'retired';
+/** Where a new element goes and what it is; its C4 role comes from both. */
+export interface NewElement { type: string; tags?: string[]; parent?: string; group?: string }
+export interface NodeEdits {
+  properties?: Record<string, EditValue>; doc?: string;
+  name?: string; description?: string; status?: EditStatus; remove?: true; create?: NewElement;
+  /** Ids of alike elements the person said are others. */
+  distinct?: string[];
+}
 export type Edits = Record<string, NodeEdits>;
 export interface Kept { id: string; field: string; value?: unknown }
 /** One edit as the browser sends it: applyEdit checks every field. `op`: `properties`, `doc`, `undo` or `resolve`. */
@@ -35,7 +44,10 @@ const PROP = 'properties.';
 
 const isValue = (v: unknown): v is EditValue => v === null || typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))
   || (Array.isArray(v) && v.every(x => typeof x === 'string'));
-const isField = (f: unknown): f is string => typeof f === 'string' && (f === 'doc' || (f.startsWith(PROP) && f.slice(PROP.length).trim() !== ''));
+const KEPT_FIELDS = ['doc', 'name', 'description', 'status', 'remove', 'remove-chat'];
+const isField = (f: unknown): f is string => typeof f === 'string' && (KEPT_FIELDS.includes(f) || (f.startsWith(PROP) && f.slice(PROP.length).trim() !== ''));
+const EDIT_STATUSES: readonly unknown[] = ['draft', 'planned', 'active', 'deprecated', 'retired'] satisfies EditStatus[];
+export const NAME_MAX = 200;
 /** Keys a plain object reads from its prototype: refused, the core would drop them or answer the inherited value. */
 export const RESERVED_KEYS = ['__proto__', 'constructor', 'prototype'];
 
@@ -48,16 +60,49 @@ function checkProperties(id: string, props: unknown): asserts props is Record<st
   }
 }
 
+const isIds = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
+const isText = (v: unknown) => typeof v === 'string' && v.trim() !== '';
+
+export function checkName(id: string, name: unknown): asserts name is string {
+  if (!isText(name)) throw editError(`dê um nome a "${id}"`);
+  if ((name as string).length > NAME_MAX) throw editError(`o nome de "${id}" passa de ${NAME_MAX} caracteres`);
+}
+export function checkStatus(id: string, status: unknown): asserts status is EditStatus {
+  if (!EDIT_STATUSES.includes(status)) throw editError(`ciclo de vida inválido em "${id}"`);
+}
+export function checkDescription(id: string, description: unknown): asserts description is string {
+  if (typeof description !== 'string') throw editError(`a descrição de "${id}" precisa ser texto`);
+}
+
+function checkCreate(id: string, entry: Fields): void {
+  if (RESERVED_KEYS.includes(id)) throw editError(`o identificador "${id}" é reservado`);
+  const { create } = entry;
+  const extra = isObject(create) ? Object.keys(create).filter(k => !['type', 'tags', 'parent', 'group'].includes(k)) : [];
+  if (extra.length) throw editError(`campos desconhecidos ao criar "${id}": ${extra.join(', ')}`);
+  if (!isObject(create) || !isText(create.type) || (hasOwn(create, 'tags') && !isIds(create.tags)) || ['parent', 'group'].some(k => hasOwn(create, k) && !isText(create[k]))) {
+    throw editError(`a criação de "${id}" é inválida`);
+  }
+  checkName(id, entry.name);
+}
+
+const ENTRY_FIELDS = ['properties', 'doc', 'name', 'description', 'status', 'remove', 'create', 'distinct'];
+
 /** Validates the screen layer read from a draft (absent → empty); throws E_GUI_DRAFT. */
 export function checkEdits(edits: unknown, kept: unknown): { edits: Edits; kept: Kept[] } {
   const e = edits ?? {};
   if (!isObject(e)) throw editError('as edições da tela do rascunho são inválidas');
   for (const [id, entry] of Object.entries(e)) {
     if (!id.trim() || !isObject(entry)) throw editError('as edições da tela do rascunho são inválidas');
-    const extra = Object.keys(entry).filter(k => k !== 'properties' && k !== 'doc');
+    const extra = Object.keys(entry).filter(k => !ENTRY_FIELDS.includes(k));
     if (extra.length) throw editError(`campos desconhecidos nas edições de "${id}": ${extra.join(', ')}`);
     if (hasOwn(entry, 'properties')) checkProperties(id, entry.properties);
     if (hasOwn(entry, 'doc') && typeof entry.doc !== 'string') throw editError(`a documentação editada de "${id}" precisa ser texto`);
+    if (hasOwn(entry, 'create')) checkCreate(id, entry);
+    if (hasOwn(entry, 'name')) checkName(id, entry.name);
+    if (hasOwn(entry, 'description')) checkDescription(id, entry.description);
+    if (hasOwn(entry, 'status')) checkStatus(id, entry.status);
+    if (hasOwn(entry, 'remove') && entry.remove !== true) throw editError(`a exclusão de "${id}" é inválida`);
+    if (hasOwn(entry, 'distinct') && !isIds(entry.distinct)) throw editError(`"distinct" de "${id}" precisa ser uma lista de identificadores`);
   }
   const k = kept ?? [];
   if (!Array.isArray(k) || !k.every(x => isObject(x) && typeof x.id === 'string' && isField(x.field) && hasOwn(x, 'value'))) {
@@ -153,7 +198,9 @@ function reopen<P extends PlanShape>(plan: P | null | undefined, id: string, fie
   return { ...plan, items: plan.items.map(it => ('resolution' in it && fields.some(f => answersField(it.key, id, f)) ? { ...it, resolution: null } : it)) };
 }
 
-const fieldsOf = (entry: NodeEdits | undefined) => [...Object.keys(entry?.properties ?? {}).map(k => PROP + k), ...(typeof entry?.doc === 'string' ? ['doc'] : [])];
+const ONE_BY_ONE = ['create', 'name', 'description', 'status', 'remove'] as const;
+/** What the screen changed of a node, each under the name it is undone by. */
+export const fieldsOf = (entry: NodeEdits | undefined): string[] => [...ONE_BY_ONE.filter(f => entry?.[f] !== undefined), ...Object.keys(entry?.properties ?? {}).map(k => PROP + k), ...(typeof entry?.doc === 'string' ? ['doc'] : [])];
 
 /** `edits` with `edits[id]` replaced by `entry` (an empty entry leaves the layer). */
 function withEntry(edits: Edits, id: string, entry: NodeEdits): Edits {

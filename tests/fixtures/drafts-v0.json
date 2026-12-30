@@ -1,0 +1,788 @@
+{
+ "só o chat, perguntas em aberto": {
+  "hash": null,
+  "items": [
+   {
+    "n": 1,
+    "key": "el:loja:name",
+    "class": "conflict",
+    "kind": "element",
+    "target": "loja",
+    "field": "name",
+    "base": "Plataforma de E-commerce",
+    "delta": "Loja nova",
+    "resolution": null
+   },
+   {
+    "n": 2,
+    "key": "el:loja:properties.criticidade",
+    "class": "conflict",
+    "kind": "element",
+    "target": "loja",
+    "field": "properties.criticidade",
+    "base": "alta",
+    "delta": "baixa",
+    "resolution": null
+   },
+   {
+    "n": 3,
+    "key": "el:loja",
+    "class": "enrich",
+    "kind": "element",
+    "target": "loja"
+   },
+   {
+    "n": 4,
+    "key": "el:fila",
+    "class": "new",
+    "kind": "element",
+    "target": "fila",
+    "type": "application-component",
+    "name": "Fila de avisos",
+    "parent": "loja"
+   },
+   {
+    "n": 5,
+    "key": "dup:outro-cliente",
+    "class": "possible-duplicate",
+    "kind": "element",
+    "target": "outro-cliente",
+    "candidate": "cliente",
+    "score": 1,
+    "why": "mesmo tipo; nome parecido",
+    "resolution": null
+   },
+   {
+    "n": 6,
+    "key": "el:outro-cliente",
+    "class": "new",
+    "kind": "element",
+    "target": "outro-cliente",
+    "type": "business-actor",
+    "name": "Cliente",
+    "parent": null
+   },
+   {
+    "n": 7,
+    "key": "rel:0",
+    "class": "new",
+    "kind": "relationship",
+    "target": "loja.pedidos-flow-fila",
+    "from": "loja.pedidos",
+    "to": "fila",
+    "type": "flow"
+   },
+   {
+    "n": 8,
+    "key": "op:0",
+    "class": "op",
+    "op": "rename",
+    "target": "cliente",
+    "from": "Cliente",
+    "to": "Consumidor"
+   },
+   {
+    "n": 9,
+    "key": "op:1",
+    "class": "op",
+    "op": "status",
+    "target": "crm",
+    "from": "active",
+    "status": "retired",
+    "resolution": null
+   },
+   {
+    "n": 10,
+    "key": "op:2",
+    "class": "op",
+    "op": "remove",
+    "target": "erp",
+    "cascade": {
+     "elements": [
+      "erp"
+     ],
+     "relationships": [
+      "loja.eventos-serving-erp",
+      "transportadora-serving-erp",
+      "erp-serving-operador",
+      "erp-realization-as-faturamento",
+      "erp-realization-as-logistica",
+      "ts-mensageria-serving-erp",
+      "tn-sap-serving-erp",
+      "cn-vpn-serving-erp"
+     ],
+     "views": []
+    },
+    "resolution": null
+   }
+  ],
+  "delta": {
+   "archlens-delta": "1.0",
+   "source": {
+    "kind": "prompt",
+    "ref": "chat"
+   },
+   "model": {
+    "elements": [
+     {
+      "id": "fila",
+      "name": "Fila de avisos",
+      "type": "application-component",
+      "parent": "loja"
+     },
+     {
+      "id": "loja",
+      "name": "Loja nova",
+      "properties": {
+       "criticidade": "baixa"
+      }
+     },
+     {
+      "id": "outro-cliente",
+      "name": "Cliente",
+      "type": "business-actor"
+     }
+    ],
+    "relationships": [
+     {
+      "from": "loja.pedidos",
+      "to": "fila",
+      "type": "flow",
+      "description": "avisa"
+     }
+    ]
+   },
+   "ops": [
+    {
+     "op": "rename",
+     "id": "cliente",
+     "name": "Consumidor"
+    },
+    {
+     "op": "status",
+     "id": "crm",
+     "status": "retired"
+    },
+    {
+     "op": "remove",
+     "id": "erp"
+    }
+   ]
+  },
+  "errors": [],
+  "state": "open",
+  "extra": [
+   "archlens-plan",
+   "base",
+   "baseHash",
+   "blocked",
+   "created",
+   "delta",
+   "errors",
+   "items",
+   "state",
+   "storeVersion",
+   "summary"
+  ]
+ },
+ "só o chat, tudo respondido": {
+  "hash": "f1b1cf5b3a6b32a28d720f1afdc209aa2fe056db8ad5b694e524d91254297243",
+  "items": [
+   {
+    "n": 1,
+    "key": "el:loja:name",
+    "class": "conflict",
+    "kind": "element",
+    "target": "loja",
+    "field": "name",
+    "base": "Plataforma de E-commerce",
+    "delta": "Loja nova",
+    "resolution": "take"
+   },
+   {
+    "n": 2,
+    "key": "el:loja:properties.criticidade",
+    "class": "conflict",
+    "kind": "element",
+    "target": "loja",
+    "field": "properties.criticidade",
+    "base": "alta",
+    "delta": "baixa",
+    "resolution": "take"
+   },
+   {
+    "n": 3,
+    "key": "el:loja",
+    "class": "enrich",
+    "kind": "element",
+    "target": "loja"
+   },
+   {
+    "n": 4,
+    "key": "el:fila",
+    "class": "new",
+    "kind": "element",
+    "target": "fila",
+    "type": "application-component",
+    "name": "Fila de avisos",
+    "parent": "loja"
+   },
+   {
+    "n": 5,
+    "key": "dup:outro-cliente",
+    "class": "possible-duplicate",
+    "kind": "element",
+    "target": "outro-cliente",
+    "candidate": "cliente",
+    "score": 1,
+    "why": "mesmo tipo; nome parecido",
+    "resolution": "different"
+   },
+   {
+    "n": 6,
+    "key": "el:outro-cliente",
+    "class": "new",
+    "kind": "element",
+    "target": "outro-cliente",
+    "type": "business-actor",
+    "name": "Cliente",
+    "parent": null
+   },
+   {
+    "n": 7,
+    "key": "rel:0",
+    "class": "new",
+    "kind": "relationship",
+    "target": "loja.pedidos-flow-fila",
+    "from": "loja.pedidos",
+    "to": "fila",
+    "type": "flow"
+   },
+   {
+    "n": 8,
+    "key": "op:0",
+    "class": "op",
+    "op": "rename",
+    "target": "cliente",
+    "from": "Cliente",
+    "to": "Consumidor"
+   },
+   {
+    "n": 9,
+    "key": "op:1",
+    "class": "op",
+    "op": "status",
+    "target": "crm",
+    "from": "active",
+    "status": "retired",
+    "resolution": "yes"
+   },
+   {
+    "n": 10,
+    "key": "op:2",
+    "class": "op",
+    "op": "remove",
+    "target": "erp",
+    "cascade": {
+     "elements": [
+      "erp"
+     ],
+     "relationships": [
+      "loja.eventos-serving-erp",
+      "transportadora-serving-erp",
+      "erp-serving-operador",
+      "erp-realization-as-faturamento",
+      "erp-realization-as-logistica",
+      "ts-mensageria-serving-erp",
+      "tn-sap-serving-erp",
+      "cn-vpn-serving-erp"
+     ],
+     "views": []
+    },
+    "resolution": "yes"
+   }
+  ],
+  "delta": {
+   "archlens-delta": "1.0",
+   "source": {
+    "kind": "prompt",
+    "ref": "chat"
+   },
+   "model": {
+    "elements": [
+     {
+      "id": "fila",
+      "name": "Fila de avisos",
+      "type": "application-component",
+      "parent": "loja"
+     },
+     {
+      "id": "loja",
+      "name": "Loja nova",
+      "properties": {
+       "criticidade": "baixa"
+      }
+     },
+     {
+      "id": "outro-cliente",
+      "name": "Cliente",
+      "type": "business-actor"
+     }
+    ],
+    "relationships": [
+     {
+      "from": "loja.pedidos",
+      "to": "fila",
+      "type": "flow",
+      "description": "avisa"
+     }
+    ]
+   },
+   "ops": [
+    {
+     "op": "rename",
+     "id": "cliente",
+     "name": "Consumidor"
+    },
+    {
+     "op": "status",
+     "id": "crm",
+     "status": "retired"
+    },
+    {
+     "op": "remove",
+     "id": "erp"
+    }
+   ]
+  },
+  "errors": [],
+  "state": "final",
+  "extra": [
+   "archlens-plan",
+   "base",
+   "baseHash",
+   "blocked",
+   "created",
+   "delta",
+   "entry",
+   "errors",
+   "items",
+   "knownCandidates",
+   "objects",
+   "ops",
+   "seen",
+   "state",
+   "storeVersion",
+   "summary"
+  ],
+  "ops": [
+   {
+    "op": "removeRelationship",
+    "id": "loja.eventos-serving-erp"
+   },
+   {
+    "op": "removeRelationship",
+    "id": "transportadora-serving-erp"
+   },
+   {
+    "op": "removeRelationship",
+    "id": "erp-serving-operador"
+   },
+   {
+    "op": "removeRelationship",
+    "id": "erp-realization-as-faturamento"
+   },
+   {
+    "op": "removeRelationship",
+    "id": "erp-realization-as-logistica"
+   },
+   {
+    "op": "removeRelationship",
+    "id": "ts-mensageria-serving-erp"
+   },
+   {
+    "op": "removeRelationship",
+    "id": "tn-sap-serving-erp"
+   },
+   {
+    "op": "removeRelationship",
+    "id": "cn-vpn-serving-erp"
+   },
+   {
+    "op": "removeElement",
+    "id": "erp"
+   },
+   {
+    "op": "upsertElement",
+    "element": {
+     "id": "cliente",
+     "type": "business-actor",
+     "name": "Consumidor",
+     "description": "Compra produtos pela web ou pelo app",
+     "c4": {
+      "kind": "person"
+     }
+    }
+   },
+   {
+    "op": "upsertElement",
+    "element": {
+     "id": "loja",
+     "type": "application-component",
+     "name": "Loja nova",
+     "description": "Vitrine, carrinho e checkout",
+     "properties": {
+      "owner": "Squad Checkout",
+      "criticidade": "baixa"
+     },
+     "group": "plat-vendas",
+     "sources": [
+      {
+       "kind": "prompt",
+       "ref": "agrupamentos"
+      },
+      {
+       "kind": "prompt",
+       "ref": "chat"
+      }
+     ],
+     "c4": {
+      "kind": "softwareSystem"
+     }
+    }
+   },
+   {
+    "op": "upsertElement",
+    "element": {
+     "id": "crm",
+     "type": "application-component",
+     "name": "CRM",
+     "external": true,
+     "description": "Atendimento (SaaS)",
+     "group": "plat-backoffice",
+     "sources": [
+      {
+       "kind": "prompt",
+       "ref": "agrupamentos"
+      },
+      {
+       "kind": "prompt",
+       "ref": "chat"
+      }
+     ],
+     "c4": {
+      "kind": "softwareSystem"
+     },
+     "status": "retired"
+    }
+   },
+   {
+    "op": "upsertElement",
+    "element": {
+     "id": "fila",
+     "name": "Fila de avisos",
+     "type": "application-component",
+     "c4": {
+      "kind": "container"
+     },
+     "sources": [
+      {
+       "kind": "prompt",
+       "ref": "chat"
+      }
+     ],
+     "parent": "loja"
+    }
+   },
+   {
+    "op": "upsertElement",
+    "element": {
+     "id": "outro-cliente",
+     "name": "Cliente",
+     "type": "business-actor",
+     "c4": {
+      "kind": "person"
+     },
+     "sources": [
+      {
+       "kind": "prompt",
+       "ref": "chat"
+      }
+     ]
+    }
+   },
+   {
+    "op": "upsertRelationship",
+    "relationship": {
+     "from": "loja.pedidos",
+     "to": "fila",
+     "type": "flow",
+     "description": "avisa",
+     "id": "loja.pedidos-flow-fila",
+     "sources": [
+      {
+       "kind": "prompt",
+       "ref": "chat"
+      }
+     ]
+    }
+   },
+   {
+    "op": "appendHistory",
+    "entry": {
+     "id": null,
+     "date": null,
+     "source": {
+      "kind": "prompt",
+      "ref": "chat"
+     },
+     "summary": "+3 ~2 −1",
+     "added": [
+      "fila",
+      "outro-cliente",
+      "loja.pedidos-flow-fila"
+     ],
+     "changed": [
+      "loja",
+      "cliente"
+     ],
+     "status": {
+      "crm": "retired"
+     },
+     "removed": [
+      "erp"
+     ],
+     "decisions": [
+      "conflito loja.name: take \"Loja nova\"",
+      "conflito loja.properties.criticidade: take \"baixa\"",
+      "duplicata descartada: outro-cliente ≠ cliente"
+     ]
+    }
+   }
+  ]
+ },
+ "só a tela": {
+  "hash": "3851d1e64f436d37a0a7692ce533356c5309a8e76afdc2b08bbc02013560133f",
+  "items": [
+   {
+    "n": 1,
+    "key": "el:loja:properties.criticidade",
+    "class": "conflict",
+    "kind": "element",
+    "target": "loja",
+    "field": "properties.criticidade",
+    "base": "alta",
+    "delta": "média",
+    "resolution": "take"
+   },
+   {
+    "n": 2,
+    "key": "el:loja",
+    "class": "enrich",
+    "kind": "element",
+    "target": "loja"
+   }
+  ],
+  "delta": {
+   "archlens-delta": "1.0",
+   "source": {
+    "kind": "prompt",
+    "ref": "gui"
+   },
+   "summary": "Edições feitas na tela",
+   "model": {
+    "elements": [
+     {
+      "id": "loja",
+      "properties": {
+       "criticidade": "média",
+       "nova": "x"
+      }
+     }
+    ]
+   }
+  },
+  "errors": [],
+  "state": "final",
+  "extra": [
+   "archlens-plan",
+   "base",
+   "baseHash",
+   "blocked",
+   "created",
+   "delta",
+   "entry",
+   "errors",
+   "items",
+   "knownCandidates",
+   "objects",
+   "ops",
+   "seen",
+   "state",
+   "storeVersion",
+   "summary"
+  ],
+  "ops": [
+   {
+    "op": "upsertElement",
+    "element": {
+     "id": "loja",
+     "type": "application-component",
+     "name": "Plataforma de E-commerce",
+     "description": "Vitrine, carrinho e checkout",
+     "properties": {
+      "owner": "Squad Checkout",
+      "criticidade": "média",
+      "nova": "x"
+     },
+     "group": "plat-vendas",
+     "sources": [
+      {
+       "kind": "prompt",
+       "ref": "agrupamentos"
+      },
+      {
+       "kind": "prompt",
+       "ref": "gui"
+      }
+     ],
+     "c4": {
+      "kind": "softwareSystem"
+     }
+    }
+   },
+   {
+    "op": "appendHistory",
+    "entry": {
+     "id": null,
+     "date": null,
+     "source": {
+      "kind": "prompt",
+      "ref": "gui"
+     },
+     "summary": "Edições feitas na tela",
+     "added": [],
+     "changed": [
+      "loja"
+     ],
+     "status": {},
+     "removed": [],
+     "decisions": [
+      "conflito loja.properties.criticidade: take \"média\""
+     ]
+    }
+   }
+  ]
+ },
+ "o chat e a tela, com conflito": {
+  "hash": null,
+  "items": [
+   {
+    "n": 1,
+    "key": "el:loja:properties.criticidade",
+    "class": "conflict",
+    "kind": "element",
+    "target": "loja",
+    "field": "properties.criticidade",
+    "base": "alta",
+    "delta": "média",
+    "resolution": "take"
+   },
+   {
+    "n": 2,
+    "key": "el:loja",
+    "class": "enrich",
+    "kind": "element",
+    "target": "loja"
+   }
+  ],
+  "delta": {
+   "archlens-delta": "1.0",
+   "source": {
+    "kind": "prompt",
+    "ref": "chat"
+   },
+   "model": {
+    "elements": [
+     {
+      "id": "loja",
+      "properties": {
+       "criticidade": "média"
+      }
+     }
+    ],
+    "relationships": []
+   }
+  },
+  "errors": [],
+  "state": "final",
+  "extra": [
+   "archlens-plan",
+   "base",
+   "baseHash",
+   "blocked",
+   "created",
+   "delta",
+   "entry",
+   "errors",
+   "items",
+   "knownCandidates",
+   "objects",
+   "ops",
+   "seen",
+   "state",
+   "storeVersion",
+   "summary"
+  ],
+  "ops": [
+   {
+    "op": "upsertElement",
+    "element": {
+     "id": "loja",
+     "type": "application-component",
+     "name": "Plataforma de E-commerce",
+     "description": "Vitrine, carrinho e checkout",
+     "properties": {
+      "owner": "Squad Checkout",
+      "criticidade": "média"
+     },
+     "group": "plat-vendas",
+     "sources": [
+      {
+       "kind": "prompt",
+       "ref": "agrupamentos"
+      },
+      {
+       "kind": "prompt",
+       "ref": "chat"
+      }
+     ],
+     "c4": {
+      "kind": "softwareSystem"
+     }
+    }
+   },
+   {
+    "op": "appendHistory",
+    "entry": {
+     "id": null,
+     "date": null,
+     "source": {
+      "kind": "prompt",
+      "ref": "chat"
+     },
+     "summary": "+0 ~1 −0",
+     "added": [],
+     "changed": [
+      "loja"
+     ],
+     "status": {},
+     "removed": [],
+     "decisions": [
+      "conflito loja.properties.criticidade: take \"média\""
+     ]
+    }
+   }
+  ]
+ }
+}

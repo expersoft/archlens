@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkEdits, composeDelta, screenConflicts, screenAnswers, applyEdit, originOf, findDeltaElement } from './plan/edits.ts';
+import { checkEdits, composeDelta, screenConflicts, screenAnswers, applyEdit, originOf, findDeltaElement, fieldsOf } from './plan/edits.ts';
 
 const rejects = (fn, re) => assert.throws(fn, e => e.code === 'E_GUI_DRAFT' && re.test(e.message));
 const agent = (elements = [], extra = {}) => ({ 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'chat' }, model: { elements, relationships: [] }, ...extra });
@@ -186,4 +186,36 @@ test('applyEdit: editar outra propriedade do nó não fecha o aviso pendente com
   assert.deepEqual(screenConflicts(d.delta, d.edits, d.kept).map(c => c.field), ['properties.k', 'doc'], 'os avisos continuam esperando resposta');
   assert.deepEqual(d.kept.filter(k => k.field !== 'properties.j').map(k => k.value), ['B', 'do chat']);
   assert.deepEqual(d.kept.find(k => k.field === 'properties.j'), { id: 'loja', field: 'properties.j', value: 'chat' }, 'j mudou: a edição responde ao chat');
+});
+
+test('checkEdits aceita criar, nome, descrição, ciclo de vida, exclusão e distinct', () => {
+  const edits = { a: { name: 'A', description: '', status: 'retired', distinct: ['b'] }, n: { name: 'N', create: { type: 'business-process', group: 'u' } },
+    m: { name: 'M', create: { type: 'application-component', tags: ['database'], parent: 'loja' } }, x: { remove: true } };
+  assert.deepEqual(checkEdits(edits, []).edits, edits);
+  const kept = ['name', 'description', 'status', 'remove', 'remove-chat'].map(field => ({ id: 'a', field, value: 'x' }));
+  assert.deepEqual(checkEdits({}, kept).kept, kept);
+});
+
+test('checkEdits recusa valores inválidos dos campos novos', () => {
+  rejects(() => checkEdits({ a: { name: '  ' } }, []), /nome/);
+  rejects(() => checkEdits({ a: { name: 7 } }, []), /nome/);
+  rejects(() => checkEdits({ a: { name: 'x'.repeat(201) } }, []), /200/);
+  rejects(() => checkEdits({ a: { description: null } }, []), /descrição/);
+  rejects(() => checkEdits({ a: { status: 'morto' } }, []), /ciclo de vida/);
+  rejects(() => checkEdits({ a: { remove: false } }, []), /exclus/);
+  rejects(() => checkEdits({ a: { distinct: 'b' } }, []), /distinct/);
+  rejects(() => checkEdits({ a: { distinct: [1] } }, []), /distinct/);
+  rejects(() => checkEdits({ a: { create: { type: 'business-process' } } }, []), /nome/);
+  rejects(() => checkEdits({ a: { name: 'A', create: {} } }, []), /cria/);
+  rejects(() => checkEdits({ a: { name: 'A', create: { type: 'x', parent: 1 } } }, []), /cria/);
+  rejects(() => checkEdits({ a: { name: 'A', create: { type: 'x', tags: [1] } } }, []), /cria/);
+  rejects(() => checkEdits({ a: { name: 'A', create: { type: 'business-process', kind: 'x' } } }, []), /desconhecidos/);
+  rejects(() => checkEdits({ constructor: { name: 'A', create: { type: 'business-process' } } }, []), /reservad/);
+});
+
+test('fieldsOf lista o que a tela mudou, na ordem, sem distinct', () => {
+  assert.deepEqual(fieldsOf({ doc: 'd', properties: { b: 1, a: 2 }, remove: true, status: 'active', description: '', name: 'N', distinct: ['x'], create: { type: 't' } }),
+    ['create', 'name', 'description', 'status', 'remove', 'properties.b', 'properties.a', 'doc']);
+  assert.deepEqual(fieldsOf({ distinct: ['x'] }), []);
+  assert.deepEqual(fieldsOf(undefined), []);
 });
