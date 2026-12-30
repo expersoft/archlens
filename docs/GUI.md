@@ -418,7 +418,7 @@ diagrama C4, o título da moldura do sistema também se escolhe.
 |---|---|---|
 | **Editar nome e descrição** | `F2` | Abre o cartão com os dois campos. Se já houver outro elemento com o nome, ou um parecido, o cartão diz qual e deixa seguir se for outro |
 | **Ciclo de vida** | | Em discussão, Planejado, Ativo, Obsoleto ou Aposentado. Aposentar pede confirmação e mostra o que muda |
-| **Novo** | | Cria um elemento dentro do escolhido ou, quando nada cabe dentro dele, ao lado, na mesma unidade. **Criar e adicionar outro** mantém o cartão aberto |
+| **Novo** | | Cria um elemento dentro do escolhido ou, quando nada cabe dentro dele, na unidade que você indicar. **Criar e adicionar outro** mantém o cartão aberto |
 | **Excluir** | `Delete` | Mostra antes o que sai junto, em vermelho no diagrama, e as visões salvas afetadas. Oferece **Aposentar no lugar** |
 
 `Enter` confirma, `Esc` fecha o cartão, e as setas andam pela barra. As mesmas ações estão no botão direito do nó e da árvore e em **Detalhes**. O nó excluído continua na tela, marcado, com
