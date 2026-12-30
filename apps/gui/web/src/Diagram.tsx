@@ -51,7 +51,7 @@ function ExportMenu({ onAct }: { onAct: (a: Act) => void }) {
   const pick = (a: Act) => { setOpen(false); onAct(a); };
   return (
     <span className="export-menu" ref={box}>
-      <button type="button" className="tool" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}><ExportIcon size={16} />Exportar</button>
+      <button type="button" className="tool" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}><ExportIcon size={16} /><span className="cap">Exportar</span></button>
       {open && (
         <div className="menu-pop" role="menu" aria-label="Exportar">
           <button type="button" role="menuitem" onClick={() => pick('svg')}>Exportar SVG</button>
@@ -130,14 +130,14 @@ export const Diagram = forwardRef<HTMLIFrameElement, DiagramProps>(function Diag
         <div className="bar-trail" ref={trailBox}>{trail}</div>
         <div className="seg" role="group" aria-label="Mostrar no diagrama">
           {TOGGLES.map((b) => (
-            <button key={b.act} type="button" aria-pressed={flags[b.flag]} className={flags[b.flag] ? 'tool on' : 'tool'} onClick={() => act(b.act)}><b.Icon size={16} />{b.label}</button>
+            <button key={b.act} type="button" aria-pressed={flags[b.flag]} className={flags[b.flag] ? 'tool on' : 'tool'} onClick={() => act(b.act)}><b.Icon size={16} /><span className="cap">{b.label}</span></button>
           ))}
         </div>
-        <button type="button" className="tool" onClick={() => act('play')}><PlayIcon size={16} />Animar</button>
-        {nest && <button type="button" className="tool" disabled={nest.disabled} title={nest.disabled ? nest.hint : undefined} onClick={nest.onToggle}><GroupIcon size={16} />{nest.label}</button>}
+        <button type="button" className="tool" onClick={() => act('play')}><PlayIcon size={16} /><span className="cap">Animar</span></button>
+        {nest && <button type="button" className="tool" disabled={nest.disabled} title={nest.disabled ? nest.hint : undefined} onClick={nest.onToggle}><GroupIcon size={16} /><span className="cap">{nest.label}</span></button>}
         <AlertBadge alerts={view.alertInfo ?? []} actions={[...alertActions, { id: 'present', label: 'Apresentar com zoom', run: () => act('present') }]} />
         <ExportMenu onAct={act} />
-        <button type="button" className="tool primary" onClick={() => act('present')}><PresentIcon size={16} />Apresentar</button>
+        <button type="button" className="tool primary" onClick={() => act('present')}><PresentIcon size={16} /><span className="cap">Apresentar</span></button>
       </div>
       <div className="corner" role="toolbar" aria-label="Controles do diagrama">
         <button type="button" onClick={() => act('fit')}>Ajustar</button>

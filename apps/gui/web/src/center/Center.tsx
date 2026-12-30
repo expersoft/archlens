@@ -161,7 +161,7 @@ export function Center(p: CenterProps) {
           )}
         </div>
       )}
-      <div className="center-body" data-testid="center-body" data-shown={amber} aria-busy={p.busy || undefined}>
+      <div className="center-body" data-testid="center-body" data-shown={amber} data-side={side || undefined} aria-busy={p.busy || undefined}>
         {side && source && <Compare base={source.base} spec={view.spec} theme={p.theme} />}
         <section key="here" className="center-here" ref={big.pane} aria-label={side ? 'Com mudanças' : undefined}>{body}</section>
       </div>

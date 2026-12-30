@@ -149,6 +149,6 @@ it('nest.disabled desabilita o botão', () => {
 
 it('os botões da barra têm ícone e o nome embaixo, sempre à vista', () => {
   render(<Diagram view={{ html: '<p>x</p>', alertInfo: [{ kind: 'layout', text: 'nota' }] }} theme="light" onEvent={() => {}} nest={{ label: 'Agrupar tudo', onToggle: () => {} }} />);
-  const tools = [...document.querySelectorAll('.diagram>.toolbar .tool')].map((b) => [b.querySelector('svg')?.dataset.icon, b.textContent]);
+  const tools = [...document.querySelectorAll('.diagram>.toolbar .tool')].map((b) => [b.querySelector('svg')?.dataset.icon, b.querySelector('.cap')?.textContent]);
   expect(tools).toEqual([['flow', 'Fluxo'], ['label', 'Rótulos'], ['legend', 'Legenda'], ['matrix', 'Matriz'], ['play', 'Animar'], ['group', 'Agrupar tudo'], ['warn', '1 aviso'], ['export', 'Exportar'], ['present', 'Apresentar']]);
 });

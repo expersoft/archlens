@@ -17,7 +17,7 @@ it('selo mostra a contagem e abre o painel com título e explicação', async ()
   render(<AlertBadge alerts={[leg]} actions={[]} />);
   const b = screen.getByRole('button', { name: 'Avisos da visão (1)' });
   expect(b.querySelector('[data-icon="warn"]')).not.toBeNull();
-  expect(b.textContent).toBe("1 aviso");
+  expect(b.querySelector(".cap")!.textContent).toBe("1 aviso");
   await userEvent.click(b);
   expect(screen.getByRole('dialog')).toBeTruthy();
   expect(screen.getByText('Visão grande para uma tela')).toBeTruthy();
