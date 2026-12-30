@@ -105,6 +105,9 @@ function indexOf(c: Catalog): Index {
   return out;
 }
 
+/** The element of an id, without going through the whole base. */
+export const entryOf = (c: Catalog, id: string): ElementEntry | undefined => indexOf(c).byId.get(id);
+
 const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(', ') || undefined;
 const external = (e: ElementEntry) => (e.external ? 'externo' : undefined);
 
@@ -210,6 +213,34 @@ function assemble(c: Catalog, unit?: string): TreeNode[] {
   });
   return [folderNode('units', 'Unidades de negócio', unitNodes), ...layers];
 }
+
+/** Where a folder goes among the others: the units, then by layer, then as in FOLDERS. */
+const rankOf = (n: TreeNode): [number, number, string] => {
+  const key = n.key.slice(n.key.lastIndexOf('/') + 1);
+  const fixed = FOLDERS[n.layer as string]?.findIndex(([k]) => k === key) ?? 0;
+  return [n.key === 'units' ? -1 : n.layer ? LAYER_KEYS.indexOf(n.layer) : LAYER_KEYS.length, key === 'misc' || fixed < 0 ? Number.MAX_SAFE_INTEGER : fixed, n.label];
+};
+const before = (a: TreeNode, b: TreeNode) => { const x = rankOf(a), y = rankOf(b); return x[0] - y[0] || x[1] - y[1] || collator.compare(x[2], y[2]); };
+const insert = (list: TreeNode[], n: TreeNode) => { const i = list.findIndex((o) => before(n, o) < 0); return i < 0 ? [...list, n] : [...list.slice(0, i), n, ...list.slice(i)]; };
+const layerNode = (layer: string) => folderNode(`layer/${layer}`, layerName(layer), [], 0, layer);
+const unitsNode = () => folderNode('units', 'Unidades de negócio', []);
+
+/** The tree with the folder `key` in it, though empty; as it is when the folder is there, or what holds it is not. */
+export function withFolder(nodes: TreeNode[], key: string, p: Palette): TreeNode[] {
+  const [root, first, second, ...deeper] = key.split('/');
+  if (root === 'units' && first === undefined) return nodes.some((n) => n.key === key) ? nodes : insert(nodes, unitsNode());
+  if (second === undefined || deeper.length) return nodes;
+  const folder = (root === 'layer' ? [first] : LAYER_KEYS).flatMap((l) => foldersOf(l, p)).find((f) => f.key === second);
+  if (!folder) return nodes;
+  const add = (n: TreeNode): TreeNode => (n.children.some((k) => k.key === key) ? n : { ...n, children: insert(n.children, folderNode(key, folder.label, [], 0, folder.layer)) });
+  const under = key.slice(0, key.lastIndexOf('/'));
+  if (root === 'layer') return (nodes.some((n) => n.key === under) ? nodes : insert(nodes, layerNode(first))).map((n) => (n.key === under ? add(n) : n));
+  return nodes.map((n) => (n.key === 'units' ? { ...n, children: n.children.map((u) => (u.key === under ? add(u) : u)) } : n));
+}
+
+/** What the tree could have at its top and does not. `units`: they too. */
+export const missingRows = (nodes: TreeNode[], units: boolean): Row[] =>
+  [...(units ? [unitsNode()] : []), ...LAYER_KEYS.filter((l) => l !== 'other').map(layerNode)].filter((n) => !nodes.some((o) => o.key === n.key)).map((n) => row(n, 1, false, 1, 1));
 
 const row = ({ children, ...node }: TreeNode, level: number, open: boolean, setSize: number, posInSet: number): Row =>
   ({ ...node, level, expandable: children.length > 0, open, setSize, posInSet });

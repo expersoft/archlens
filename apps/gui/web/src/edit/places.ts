@@ -1,7 +1,7 @@
 // What each row of the tree creates. What fits where comes from the palette of the server; the folders, from the tree.
 import type { Catalog, Palette, PaletteType } from '../api';
 import { ARCHIMATE_PT } from '../labels';
-import { CORE, foldersOf, type FolderDef, type Row } from '../tree';
+import { CORE, entryOf, foldersOf, type FolderDef, type Row } from '../tree';
 import { insideName, type Place } from './palette';
 
 export interface Offer { types: PaletteType[]; place: Place; /** Where its row goes, under this key. */ at: string }
@@ -22,7 +22,7 @@ export function createAt(row: Row, p: Palette, c: Catalog, unit?: string | null)
     return list.length > 1 ? { pick: list } : list.length ? { offer: list[0].offer } : null;
   };
   if (row.kind === 'element') {
-    const e = c.elements.find((x) => x.id === row.id);
+    const e = entryOf(c, row.id as string);
     const kind = e?.external ? null : e?.kind;
     return e && (kind === 'softwareSystem' || kind === 'container') && p.inside[kind].length ? { offer: { types: p.inside[kind], place: { parent: e.id }, at: row.key } } : null;
   }

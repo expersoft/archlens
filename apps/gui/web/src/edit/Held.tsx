@@ -9,7 +9,7 @@ export interface HeldListProps {
   onDistinct(name: string): void;
 }
 
-const said = ({ name, why, same, of }: Held) =>
+export const said = ({ name, why, same, of }: Held) =>
   why === 'alias' ? `${name} é um nome antigo de ${of.name}. Dê outro nome.` : same ? `Já existe ${of.name}.` : `${name} é parecido com ${of.name}.`;
 
 /** The names that were not taken, each with what can be done about it. */

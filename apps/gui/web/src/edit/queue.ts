@@ -31,6 +31,8 @@ export interface CreateQueue {
   insist(name: string): void;
   /** What went wrong is asked for again. */
   retry(): void;
+  /** Those created that are already seen elsewhere. */
+  settle(ids: string[]): void;
   /** One of those held; without a name, the error. */
   dismiss(name?: string): void;
   close(): void;
@@ -97,6 +99,7 @@ export function createQueue(session: DraftSession): CreateQueue {
       set({ error: null, waiting: [...state.waiting, ...again] });
       soon();
     },
+    settle(ids) { set({ created: state.created.filter((x) => !ids.includes(x.id)) }); },
     dismiss(name) {
       if (name !== undefined) { const i = state.held.findIndex((h) => h.name === name); set({ held: state.held.filter((_, j) => j !== i) }); return; }
       failed = [];
