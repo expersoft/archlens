@@ -51,3 +51,23 @@ describe('ScreenConflictDialog', () => {
     expect(b.title).toBe('Aguarde a gravação terminar');
   });
 });
+
+describe('conflitos com exclusão e com o nome', () => {
+  const touches = [{ id: 'a', name: 'API', what: 'change' as const }];
+  it('o chat exclui o que a tela mudou: as duas respostas dizem o que fica', () => {
+    const onChoose = vi.fn();
+    render(<ScreenConflictDialog conflict={{ kind: 'removed-there', id: 'loja', field: 'remove-chat', touches }} nodeName="Loja" onChoose={onChoose} />);
+    expect(screen.getByText(/exclusão/)).toBeTruthy();
+    expect(screen.getByText('Não exclui; ficam as suas mudanças em API')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(onChoose).toHaveBeenCalledWith('mine');
+  });
+
+  it('o nome já é de outro: só dá para desfazer', () => {
+    const onChoose = vi.fn();
+    render(<ScreenConflictDialog conflict={{ kind: 'taken', id: 'x', field: 'create', name: 'Estorno', by: { id: 'd', name: 'Devolução' }, sameId: false }} nodeName="Estorno" onChoose={onChoose} />);
+    expect(screen.queryByLabelText('Manter o seu')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(onChoose).toHaveBeenCalledWith('theirs');
+  });
+});

@@ -10,7 +10,7 @@ import { loadConfig, startupLines } from './index.ts';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const BASE = resolve(HERE, '../../../examples/loja-online/architecture');
-const SRV = { publicUrl: 'http://localhost:1', provider: null, askOff: null, planOff: null };
+const SRV = { publicUrl: 'http://localhost:1', provider: null, askOff: null, planChatOff: null };
 const AUTH = { issuer: 'https://login.exemplo.com', clientId: 'a', clientSecretEnv: 'T_SECRET', sessionKeyEnv: 'T_KEY', publicUrl: 'http://localhost:4321' };
 /** A config file with login in a new git repository, its secrets in the .env next to it. */
 function folder(extra = {}, { env = true } = {}) {
@@ -64,4 +64,10 @@ test('servidor rodado direto: aceita --no-auth e mostra os avisos da configuraç
   assert.match(warned.out, /^archlens GUI: http:\/\/localhost:4321$/m);
   assert.match(warned.out, /^aviso: ninguém tem acesso à base "loja"/m);
   assert.doesNotMatch(warned.out, /segredo-x|kkkk/);
+});
+
+test('sem modelo, o planejamento ligado edita pela tela, e a subida diz por quê', () => {
+  const text = startupLines({ config: { bases: [], plan: {}, host: '0.0.0.0' }, srv: { ...SRV, planChatOff: 'nenhum modelo' } }).map(l => l.text).join('\n');
+  assert.match(text, /edita pela tela, sem a conversa: nenhum modelo/);
+  assert.match(text, /qualquer um que alcance a porta/);
 });

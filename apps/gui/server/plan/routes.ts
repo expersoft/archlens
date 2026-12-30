@@ -5,6 +5,7 @@
 // document and diagrams, brought up to date).
 import { dirname, relative, sep } from 'node:path';
 import { conflictsOf, draftOpsHash, DRAFT_MAX_BYTES } from './draft.ts';
+import { palette } from './palette.ts';
 import { createOpenedDrafts } from './opened.ts';
 import { runPlan } from './agent.ts';
 import { hideMachinePaths } from '../redact.ts';
@@ -62,8 +63,10 @@ export interface ServerHelpers {
   llmOf(req: IncomingMessage, base: string, kind: UsageKind | (() => UsageKind)): MeteredLlm;
 }
 export interface PlanRoutesOptions {
-  registry: Registry; provider: Provider; config: GuiConfig & { plan: PlanConfig }; telemetry: Telemetry; h: ServerHelpers;
+  registry: Registry; config: GuiConfig & { plan: PlanConfig }; telemetry: Telemetry; h: ServerHelpers;
   pool: Pick<ViewPool, 'draw' | 'layout'>;
+  /** Who plans in the conversation; null, with `chatOff` saying why, when nobody does: the screen still edits. */
+  provider: Provider | null; chatOff: string | null;
   /** With login: the record of who wrote. */
   audit?: Audit;
 }
@@ -192,7 +195,7 @@ const NOTATIONS = new Set<unknown>(['archimate', 'c4']);
  * `h` brings the server's helpers (readJson, httpError, streaming headers) so this file does not import app.ts. `pool` calculates
  * the views (view-pool.ts).
  */
-export function planRoutes({ registry, provider, config, telemetry, h, pool, audit }: PlanRoutesOptions): Route[] {
+export function planRoutes({ registry, provider, chatOff, config, telemetry, h, pool, audit }: PlanRoutesOptions): Route[] {
   const { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf } = h;
   /** Who signs what the request writes: the session says it, never the request. */
   const signedBy = (req: IncomingMessage) => { const user = userOf(req); const author = user && authorOf(user); return author ? { author } : {}; };
@@ -240,6 +243,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     (config.auth ? { credentials: url && isReleased(config.plan.repositories, b, url) ? 'server' : 'none' } : {});
 
   async function plan(req: IncomingMessage, res: ServerResponse, b: string) {
+    if (!provider || chatOff) throw httpError(409, `a conversa não pede mudanças neste servidor: ${chatOff}`, 'E_GUI_LLM');
     const body = await read(req);
     const message = typeof body.message === 'string' ? scrubCredentials(body.message.trim()) : undefined;
     if (body.message !== undefined && message === undefined) throw httpError(400, 'message deve ser texto');
@@ -467,7 +471,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
       if (specs && specs.length > SPECS_MAX) throw httpError(400, `no máximo ${SPECS_MAX} visões por pedido`);
       if (notation !== undefined && !NOTATIONS.has(notation)) throw httpError(400, 'notation deve ser archimate ou c4');
       const { draft: replanned, preview } = await open(b, { draft });
-      return { ...(await buildPreview(await preview(), replanned.edits ?? {}, specs as SpecInput[] | undefined, { notation, draw: pool.draw, signal } as PreviewOptions)), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
+      return { ...(await buildPreview(await preview(), replanned, specs as SpecInput[] | undefined, { notation, draw: pool.draw, signal } as PreviewOptions)), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
     }],
     // Navigation over the preview: the context menu and the notation flip see what the draft adds.
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/actions$/, 'planejar', async (req, [b]) => {
@@ -496,6 +500,8 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
       return { spec: previewFlip(await preview(), spec as SpecInput) };
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/edit$/, 'planejar', async (req, [b]) => edit(req, b)],
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/impact$/, 'planejar', async (req, [b]) => impact(req, b)],
+    ['GET', /^\/api\/bases\/([^/]+)\/plan\/palette$/, 'planejar', async () => palette()],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/element$/, 'planejar', async (req, [b]) => element(req, b)],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/apply$/, 'aplicar', (req, [b], _url, res) => apply(req, res, b)],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/notes$/, 'aplicar', async (req, [b]) => notes(req, b)],

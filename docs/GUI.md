@@ -323,7 +323,7 @@ O planejamento leva o fluxo da `archlens-plan` e da `archlens-apply` para a GUI,
 **Conversa**, o agente monta o delta e o plano e pergunta as decisões por botões, o diagrama mostra como fica e, só quando você clica em
 **Aplicar**, a base é gravada.
 
-É **desligado por padrão** e exige um LLM **com ferramentas** (veja "Busca em texto"; `tools: false` não serve).
+É **desligado por padrão**. Editar pela tela não usa modelo de linguagem; pedir mudanças pela **Conversa** exige um **com ferramentas** (veja "Busca em texto"; `tools: false` não serve).
 Liga-se com `--plan` na linha de comando ou com `plan` no `archlens-gui.json`; desligado, as rotas de planejamento
 respondem 404 e a GUI continua só de leitura.
 
@@ -344,8 +344,9 @@ bin/archlens serve architecture --llm anthropic --plan
 }
 ```
 
-`"plan": true` liga com os padrões acima. Sem chave do LLM, `--plan` impede a subida; com `plan` vindo do arquivo, o
-planejamento fica desligado com aviso no terminal e na GUI (a mesma regra da busca). Numa base gbrain no modo MCP o
+`"plan": true` liga com os padrões acima. Sem `llm`, sem a chave dele ou com um modelo sem ferramentas, a edição pela tela, a
+prévia, **Mudanças** e **Aplicar** continuam; só a Conversa não aceita pedidos de mudança, e o motivo aparece nela e no terminal. A
+exceção é `--plan` na linha de comando com um `llm` sem chave, que impede a subida: quem o pediu ali quer o modelo. Numa base gbrain no modo MCP o
 planejamento é recusado com mensagem clara; use a skill `archlens-plan`.
 
 - **Tetos de uso:** `maxRounds` (rodadas de modelo, 1 a 100), `timeoutMs` (10 s a 30 min) e `maxTokens`, todos por
@@ -410,7 +411,7 @@ node apps/gui/eval/run.mjs --plan-limits [--config archlens-gui.json] [--provide
 
 ## Editar o nó pela tela
 
-Com o planejamento ligado, **Detalhes** tem `Editar` nas propriedades e na documentação. A mudança entra no rascunho, junto do que veio da conversa, e a tela passa
+Com o planejamento ligado, com ou sem modelo de linguagem, **Detalhes** tem `Editar` nas propriedades e na documentação. A mudança entra no rascunho, junto do que veio da conversa, e a tela passa
 a **Com mudanças**, sem trocar de visão. Editar a partir de **Gravado** começa sempre do nó como o rascunho o deixa.
 
 - **Propriedades:** `Editar` no cartão abre uma linha por propriedade, onde você altera valores, adiciona outras e

@@ -39,6 +39,7 @@ import { useWorkspace } from './useWorkspace';
 import { ViewsTab } from './ViewsTab';
 
 const NOBODY = 'A busca por nome funciona. Para fazer perguntas em texto livre, quem administra precisa ligar um modelo de linguagem.';
+const STILL_EDITS = 'As mudanças feitas pela tela continuam valendo.';
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function App({ user }: { user?: Me }) {
@@ -77,6 +78,8 @@ export function App({ user }: { user?: Me }) {
   const mayAsk = may('perguntar');
   const askEnabled = info?.ask?.enabled === true && mayAsk;
   const canPlan = info?.plan?.enabled === true && may('planejar') && baseInfo?.plan?.ok !== false;
+  /** Asking for changes in the conversation takes a model; editing on screen does not. */
+  const canTalkPlan = canPlan && info?.plan?.enabled === true && info.plan.chat !== false;
 
   /**
    * Before leaving the element, the version or the base: a text not confirmed asks first. While it is being written nothing
@@ -152,7 +155,7 @@ export function App({ user }: { user?: Me }) {
   const openOfDraft = (spec: ViewSpec, title: string) => withDraft(() => nav.openSpec(spec, title, { kind: isChange(spec) ? 'Mudança' : 'Visão' }));
 
   const { chat, conversation } = useTalk({
-    base, owner, asking: askEnabled && !!info && !canPlan, maxHistory: (info?.ask?.enabled ? info.ask.maxHistory : undefined) ?? 4,
+    base, owner, asking: askEnabled && !!info && !canTalkPlan, maxHistory: (info?.ask?.enabled ? info.ask.maxHistory : undefined) ?? 4,
     catalog, at: () => ({ moved: nav.moved(), selected }), quota: setQuota,
     onReply: ({ view: v, element }, question, { moved, selected: had }) => {
       if (v) ws.openLater({ spec: v.spec, label: question || v.title, kind: 'Pergunta', moved });
@@ -242,7 +245,7 @@ export function App({ user }: { user?: Me }) {
   const draft = drafted?.draft ?? null;
   const pinned = right.open;
   const pinLabel = pinned ? 'Soltar o cartão' : 'Fixar o cartão ao lado';
-  const planOff = may('planejar') && !canPlan && info ? baseInfo?.plan?.reason ?? (info.plan?.enabled === false ? info.plan.reason : undefined) : undefined;
+  const planOff = may('planejar') && !canTalkPlan && info ? baseInfo?.plan?.reason ?? info.plan?.reason : undefined;
   const reason = info?.ask?.enabled === false ? info.ask.reason : undefined;
 
   const details = source && (
@@ -276,9 +279,9 @@ export function App({ user }: { user?: Me }) {
       onOpenView={(v, m) => nav.openSpec(v.spec, v.title, { kind: m.suggested?.includes(v) ? 'Visão' : 'Pergunta' })}
       onOpenElement={showDetails}
       onRefresh={owner ? () => void owner.applying.refresh() : undefined}
-      off={askEnabled || canPlan ? undefined : `${NOBODY}${reason ? ` (${reason})` : ''}`}
+      off={askEnabled || canTalkPlan ? undefined : `${NOBODY}${reason ? ` (${reason})` : ''}${canPlan ? ` ${STILL_EDITS}` : ''}`}
       planOff={askEnabled ? planOff : undefined}
-      canPlan={canPlan} locked={drafted?.lock}
+      canPlan={canTalkPlan} locked={drafted?.lock}
       repo={draft?.repo as { url: string } | null | undefined}
       notice={(
         <>

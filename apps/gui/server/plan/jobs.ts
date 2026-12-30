@@ -103,7 +103,6 @@ function faultOf(next: Draft, before: Draft): PlanFault | undefined {
   const same = (a: PlanFault, b: PlanFault) => a.code === b.code && a.message === b.message;
   return now.length < had.length ? undefined : now.find(e => !had.some(h => same(e, h)));
 }
-const worse = (next: Draft, before: Draft): string | null => faultOf(next, before)?.message ?? null;
 /** An edit that leaves the plan with an error it had not is refused: the person would have a draft that cannot be applied and not know why. */
 function assertNoWorse(next: Draft, before: () => Draft): void {
   if (!next.plan?.errors?.length) return;
@@ -134,15 +133,15 @@ export const planJobs: { [J in keyof PlanJobs]: (base: BaseView, input: PlanJobs
   },
 
   impact(base, { draft, id, action }) {
-    const { draft: now } = replanDraft(base, checkDraft(draft ?? newDraft(base), base, base.snapshot), base.snapshot);
+    const now = checkDraft(draft ?? newDraft(base), base, base.snapshot);
     const known = knownOf(now, base.model), { scene } = known;
     asked(() => assertEditable(id, known));
     const next = replanDraft(base, changeDraft(now, action === 'remove' ? { op: 'remove', id } : { op: 'status', id, status: 'retired' }, base.model).draft, base.snapshot).draft;
     const op = next.plan?.items.find(i => i.class === 'op' && i.target === id && i.op === (action === 'remove' ? 'remove' : 'status'));
     const titles = new Map([...base.snapshot.raw.views ?? [], ...now.delta?.views ?? []].map(v => [v.key, v.title ?? v.key]));
     const view = (key: string, how: Impact['views'][number]['action']) => ({ key, title: titles.get(key) ?? key, action: how });
-    const refused = worse(next, now);
-    const rest = refused === null ? {} : { refused };
+    const refused = next.plan?.errors?.length ? faultOf(next, replanDraft(base, now, base.snapshot).draft)?.message : undefined;
+    const rest = refused === undefined ? {} : { refused };
     if (action === 'retired') return { elements: [], relationships: [], members: [], views: (op && 'views' in op ? op.views ?? [] : []).map(k => view(k, 'hide')), ...rest };
     const all = scene.subtree(id), name = (x: string) => scene.name(x);
     // what the base has of it, and then what the draft puts there: that one only leaves the draft

@@ -322,6 +322,29 @@ describe('a conversa', () => {
   });
 });
 
+describe('planejar sem quem converse', () => {
+  const plan = { enabled: true, chat: false, reason: 'sem chave', maxRounds: 9, timeoutMs: 9 } as const;
+  it('sem modelo: Mudanças continua, e a Conversa explica', async () => {
+    m.getInfo.mockResolvedValue({ ask: { enabled: false, reason: 'sem chave' }, plan });
+    store(DRAFT());
+    await boot();
+    expect(rail(/Mudanças/)).toBeTruthy();
+    await openTab('Conversa');
+    expect(within(screen.getByTestId('side-right')).queryByRole('textbox')).toBeNull();
+    expect(screen.getByText(/sem chave.*feitas pela tela continuam/)).toBeTruthy();
+  });
+
+  it('modelo sem ferramentas: pergunta, mesmo com um rascunho, e diz por que não muda', async () => {
+    m.getInfo.mockResolvedValue({ ask: { enabled: true, provider: 'x', model: 'm', mode: 'json' }, plan: { ...plan, reason: 'exige ferramentas' } });
+    store(DRAFT());
+    await boot();
+    await ask('o que há?');
+    expect([asked.length, turns.length]).toEqual([1, 0]);
+    expect(screen.getByText(/só dá para perguntar: exige ferramentas/)).toBeTruthy();
+    expect(rail(/Mudanças/)).toBeTruthy();
+  });
+});
+
 describe('a busca', () => {
   const search = async (q: string) => { const box = screen.getByLabelText('Buscar'); await userEvent.clear(box); await userEvent.type(box, `${q}{Enter}`); await settle(); };
   it('um achado abre; vários aparecem na Árvore; nenhum, ou uma pergunta, vai para a Conversa', async () => {

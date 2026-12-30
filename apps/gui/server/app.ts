@@ -57,8 +57,8 @@ export interface GuiServer {
   publicUrl: string;
   /** The API, as data: what each route asks of who calls it. */
   routes: readonly { method: string; path: RegExp; need: Need }[];
-  /** Why the search and the planning are off; null: they are on, or nobody asked for them. */
-  askOff: string | null; planOff: string | null;
+  /** Why nobody answers questions, and why nobody takes requests for changes; null: somebody does, or nobody asked for it. */
+  askOff: string | null; planChatOff: string | null;
   /** Every base loaded, or with its error. The server answers before: what is asked of a base that is loading waits for it. */
   ready: Promise<void>;
   close(): Promise<void>;
@@ -240,13 +240,13 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   if (!LOCAL_HOSTS.has(host) && !config?.auth && config?.auth !== false) {
     throw configError(`o servidor escutaria em ${host} sem login: qualquer um na rede leria as bases. Configure "auth" e "access" (docs/login.md) ou, com um proxy com login na frente, use --no-auth ("auth": false no arquivo)`);
   }
-  // Planning needs an LLM with tools; when it cannot run, `planOff` says why (and /plan* stay 404).
-  let planOff: string | null = null;
-  if (config?.plan) {
-    if (!provider) planOff = askOff ?? 'o planejamento exige um LLM (llm)';
-    else if (!provider.tools) planOff = 'o planejamento exige um LLM com ferramentas (llm.tools)';
+  // Editing on screen takes no LLM; asking for changes in the conversation takes one with tools, or `planChatOff` says why not.
+  const planOn = !!config?.plan;
+  let planChatOff: string | null = null;
+  if (planOn) {
+    if (!provider) planChatOff = askOff ?? 'nenhum modelo de linguagem configurado (llm)';
+    else if (!provider.tools) planChatOff = 'pedir mudanças pela conversa exige um modelo com ferramentas (llm.tools)';
   }
-  const planOn = !!config?.plan && !planOff;
   const views = createViews({ pool, waitMs: viewWaitMs });
   // The logos are read once (size and place were checked at config load): later changes to the files do not matter.
   const logos: Record<string, Buffer> = {};
@@ -330,7 +330,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   const whoOf = new WeakMap<IncomingMessage, User>();
   /** Whether the base takes a plan. */
   const planOf = (base: string): { ok: boolean; reason?: string } => {
-    if (!planOn) return { ok: false, ...(planOff ? { reason: planOff } : {}) };
+    if (!planOn) return { ok: false };
     return registry.get(base).store.mcp ? { ok: false, reason: PLAN_MCP } : { ok: true };
   };
   const canIn = (user: User | undefined, base: string): readonly Capability[] => (!authorizer ? ALL_CAPABILITIES : user ? capabilitiesOf(authorizer, user, base) : []);
@@ -372,7 +372,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
       ...quotaOf(req),
       ask: provider ? { enabled: true, provider: provider.name, model: provider.model, mode: provider.tools ? 'tools' : 'json', maxHistory: config?.llm?.maxHistory ?? DEFAULT_MAX_HISTORY } : { enabled: false, ...(askOff ? { reason: askOff } : {}) },
       ...(config?.brand ? { brand: { ...(config.brand.name ? { name: config.brand.name } : {}), logo: '/api/brand/logo', ...(config.brand.logoDark ? { logoDark: '/api/brand/logo-dark' } : {}) } } : {}),
-      plan: planOn ? { enabled: true, maxRounds: config!.plan!.maxRounds, timeoutMs: config!.plan!.timeoutMs } : { enabled: false, ...(planOff ? { reason: planOff } : {}) },
+      plan: planOn ? { enabled: true, chat: !planChatOff, ...(planChatOff ? { reason: planChatOff } : {}), maxRounds: config!.plan!.maxRounds, timeoutMs: config!.plan!.timeoutMs } : { enabled: false },
     })],
     ['GET', /^\/api\/brand\/(logo|logo-dark)$/, 'entrar', async (_req, [which], _url, res) => {
       const data = logos[which];
@@ -385,7 +385,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     }],
     ['GET', /^\/api\/telemetry$/, 'sem-login', async () => summarize(telemetry.recent())],
     ['POST', /^\/api\/bases\/([^/]+)\/ask$/, 'perguntar', (req, [b], _url, res) => ask(req, res, b)],
-    ...(planOn ? planRoutes({ registry, provider, config, telemetry, audit, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf: req => whoOf.get(req), llmOf } } as PlanRoutesOptions) : []),
+    ...(planOn ? planRoutes({ registry, provider, chatOff: planChatOff, config, telemetry, audit, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf: req => whoOf.get(req), llmOf } } as PlanRoutesOptions) : []),
     ['GET', /^\/api\/bases$/, 'entrar', async req => registry.list().map(b => {
       const can = canIn(whoOf.get(req), b.id);
       return { ...b, can, ...(b.ok && can.includes('planejar') ? { plan: planOf(b.id) } : {}) };
@@ -513,7 +513,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     telemetry,
     provider,
     askOff,
-    planOff,
+    planChatOff,
     ready: registry.ready,
     close() {
       const closed = new Promise<void>(done => { server.close(() => done()); });

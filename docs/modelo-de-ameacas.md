@@ -63,7 +63,7 @@ Só existe com `auth` na configuração ([login.md](login.md)).
 | A telemetria, que pode trazer perguntas de todos, é recusada pela API | `apps/gui/server/auth-access.test.mjs` |
 | O rascunho e a conversa no navegador são separados por pessoa; quem só lê ou só pergunta não vê um rascunho antigo, e a tela nem pede `/plan` | `apps/gui/e2e/login.test.mjs`, `apps/gui/e2e/single.test.mjs` |
 | Com `llm.dailyTokens`, quem atingiu o limite do dia não chama mais o modelo, nem cancelando pedidos no meio nem reiniciando o servidor (com `usage.file`) | `apps/gui/server/quota.test.mjs`, `apps/gui/server/usage.test.mjs` |
-| Consultar a base como o rascunho a deixa (busca, pastas, visões, ações em `/plan/*`) exige `planejar`, como editar; nada disso grava a base. O servidor guarda em memória só os últimos rascunhos abertos, pelo conteúdo: só quem envia o mesmo rascunho recebe o mesmo resultado | `apps/gui/server/auth-access.test.mjs`, `apps/gui/server/plan-browse.test.mjs`, `apps/gui/server/plan-opened.test.mjs` |
+| Consultar a base como o rascunho a deixa (busca, pastas, visões, ações, impacto de excluir e tipos que dá para criar, em `/plan/*`) exige `planejar`, como editar; nada disso grava a base. O servidor guarda em memória só os últimos rascunhos abertos, pelo conteúdo: só quem envia o mesmo rascunho recebe o mesmo resultado | `apps/gui/server/auth-access.test.mjs`, `apps/gui/server/plan-browse.test.mjs`, `apps/gui/server/plan-opened.test.mjs` |
 | Segredos nunca entram em mensagem, log ou resposta | `apps/gui/server/auth-config.test.mjs`, `apps/gui/server/auth-issuer.test.mjs` |
 
 ### Servidor da GUI → rede (clone de repositórios)

@@ -115,6 +115,13 @@ export function replanDraft(ctx: DraftContext, draft: Draft, base: StoredSnapsho
   if (delta === null) return { draft: { ...draft, base: from, plan: null }, warning };
   const live = Object.fromEntries(Object.entries(edits).filter(([id]) => !composition.skip.has(id)));
   const roots = new Set(composition.removed.map(r => r.root)), leaving = new Set(composition.removed.flatMap(r => [...r.ids]));
+  // the answers of the ops as they stand in this delta, so that one planning is usually enough
+  const { ref } = composition;
+  (delta.ops ?? []).forEach((o, i) => {
+    const target = ref(o?.id), mine = o?.op === 'remove' ? roots.has(target) : o?.op === 'status' && live[target]?.status === o.status;
+    const given = mine ? 'yes' : byPlace.get(JSON.stringify(['op', o?.op, target, o?.op === 'status' ? o.status : null]));
+    if (given !== undefined) answers.set(`op:${i}`, given);
+  });
   let { plan } = planOn(ctx.store, base, delta, { answers });
   // an answer may bring other questions (a removal refused, the ops on what stays): again, until nothing is new
   for (let round = 0; round < ROUNDS; round++) {
