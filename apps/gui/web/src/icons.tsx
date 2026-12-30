@@ -15,6 +15,7 @@ function make(name: string, body: ReactNode, defaultSize = 18) {
 export const InfoIcon = make('info', <><circle cx="12" cy="12" r="9" /><path d="M12 11v6" /><circle cx="12" cy="7.5" r="1.2" fill="currentColor" /></>);
 export const HomeIcon = make('home', <path d="M4 11l8-7 8 7v9h-5.5v-6h-5v6H4z" />);
 export const ChatIcon = make('chat', <path d="M4 5h16v11H9l-5 4z" />);
+export const ChangesIcon = make('changes', <><path d="M12 4v8M8 8h8" /><path d="M8 18h8" /><rect x="3.5" y="1.5" width="17" height="21" rx="2" /></>);
 export const ViewsIcon = make('views', <><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 12l9 5 9-5" /><path d="M3 16l9 5 9-5" /></>);
 export const TreeIcon = make('tree', <><path d="M5 3v15h6M5 9h6" /><path d="M14 9h6M14 18h6M8 3h12" /></>);
 export const HistoryIcon = make('history', <><path d="M4 12a8 8 0 1 0 2.5-5.8" /><path d="M4 4v4h4" /><path d="M12 8v4l3 2" /></>);

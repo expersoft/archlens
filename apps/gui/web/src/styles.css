@@ -469,6 +469,36 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .hits-box{flex:none;display:flex;align-items:flex-start;max-height:40%;margin:0 0 8px;padding-bottom:6px;border-bottom:1px solid var(--line)}
 .hits-box .hits{flex:1;min-width:0;max-height:100%;overflow:auto;padding-right:0}
 .hits-box .hits button{gap:6px}
+/* a coluna direita: ao lado do diagrama, sobre ele quando não sobra largura, ou só o cartão solto */
+.side.right{position:relative}
+.side.right.overlay{position:absolute;z-index:4;top:0;bottom:0;right:44px;max-width:calc(100% - 44px);box-shadow:-12px 0 32px rgba(34,38,43,.14)}
+.side.right.floating{position:absolute;z-index:2;top:calc(var(--bar-h) + 16px);right:60px;flex-basis:360px;width:360px;max-width:calc(100% - 76px);max-height:calc(100% - var(--bar-h) - 32px);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(34,38,43,.14)}
+.right-grip{position:absolute;z-index:1;left:0;top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none}
+.right-grip:hover,.right-grip:focus-visible{background:var(--sel-line)}
+.resizing{cursor:col-resize;user-select:none}
+.resizing iframe{pointer-events:none}
+.right-pane{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto}
+.right-pane[hidden]{display:none}
+.right-pane .plan-chat{flex:1}
+.right-picked{flex:none;display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--line);background:var(--sel-soft);color:var(--sel-ink);font-size:12.5px}
+.right-picked span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.right-picked button{flex:none;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;padding:2px}
+.rail button{position:relative}
+.rail-n{position:absolute;top:1px;right:1px;min-width:14px;padding:0 3px;border-radius:7px;background:var(--sel);color:#22262B;font-size:9.5px;line-height:14px;font-weight:700}
+.changes .toolbar{flex:none}
+.changes .warn,.node-panel>.warn{margin:8px 12px 0;padding:6px 10px;border-radius:4px;background:var(--warn-bg);color:var(--warn);font-size:12.5px;overflow-wrap:anywhere}
+.changes-body{display:flex;flex-direction:column;gap:10px;padding:10px 0 12px;font-size:13px}
+.changes-body>.acts{display:flex;gap:6px;padding:0 12px}
+.changes-body>.acts button{border:1px solid var(--line-strong);background:var(--bg);color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}
+.affected{padding:0 12px}
+.affected h3{margin:4px 0 6px;font-size:13.5px}
+.affected ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.affected .linkish{border:0;background:none;color:var(--ink);padding:0;cursor:pointer;font:inherit;text-align:left;text-decoration:underline}
+.affected .meta{display:block;color:var(--muted);font-size:12px}
+.plan-dialog{width:min(860px,calc(100% - 32px));padding:0;display:flex;flex-direction:column;overflow:hidden}
+.plan-dialog .toolbar{align-items:center}
+.plan-dialog h2{flex:1;margin:0;font-size:15px}
+.plan-dialog .preview-report{min-height:0;padding:12px 18px}
 /* página inicial: a coluna de portas se ajusta à largura do centro, que muda com a lateral e o cartão */
 .home{flex:1;min-height:0;overflow:auto;container-type:inline-size}
 .home-in{min-width:280px;max-width:1020px;margin:0 auto;padding:40px 28px 32px}
