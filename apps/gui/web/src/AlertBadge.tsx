@@ -45,7 +45,7 @@ export function AlertBadge({ alerts, actions }: AlertBadgeProps) {
 
   return (
     <span className="alert-badge" ref={box}>
-      <button type="button" className="alert-btn" aria-label={`Avisos da visão (${count})`} aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}><WarnIcon size={14} /> {count}</button>
+      <button type="button" className="tool alert-btn" aria-label={`Avisos da visão (${count})`} aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}><WarnIcon size={16} />{`${count} ${count === 1 ? 'aviso' : 'avisos'}`}</button>
       {open && (
         <div className="alert-panel" role="dialog" aria-label="Avisos da visão">
           {big && <section className="alert-item"><h4>Visão grande para uma tela</h4><p>{explain(big)}</p></section>}
