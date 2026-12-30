@@ -203,7 +203,8 @@ test('diagrama isolado: nada de uso se perde', async (t) => {
     await p.keyboard.press('Escape');
     await frame().locator('[data-node="tele.api"]').click();
     await p.locator('[data-testid="side-right"] h2', { hasText: 'API de Agendamento' }).waitFor();
-    await frame().locator('[data-node="tele.api"]').hover();
+    // the chosen one has its card in the GUI, and maybe the bar to edit it: the help is of the others
+    await frame().locator('.node:not([data-node="tele.api"])').last().hover();
     await frame().locator('.hovercard').waitFor();
     await frame().locator('[data-node="tele.api"]').click({ button: 'right' });
     await p.locator('.menu .mi').first().waitFor();
