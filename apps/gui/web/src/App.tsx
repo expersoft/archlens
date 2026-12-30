@@ -188,7 +188,7 @@ export function App({ user }: { user?: Me }) {
     nav.current = ctl;
     try {
       const r = await getView(b, spec, { signal: ctl.signal });
-      dispatch({ type: 'loaded', ticket: t, step: { kind, label, view: r, ms: totalMs(r), matrix, pair } });
+      dispatch({ type: 'loaded', ticket: t, step: { kind, label, asked: spec, stamp: '', view: r, ms: totalMs(r), matrix, pair } });
     } catch (e) {
       dispatch({ type: 'failed', ticket: t, error: e instanceof Error ? e.message : String(e) });
     }
@@ -568,7 +568,7 @@ export function App({ user }: { user?: Me }) {
         const { result } = e;
         patch({ status: 'done', stage: undefined, result, answer: e.answer, markdown: e.markdown, warning: result.warning, view: e.view });
         if (result.kind === 'view' && e.view) {
-          dispatch({ type: 'loaded', ticket: t, step: { kind: 'Pergunta', label: question, view: e.view, ms: totalMs(e.view) } });
+          dispatch({ type: 'loaded', ticket: t, step: { kind: 'Pergunta', label: question, asked: e.view.spec, stamp: '', view: e.view, ms: totalMs(e.view) } });
           if (t === ticket.current && result.warning) setNotice(result.warning);
           return;
         }
@@ -601,7 +601,7 @@ export function App({ user }: { user?: Me }) {
     const v = turn.view;
     if (!v) return;
     const t = reserve(turn.question);
-    dispatch({ type: 'loaded', ticket: t, step: { kind: 'Pergunta', label: turn.question, view: v, ms: totalMs(v) } });
+    dispatch({ type: 'loaded', ticket: t, step: { kind: 'Pergunta', label: turn.question, asked: v.spec, stamp: '', view: v, ms: totalMs(v) } });
   };
 
   // avança o ticket: o que ainda resolve para onde ir (as ações de um clique duplo, a troca de notação) não tira a pessoa do passo
