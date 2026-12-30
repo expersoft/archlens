@@ -86,12 +86,15 @@ export function useBridge({ sel, nav, source, busy, leave, onKey }: { sel: Selec
   // biome-ignore lint/correctness/useExhaustiveDependencies: another step is what starts it again
   useEffect(() => { matrixSent.current = null; }, [step]);
 
+  /** The matrix is over the diagram. */
+  const [matrix, setMatrix] = useState(false);
   // another page (or none) is on its way: what the one before still says is of no use
   const html = step?.view.html, ready = useRef(false), { box } = sel;
   // biome-ignore lint/correctness/useExhaustiveDependencies: another drawing is what starts it again
-  useLayoutEffect(() => { ready.current = false; box.set(null); }, [html, box]);
+  useLayoutEffect(() => { ready.current = false; box.set(null); setMatrix(false); }, [html, box]);
 
   const onEvent = (e: BridgeEvent) => {
+    if (e.type === 'state') { setMatrix(e.matrix); return; }
     if (e.type === 'key') { if (e.key === 'F2' || e.key === 'Delete') onKey(e.key); return; }
     if (e.type === 'box') { if (ready.current) box.set(e.id === null ? null : { id: e.id, x: e.x, y: e.y, w: e.w, h: e.h, visible: e.visible }); return; }
     const { frame, tell, echoes, selected: prev } = sel;
@@ -109,6 +112,7 @@ export function useBridge({ sel, nav, source, busy, leave, onKey }: { sel: Selec
     } else if (e.type === 'ready') {
       echoes.current = []; // another page: the one before answers no more
       ready.current = true;
+      setMatrix(false);
       box.set(null);
       if (sel.marked.current.length && !step?.view.summary) sel.mark(sel.marked.current);
       if (prev && !step?.view.summary && drawsIt(step, prev)) tell(prev);
@@ -132,5 +136,5 @@ export function useBridge({ sel, nav, source, busy, leave, onKey }: { sel: Selec
       nav.expand(e.id);
     }
   };
-  return { menu, closeMenu, onEvent };
+  return { menu, closeMenu, onEvent, matrix };
 }

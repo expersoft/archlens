@@ -12,7 +12,7 @@ import { CHANGE, isChange } from './changeView';
 import { Chat } from './chat/Chat';
 import { screenOf, useTalk } from './chat/useTalk';
 import { ContextMenu } from './ContextMenu';
-import type { DraftSession } from './draft/session';
+import { useEditor } from './edit/useEditor';
 import { History } from './History';
 import { CloseIcon, PinIcon } from './icons';
 import { go } from './login/go';
@@ -27,6 +27,7 @@ import { ChangesPanel, download, TOO_BIG } from './right/ChangesPanel';
 import { DetailsPane } from './right/DetailsPane';
 import { RightPanel } from './right/RightPanel';
 import { useCharts } from './right/useCharts';
+import { useEditing } from './right/useEditing';
 import { useOpenEdit } from './right/useOpenEdit';
 import { useRight, type RightTab } from './right/useRight';
 import { looksLikeQuestion } from './search';
@@ -101,7 +102,7 @@ export function App({ user }: { user?: Me }) {
   sel.now.current.step = step;
   const big = useBigView({ nav, source });
   const loading = hist.pending !== null;
-  const { menu, closeMenu, onEvent } = useBridge({ sel, nav, source, busy: loading || moving, leave, onKey: () => {} });
+  const { menu, closeMenu, onEvent, matrix } = useBridge({ sel, nav, source, busy: loading || moving, leave, onKey: (k) => editor.onKey(k) });
 
   const narrow = useNarrow();
   const tabs: RightTab[] = ['details', ...(mayAsk ? ['chat' as const] : []), ...(session ? ['changes' as const] : [])];
@@ -119,9 +120,9 @@ export function App({ user }: { user?: Me }) {
     if (has(catalog)) gone.current = null;
     else if (selected && had?.id === catalog?.id && has(had)) { if (dirty.current) gone.current = selected; else sel.choose(null); }
   }, [catalog]);
-  const onDirty = (d: boolean) => {
-    dirty.current = d;
-    if (d || !gone.current) return;
+  const onDirty = (who: 'pane' | 'card') => (d: boolean) => {
+    edit.hold(who, d);
+    if (dirty.current || !gone.current) return;
     if (gone.current === selected) sel.choose(null);
     gone.current = null;
   };
@@ -189,22 +190,11 @@ export function App({ user }: { user?: Me }) {
   const saving = drafted?.lock === 'save';
   useEffect(() => { if (!saving) say((n) => (n === LOCKED_SAVE ? null : n)); }, [saving, say]);
 
-  // An edit whose base was left meanwhile goes on: the base now on screen says what became of it.
-  const sayNow = useRef(say);
-  sayNow.current = say;
-  const editing = useMemo((): DraftSession | null => session && {
-    ...session, ...edit.over(session),
-    edit: async (op) => {
-      const r = await session.edit(op);
-      const name = now.current.bases.find((x) => x.id === session.base)?.name ?? session.base;
-      if (now.current.base !== session.base) sayNow.current(r.ok ? `A edição foi guardada no rascunho de ${name}${r.trimmed ? `; ${TRIMMED}` : ''}` : `A edição em ${name} não foi guardada: ${r.error}`);
-      return r;
-    },
-  }, [session, edit]);
+  const editing = useEditing(session, edit, (id) => now.current.base === id, (id) => now.current.bases.find((x) => x.id === id)?.name ?? id, say);
 
   const onBase = (id: string) => {
     if (id === base || (drafted?.lock !== 'save' && !leave())) return;
-    dirty.current = false;
+    edit.close();
     closeMenu();
     ws.reset();
     sel.choose(null);
@@ -223,8 +213,6 @@ export function App({ user }: { user?: Me }) {
   const progress = !waiting ? null : loading ? { label: hist.pendingLabel ?? 'visão', onCancel: nav.cancel } : { label: view?.title ?? catalog?.name ?? 'base' };
   const problem = ws.error && (catalog ? `A lista de elementos e visões não foi atualizada: ${ws.error}` : ws.error);
   const shownStatus = hist.error ?? notice ?? problem ?? (catalog ? '' : status);
-  if (user && noBase) return <NoAccess user={user} problem={notice} onLogout={onLogout} />;
-
   const viewData = (step && !step.failed ? view?.data ?? null : null) as ViewData | null;
   const viewNode = selected ? viewData?.nodes?.[selected] ?? null : null;
   // a unit of the view: the box of the map or the frame
@@ -241,8 +229,18 @@ export function App({ user }: { user?: Me }) {
   const lock: Lock = drafted?.lock || (moving ? 'view' : false);
   /** What is being edited also waits for a view that is loading. */
   const editLock: Lock = lock || (loading ? 'view' : false);
+  /** The conversation opened with a text for the person to finish. */
+  const [written, setWritten] = useState({ text: '', n: 0 });
   const overMap = (!!view?.summary || big.listOpen) && !hist.home;
   const draft = drafted?.draft ?? null;
+  const editor = useEditor({
+    sel, session: editing, toDraft: ws.toDraft, catalog, list: read.list, step, notation, presenting, lock: drafted?.lock, opening: editLock,
+    drawn: !!view && !step?.failed && !hist.home && !overMap && !matrix, leave, onDirty: onDirty('card'), say, onElement: showDetails, onDetails: () => right.show('details'),
+  });
+  edit.closeCard.current = editor.close;
+  const { made } = editor;
+  if (user && noBase) return <NoAccess user={user} problem={notice} onLogout={onLogout} />;
+
   const pinned = right.open;
   const pinLabel = pinned ? 'Soltar o cartão' : 'Fixar o cartão ao lado';
   const planOff = may('planejar') && !canTalkPlan && info ? baseInfo?.plan?.reason ?? info.plan?.reason : undefined;
@@ -253,7 +251,7 @@ export function App({ user }: { user?: Me }) {
       key={`${source.base}:${edit.epoch}`}
       source={source} id={selected} session={editing} lock={editLock} toDraft={ws.toDraft}
       change={read.list?.find((c) => c.kind === 'element' && c.id === selected)?.sign ?? (read.list?.some((c) => c.kind === 'doc' && c.id === selected) ? '~' : undefined)}
-      onDirty={onDirty}
+      onDirty={onDirty('pane')} onOpen={editor.open} card={editor.inPane}
       details={{
         viewNode, viewEdges: viewData?.edges ?? [],
         // a unit is in the view without being a node of it, and the home page has no view: neither "in this view" nor "not in it"
@@ -281,7 +279,7 @@ export function App({ user }: { user?: Me }) {
       onRefresh={owner ? () => void owner.applying.refresh() : undefined}
       off={askEnabled || canTalkPlan ? undefined : `${NOBODY}${reason ? ` (${reason})` : ''}${canPlan ? ` ${STILL_EDITS}` : ''}`}
       planOff={askEnabled ? planOff : undefined}
-      canPlan={canTalkPlan} locked={drafted?.lock}
+      canPlan={canTalkPlan} locked={drafted?.lock} written={written.n ? written : undefined}
       repo={draft?.repo as { url: string } | null | undefined}
       notice={(
         <>
@@ -307,7 +305,7 @@ export function App({ user }: { user?: Me }) {
       leftContent={{
         tree: catalog && (
           <ArchTree
-            catalog={catalog} selected={selected} reveal={reveal} onSelect={selectOnly} onOpen={openMain} onOpenFolder={nav.openFolder}
+            catalog={catalog} selected={selected} reveal={reveal} onSelect={selectOnly} onOpen={openMain} onOpenFolder={nav.openFolder} onEdit={(id, k) => editor.open(k === 'F2' ? 'edit' : 'remove', id)}
             onCross={nav.openCrossing} onMarks={nav.clearCross} crossNote={nav.crossNote}
             hits={hits && hits.stamp === source?.stamp ? hits.list : undefined} onHit={pickElement} onClearHits={() => setHits(null)}
           />
@@ -331,15 +329,20 @@ export function App({ user }: { user?: Me }) {
     >
       <Center
         nav={nav} source={source} catalog={catalog} big={big} shown={ws.showing} changes={changes} busy={moving} blocked={ws.blocked}
-        onShown={showViews} leftOut={read.leftOut} onSeeChange={() => openOfDraft(CHANGE, CHANGE.title)} onCloseLeftOut={read.dismiss}
+        onShown={showViews} leftOut={editor.making ? 0 : read.leftOut} onSeeChange={() => openOfDraft(CHANGE, CHANGE.title)} onCloseLeftOut={read.dismiss}
         status={shownStatus} theme={diagramTheme} onTheme={setDiagramTheme} frame={sel.frame} onEvent={onEvent} onCut={openCut} onMap={() => sel.setFromTree(false)}
+        overlay={editor.layer}
+        made={made && {
+          name: made.name, onClose: editor.forgetMade,
+          onAsk: canTalkPlan ? () => { editor.forgetMade(); setWritten((w) => ({ text: `Ligue ${made.name} a `, n: w.n + 1 })); right.show('chat'); } : undefined,
+        }}
         alertActions={alerts} canPresent={() => true} presenting={presenting}
         home={{
           askEnabled, onAsk: ask, onSearch, onOpenUnit: (id) => openMain(id, 'Visão'), onAllViews: () => setViewsRequest((n) => n + 1),
           onFolder: (key) => { setReveal({ key, n: ++revealSeq.current }); setTreeRequest((n) => n + 1); },
         }}
       />
-      {menu && <ContextMenu at={menu.at} title={menu.title} items={menu.items} onPick={(a) => nav.openAction(a, menu.id, 'Menu')} onClose={closeMenu} nest={nest} nodeId={menu.id} onNest={nav.nestOne} />}
+      {menu && <ContextMenu at={menu.at} title={menu.title} items={menu.items} onPick={(a) => nav.openAction(a, menu.id, 'Menu')} onClose={closeMenu} nest={nest} nodeId={menu.id} onNest={nav.nestOne} edits={editor.menu(menu.id)} />}
     </Shell>
   );
 }

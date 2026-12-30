@@ -1,8 +1,9 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { planElement, type Draft, type Mark, type PropValue, type ScreenEdit } from '../api';
 import { Details, type DetailsProps } from '../Details';
 import { DocTab } from '../DocTab';
 import type { DraftSession } from '../draft/session';
+import type { CardKind } from '../edit/NodeBar';
 import { EditIcon } from '../icons';
 import { DocEditor } from '../plan/DocEditor';
 import { lockText, type Lock } from '../plan/lock';
@@ -21,8 +22,12 @@ export interface DetailsPaneProps {
   toDraft(): Promise<void>;
   /** There is text not confirmed: who takes the person elsewhere asks first. */
   onDirty(dirty: boolean): void;
+  /** Opens what edits the element itself, by the node in the view or here. */
+  onOpen?(kind: CardKind, id: string): void;
+  /** The card open here. */
+  card?: ReactNode;
   /** What Details shows of the view and the navigation, as today. */
-  details: Omit<DetailsProps, 'card' | 'base' | 'docsEnabled' | 'slots' | 'actions' | 'editing' | 'nodeId'>;
+  details: Omit<DetailsProps, 'card' | 'base' | 'docsEnabled' | 'slots' | 'actions' | 'editing' | 'nodeId' | 'edits' | 'editCard'>;
 }
 
 type Kind = 'properties' | 'doc';
@@ -37,7 +42,7 @@ const screenProps = (d: Draft | null, id: string) =>
   ((d?.edits as Record<string, { properties?: Record<string, PropValue | null> }> | undefined)?.[id]?.properties) ?? {};
 
 /** The card of the chosen element, as the source on screen has it, with its properties and documentation to edit. */
-export function DetailsPane({ source, id, session, lock, change, toDraft, onDirty, details }: DetailsPaneProps) {
+export function DetailsPane({ source, id, session, lock, change, toDraft, onDirty, onOpen, card: editCard, details }: DetailsPaneProps) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
@@ -127,8 +132,15 @@ export function DetailsPane({ source, id, session, lock, change, toDraft, onDirt
       <DocEditor {...docWin} text={mine.docRaw} busy={wait} error={editError} onDirty={setDirty} onCancel={close} onConfirm={(text) => void save({ op: 'doc', id: mine.id, text })} />
     ) : el && id ? <DocTab key={`${source.stamp}`} {...docWin} base={source.base} id={id} max empty={write} {...(drafted ? { text: el.doc ?? null } : {})} /> : undefined,
   };
+  const canOpen = editable && onOpen && id ? (kind: CardKind) => onOpen(kind, id) : undefined;
+  const onKey = (e: KeyboardEvent) => {
+    if (!canOpen || (e.key !== 'F2' && e.key !== 'Delete') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || (e.target as Element).closest('input,textarea,select,[role=dialog]')) return;
+    e.preventDefault();
+    canOpen(e.key === 'F2' ? 'edit' : 'remove');
+  };
   return (
-    <div className="node-panel">
+    // biome-ignore lint/a11y/noStaticElementInteractions: the keys are of what has the focus in it
+    <div className="node-panel" onKeyDown={onKey}>
       {el?.removed && <p className="warn node-removed" role="status">Este nó é removido pelo rascunho.</p>}
       {!drafted && change && <p className="warn node-removed" role="status">{change === '−' ? 'O rascunho remove ou aposenta este elemento.' : 'O rascunho altera este elemento.'}</p>}
       {drafted && cur?.error && <p className="warn np-edit-err" role="alert">{cur.error}</p>}
@@ -137,6 +149,8 @@ export function DetailsPane({ source, id, session, lock, change, toDraft, onDirt
         {...details}
         card={card}
         nodeId={id}
+        edits={canOpen && { wait: why, onOpen: canOpen }}
+        editCard={editCard}
         base={source.base}
         docsEnabled={mine?.kind === 'doc' || el?.docs}
         layer={details.layer ?? element?.layer}

@@ -34,6 +34,8 @@ export interface NodeEdit {
   retireInstead(): Promise<void>;
   /** The card stays: it says what was left out, or goes on to the next. */
   create(op: CreateOp): Promise<string[]>;
+  /** Those with the same name and another type, of the last creation. */
+  others(): OtherElement[];
   undo(id: string, field?: string): Promise<void>;
   /** The names left out are of no use any more. */
   forget(): void;
@@ -64,6 +66,7 @@ export function useNodeEdit({ session, toDraft, lock, onDirty, say, isNew }: Nod
   /** Read when used: the host makes others on every render. */
   const now = useRef({ session, toDraft, lock, onDirty, say, isNew, card, read });
   now.current = { session, toDraft, lock, onDirty, say, isNew, card, read };
+  const last = useRef<OtherElement[]>([]);
   /** Another card, or none: what was asked before answers no more. */
   const ticket = useRef(0);
 
@@ -157,9 +160,11 @@ export function useNodeEdit({ session, toDraft, lock, onDirty, say, isNew }: Nod
       async create(op: CreateOp) {
         const r = await edit(op);
         if (!r) return [];
-        setNames({ held: r.held ?? [], also: r.also ?? [] });
+        last.current = r.also ?? [];
+        setNames({ held: r.held ?? [], also: last.current });
         return r.created ?? [];
       },
+      others: () => last.current,
       async undo(id: string, field?: string) {
         const { session: s } = now.current;
         if (!s) return;

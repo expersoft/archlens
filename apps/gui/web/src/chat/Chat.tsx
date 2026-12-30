@@ -44,6 +44,8 @@ export interface ChatProps {
   repo?: Repo | null;
   /** A screen edit being written ('save') makes sending wait; a round does not: writing again cancels it. */
   locked?: Lock;
+  /** Written for the person to finish and send; another `n` is another one. */
+  written?: { text: string; n: number };
   /** Shown above the composer. */
   notice?: ReactNode;
 }
@@ -150,7 +152,7 @@ function Message({ m, p, running, saving }: { m: ChatMsg; p: ChatProps; running:
   );
 }
 
-function Composer({ chat, conversation, screen, canPlan, repo, locked, visible, onClear }: ChatProps & { onClear(): void }) {
+function Composer({ chat, conversation, screen, canPlan, repo, locked, visible, written, onClear }: ChatProps & { onClear(): void }) {
   const saving = locked === 'save';
   const [text, setText] = useState('');
   const [form, setForm] = useState<{ url: string; ref: string; error?: string } | null>(null);
@@ -164,6 +166,13 @@ function Composer({ chat, conversation, screen, canPlan, repo, locked, visible, 
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
   }, [text, visible]);
+  const took = useRef(0);
+  useEffect(() => {
+    if (!written || !visible || took.current === written.n) return;
+    took.current = written.n;
+    setText((t) => (t.trim() ? `${t.trimEnd()}\n${written.text}` : written.text));
+    box.current?.focus();
+  }, [written, visible]);
 
   const submit = () => {
     const t = text.trim();

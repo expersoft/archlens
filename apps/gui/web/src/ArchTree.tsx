@@ -17,6 +17,8 @@ export interface ArchTreeProps {
   onOpen: (id: string) => void;
   /** Dois cliques ou Enter numa pasta: o diagrama do que há nela. `unit`: a unidade escolhida na árvore. */
   onOpenFolder: (key: string, unit: string | null) => void;
+  /** F2 or Delete on an element. */
+  onEdit?: (id: string, key: 'F2' | 'Delete') => void;
   onCross: (units: string[]) => void;
   /** As unidades marcadas mudaram. */
   onMarks?: () => void;
@@ -69,7 +71,7 @@ export function ArchTree(props: ArchTreeProps) {
 /** O sinal do que o rascunho faz; quem não o vê o ouve no nome. */
 const Sign = ({ change }: Pick<Row, 'change'>) => (change ? <span className="at-mark" aria-hidden="true">{change}</span> : null);
 
-function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onCross, onMarks, crossNote, revealed }: ArchTreeProps & { revealed: MutableRefObject<number | undefined> }) {
+function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdit, onCross, onMarks, crossNote, revealed }: ArchTreeProps & { revealed: MutableRefObject<number | undefined> }) {
   const [open, setOpen] = useState(() => new Set(INITIAL_OPEN));
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
   const [filter, setFilter] = useState('');
@@ -202,6 +204,11 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onCro
       case ' ':
         pick(row);
         if (row.kind === 'unit' && row.status !== 'retired') mark(row.id as string);
+        break;
+      case 'F2':
+      case 'Delete':
+        if (!row.id || !onEdit) return;
+        onEdit(row.id, ev.key);
         break;
       default: return;
     }

@@ -1,7 +1,9 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Action, Card, RelRef, ViewEdge, ViewNode } from './api';
 import { DocTab } from './DocTab';
-import { ChevronDownIcon, ChevronRightIcon } from './icons';
+import { lifeLabel } from './edit/life';
+import type { CardKind } from './edit/NodeBar';
+import { ChevronDownIcon, ChevronRightIcon, EditIcon, TrashIcon } from './icons';
 import { LAYER_VAR, layerLabel, typeLine } from './labels';
 import { mainChart } from './mainChart';
 import { NodeCard } from './NodeCard';
@@ -36,6 +38,10 @@ export interface DetailsProps {
   actions?: { properties?: ReactNode; doc?: ReactNode };
   /** O cartão com um editor aberto: fica aberto e não recolhe (o texto não confirmado não some). */
   editing?: 'properties' | 'doc' | null;
+  /** O que edita o próprio elemento: o lápis junto do nome, o ciclo de vida e a exclusão. */
+  edits?: { wait?: string; onOpen: (kind: CardKind) => void };
+  /** O cartão de edição aberto aqui, quando a visão não mostra o elemento. */
+  editCard?: ReactNode;
   /** Gráficos do elemento (as ações do menu do nó); mostra a seção "Gráficos". */
   charts?: { actions: Action[]; onOpen: (a: Action) => void };
 }
@@ -98,7 +104,7 @@ function Charts({ actions, onOpen }: NonNullable<DetailsProps['charts']>) {
 
 export const INVITE = 'Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.';
 
-export function Details({ card, viewNode: shownNode, inView, headerActions, invite = true, viewEdges, nodeId, onPick, onSelectInView, onGlossary, base, docsEnabled, layer, slots, actions, editing, charts }: DetailsProps) {
+export function Details({ card, viewNode: shownNode, inView, headerActions, invite = true, viewEdges, nodeId, onPick, onSelectInView, onGlossary, base, docsEnabled, layer, slots, actions, editing, charts, edits, editCard }: DetailsProps) {
   // Seguir uma relação troca o cartão, e o botão que tinha o foco some: o teclado continua no título do novo elemento.
   const title = useRef<HTMLHeadingElement>(null);
   const followed = useRef<string | null>(null);
@@ -132,6 +138,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
   const lv = LAYER_VAR[layer ?? viewNode?.layer ?? e?.layer ?? 'other'] ?? 'oth';
   const c4 = viewNode?.c4Label ?? e?.c4Label;
   const typeLabel = viewNode?.typeLabel ?? e?.typeLabel ?? e?.type;
+  const status = e?.status ?? 'active';
   const description = viewNode?.description ?? e?.description;
   const relItems = rels.map((r) => {
     const other = r.from === nodeId ? r.to : r.from;
@@ -147,11 +154,19 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
       <header className="np-head" style={{ background: `var(--${lv})`, borderBottom: `1.5px solid var(--${lv}-s)` }}>
         <div className="np-head-row">
           <h2 ref={title} tabIndex={-1}>{viewNode?.name ?? e?.name ?? nodeId}</h2>
+          {edits && <button type="button" className="np-pen" aria-label="Editar nome e descrição" title={edits.wait ?? 'Editar nome e descrição (F2)'} disabled={!!edits.wait} onClick={() => edits.onOpen('edit')}><EditIcon size={14} /></button>}
           {headerActions && <div className="np-head-actions">{headerActions}</div>}
         </div>
         {(c4 || typeLabel) && <div className="np-type">{typeLine({ typeLabel, c4Label: c4 })}</div>}
         {description && <p>{description}</p>}
+        {edits && (
+          <div className="np-edits">
+            <button type="button" aria-label={`Ciclo de vida: ${lifeLabel(status)}`} title={edits.wait ?? 'Mudar o ciclo de vida'} disabled={!!edits.wait} onClick={() => edits.onOpen('life')}><span className={`dot ${status}`} aria-hidden="true" />{lifeLabel(status)}</button>
+            <button type="button" title={edits.wait ?? 'Excluir (Delete)'} disabled={!!edits.wait} onClick={() => edits.onOpen('remove')}><TrashIcon size={14} /> Excluir</button>
+          </div>
+        )}
       </header>
+      {editCard}
       <div className="np-cards" key={nodeId}>
         {!!charts?.actions.length && (
           <NodeCard id="charts" title="Gráficos">
@@ -206,7 +221,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
               {!!e.aliases?.length && <><dt>Apelidos</dt><dd>{e.aliases.join(', ')}</dd></>}
               {card.parent && <><dt>Pai</dt><dd>{follow(card.parent.id, onPick, card.parent.name)}</dd></>}
               <dt>Id</dt><dd><code>{e.id}</code></dd>
-              {e.status && <><dt>Status</dt><dd>{e.status}</dd></>}
+              {e.status && <><dt>Ciclo de vida</dt><dd>{lifeLabel(e.status)}</dd></>}
             </dl>
           </NodeCard>
         )}
