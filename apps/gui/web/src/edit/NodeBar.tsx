@@ -2,7 +2,7 @@ import { useRef, useState, type KeyboardEvent } from 'react';
 import type { Box } from '../center/useBridge';
 import { EditIcon, LifeIcon, PlusIcon, TrashIcon, UndoIcon } from '../icons';
 import { lockText, type Lock } from '../plan/lock';
-import { place, type Size } from './place';
+import { BAR, place, type Size } from './place';
 import { useSize } from './useSize';
 
 export type CardKind = 'edit' | 'life' | 'new' | 'remove';
@@ -22,8 +22,6 @@ const ITEMS: { kind: CardKind; label: string; key?: string; Icon: typeof EditIco
   { kind: 'new', label: 'Novo', Icon: PlusIcon },
   { kind: 'remove', label: 'Excluir', key: 'Delete', Icon: TrashIcon },
 ];
-/** In px, as in styles.css: buttons of 34, 2 apart, inside a padding of 3 and a border of 1. */
-export const barSize = (n: number): Size => ({ w: n * 34 + (n - 1) * 2 + 8, h: 42 });
 
 function UndoBar({ box, stage, label, lock, undo }: Pick<NodeBarProps, 'box' | 'stage' | 'lock'> & { label: string; undo: { label: string; run(): void } }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -42,7 +40,7 @@ export function NodeBar({ box, stage, name, open, lock, undo, onOpen }: NodeBarP
   if (!box.visible) return null;
   const label = `Editar ${name}`;
   if (undo) return <UndoBar box={box} stage={stage} label={label} lock={lock} undo={undo} />;
-  const p = place(box, barSize(ITEMS.length), stage);
+  const p = place(box, BAR, stage);
   const go = (i: number) => {
     const n = (i + ITEMS.length) % ITEMS.length;
     setAt(n);

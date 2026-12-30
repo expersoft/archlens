@@ -53,21 +53,57 @@ describe('ScreenConflictDialog', () => {
 });
 
 describe('conflitos com exclusão e com o nome', () => {
-  const touches = [{ id: 'a', name: 'API', what: 'change' as const }];
-  it('o chat exclui o que a tela mudou: as duas respostas dizem o que fica', () => {
+  const t = (name: string, what: 'create' | 'change' | 'link') => ({ id: name, name, what });
+  it('você excluiu e o chat mexe ali: quantos muda e cria, com a lista', () => {
     const onChoose = vi.fn();
-    render(<ScreenConflictDialog conflict={{ kind: 'removed-there', id: 'loja', field: 'remove-chat', touches }} nodeName="Loja" onChoose={onChoose} />);
-    expect(screen.getByText(/exclusão/)).toBeTruthy();
-    expect(screen.getByText('Não exclui; ficam as suas mudanças em API')).toBeTruthy();
+    render(<ScreenConflictDialog conflict={{ kind: 'removed-here', id: 'loja', field: 'remove', touches: [t('API', 'change'), t('Pix', 'create'), t('Boleto', 'create')] }} nodeName="Loja" onChoose={onChoose} />);
+    expect(screen.getByRole('heading').textContent).toBe('Você excluiu Loja; o chat quer mudar 1 e criar 2 elementos nele');
+    expect(screen.getAllByRole('listitem').map((x) => x.textContent)).toEqual(['API: mudar', 'Pix: criar', 'Boleto: criar']);
+    fireEvent.click(screen.getByLabelText('Usar o do chat'));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(onChoose).toHaveBeenCalledWith('theirs');
+  });
+  it.each<[ReturnType<typeof t>[], string]>([
+    [[t('API', 'change')], 'o chat quer mudar 1 elemento nele'],
+    [[t('Pix', 'create')], 'o chat quer criar 1 elemento nele'],
+    [[t('A → B', 'link')], 'o chat quer criar 1 relação nele'],
+    [[t('API', 'change'), t('A → B', 'link'), t('A → C', 'link')], 'o chat quer mudar 1 elemento e criar 2 relações nele'],
+  ])('diz só o que há: %j', (touches, text) => {
+    render(<ScreenConflictDialog conflict={{ kind: 'removed-here', id: 'loja', field: 'remove', touches }} nodeName="Loja" onChoose={vi.fn()} />);
+    expect(screen.getByRole('heading').textContent).toBe(`Você excluiu Loja; ${text}`);
+  });
+
+  it('o chat exclui o que você mudou: as respostas dizem o que fica', () => {
+    const onChoose = vi.fn();
+    render(<ScreenConflictDialog conflict={{ kind: 'removed-there', id: 'loja', field: 'remove-chat', touches: [t('API', 'change'), t('Pix', 'create')] }} nodeName="Loja" onChoose={onChoose} />);
+    expect(screen.getByRole('heading').textContent).toBe('O chat quer excluir Loja, e você mudou 2 coisas nele');
+    expect(screen.getByText('Não exclui; ficam as suas mudanças')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
     expect(onChoose).toHaveBeenCalledWith('mine');
   });
 
-  it('o nome já é de outro: só dá para desfazer', () => {
-    const onChoose = vi.fn();
-    render(<ScreenConflictDialog conflict={{ kind: 'taken', id: 'x', field: 'create', name: 'Estorno', by: { id: 'd', name: 'Devolução' }, sameId: false }} nodeName="Estorno" onChoose={onChoose} />);
-    expect(screen.queryByLabelText('Manter o seu')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+  const taken = { kind: 'taken' as const, id: 'x', field: 'create', name: 'Estorno', by: { id: 'd', name: 'Devolução' }, sameId: false };
+  it('o nome já é de outro: Renomear ou Desfazer', () => {
+    const onChoose = vi.fn(), onRename = vi.fn();
+    render(<ScreenConflictDialog conflict={taken} nodeName="Estorno" onChoose={onChoose} onRename={onRename} />);
+    expect(screen.getByRole('heading').textContent).toBe('O nome Estorno já é de Devolução na base');
+    const name = screen.getByLabelText<HTMLInputElement>('Outro nome');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Renomear' }).disabled).toBe(true); // it is the same one
+    fireEvent.change(name, { target: { value: ' Estorno parcial ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Renomear' }));
+    expect(onRename).toHaveBeenCalledWith('Estorno parcial');
+    fireEvent.click(screen.getByRole('button', { name: 'Desfazer a criação' }));
     expect(onChoose).toHaveBeenCalledWith('theirs');
+  });
+  it('com o mesmo identificador, ou com o lugar sumido, só Desfazer', () => {
+    const { rerender } = render(<ScreenConflictDialog conflict={{ ...taken, sameId: true }} nodeName="Estorno" onChoose={vi.fn()} onRename={vi.fn()} />);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Desfazer a criação']);
+    rerender(<ScreenConflictDialog conflict={{ kind: 'orphan', id: 'x', field: 'create', name: 'Pix', missing: 'Loja' }} nodeName="Pix" onChoose={vi.fn()} onRename={vi.fn()} />);
+    expect(screen.getByRole('heading').textContent).toBe('Pix ficou sem lugar: Loja não existe mais na base');
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Desfazer a criação']);
+  });
+  it('mais de um: diz qual é', () => {
+    render(<ScreenConflictDialog conflict={conflict} nodeName="N" onChoose={vi.fn()} of={3} />);
+    expect(screen.getByText('1 de 3')).toBeTruthy();
   });
 });

@@ -84,6 +84,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .alert-options{display:flex;flex-direction:column;gap:4px;margin:4px 0 0 12px}
 /* a edição no nó: por cima do diagrama, sem barrar o que não é dela */
 .edit-layer{position:absolute;overflow:hidden;pointer-events:none;z-index:2}
+.edit-layer.above{z-index:3}
 .edit-layer>*{pointer-events:auto}
 .node-bar{position:absolute;z-index:1;display:flex;gap:2px;padding:3px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);box-shadow:0 4px 14px rgba(34,38,43,.18)}
 .node-bar button{position:relative;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--ink);cursor:pointer;font:inherit;font-size:13px}
@@ -91,7 +92,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .node-bar button[aria-expanded="true"]{box-shadow:inset 0 0 0 1px var(--line-strong)}
 .node-bar button[data-kind="remove"]:is(:hover,[aria-expanded="true"]){color:var(--danger)}
 .node-bar button[aria-disabled="true"]{color:var(--muted);opacity:.55;cursor:default;background:transparent}
-.node-bar.undo{max-width:100%}
+.node-bar.undo{width:max-content;max-width:100%}
 .node-bar.undo button{width:auto;gap:6px;min-width:0;height:auto;min-height:34px;padding:4px 12px;text-align:left}
 .node-bar .tip{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);padding:2px 8px;border-radius:4px;background:var(--ink);color:var(--panel);font-size:12px;white-space:nowrap;opacity:0;pointer-events:none}
 .node-bar button:is(:hover,:focus-visible):not([aria-expanded="true"]) .tip{opacity:1}
@@ -251,6 +252,18 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .delta-panel .origin{font-size:10px;line-height:1;padding:2px 5px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--muted);white-space:nowrap}
 .delta-panel .origin.tela,.delta-panel .origin.ambos{border-color:var(--sel-line);color:var(--sel-ink)}
 .delta-panel .undo{margin-left:auto;font-size:11px;background:none;border:0;color:var(--ink);text-decoration:underline;cursor:pointer;padding:0 2px;white-space:nowrap}
+.delta-panel .undo:disabled{color:var(--muted);cursor:default}
+.delta-panel .chg-undo{display:flex;flex-wrap:wrap;gap:4px 10px;margin:4px 0 0 1.4em}
+.delta-panel .chg-undo .undo{margin-left:0}
+.delta-panel .chg-fields dt{display:flex;align-items:baseline;gap:6px}
+.delta-panel .chg-along{margin:4px 0 0 1.4em;font-size:12.5px}
+.delta-panel .chg-along ul{margin:4px 0 0;padding-left:1.2em}
+.delta-questions .meta{display:block;margin-top:2px}
+.delta-questions .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.delta-questions .acts button{min-height:28px;padding:2px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg);color:var(--ink);cursor:pointer;font:inherit;font-size:12.5px}
+.delta-questions .acts button:disabled{color:var(--muted);cursor:default}
+.screen-conflict ul{margin:4px 0;padding-left:1.2em;max-height:120px;overflow:auto}
+.screen-conflict .acts{gap:6px}
 .delta-panel .undo:hover{text-decoration:underline}
 .delta-panel .after.removed{text-decoration:line-through;color:var(--muted)}
 .delta-panel .doc-sum{margin:4px 0 0 1.4em;font:inherit;font-size:12px;background:none;border:0;padding:0;color:var(--ink);text-decoration:underline;cursor:pointer;text-align:left}
@@ -449,6 +462,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .side.right{position:relative}
 .side.right.overlay{position:absolute;z-index:4;top:0;bottom:0;right:44px;max-width:calc(100% - 44px);box-shadow:-12px 0 32px rgba(34,38,43,.14)}
 .side.right.floating{position:absolute;z-index:2;top:calc(var(--bar-h) + 16px);right:60px;flex-basis:360px;width:360px;max-width:calc(100% - 76px);max-height:calc(100% - var(--bar-h) - 32px);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(34,38,43,.14)}
+.main:has(.shown-bar)>.side.right.floating{top:calc(var(--bar-h) + 60px);max-height:calc(100% - var(--bar-h) - 76px)}
 /* a janela da documentação, aberta do cartão solto, cobre também a barra do diagrama */
 .side.right.floating:has(.doc-win-veil){z-index:50}
 .right-grip{position:absolute;z-index:1;left:0;top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none}

@@ -80,11 +80,11 @@ export function useNodeEdit({ session, toDraft, lock, onDirty, say, isNew }: Nod
   // biome-ignore lint/correctness/useExhaustiveDependencies: another base is what closes it
   useEffect(() => close, [base, close]);
 
-  // what the removal takes along, read again whenever the draft changes
+  // what the removal takes along, read again whenever the draft changes; not for what the card itself is writing
   const removing = card?.kind === 'remove' ? card : null;
   useEffect(() => {
     const { session: s } = now.current;
-    if (!removing || !s) return undefined;
+    if (!removing || !s || busy) return undefined;
     let stale = false;
     setRead(null);
     planImpact(s.base, s.get().draft, removing.id, removing.action).then(
@@ -92,7 +92,7 @@ export function useNodeEdit({ session, toDraft, lock, onDirty, say, isNew }: Nod
       (e: unknown) => { if (!stale) setError(errMsg(e)); },
     );
     return () => { stale = true; };
-  }, [removing, rev]);
+  }, [removing, rev, busy]);
 
   const doings = useMemo(() => {
     /** Asks the draft for it. Null: the card it was for is gone, or it was refused, which the card says. */

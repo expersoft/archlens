@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { place, type Rect, type Size } from './place';
+import { placeCard, type Rect, type Size } from './place';
 import { useSize } from './useSize';
 
 const FIELDS = 'input:not(:disabled),textarea:not(:disabled),select:not(:disabled),button:not(:disabled)';
@@ -19,7 +19,7 @@ export function Popover({ box, stage, label, onClose, children }: { box: Rect | 
     };
   }, []);
 
-  const p = box && stage && place(box, size, stage, 8, 'below');
+  const p = box && stage && placeCard(box, size, stage);
   return (
     <div
       ref={ref} className={p ? 'node-card' : 'node-card in-pane'} role="dialog" aria-label={label} tabIndex={-1} style={p ? { left: p.x, top: p.y } : undefined}

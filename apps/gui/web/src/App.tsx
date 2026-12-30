@@ -235,7 +235,7 @@ export function App({ user }: { user?: Me }) {
   const draft = drafted?.draft ?? null;
   const editor = useEditor({
     sel, session: editing, toDraft: ws.toDraft, catalog, list: read.list, step, notation, presenting, lock: drafted?.lock, opening: editLock,
-    drawn: !!view && !step?.failed && !hist.home && !overMap && !matrix, leave, onDirty: onDirty('card'), say, onElement: showDetails, onDetails: () => right.show('details'),
+    covered: narrow && right.open, drawn: !!view && !step?.failed && !hist.home && !overMap && !matrix, leave, onDirty: onDirty('card'), say, onElement: showDetails, onDetails: () => right.show('details'),
   });
   edit.closeCard.current = editor.close;
   const { made } = editor;

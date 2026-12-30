@@ -29,6 +29,8 @@ export interface EditorProps {
   /** A diagram with its nodes is on screen: not a map, a matrix, a list nor the home page. */
   drawn: boolean;
   presenting: boolean;
+  /** The column on the right covers the diagram: the cards open in it. */
+  covered: boolean;
   notation: Notation;
   /** Why a card waits: the chat, or a writing. */
   lock: Lock;
@@ -92,7 +94,7 @@ export function useEditor(p: EditorProps) {
     if (!had || opening || wayBack(changes, id) !== undefined || !leave()) return;
     if (s.selected !== id) s.select(id, false, true);
     target.current = id;
-    const onDiagram = there && drawsIt(at, id);
+    const onDiagram = there && !now.current.covered && drawsIt(at, id);
     setOver(onDiagram);
     if (!onDiagram) now.current.onDetails();
     void edit.open(kind, id);
@@ -157,7 +159,7 @@ export function useEditor(p: EditorProps) {
     /** Over the diagram. */
     layer: session && (
       <EditLayer
-        frame={sel.frame} box={sel.box} hidden={presenting} card={card && over ? card.id : null} cardAt={popover}
+        frame={sel.frame} box={sel.box} hidden={presenting} over={() => document.querySelector('[data-mode="floating"]')} card={card && over ? card.id : null} cardAt={popover}
         bar={(at, stage) => (!drawn || presenting || undone === null || !catalog?.elements.some((e) => e.id === at.id) ? null : (
           <NodeBar
             key={at.id} box={at} stage={stage} name={nameOf(at.id)} open={card?.id === at.id ? card.kind : null} lock={p.opening}

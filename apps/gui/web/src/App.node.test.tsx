@@ -164,6 +164,28 @@ describe('onde a barra aparece', () => {
   });
 });
 
+describe('o que cobre o diagrama', () => {
+  const rect = (left: number, width: number) => ({ left, top: 0, width, height: 600, right: left + width, bottom: 600, x: left, y: 0 }) as DOMRect;
+  const sizes = (panel: number) => vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return this.matches('iframe') ? rect(0, 1000) : this.matches('[data-mode]') ? rect(panel, 1000 - panel) : rect(0, 1000);
+  });
+  it('a barra e o cartão ficam fora do cartão de Detalhes solto', async () => {
+    sizes(600);
+    await boot();
+    await box('a', { x: 700 });
+    const x = Number.parseFloat(bar()!.style.left);
+    expect(x + 150).toBeLessThanOrEqual(600);
+  });
+  it('com a coluna por cima do diagrama, o cartão abre nela', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 800, configurable: true, writable: true });
+    localStorage.setItem('archlens-right-open', 'true');
+    await boot();
+    fireEvent.click(within(document.querySelector<HTMLElement>('.node-panel')!).getByRole('button', { name: 'Editar nome e descrição' }));
+    await settle();
+    expect(document.querySelector('.node-panel')!.contains(dialog('Editar Loja'))).toBe(true);
+  });
+});
+
 describe('o que o rascunho exclui', () => {
   const removed = async () => {
     await boot();

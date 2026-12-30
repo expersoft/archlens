@@ -232,3 +232,18 @@ it('criar devolve os ids, e desfazer diz o que não deu', async () => {
   expect(f.edit).toHaveBeenLastCalledWith({ op: 'undo', id: 'a', field: 'name' });
   expect(h.say).toHaveBeenCalledWith('não deu');
 });
+
+it('o rascunho que a própria exclusão mudou não é perguntado de novo', async () => {
+  const f = fakeSession(), h = hook(f.s);
+  await act(() => h.now().open('remove', 'a'));
+  expect(planImpact).toHaveBeenCalledTimes(1);
+  let done!: (r: { ok: true }) => void;
+  f.edit.mockImplementation(() => new Promise((r) => { done = r; }));
+  let doing!: Promise<void>;
+  await act(async () => { doing = h.now().remove(); });
+  await act(async () => { f.change({ rev: 2 }); });
+  expect(planImpact).toHaveBeenCalledTimes(1);
+  await act(async () => { done({ ok: true }); await doing; });
+  expect(h.now().card).toBeNull();
+  expect(planImpact).toHaveBeenCalledTimes(1);
+});

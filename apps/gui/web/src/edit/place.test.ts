@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { place, type Rect } from './place';
+import { BAR, place, placeCard, type Rect } from './place';
 
 const stage = { w: 1000, h: 600 }, bar = { w: 150, h: 40 };
 const box = (x: number, y: number, w = 100, h = 60): Rect => ({ x, y, w, h });
@@ -23,12 +23,28 @@ describe('place', () => {
     expect(p.y).toBeLessThanOrEqual(stage.h - bar.h);
   });
 
-  it('o cartão prefere ficar embaixo; sem lugar, em cima', () => {
-    expect(place(box(400, 100), { w: 300, h: 200 }, stage, 8, 'below')).toMatchObject({ side: 'below', y: 168 });
-    expect(place(box(400, 400), { w: 300, h: 200 }, stage, 8, 'below')).toMatchObject({ side: 'above', y: 192 });
-  });
-
   it('o que não cabe na tela começa no alto dela', () => {
     expect(place(box(400, 300), { w: 1200, h: 800 }, stage)).toMatchObject({ x: 0, y: 0 });
+  });
+});
+
+describe('placeCard', () => {
+  const card = { w: 300, h: 200 };
+  it.each<[string, Rect, typeof card, { x: number; y: number }]>([
+    ['embaixo do nó, com a barra em cima', box(400, 100), card, { x: 300, y: 168 }],
+    ['embaixo da barra, quando ela não cabe em cima', box(400, 5), card, { x: 300, y: 123 }],
+    ['em cima da barra, sem lugar embaixo', box(400, 400), card, { x: 300, y: 142 }],
+    ['ao lado, à esquerda, sem lugar em cima nem embaixo', box(600, 250), { w: 300, h: 400 }, { x: 267, y: 200 }],
+    ['ao lado, à direita, sem lugar à esquerda', box(100, 250), { w: 300, h: 400 }, { x: 233, y: 200 }],
+    ['nó maior que a tela: embaixo da barra', box(-200, -200, 1600, 1200), card, { x: 350, y: 58 }],
+  ])('%s', (_n, b, size, at) => {
+    const p = placeCard(b, size, stage);
+    expect(p).toEqual(at);
+    const u = place(b, BAR, stage);
+    const over = p.x < u.x + BAR.w && u.x < p.x + size.w && p.y < u.y + BAR.h && u.y < p.y + size.h;
+    expect(over).toBe(false); // the icons stay within reach
+  });
+  it('sem lugar em volta, inteiro na tela mesmo por cima', () => {
+    expect(placeCard(box(450, 250), { w: 600, h: 500 }, stage)).toEqual({ x: 200, y: 100 });
   });
 });
