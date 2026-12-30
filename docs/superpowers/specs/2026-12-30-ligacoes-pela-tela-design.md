@@ -221,7 +221,7 @@ desfaz, e o Aplicar espera.
   tem as pontas e o tipo que ela mostrou.
 - `POST …/plan/link`: para o rascunho, a origem e o destino, devolve as frases, os demais tipos nos dois sentidos (com ressalva ou não), a explicação de
   cada um, o que já existe entre os dois e se um está dentro do outro. Nada é guardado.
-- `POST …/plan/unlink-impact`: para uma lista de relações, quem fica sem ligação e as visões salvas que as citam como passo.
+- `POST …/plan/line`: para as relações de uma linha, a frase e os dados de cada uma, quem ficaria sem ligação e a visão salva que a cita como passo.
 
 O chat recebe as ligações feitas e excluídas na tela junto das outras edições, para não propor de novo.
 
