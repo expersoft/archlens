@@ -1,7 +1,7 @@
 // The base on screen with its draft: what is shown, how it moves from one version to the other, and how a draft ends.
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { onSessionBack, type Quota, type ViewSpec } from './api';
-import { CHANGE, isChange, settled } from './changeView';
+import { CHANGE, isChange, onlyEmptyUnits, settled } from './changeView';
 import { useChanges } from './draft/useChanges';
 import { useDraft, useStore } from './draft/useStore';
 import type { Step } from './history';
@@ -120,6 +120,7 @@ export function useWorkspace({ base, canPlan, selected, select, leave, quota }: 
   useEffect(() => {
     const w = waiting.current;
     if (!w || !settledHere) return;
+    if (w.onlyDraft && onDraft && nav.moved() === w.moved && catalog && onlyEmptyUnits(catalog)) return;
     waiting.current = null;
     if (nav.moved() === w.moved && (!w.onlyDraft || onDraft)) nav.openSpec(w.spec, w.label, { kind: w.kind });
   });

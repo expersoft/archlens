@@ -212,6 +212,12 @@ consulta a base também a muda. O fluxo é o da `archlens-plan` e da `archlens-a
 **Mudanças simples não precisam da conversa.** Clique num nó do diagrama: a barra junto dele renomeia (`F2`), muda o ciclo de vida, cria um elemento e exclui (`Delete`),
 mostrando antes o que sai junto. Tudo entra no mesmo rascunho, sem gastar tokens ([detalhes](GUI.md#editar-o-nó-pela-tela)).
 
+**Criar pela árvore.** Aponte uma linha da árvore e clique no `+`: escreva um nome, `Enter`, e o próximo; ou cole uma lista. O elemento nasce no lugar em que você está: uma unidade, uma
+pasta, um sistema. O `⋯` da linha edita e exclui também o que não está na visão aberta ([detalhes](GUI.md#criar-pela-árvore)).
+
+**Começar uma base do zero.** Com a base vazia, a árvore já traz as unidades de negócio e as camadas principais. Crie a unidade, nela o sistema, nele os contêineres; quando houver o que
+desenhar, **O que muda** abre sozinha. Confira e aplique.
+
 O chat responde perguntas sobre esta base e planeja mudanças nela: não escreve código, não responde perguntas gerais e **nunca aplica por conta
 própria**; pedir "aplique" no chat só leva a uma explicação de que aplicar é o botão.
 

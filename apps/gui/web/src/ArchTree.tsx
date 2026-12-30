@@ -1,11 +1,15 @@
 // A aba Árvore: filtro, seletor de unidade, "o que cruza" e a árvore (padrão `tree` da ARIA). Só as linhas à vista
 // vão para o DOM; o que é a árvore está em `tree.ts`.
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from 'react';
 import type { Catalog, FindHit } from './api';
 import { buildTree, filterElements, INITIAL_OPEN, openTo, visibleRows, type Row } from './tree';
 import { numberText, typeHint } from './labels';
 import { MARK_CLASS, markedName } from './mark';
-import { ChevronDownIcon, ChevronRightIcon, CloseIcon } from './icons';
+import { NewRow } from './edit/NewRow';
+import { NotCreated } from './edit/NotCreated';
+import { RowMenu } from './edit/RowMenu';
+import { useRowCreate, type Line, type TreeEdit } from './edit/useRowCreate';
+import { ChevronDownIcon, ChevronRightIcon, CloseIcon, MoreIcon, PlusIcon } from './icons';
 
 export interface ArchTreeProps {
   catalog: Catalog;
@@ -19,6 +23,8 @@ export interface ArchTreeProps {
   onOpenFolder: (key: string, unit: string | null) => void;
   /** F2 or Delete on an element. */
   onEdit?: (id: string, key: 'F2' | 'Delete') => void;
+  /** Creates and edits by the rows; without it the tree only shows. */
+  edit?: TreeEdit;
   onCross: (units: string[]) => void;
   /** As unidades marcadas mudaram. */
   onMarks?: () => void;
@@ -71,7 +77,7 @@ export function ArchTree(props: ArchTreeProps) {
 /** O sinal do que o rascunho faz; quem não o vê o ouve no nome. */
 const Sign = ({ change }: Pick<Row, 'change'>) => (change ? <span className="at-mark" aria-hidden="true">{change}</span> : null);
 
-function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdit, onCross, onMarks, crossNote, revealed }: ArchTreeProps & { revealed: MutableRefObject<number | undefined> }) {
+function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdit, edit, onCross, onMarks, crossNote, revealed }: ArchTreeProps & { revealed: MutableRefObject<number | undefined> }) {
   const [open, setOpen] = useState(() => new Set(INITIAL_OPEN));
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
   const [filter, setFilter] = useState('');
@@ -88,18 +94,30 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
   const prefix = useId();
 
   // montar a árvore custa caro numa base grande: só quando muda a base ou a unidade
-  const full = useMemo(() => buildTree(catalog), [catalog]);
+  const bare = !!edit && !catalog.elements.length;
+  const full = useMemo(() => buildTree(catalog, null, { scaffold: bare }), [catalog, bare]);
   const units = useMemo(() => full.find((n) => n.key === 'units')?.children ?? [], [full]);
   const unit = units.some((u) => u.id === chosen) ? chosen : '';
   const nodes = useMemo(() => (unit ? buildTree(catalog, unit) : full), [catalog, unit, full]);
   const q = filter.trim();
   const found = useMemo(() => (q ? filterElements(catalog, q, unit) : null), [catalog, q, unit]);
-  const shown = useMemo(() => visibleRows(nodes, open), [nodes, open]);
+  const create = useRowCreate(edit, catalog, unit, (at) => {
+    setOpen((o) => new Set([...o, ...openTo(at)]));
+    setTreeKey(at);
+    setNaming({});
+  });
+  /** Asked for the row of creation: it comes into sight, with the focus. */
+  const [naming, setNaming] = useState<object | null>(null);
+  const placed = create.place(nodes);
+  const shown = useMemo(() => visibleRows(placed, open), [placed, open]);
   const rows = found ? found.rows : shown;
   const activeKey = found ? listKey : treeKey;
   const setActive = found ? setListKey : setTreeKey;
   const at = indexAt(rows, activeKey);
   const activeRow = rows[at];
+  const { lines, height: total } = create.lines(rows, ROW, !found);
+  const lineAt = lines.find((l) => 'row' in l && l.i === at);
+  const newLine = lines.find((l) => 'making' in l);
   // na ordem da árvore; unidade que sumiu ou foi aposentada não conta
   const crossing = units.filter((u) => u.status !== 'retired' && marked.has(u.id as string)).map((u) => u.id as string);
 
@@ -124,11 +142,26 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
     const el = box.current;
     if (!jump || !el) return;
     const height = el.clientHeight || HEIGHT;
-    const y = at * ROW;
+    const y = lineAt?.top ?? 0;
     const top = jump.to === 'top' ? y : Math.min(y, Math.max(view.top, y + ROW - height));
     el.scrollTop = top;
     setView({ top, height });
   }, [jump]);
+
+  // the row of creation: into sight when it opens, and in the same place of the screen when what is above it changes
+  const newTop = useRef<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a request, or another place of the row, scrolls
+  useLayoutEffect(() => {
+    const el = box.current, before = newTop.current;
+    newTop.current = newLine?.top ?? null;
+    if (!el || !newLine || (!naming && before === newLine.top)) return;
+    const height = el.clientHeight || HEIGHT, y = newLine.top;
+    // with its folder above it, when it opens
+    const top = naming || before === null ? Math.min(Math.max(0, y - ROW), Math.max(view.top, y + newLine.height - height)) : Math.max(0, el.scrollTop + y - before);
+    el.scrollTop = top;
+    setView({ top, height });
+    if (naming) { el.querySelector<HTMLInputElement>('.at-new input')?.focus({ preventScroll: true }); setNaming(null); }
+  }, [naming, newLine?.top]);
 
   // depois do efeito de rolagem: o pedido só é atendido com as linhas novas
   // biome-ignore lint/correctness/useExhaustiveDependencies: só um `n` novo abre de novo, mesmo que o objeto mude
@@ -176,7 +209,18 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
     setActive(rows[Math.max(0, Math.min(rows.length - 1, i))].key);
   };
 
+  const below = (key: string) => { const b = document.getElementById(`${prefix}${key}`)?.getBoundingClientRect(); return { x: (b?.left ?? 0) + 24, y: b?.bottom ?? 0 }; };
+  const createIn = (row: Row) => { setActive(row.key); create.begin(create.createAt(row), row.label, row.key, below(row.key)); };
+  const moreOf = (row: Row) => {
+    const items = row.id && edit ? edit.menu(row.id) : [];
+    if (items.length) { setActive(row.key); create.openMenu({ at: below(row.key), title: row.label, items }); }
+  };
+  /** The focus goes back to the tree, at the row it left. */
+  const back = (key?: string) => { if (key) setActive(key); box.current?.focus({ preventScroll: true }); };
+
   const onKeyDown = (ev: KeyboardEvent) => {
+    if (ev.target !== ev.currentTarget) return; // of the row of creation
+    if (edit && activeRow && (ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey))) { ev.preventDefault(); moreOf(activeRow); return; }
     if (ev.ctrlKey || ev.metaKey || ev.altKey || !activeRow) return;
     const row = activeRow;
     switch (ev.key) {
@@ -205,6 +249,12 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
         pick(row);
         if (row.kind === 'unit' && row.status !== 'retired') mark(row.id as string);
         break;
+      case 'Insert':
+      case '+':
+        if (!edit || found) return;
+        ev.preventDefault();
+        createIn(row);
+        return; // it scrolls by itself
       case 'F2':
       case 'Delete':
         if (!row.id || !onEdit) return;
@@ -216,15 +266,28 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
     ev.preventDefault();
   };
 
-  // a janela das linhas à vista, mais a folga e a linha ativa (que o aria-activedescendant aponta)
-  const top = Math.min(view.top, Math.max(0, rows.length * ROW - view.height));
-  const first = Math.max(0, Math.floor(top / ROW) - SPARE);
-  const last = Math.min(rows.length, Math.ceil((top + view.height) / ROW) + SPARE);
-  const drawn = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i);
-  if (activeRow && at < first) drawn.unshift(at);
-  if (activeRow && at >= last) drawn.push(at);
+  // as linhas à vista, mais a folga, a ativa (que o aria-activedescendant aponta) e a de criação (que guarda o texto)
+  const top = Math.min(view.top, Math.max(0, total - view.height));
+  const drawn = lines.filter((l) => l === lineAt || l === newLine || (l.top + l.height > top - SPARE * ROW && l.top < top + view.height + SPARE * ROW));
 
-  const treeRow = (i: number) => {
+  const drawLine = (l: Line) => {
+    if ('row' in l) return treeRow(l.i, l.top);
+    const style = { top: l.top, paddingLeft: 4 + (l.level - 1) * 14 };
+    if ('wait' in l) return <div key={`wait/${l.id}`} role="treeitem" tabIndex={-1} aria-level={l.level} aria-disabled="true" className="at-wait" style={style}><span className="at-label">{l.wait}</span></div>;
+    return create.making && edit && (
+      <div key={`new/${create.making.offer.at}`} role="treeitem" tabIndex={-1} aria-level={l.level} aria-label="Novo" className="at-new" style={style}>
+        <NewRow
+          queue={edit.queue} offer={create.making.offer} catalog={catalog} palette={edit.palette} waiting={edit.waiting} start={create.text.current} startType={create.kind.current}
+          onText={create.write} onType={(n) => { create.kind.current = n; }} onClose={() => { back(create.making?.from); create.stop(); }}
+        />
+      </div>
+    );
+  };
+
+  const act = (row: Row, name: string, icon: ReactNode, run: (row: Row) => void) => (
+    <button type="button" tabIndex={-1} aria-label={name} title={name} onMouseDown={(ev) => { ev.preventDefault(); box.current?.focus({ preventScroll: true }); }} onClick={(ev) => { ev.stopPropagation(); clicked.current = null; run(row); }}>{icon}</button>
+  );
+  const treeRow = (i: number, y: number) => {
     const row = rows[i];
     const retired = row.status === 'retired';
     const tag = [retired && (row.kind === 'unit' ? 'aposentada' : 'aposentado'), row.tag].filter(Boolean).join(', ');
@@ -241,7 +304,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
         data-change={row.change && MARK_CLASS[row.change]}
         aria-label={markedName(row.label, row.change, tag)}
         className={['at-row', i === at && 'active', row.id && row.id === selected && 'sel'].filter(Boolean).join(' ')}
-        style={{ top: i * ROW, paddingLeft: 4 + (row.level - 1) * 14 }}
+        style={{ top: y, paddingLeft: 4 + (row.level - 1) * 14 }}
         aria-level={row.level}
         aria-setsize={row.setSize}
         aria-posinset={row.posInSet}
@@ -283,6 +346,10 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
         {row.count !== undefined && <>{' '}<span className="at-n">{numberText(row.count)}</span></>}
         {tag && <>{' '}<span className="at-tag" title={title}>{tag}</span></>}
         <Sign change={row.change} />
+        {edit && <span className="at-acts" onDoubleClick={(ev) => ev.stopPropagation()}>
+          {!found && create.createAt(row) && act(row, `Novo em ${row.label}`, <PlusIcon size={14} />, createIn)}
+          {row.id && edit.menu(row.id).length > 0 && act(row, `Mais ações de ${row.label}`, <MoreIcon size={14} />, moreOf)}
+        </span>}
       </div>
     );
   };
@@ -298,7 +365,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
         onChange={(ev) => { setFilter(ev.target.value); setListKey(null); setJump({ to: 'nearest' }); }}
       />
       {units.length > 0 && (
-        <select className="at-unit" aria-label="Unidade" value={unit} onChange={(ev) => { setChosen(ev.target.value); setListKey(null); setJump({ to: 'nearest' }); }}>
+        <select className="at-unit" aria-label="Unidade" value={unit} onChange={(ev) => { setChosen(ev.target.value); if (create.making) create.stop('Você trocou a unidade.'); setListKey(null); setJump({ to: 'nearest' }); }}>
           <option value="">Todas as unidades</option>
           {units.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
         </select>
@@ -307,7 +374,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
         <button type="button" className="at-cross" onClick={() => onCross(crossing)}>Ver o que cruza ({crossing.length} unidades)</button>
       )}
       {/* sempre montada: o leitor de tela só anuncia o texto que muda numa região que já existe */}
-      <p className="at-note" role="status">{[crossNote, why].filter(Boolean).map((text) => <span key={text}>{text}</span>)}</p>
+      <p className="at-note" role="status">{[crossNote, create.note, why].filter(Boolean).map((text) => <span key={text}>{text}</span>)}</p>
       {listed && (
         <div
           ref={box}
@@ -319,9 +386,20 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
           onKeyDown={onKeyDown}
           onScroll={measure}
         >
-          <div role="presentation" className="at-rows" style={{ height: rows.length * ROW }}>{drawn.map(treeRow)}</div>
+          <div role="presentation" className="at-rows" style={{ height: total }}>{drawn.map(drawLine)}</div>
         </div>
       )}
+      {edit && !found && create.missing(placed).length > 0 && (
+        <button
+          type="button" className="linkish at-more" aria-haspopup="menu"
+          onClick={(ev) => {
+            const { left, bottom } = ev.currentTarget.getBoundingClientRect(), at = { x: left, y: bottom };
+            create.openMenu({ at, title: 'Criar em', items: create.missing(placed).map((row) => ({ label: row.label, run: () => create.begin(create.createAt(row), row.label, row.key, at) })) });
+          }}
+        >Outros lugares</button>
+      )}
+      {edit && <NotCreated queue={edit.queue} catalog={catalog} onOpen={(id) => { onSelect(id); }} />}
+      {create.menu && <RowMenu {...create.menu} onClose={() => { back(); create.closeMenu(); }} />}
       {!!found?.rest && <p className="at-note">Mais {numberText(found.rest)} {found.rest === 1 ? 'elemento' : 'elementos'}</p>}
     </div>
   );

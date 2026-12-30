@@ -459,3 +459,21 @@ edição; trocar de elemento, de base ou do que a tela mostra pergunta antes.
 ferramentas do diagrama em vez de uma faixa sobre o diagrama. O painel do selo
 explica cada aviso e oferece só as ações que se aplicam: agrupar, focar no selecionado, mostrar só uma camada e
 apresentar com zoom. A CLI e o `embed` continuam imprimindo os mesmos textos de `alerts`.
+
+### Criar pela árvore
+
+Aponte uma linha da árvore, ou ande até ela com as setas, para ver o `+` (criar ali) e o `⋯` (editar, ciclo de vida e excluir, também de quem não está na visão aberta).
+
+| Onde está o `+` | O que cria |
+|---|---|
+| Unidades de negócio | Uma unidade |
+| Uma unidade | Pergunta a pasta, inclusive as que ela ainda não tem, e cria nela |
+| Uma pasta, como **Sistemas** ou **Processos e funções** | Os tipos daquela pasta |
+| Um sistema | Um contêiner ou um banco de dados dentro dele |
+| Um contêiner | Um componente |
+
+A linha de criação abre no lugar. `Enter` cria e já espera o próximo nome, sem esperar o servidor; `Esc` encerra. Colar uma lista cria um elemento por linha, até 50 de uma vez.
+O nome que já existe, é o nome antigo de alguém ou se parece demais com outro vai para **Não criados**, embaixo da árvore, com o motivo; o igual e o parecido podem ser criados mesmo assim em **É outro, criar**; o nome antigo pede outro nome.
+
+Pelo teclado: `Insert` ou `+` na linha ativa abre a criação, e `Shift+F10` abre o `⋯`. Com o filtro ligado, só o `⋯` aparece. **Outros lugares**, embaixo da árvore, cria em camadas que
+ainda não têm nada, como Motivação e Estratégia. Numa base vazia, a árvore já mostra as unidades e as camadas principais, para começar por elas.

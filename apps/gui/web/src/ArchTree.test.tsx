@@ -1,9 +1,12 @@
 import { StrictMode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ArchTree, type ArchTreeProps } from './ArchTree';
-import type { Catalog, ElementEntry } from './api';
+import served from './edit/palette.fixture.json';
+import type { CreateQueue, QueueState } from './edit/queue';
+import type { TreeEdit } from './edit/useRowCreate';
+import type { Catalog, ElementEntry, Palette } from './api';
 
 const el = (id: string, type: string, name: string, extra: Partial<ElementEntry> = {}): ElementEntry =>
   ({ id, name, type, layer: type === 'grouping' ? 'other' : type.startsWith('business') || type === 'product' ? 'business' : 'application', ...extra });
@@ -26,7 +29,7 @@ function setup(props: Partial<ArchTreeProps> = {}) {
   return { ...r, props: all, user: userEvent.setup(), again: (next: Partial<ArchTreeProps>) => r.rerender(<ArchTree {...all} {...next} />) };
 }
 const tree = () => screen.getByRole('tree', { name: 'Árvore da arquitetura' });
-const items = () => screen.getAllByRole('treeitem');
+const items = () => screen.getAllByRole('treeitem').filter((r) => r.classList.contains('at-row'));
 const labelOf = (row: Element) => row.querySelector('.at-label')!.textContent;
 const labels = () => items().map(labelOf);
 const item = (label: string) => items().find((r) => labelOf(r) === label)!;
@@ -479,5 +482,215 @@ describe('ArchTree: o que o rascunho muda', () => {
     expect(onClearHits).toHaveBeenCalledTimes(1);
     again({ hits: [] });
     expect(screen.queryByRole('list', { name: 'Resultados da busca' })).toBeNull();
+  });
+});
+
+describe('ArchTree: criar e editar', () => {
+  const p = served as Palette;
+  /** A queue whose answers the test gives. */
+  function fakeQueue() {
+    let state: QueueState = { waiting: [], held: [], also: [], error: null, created: [] };
+    const heard = new Set<() => void>();
+    const set = (s: Partial<QueueState>) => act(() => { state = { ...state, ...s }; for (const fn of heard) fn(); });
+    const queue = {
+      get: () => state, subscribe: (fn: () => void) => { heard.add(fn); return () => { heard.delete(fn); }; },
+      add: vi.fn<CreateQueue['add']>((names, offer, type) => { set({ waiting: [...state.waiting, { names, offer, type }] }); return true; }),
+      insist: vi.fn(), retry: vi.fn(), dismiss: vi.fn(), close: vi.fn(), settle: vi.fn((ids: string[]) => set({ created: state.created.filter((x) => !ids.includes(x.id)) })),
+    } satisfies CreateQueue;
+    return { queue, set };
+  }
+  const run = vi.fn();
+  const edits = (over: Partial<TreeEdit> = {}) => {
+    const f = fakeQueue();
+    const edit: TreeEdit = { palette: p, queue: f.queue, waiting: false, onBegin: vi.fn(), onMade: vi.fn(), onText: vi.fn(), menu: (id) => [{ label: `Editar ${id}`, run }], ...over };
+    return { ...f, edit };
+  };
+  const add = (where: string) => screen.getByRole('button', { name: `Novo em ${where}` });
+  const field = () => screen.getByLabelText<HTMLInputElement>('Nome');
+  const full = (list: ElementEntry[]) => ({ ...catalog, elements: list.map((e) => ({ ...e, kind: e.type === 'application-component' ? (e.parent ? 'container' : 'softwareSystem') : null })) });
+  const setupEdit = (over: Partial<TreeEdit> = {}, props: Partial<ArchTreeProps> = {}) => { const e = edits(over); return { ...e, ...setup({ catalog: full(elements), ...props, edit: e.edit }) }; };
+
+  it('sem edit, nenhum + nem ⋯; com ele, cada linha que cria tem o +, e cada elemento o ⋯', async () => {
+    const plain = setup();
+    expect(screen.queryByRole('button', { name: /^(Novo em|Mais ações)/ })).toBeNull();
+    fireEvent.keyDown(tree(), { key: 'Insert' });
+    expect(screen.queryByLabelText('Nome')).toBeNull();
+    plain.unmount();
+    setupEdit();
+    expect(labels()).toEqual(START);
+    expect(add('Unidades de negócio')).toBeTruthy();
+    expect(add('Ofertas')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mais ações de Varejo' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Novo em Velha' })).toBeNull();
+  });
+
+  it('o + abre a pasta com a linha de criação no começo e o foco no nome; Esc volta à linha', async () => {
+    const { user, edit } = setupEdit();
+    await user.click(add('Ofertas'));
+    expect(edit.onBegin).toHaveBeenCalled();
+    expect(document.activeElement).toBe(field());
+    expect(item('Ofertas').getAttribute('aria-expanded')).toBe('true');
+    expect(item('Conta digital').style.top).toBe(`${(6 + 3) * 28}px`);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByLabelText('Nome')).toBeNull();
+    expect(document.activeElement).toBe(tree());
+    expect(active()).toBe(item('Ofertas'));
+  });
+
+  it('numa unidade, escolhe a pasta, com as vazias; a vazia só aparece enquanto se cria nela', async () => {
+    const { user, queue } = setupEdit();
+    await user.click(add('Varejo'));
+    expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toContain('Redes');
+    await user.click(screen.getByRole('menuitem', { name: 'Processos e funções' }));
+    expect(labels().slice(2, 7)).toEqual(['Varejo', 'Ofertas', 'Processos e funções', 'Sistemas', 'Velha']);
+    await user.keyboard('Troca{Enter}');
+    expect(queue.add.mock.calls[0][1]).toMatchObject({ at: 'units/u-var/processes', place: { group: 'u-var' } });
+    await user.keyboard('{Escape}');
+    expect(labels()).toContain('Processos e funções'); // still on its way
+  });
+
+  it('o nome aparece esmaecido na hora e dá lugar à linha dele', async () => {
+    const { user, set, edit, again, queue } = setupEdit();
+    await user.click(add('Sistemas'));
+    await user.keyboard('Frete{Enter}');
+    expect(document.querySelector('.at-wait')!.textContent).toBe('Frete');
+    set({ waiting: [], created: [{ id: 'frete', name: 'Frete', at: 'layer/application/systems' }] });
+    expect(document.querySelector('.at-wait')!.textContent).toBe('Frete');
+    again({ catalog: full([...elements, el('frete', 'application-component', 'Frete', { change: '+' })]), edit });
+    expect(document.querySelector('.at-wait')).toBeNull();
+    expect(item('Frete')).toBeTruthy();
+    expect(queue.settle).toHaveBeenCalledWith(['frete']);
+    expect(edit.onMade).toHaveBeenCalledWith('frete');
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('criado e logo desfeito não fica esmaecido para sempre', async () => {
+    const { set, edit, again } = setupEdit();
+    set({ created: [{ id: 'x', name: 'X', at: 'layer/application' }] });
+    for (let i = 0; i < 3; i++) again({ catalog: full(elements), edit });
+    expect(document.querySelector('.at-wait')).toBeNull();
+  });
+
+  it('num sistema, contêiner ou banco dentro dele', async () => {
+    const { user, queue } = setupEdit();
+    await user.click(item('Sistemas'));
+    await user.click(add('ERP'));
+    expect([...screen.getByLabelText<HTMLSelectElement>('Tipo').options].map((o) => o.text)).toEqual(['Contêiner', 'Banco de dados']);
+    await user.keyboard('Web{Enter}');
+    expect(queue.add.mock.calls[0][1].place).toEqual({ parent: 'erp' });
+  });
+
+  it('Insert e + abrem a criação, Shift+F10 o menu; as setas continuam', async () => {
+    const { user } = setupEdit();
+    tree().focus();
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(active()).toBe(item('Varejo'));
+    fireEvent.keyDown(tree(), { key: 'F10', shiftKey: true });
+    await user.click(screen.getByRole('menuitem', { name: 'Editar u-var' }));
+    expect(run).toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).toBeNull();
+    tree().focus();
+    fireEvent.keyDown(tree(), { key: '+' });
+    expect(screen.getByRole('menu')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(tree());
+    await user.keyboard('{Home}');
+    fireEvent.keyDown(tree(), { key: 'Insert' });
+    expect(document.activeElement).toBe(field());
+    await user.keyboard('a b{Home}{ArrowRight}');
+    expect(field().value).toBe('a b');
+    expect(active()).toBe(item('Unidades de negócio'));
+  });
+
+  it('com o filtro não há +, o ⋯ continua; ao limpar, o texto da criação ainda está lá', async () => {
+    const { user } = setupEdit();
+    await user.click(add('Ofertas'));
+    await user.keyboard('Conta');
+    await user.type(filterBox(), 'loja');
+    expect(screen.queryByRole('button', { name: /^Novo em/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Mais ações de Loja' })).toBeTruthy();
+    await user.clear(filterBox());
+    expect(field().value).toBe('Conta');
+    expect(document.activeElement).toBe(filterBox());
+  });
+
+  it('o lugar some: a linha fecha e o aviso traz o que estava escrito', async () => {
+    const { user, edit, again } = setupEdit();
+    await user.click(item('Sistemas'));
+    await user.click(add('ERP'));
+    await user.keyboard('Fatura');
+    again({ catalog: full(elements.filter((e) => e.id !== 'erp')), edit });
+    expect(screen.queryByLabelText('Nome')).toBeNull();
+    expect(screen.getByText('O lugar em que você criava não existe mais. Ficou por criar: Fatura')).toBeTruthy();
+  });
+
+  it('3.000 elementos: a linha de criação fica à vista a cada Enter, e o DOM só tem o que se vê', async () => {
+    const many = Array.from({ length: 3000 }, (_, i) => el(`s${i}`, 'application-component', `Sistema ${String(i).padStart(4, '0')}`, { unit: 'u-var' }));
+    const list = [el('u-var', 'grouping', 'Varejo'), ...many];
+    const { user, edit, again } = setupEdit({}, { catalog: full(list) });
+    await user.click(item('Varejo').querySelector('.at-tg')!);
+    await user.click(items().find((r) => labelOf(r) === 'Sistemas')!); // the one of the unit
+    fireEvent.keyDown(tree(), { key: 'End' });
+    fireEvent.keyDown(tree(), { key: 'Insert' });
+    const top = () => Number.parseInt(document.querySelector<HTMLElement>('.at-new')!.style.top, 10) - tree().scrollTop;
+    for (let i = 0; i < 3; i++) {
+      await user.keyboard(`Aa ${i}{Enter}`);
+      list.push(el(`n${i}`, 'application-component', `Aa ${i}`, { unit: 'u-var' }));
+      const before = top();
+      again({ catalog: full([...list]), edit });
+      expect(top()).toBe(before);
+      expect(top()).toBeGreaterThanOrEqual(0);
+      expect(top()).toBeLessThanOrEqual(600 - 3 * 28);
+      expect(items().length).toBeLessThan(60);
+    }
+  });
+
+  it('Outros lugares: só o que a árvore não tem; escolher cria ali', async () => {
+    const { user, queue } = setupEdit({}, { catalog: full(elements.filter((e) => e.type !== 'grouping')) });
+    await user.click(screen.getByRole('button', { name: 'Outros lugares' }));
+    expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Unidades de negócio', 'Motivação', 'Estratégia', 'Tecnologia e física', 'Implementação']);
+    await user.click(screen.getByRole('menuitem', { name: 'Estratégia' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Capacidade' }));
+    expect(document.activeElement).toBe(field());
+    expect(labels().slice(0, 3)).toEqual(['Estratégia', 'Capacidade', 'Negócio']);
+    await user.keyboard('Vender{Enter}');
+    expect(queue.add.mock.calls[0][2].type).toBe('capability');
+  });
+  it('sem nada faltando, sem o botão; e sem edit também', () => {
+    const one = (type: string) => { const t = p.types.find((x) => x.type === type)!; return el(type, type, type, { layer: t.layer, typeLabel: t.label }); };
+    const all = [...elements, one('goal'), one('capability'), one('node'), one('work-package')];
+    const r = setupEdit({}, { catalog: full(all) });
+    expect(screen.queryByRole('button', { name: 'Outros lugares' })).toBeNull();
+    r.unmount();
+    setup();
+    expect(screen.queryByRole('button', { name: 'Outros lugares' })).toBeNull();
+  });
+
+  it('o catálogo demora: três criações antes dele continuam à vista, e a última é a escolhida', () => {
+    const { set, edit, again } = setupEdit();
+    const made = (...n: string[]) => n.map((x) => ({ id: x, name: x.toUpperCase(), at: 'layer/application' }));
+    set({ created: made('x') });
+    set({ created: made('x', 'y') });
+    set({ created: made('x', 'y', 'z') });
+    expect([...document.querySelectorAll('.at-wait')].map((x) => x.textContent)).toEqual(['X', 'Y', 'Z']);
+    again({ catalog: full([...elements, ...['x', 'y', 'z'].map((id) => el(id, 'application-component', id.toUpperCase()))]), edit });
+    expect(edit.onMade).toHaveBeenLastCalledWith('z');
+  });
+
+  it('o + de outra pasta leva o que estava escrito; o filtro não troca o tipo escolhido', async () => {
+    const { user, queue, edit } = setupEdit();
+    await user.click(add('Ofertas'));
+    await user.keyboard('Frete');
+    expect(edit.onText).toHaveBeenLastCalledWith('Frete');
+    await user.click(item('Sistemas'));
+    await user.click(add('ERP'));
+    expect(field().value).toBe('Frete');
+    await user.selectOptions(screen.getByLabelText('Tipo'), 'Banco de dados');
+    await user.type(filterBox(), 'erp');
+    await user.clear(filterBox());
+    expect(screen.getByLabelText<HTMLSelectElement>('Tipo').selectedOptions[0].text).toBe('Banco de dados');
+    await user.type(field(), '{Enter}');
+    expect(queue.add.mock.calls[0][2].tags).toEqual(['database']);
+    expect(edit.onText).toHaveBeenLastCalledWith('');
   });
 });

@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,9 +14,20 @@ const CONTAINERS = 'Containers — Plataforma de E-commerce';
 let browser, skip;
 const servers = [];
 
-async function open({ viewport = { width: 1600, height: 900 }, view = CONTAINERS } = {}) {
+async function open({ viewport = { width: 1600, height: 900 }, view = CONTAINERS, empty = false, alias = null } = {}) {
   const arch = join(mkdtempSync(join(tmpdir(), 'archlens-e2e-edit-')), 'architecture');
   cpSync(resolve(ROOT, 'examples/loja-online/architecture'), arch, { recursive: true });
+  if (alias) {
+    const file = join(arch, 'model.json'), model = JSON.parse(readFileSync(file, 'utf8'));
+    model.elements.find((e) => e.id === 'cliente').aliases = [alias];
+    writeFileSync(file, JSON.stringify(model));
+  }
+  if (empty) {
+    writeFileSync(join(arch, 'model.json'), JSON.stringify({ elements: [], relationships: [] }));
+    writeFileSync(join(arch, 'views.json'), '[]');
+    writeFileSync(join(arch, 'changelog.json'), '[]');
+    rmSync(join(arch, 'diagrams'), { recursive: true, force: true });
+  }
   const srv = await startServer({ config: { port: 0, host: '127.0.0.1', bases: [{ id: 'loja', path: arch }], plan: { maxRounds: 8, timeoutMs: 30000, maxTokens: 100000 } }, staticDir: DIST_DIR });
   servers.push(srv);
   const context = await browser.newContext({ viewport });
@@ -28,10 +39,12 @@ async function open({ viewport = { width: 1600, height: 900 }, view = CONTAINERS
   page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('Failed to load')) problems.push(m.text()); });
   page.on('response', async (r) => { if (r.status() >= 400) problems.push(`${r.status()} ${r.url()} ${await r.text().catch(() => '')} ${(r.request().postData() ?? '').slice(-200)}`); });
   await page.goto(srv.url);
-  await page.getByRole('tab', { name: 'Visões' }).or(page.getByRole('button', { name: 'Visões', exact: true })).first().click();
-  await page.getByRole('button', { name: new RegExp(`^${view}`) }).first().click();
   const here = () => page.frameLocator('.center-here iframe[title="Diagrama"]');
-  await here().locator('.node').first().waitFor();
+  if (view && !empty) {
+    await page.getByRole('tab', { name: 'Visões' }).or(page.getByRole('button', { name: 'Visões', exact: true })).first().click();
+    await page.getByRole('button', { name: new RegExp(`^${view}`) }).first().click();
+    await here().locator('.node').first().waitFor();
+  }
   const bar = (name) => page.getByRole('toolbar', { name: `Editar ${name}`, exact: true });
   const card = page.getByRole('dialog');
   return {
@@ -225,7 +238,7 @@ for (const [how, viewport, dark] of [['claro', { width: 1600, height: 900 }, fal
   test(`a barra acompanha o nó: zoom, arrasto, tela cheia e janela (${how})`, async (t) => {
     if (skip) return t.skip(skip);
     const s = await open({ viewport }), { page, here } = s;
-    if (dark) { await page.getByRole('button', { name: /^Tema/ }).first().click(); await page.locator('html[data-theme="dark"]').waitFor(); }
+    if (dark) { await page.getByRole('button', { name: /^Tema da interface/ }).first().click(); await page.locator('html[data-theme="dark"]').waitFor(); }
     await s.choose('loja.pedidos', 'API de Pedidos');
     const still = () => besideNode(s, 'loja.pedidos', 'API de Pedidos');
     await still();
@@ -273,4 +286,125 @@ test('nó na borda: a barra inteira na tela, e o cartão também', async (t) => 
   await page.keyboard.press('Escape');
   assert.equal(await card.count(), 0);
   await s.clean();
+});
+
+/** The tree, by its rows. */
+const treeOf = (page) => {
+  const tree = page.getByRole('tree', { name: 'Árvore da arquitetura' });
+  const row = (name) => tree.locator('.at-row', { has: page.locator('.at-label', { hasText: new RegExp(`^${name}$`) }) }).first();
+  return { tree, row, field: tree.getByLabel('Nome'), add: async (name) => { await row(name).hover(); await row(name).getByRole('button', { name: `Novo em ${name}` }).click(); } };
+};
+const press = async (page, ...keys) => { for (const k of keys) await page.keyboard.press(k); };
+
+test('base vazia, só pelo teclado: unidade, sistema, dois contêineres e um processo; vê o que muda e aplica', async (t) => {
+  if (skip) return t.skip(skip);
+  const f = await open({ empty: true });
+  const { page } = f, { tree, row } = treeOf(page);
+  await tree.waitFor();
+  /** To the row, from the top, with the arrows alone. */
+  const to = async (name) => {
+    await tree.focus();
+    await press(page, 'Home');
+    for (let i = 0; i < 40; i++) {
+      const id = await tree.getAttribute('aria-activedescendant');
+      if ((await page.locator(`[id="${id}"] .at-label`).textContent()) === name) return;
+      await press(page, 'ArrowDown');
+    }
+    assert.fail(`não cheguei a ${name}`);
+  };
+  const put = async (name) => { await page.keyboard.type(name); await press(page, 'Enter'); await row(name).waitFor(); };
+  await tree.focus();
+  await press(page, 'Insert');
+  await put('Varejo');
+  await press(page, 'Escape');
+  await to('Varejo');
+  await press(page, 'Insert');
+  await page.getByRole('menuitem', { name: 'Sistemas' }).waitFor();
+  while (!(await page.getByRole('menuitem', { name: 'Sistemas' }).evaluate((e) => e === document.activeElement))) await press(page, 'ArrowDown');
+  await press(page, 'Enter');
+  await put('ERP');
+  await press(page, 'Escape');
+  await to('ERP');
+  await press(page, 'Insert');
+  await put('Web');
+  await press(page, 'Tab', 'ArrowDown');
+  assert.equal(await tree.getByLabel('Tipo').evaluate((e) => e.selectedOptions[0].text), 'Banco de dados');
+  await press(page, 'Shift+Tab');
+  await put('Dados');
+  await press(page, 'Escape');
+  await to('Varejo');
+  await press(page, 'Insert');
+  await page.getByRole('menuitem', { name: 'Processos e funções' }).waitFor();
+  while (!(await page.getByRole('menuitem', { name: 'Processos e funções' }).evaluate((e) => e === document.activeElement))) await press(page, 'ArrowDown');
+  await press(page, 'Enter');
+  await put('Vender');
+  await press(page, 'Escape');
+  await page.getByRole('navigation', { name: 'Trilha' }).getByText('O que muda').waitFor();
+  await f.here().locator('.node', { hasText: 'Vender' }).first().waitFor();
+  const { elements } = await f.apply();
+  const by = (name) => elements.find((e) => e.name === name);
+  assert.deepEqual(elements.map((e) => e.name).sort(), ['Dados', 'ERP', 'Varejo', 'Vender', 'Web']);
+  assert.equal(by('ERP').c4.kind, 'softwareSystem');
+  assert.equal(by('Web').c4.kind, 'container');
+  assert.equal(by('Dados').c4.kind, 'container');
+  assert.deepEqual([by('Web').parent, by('Dados').parent], [by('ERP').id, by('ERP').id]);
+  assert.equal(by('Vender').type, 'business-process');
+  assert.deepEqual([by('ERP').group, by('Vender').group], [by('Varejo').id, by('Varejo').id]);
+  await f.clean();
+});
+
+test('árvore: cinco nomes em sequência com a rede lenta, e uma lista colada com nome antigo e repetido', async (t) => {
+  if (skip) return t.skip(skip);
+  const f = await open({ alias: 'Comprador antigo' });
+  const { page } = f, { tree, field, add } = treeOf(page);
+  await page.getByRole('button', { name: 'Árvore da arquitetura', exact: true }).click();
+  await page.route('**/plan/edit', async (r) => { await new Promise((ok) => setTimeout(ok, 300)); await r.continue(); });
+  await add('Aplicação');
+  await page.getByRole('menuitem', { name: 'Sistemas' }).click();
+  const five = ['Tesouraria', 'Cobrança', 'Jurídico', 'Auditoria', 'Marketing'];
+  const sent = [];
+  page.on('requestfinished', (r) => { if (/plan\/edit$/.test(r.url())) sent.push(...JSON.parse(r.postData()).edit.names ?? []); });
+  for (const n of five) { await page.keyboard.type(n); await page.keyboard.press('Enter'); }
+  assert.equal(await field.inputValue(), '');
+  for (const n of five) await tree.locator('.at-row .at-label', { hasText: new RegExp(`^${n}$`) }).waitFor();
+  assert.deepEqual(sent, five);
+  assert.ok(await field.evaluate((e) => e === document.activeElement));
+  const inside = async () => { const [a, b] = await Promise.all([tree.boundingBox(), tree.locator('.at-new').boundingBox()]); return b.y >= a.y - 1 && b.y + b.height <= a.y + a.height + 1; };
+  assert.ok(await inside(), 'a linha de criação está à vista');
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text', ['- Contratos', '• Folha', 'Orçamento\tx', '', '  Viagens', 'Frota', 'Patrimônio', 'Biblioteca', 'Zeladoria', 'Tesouraria', 'Comprador antigo'].join('\r\n'));
+    document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await tree.locator('.at-row .at-label', { hasText: /^Biblioteca$/ }).waitFor();
+  await page.getByRole('navigation', { name: 'Painel direito' }).getByRole('button', { name: 'Mudanças (13)' }).waitFor();
+  await page.getByText('2 não criados').waitFor();
+  await page.getByText(/^Já existe Tesouraria/).waitFor();
+  await page.getByText('Comprador antigo é um nome antigo de Cliente. Dê outro nome.').waitFor();
+  await f.clean();
+});
+
+test('árvore em 1000 px e tema escuro: +, ⋯ e a linha de criação inteiros, com foco visível', async (t) => {
+  if (skip) return t.skip(skip);
+  const f = await open({ viewport: { width: 1000, height: 700 } });
+  const { page } = f, { tree, row, field, add } = treeOf(page);
+  await page.getByRole('button', { name: /^Tema da interface/ }).click();
+  await page.getByRole('button', { name: 'Árvore da arquitetura', exact: true }).click();
+  const fits = async (loc, what) => { const [a, b] = await Promise.all([tree.boundingBox(), loc.boundingBox()]); assert.ok(b.x >= a.x - 1 && b.x + b.width <= a.x + a.width + 1, `${what} cabe`); };
+  await add('Aplicação');
+  await page.getByRole('menuitem', { name: 'Sistemas' }).click();
+  await fits(field, 'o nome');
+  await fits(tree.getByLabel('Encerrar a criação'), 'o encerrar');
+  await fits(tree.getByRole('button', { name: 'Criar', exact: true }), 'o criar');
+  assert.notEqual(await field.evaluate((e) => { const s = getComputedStyle(e); return `${s.outlineStyle}${s.outlineWidth}`; }), 'none0px');
+  await page.keyboard.press('Escape');
+  const sys = tree.locator('.at-row[aria-level="3"]').first();
+  await sys.hover();
+  await fits(sys.locator('.at-acts'), 'as ações');
+  await sys.getByRole('button', { name: /^Mais ações/ }).click();
+  const menu = await page.getByRole('menu').boundingBox();
+  assert.ok(menu.x >= 0 && menu.y >= 0 && menu.x + menu.width <= 1000 && menu.y + menu.height <= 700);
+  await page.keyboard.press('Escape');
+  await row('Aplicação').waitFor();
+  await f.clean();
 });

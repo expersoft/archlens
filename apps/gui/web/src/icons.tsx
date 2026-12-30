@@ -36,6 +36,7 @@ export const TableIcon = make('table', <><rect x="3" y="4" width="18" height="16
 export const ListIcon = make('list', <path d="M4 7h16M4 12h16M4 17h16" />);
 // Lista com marcadores (ferramenta de formatação); ListIcon, sem marcadores, é o Sumário.
 export const BulletListIcon = make('bullet-list', <><path d="M10 7h10M10 12h10M10 17h10" /><circle cx="5" cy="7" r="1.2" fill="currentColor" /><circle cx="5" cy="12" r="1.2" fill="currentColor" /><circle cx="5" cy="17" r="1.2" fill="currentColor" /></>);
+export const MoreIcon = make('more', <><circle cx="5" cy="12" r="1.6" fill="currentColor" /><circle cx="12" cy="12" r="1.6" fill="currentColor" /><circle cx="19" cy="12" r="1.6" fill="currentColor" /></>);
 export const PlusIcon = make('plus', <path d="M12 5v14M5 12h14" />);
 export const TrashIcon = make('trash', <><path d="M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13" /><path d="M10 11v6M14 11v6" /></>);
 // uma volta com a etapa marcada

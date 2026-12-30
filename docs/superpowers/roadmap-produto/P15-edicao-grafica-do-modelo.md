@@ -8,6 +8,8 @@
 >
 > **Decidido no brainstorm:** antes vem a [tela única](../specs/2026-12-29-tela-unica-design.md) (P22). Na edição, uma barra de ícones no nó e a
 > criação pela árvore, em ArchiMate e C4. Elemento sem ligação recebe um aviso; ligar é do P15-2.
+> **P15-1 feito** (três entregas): criar, renomear, mudar o ciclo de vida e excluir, pelo diagrama e pela árvore, com o impacto da exclusão. Dos critérios
+> abaixo, ficam para o P15-2 os que tratam de relações: criar uma relação e só oferecer os tipos válidos para o par.
 > Desenho do P15-1: [edição no diagrama e na árvore](../specs/2026-12-30-edicao-no-diagrama-design.md), aprovado.
 
 ## Objetivo
