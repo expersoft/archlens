@@ -1,7 +1,7 @@
 // Only inside the GUI: the page tells the host what happens in it, and does what the host asks.
 import { frameIn, markGone, selectFrame } from './box.ts';
 import { $ } from './dom.ts';
-import { actions } from './keys.ts';
+import { actions, openGlossary } from './keys.ts';
 import { setPick } from './pick.ts';
 import { embedded, sec, state, svg, view } from './state.ts';
 import { clearTrace, trace } from './trace.ts';
@@ -25,7 +25,7 @@ export function initBridge(): void {
   addEventListener('message', ev => {
     if (ev.source !== window.parent) return; // only the host page that embeds this one
     const m = ev.data; if (m?.source !== 'archlens-host') return;
-    if (m.type === 'act' && isHostAct(m.act)) { actions[m.act as HostAct](); postState(); }
+    if (m.type === 'act' && isHostAct(m.act)) { if (m.act === 'glossary' && typeof m.kind === 'string') openGlossary(m.kind); else actions[m.act as HostAct](); postState(); }
     else if (m.type === 'theme' && (m.theme === 'light' || m.theme === 'dark')) document.documentElement.dataset.theme = m.theme;
     else if (m.type === 'select') { if (m.id && view().nodes[m.id]) { trace(m.id); if (m.focus) focusNode(m.id); } else if (m.id && frameIn(svg(), String(m.id))) selectFrame(String(m.id)); else clearTrace(); }
     else if (m.type === 'mark' && Array.isArray(m.ids)) markGone(m.ids.filter((id: unknown) => typeof id === 'string'));

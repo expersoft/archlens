@@ -13,6 +13,8 @@ export type DiagramEvent =
   | { type: 'state'; flowing: boolean; labels: boolean; legend: boolean; matrix: boolean }
   /** While the GUI asks for the other end of a relationship: this one. */
   | { type: 'picked'; id: string }
+  /** A line was clicked, there; `id` null: something else was, and what was opened for the line closes. */
+  | { type: 'line'; id: string | null; x: number; y: number }
   /** Where the chosen node or frame is (or the `at` of `pick`), in px of the page. `visible`: enough of it is on the screen, and it is not being dragged. */
   | { type: 'box'; id: string | null; x: number; y: number; w: number; h: number; visible: boolean };
 
@@ -21,7 +23,8 @@ export type HostAct = 'play' | 'flow' | 'labels' | 'legend' | 'matrix' | 'fit' |
 
 /** What the GUI tells the page. On the wire each one also has `source: 'archlens-host'`. */
 export type HostMessage =
-  | { type: 'act'; act: HostAct }
+  /** `kind`: the type of relationship the glossary opens at. */
+  | { type: 'act'; act: HostAct; kind?: string }
   | { type: 'theme'; theme: 'light' | 'dark' }
   /** `focus`: besides highlighting it, centers the node (chosen in the search or in the card). */
   | { type: 'select'; id: string | null; focus?: boolean }

@@ -102,7 +102,7 @@ export function App({ user }: { user?: Me }) {
   sel.now.current.step = step;
   const big = useBigView({ nav, source });
   const loading = hist.pending !== null;
-  const { menu, closeMenu, onEvent, matrix } = useBridge({ sel, nav, source, busy: loading || moving, leave, onKey: (k) => editor.onKey(k), onPicked: (id) => { editor.pick(id); } });
+  const { menu, closeMenu, onEvent, matrix } = useBridge({ sel, nav, source, busy: loading || moving, leave, onKey: (k) => editor.onKey(k), onPicked: (id) => { editor.pick(id); }, onLine: (l) => editor.onLine(l) });
 
   const narrow = useNarrow();
   const tabs: RightTab[] = ['details', ...(mayAsk ? ['chat' as const] : []), ...(session ? ['changes' as const] : [])];
@@ -250,7 +250,7 @@ export function App({ user }: { user?: Me }) {
       key={`${source.base}:${edit.epoch}`}
       source={source} id={present} session={editing} lock={editLock} toDraft={ws.toDraft}
       change={read.list?.find((c) => c.kind === 'element' && c.id === selected)?.sign ?? (read.list?.some((c) => c.kind === 'doc' && c.id === selected) ? '~' : undefined)}
-      onDirty={onDirty('pane')} onOpen={editor.open} card={editor.inPane}
+      onDirty={onDirty('pane')} onOpen={editor.open} onLine={editor.openLine} card={editor.inPane}
       details={{
         viewNode, viewEdges: viewData?.edges ?? [],
         // a unit is in the view without being a node of it, and the home page has no view: neither "in this view" nor "not in it"

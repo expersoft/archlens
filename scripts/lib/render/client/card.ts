@@ -1,4 +1,5 @@
 // The card that explains a node or a line in plain language, on hover, focus or click, and the preview of what a node is directly linked to.
+import { post } from './bridge.ts';
 import { $, $$, around, edgeIn, escH, nodeIn } from './dom.ts';
 import { embedded, state, svg, svgOf, view } from './state.ts';
 import type { ViewData } from '../view-data.ts';
@@ -71,7 +72,17 @@ export function pinCard(id: string, x: number, y: number): void {
   card.innerHTML = pinnedCardHtml(view(), id);
   placeCard(x, y);
 }
-export function unpin(): void { state.pinned = null; card.hidden = true; card.classList.remove('pinned'); }
+/** A line was clicked: the GUI has the card, except in the presentation, which covers it. */
+export function openLine(id: string, x: number, y: number): void {
+  if (!embedded() || document.body.classList.contains('presenting')) { pinCard(id, x, y); return; }
+  unpin();
+  state.lined = true;
+  post({ type: 'line', id, x, y });
+}
+export function unpin(): void {
+  if (state.lined) { state.lined = false; post({ type: 'line', id: null, x: 0, y: 0 }); }
+  state.pinned = null; card.hidden = true; card.classList.remove('pinned');
+}
 
 export function initCard(): void {
   card = $('.hovercard');

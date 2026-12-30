@@ -41,6 +41,9 @@ describe('parseMessage', () => {
     for (const id of [undefined, 7, 'x'.repeat(501)]) expect(p({ type: 'picked', id })).toBeNull();
     expect(p({ type: 'key', key: 'c', code: 'KeyC' })).toMatchObject({ type: 'key', key: 'c' });
     expect(p({ type: 'key', key: 'c', code: 'KeyC', ctrlKey: true })).toBeNull();
+    expect(p({ type: 'line', id: 'r', x: 1, y: 'x' })).toEqual({ type: 'line', id: 'r', x: 1, y: 0 });
+    expect(p({ type: 'line', id: null })).toEqual({ type: 'line', id: null, x: 0, y: 0 });
+    expect(p({ type: 'line', id: 7 })).toBeNull();
     expect(p({ type: 'nada' })).toBeNull();
   });
   it('recusa mensagem com origem diferente de null', () => {

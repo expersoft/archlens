@@ -354,6 +354,30 @@ test('cartão: aparece ao passar o mouse, com a frase da relação, e fica quand
   assert.equal(card.hidden, true);
 });
 
+test('na GUI, a linha clicada é dita, sem o cartão da página; clicar noutra coisa também', async t => {
+  const p = await placed(t, chain(), LANDSCAPE), card = p.$('.hovercard'), edge = p.svg().querySelector('.edge');
+  const lines = () => { const out = p.posts.filter(m => m.type === 'line').map(({ source: _, type: __, ...l }) => l); p.posts.length = 0; return out; };
+  const click = el => el.dispatchEvent(new p.window.MouseEvent('click', { bubbles: true, clientX: 7, clientY: 9 }));
+  const NONE = { id: null, x: 0, y: 0 };
+  click(edge);
+  assert.deepEqual([lines(), card.hidden], [[{ id: edge.dataset.edge, x: 7, y: 9 }], true]);
+  p.click(p.node('a')); assert.deepEqual(lines(), [NONE]);
+  p.click(p.node('b')); assert.deepEqual(lines(), [], 'uma vez só');
+  click(edge); lines(); p.key('Escape'); assert.deepEqual(lines(), [NONE]);
+  p.document.body.classList.add('presenting');
+  click(edge); assert.deepEqual([lines(), card.hidden], [[], false], 'na apresentação, o da página');
+});
+
+test('glossário: abre no tipo pedido, e um desconhecido abre no começo', async t => {
+  const p = await placed(t, chain(), LANDSCAPE), at = () => [...p.document.querySelectorAll('.flash')].map(e => e.id);
+  p.document.querySelectorAll('[id^="gl-"], #glossary').forEach(e => { e.scrollIntoView = () => {}; });
+  p.host({ source: 'archlens-host', type: 'act', act: 'glossary', kind: 'serving' });
+  assert.deepEqual([p.$('.help').hidden, at()], [false, ['gl-serving']]);
+  p.host({ source: 'archlens-host', type: 'act', act: 'glossary', kind: '"] nada' });
+  assert.ok(at().includes('glossary'));
+  assert.deepEqual(p.errors, []);
+});
+
 test('na GUI, o nó escolhido não abre o cartão por cima da barra de edição; os outros, sim', async t => {
   const p = await placed(t, chain(), LANDSCAPE), card = p.$('.hovercard');
   const over = id => p.node(id).dispatchEvent(new p.window.MouseEvent('pointerover', { bubbles: true, clientX: 5, clientY: 5 }));

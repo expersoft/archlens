@@ -25,10 +25,12 @@ export interface DetailsPaneProps {
   onDirty(dirty: boolean): void;
   /** Opens what edits the element itself, by the node in the view or here. */
   onOpen?(kind: NodeAct, id: string): void;
+  /** Opens the card of a relationship. */
+  onLine?: DetailsProps['onLine'];
   /** The card open here. */
   card?: ReactNode;
   /** What Details shows of the view and the navigation, as today. */
-  details: Omit<DetailsProps, 'card' | 'base' | 'docsEnabled' | 'slots' | 'actions' | 'editing' | 'nodeId' | 'edits' | 'editCard'>;
+  details: Omit<DetailsProps, 'card' | 'base' | 'docsEnabled' | 'slots' | 'actions' | 'editing' | 'nodeId' | 'edits' | 'editCard' | 'onLine'>;
 }
 
 type Kind = 'properties' | 'doc';
@@ -43,7 +45,7 @@ const screenProps = (d: Draft | null, id: string) =>
   ((d?.edits as Record<string, { properties?: Record<string, PropValue | null> }> | undefined)?.[id]?.properties) ?? {};
 
 /** The card of the chosen element, as the source on screen has it, with its properties and documentation to edit. */
-export function DetailsPane({ source, id, session, lock, change, toDraft, onDirty, onOpen, card: editCard, details }: DetailsPaneProps) {
+export function DetailsPane({ source, id, session, lock, change, toDraft, onDirty, onOpen, onLine, card: editCard, details }: DetailsPaneProps) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
@@ -152,6 +154,7 @@ export function DetailsPane({ source, id, session, lock, change, toDraft, onDirt
         nodeId={id}
         edits={canOpen && { wait: why, unit: element?.type === 'grouping', onOpen: canOpen }}
         editCard={editCard}
+        onLine={onLine}
         base={source.base}
         docsEnabled={mine?.kind === 'doc' || el?.docs}
         layer={details.layer ?? element?.layer}

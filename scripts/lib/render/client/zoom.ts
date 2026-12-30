@@ -1,6 +1,6 @@
 // The viewBox: zoom and pan (animated, no CSS transforms: text stays crisp), and whether the text can be read at that size.
 import { FRAME_LABEL, frameOf, postBox, selectFrame } from './box.ts';
-import { clearPreview, hideCard, pinCard, unpin } from './card.ts';
+import { clearPreview, hideCard, openLine, unpin } from './card.ts';
 import { $, around, tb } from './dom.ts';
 import { openFrame } from './drawer.ts';
 import { post } from './bridge.ts';
@@ -115,7 +115,7 @@ export function initZoom(): void {
       const label = around(e, FRAME_LABEL);
       if (label) { choose(label); return; }
       const g = around(e, '.node'); if (g) { stop(); unpin(); trace(g.dataset.node!); return; }
-      const ed = around(e, '.edge'); if (ed) pinCard(ed.dataset.edge!, e.clientX, e.clientY);
+      const ed = around(e, '.edge'); if (ed) openLine(ed.dataset.edge!, e.clientX, e.clientY);
     });
     s.addEventListener('dblclick', e => {
       const g = around(e, '.node'); if (!g || state.picking) return;

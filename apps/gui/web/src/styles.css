@@ -561,7 +561,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .center-body[aria-busy] .home{opacity:.55;transition:opacity .15s}
 .center-here{position:relative}
 .center-here,.side-by{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column}
-.side-by{border-right:2px solid var(--line-strong)}
+.side-by{position:relative;border-right:2px solid var(--line-strong)}
 .side-name{padding:0 4px}
 .instead{max-width:52ch;text-align:center;padding:16px;color:var(--ink)}
 .instead button{border:1px solid var(--ink);background:var(--ink);color:var(--panel);border-radius:6px;padding:6px 14px;cursor:pointer;font:inherit}
@@ -633,6 +633,18 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .card-phrases small{color:var(--muted);font-size:12px}
 .card-phrases label:has(:checked) small{color:inherit}
 .node-card :is(.card-phrases,.card-rels) input{flex:none;width:auto;margin:0;align-self:center}
+.card-line p{margin:0 0 6px;overflow-wrap:anywhere}
+.card-rels{margin:8px 0 0;padding:0;border:0;min-width:0;max-height:220px;overflow:auto}
+.card-rels legend{padding:0;color:var(--muted);font-size:12px}
+.node-card .card-rels label{display:flex;align-items:baseline;gap:8px;margin:0;color:var(--ink);font-size:13px;cursor:pointer}
+.card-rels label>span{min-width:0;overflow-wrap:anywhere}
+.card-rel{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:5px 6px}
+.card-rels .card-rel>:not(label){margin-left:22px}
+.card-rel small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.card-rel small.card-err{color:var(--danger)}
+.card-line .card-acts .linkish{margin-right:auto;border:0;background:none;padding:0}
+.np-line{display:inline-flex;align-items:center;justify-content:center;width:24px;height:22px;margin-left:4px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);vertical-align:top;cursor:pointer}
+.np-line:hover{background:var(--seg);color:var(--ink)}
 .card-links{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 2px}
 .card-write{margin:10px 0 0;padding-top:8px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .held{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}

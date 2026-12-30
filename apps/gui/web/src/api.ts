@@ -92,9 +92,11 @@ export interface ViewNode {
   name: string; nestedIn?: string | null; typeLabel?: string; c4Label?: string | null; layer?: string; technology?: string | null; description?: string | null;
   role?: string | null; isAnchor?: boolean; distance?: number | null; status?: string; whereFrame?: boolean;
 }
+/** What a line says, in plain words. */
+export interface LineHelp { sentence?: string; title?: string; meaning?: string; reading?: string; impact?: string; c4?: string; derived?: string }
 export interface ViewEdge {
   id: string; from: string; to: string; type: string; label?: string | null; technology?: string | null; derived?: boolean;
-  help?: { sentence?: string };
+  help?: LineHelp;
 }
 export interface ViewData { nodes: Record<string, ViewNode>; edges: ViewEdge[]; /** As unidades emolduradas na visão. */ frames?: Record<string, { name?: string }>; /** Os sistemas C4 desenhados em volta dos que estão dentro deles. */ boundaries?: string[]; /** As relações que cada linha representa e os elementos por onde uma derivada passa, por id. */ stands?: Record<string, { rels: string[]; via: string[] }> }
 export interface Ref { id: string; name: string; type?: string }

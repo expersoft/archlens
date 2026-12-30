@@ -37,6 +37,23 @@ describe('Details', () => {
     expect(screen.getByText('scan')).toBeTruthy();
   });
 
+  it('cada relação tem o seu botão, ao lado do que a segue: a linha da visão ou, sem ela, os dois', async () => {
+    const onLine = vi.fn(), onSelectInView = vi.fn();
+    const edits = { wait: undefined, onOpen: () => {} } as unknown as DetailsProps['edits'];
+    const { rerender } = render(<Details {...props} card={card} viewNode={node} inView viewEdges={edges} onLine={onLine} onSelectInView={onSelectInView} />);
+    const see = () => screen.getByRole('button', { name: /^Ver a ligação: / });
+    see().focus();
+    await userEvent.keyboard('{Enter}');
+    expect(onLine).toHaveBeenLastCalledWith({ edge: 'e1' });
+    expect(onSelectInView).not.toHaveBeenCalled();
+    const far: Card = { ...card, incoming: { serving: [{ id: 'z', name: 'Z', sentence: 'Z serve API.' }] } };
+    rerender(<Details {...props} card={far} viewNode={null} inView={false} viewEdges={[]} onLine={onLine} edits={edits} />);
+    await userEvent.click(see());
+    expect(onLine).toHaveBeenLastCalledWith({ between: ['z', 'tele.api'], sentence: 'Z serve API.' });
+    rerender(<Details {...props} card={far} viewNode={null} inView={false} viewEdges={[]} onLine={onLine} />);
+    expect(screen.queryByRole('button', { name: /^Ver a ligação: / })).toBeNull();
+  });
+
   it('a rodada diz quem a gravou; a sem autor não ganha elemento nenhum', async () => {
     const rounds = [{ id: 'r1', date: '2026-01-01', summary: 'primeira', how: [] }, { id: 'r2', date: '2026-01-02', summary: 'segunda', how: [], author: 'Ana Souza' }];
     render(<Details {...props} card={{ ...card, rounds }} viewNode={node} inView viewEdges={edges} />);

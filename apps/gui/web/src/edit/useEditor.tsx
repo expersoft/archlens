@@ -17,6 +17,7 @@ import { loadPalette, typeName } from './palette';
 import type { Rect } from './place';
 import { Popover } from './Popover';
 import { RemoveCard } from './RemoveCard';
+import { useLine } from './useLine';
 import { useLinking } from './useLinking';
 import { useNodeEdit, type OpenCard } from './useNodeEdit';
 import { useTreeEdit } from './useTreeEdit';
@@ -85,6 +86,8 @@ export function useEditor(p: EditorProps) {
   const { card, close } = edit;
   const linking = useLinking(p);
   const { begin: link, end: endLink } = linking;
+  const line = useLine({ ...p, before: () => { close(); endLink(); } });
+  const { close: endLine } = line;
   const toLink = useRef(link);
   toLink.current = link;
 
@@ -112,6 +115,7 @@ export function useEditor(p: EditorProps) {
     const { opening, sel: s, step: at, drawn: there, session: had, list: changes, leave } = now.current;
     if (!had || opening || now.current.presenting || wayBack(changes, id) !== undefined || !leave()) return;
     endLink();
+    endLine();
     if (kind === 'link') { close(); toLink.current(id, search); return; }
     if (s.selected !== id) s.select(id, false, true);
     target.current = id;
@@ -119,15 +123,16 @@ export function useEditor(p: EditorProps) {
     setOver(onDiagram);
     if (!onDiagram) now.current.onDetails();
     void edit.open(kind, id);
-  }, [edit.open, close, endLink]);
+  }, [edit.open, close, endLink, endLine]);
 
   const start = useCallback(() => {
     const { session: had, opening, presenting: showing, leave } = now.current;
     if (!had || opening || showing || !leave()) return;
     endLink();
+    endLine();
     target.current = null;
     void edit.begin();
-  }, [edit.begin, endLink]);
+  }, [edit.begin, endLink, endLine]);
   /** What the open view is of: a system, a container, an element or a unit. */
   const spec = p.home ? undefined : (step?.view.spec as { scope?: string; anchor?: string; groups?: { only?: string[] } } | undefined);
   const subject = spec?.scope ?? spec?.anchor ?? (spec?.groups?.only?.length === 1 ? spec.groups.only[0] : undefined);
@@ -205,6 +210,8 @@ export function useEditor(p: EditorProps) {
 
   return {
     open, close: () => { close(); endLink(); },
+    /** Of the diagram: a line was clicked, or something else. */
+    onLine: line.onLine, openLine: line.open,
     /** By the tree and by its search: true when it was the other end of a relationship that was chosen. */
     pick: linking.pick,
     /** By the rows of the tree. */
@@ -223,7 +230,7 @@ export function useEditor(p: EditorProps) {
     /** Of the diagram and of the lists: the chosen one. */
     onKey: (key: string, id = selected) => { if (id) open(actOf(key), id); },
     /** Over the diagram. */
-    layer: session && (<>
+    layer: <>{line.card}{session && (<>
       <EditLayer
         frame={sel.frame} box={sel.box} hidden={presenting} over={() => document.querySelector('[data-mode="floating"]')} {...(linking.at ? { card: linking.at.to && linking.over ? linking.place ?? '' : null, cardAt: linking.card } : { card: card?.id && over ? card.id : null, cardAt: popover })}
         bar={(at, stage) => (!drawn || presenting || linking.at || undone === null || !catalog?.elements.some((e) => e.id === at.id) ? null : (
@@ -236,7 +243,7 @@ export function useEditor(p: EditorProps) {
       {linking.strip}
       {linking.at?.to && !linking.over && <div className="new-free" hidden={presenting}>{linking.card(null, null)}</div>}
       {card && !card.id && <div className="new-free" hidden={presenting}>{popover(null, null)}</div>}
-    </>),
+    </>)}</>,
     /** In Details, of who is not in the view. */
     inPane: card?.id && !over ? popover(null, null) : null,
     menu: (id: string) => menu(id),

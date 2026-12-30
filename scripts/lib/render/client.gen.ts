@@ -14,7 +14,7 @@ export const CLIENT = `(() => {
   var edgeIn = (s, id) => $(\`.edge[data-edge="\${CSS.escape(id)}"]\`, s);
 
   // state.ts
-  var state = { current: 0, selected: null, previewing: null, pinned: null, dragging: false, picking: null };
+  var state = { current: 0, selected: null, previewing: null, pinned: null, dragging: false, picking: null, lined: false };
   function initState() {
     state.data = JSON.parse($("#archlens-data").textContent);
     state.sections = $$(".view");
@@ -107,7 +107,20 @@ export const CLIENT = `(() => {
     card.innerHTML = pinnedCardHtml(view(), id);
     placeCard(x, y);
   }
+  function openLine(id, x, y) {
+    if (!embedded() || document.body.classList.contains("presenting")) {
+      pinCard(id, x, y);
+      return;
+    }
+    unpin();
+    state.lined = true;
+    post({ type: "line", id, x, y });
+  }
   function unpin() {
+    if (state.lined) {
+      state.lined = false;
+      post({ type: "line", id: null, x: 0, y: 0 });
+    }
     state.pinned = null;
     card.hidden = true;
     card.classList.remove("pinned");
@@ -732,7 +745,7 @@ export const CLIENT = `(() => {
           return;
         }
         const ed = around(e, ".edge");
-        if (ed) pinCard(ed.dataset.edge, e.clientX, e.clientY);
+        if (ed) openLine(ed.dataset.edge, e.clientX, e.clientY);
       });
       s.addEventListener("dblclick", (e) => {
         const g = around(e, ".node");
@@ -849,6 +862,17 @@ export const CLIENT = `(() => {
     document.body.classList.toggle(cls);
     tb(button).classList.toggle("on");
   }
+  function openGlossary(kind) {
+    if (view().summary) return;
+    $(".help").hidden = false;
+    const t = kind && document.getElementById(\`gl-\${kind}\`) || document.getElementById("glossary");
+    const d = t.closest("details");
+    if (d) d.open = true;
+    t.scrollIntoView({ block: "start", behavior: state.reduced ? "auto" : "smooth" });
+    t.classList.remove("flash");
+    void t.offsetWidth;
+    t.classList.add("flash");
+  }
   var actions = {
     prev: () => show(state.current - 1),
     next: () => show(state.current + 1),
@@ -880,17 +904,7 @@ export const CLIENT = `(() => {
     help: () => {
       $(".help").hidden = !$(".help").hidden;
     },
-    glossary: (b) => {
-      if (view().summary) return;
-      $(".help").hidden = false;
-      const t = b?.dataset.type && document.getElementById(\`gl-\${b.dataset.type}\`) || document.getElementById("glossary");
-      const d = t.closest("details");
-      if (d) d.open = true;
-      t.scrollIntoView({ block: "start", behavior: state.reduced ? "auto" : "smooth" });
-      t.classList.remove("flash");
-      void t.offsetWidth;
-      t.classList.add("flash");
-    }
+    glossary: (b) => openGlossary(b?.dataset.type)
   };
   function initKeys() {
     document.addEventListener("click", (e) => {
@@ -996,7 +1010,8 @@ export const CLIENT = `(() => {
       const m = ev.data;
       if (m?.source !== "archlens-host") return;
       if (m.type === "act" && isHostAct(m.act)) {
-        actions[m.act]();
+        if (m.act === "glossary" && typeof m.kind === "string") openGlossary(m.kind);
+        else actions[m.act]();
         postState();
       } else if (m.type === "theme" && (m.theme === "light" || m.theme === "dark")) document.documentElement.dataset.theme = m.theme;
       else if (m.type === "select") {

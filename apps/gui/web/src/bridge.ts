@@ -30,6 +30,10 @@ export function parseMessage(ev: MessageEvent, frame: HTMLIFrameElement | null |
       const id = idOf(d.id);
       return id === null ? null : { type: d.type, id };
     }
+    case 'line': {
+      const id = d.id === null ? null : idOf(d.id);
+      return id === null && d.id !== null ? null : { type: 'line', id, x: finite(d.x), y: finite(d.y) };
+    }
     case 'theme':
       return d.theme === 'light' || d.theme === 'dark' ? { type: 'theme', theme: d.theme } : null;
     case 'key': {

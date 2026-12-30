@@ -89,7 +89,7 @@ export function Center(p: CenterProps) {
 
   const onEvent = (e: BridgeEvent) => {
     if (e.type === 'theme') p.onTheme(e.theme); // T dentro do diagrama: só o diagrama muda
-    else if (view?.summary && e.type !== 'ready') {
+    else if (view?.summary && e.type !== 'ready' && e.type !== 'line') {
       // as caixas do mapa são unidades, não elementos: o clique abre, e não há cartão nem menu
       if (e.type !== 'select' || e.id === null || busy) return;
       if (view.summary.units.some((u) => u.id === e.id && !u.spec)) { p.onMap?.(); big.openList(null); } else p.onCut([e.id]);

@@ -25,6 +25,21 @@ describe('a base gravada ao lado', () => {
     expect(getView.mock.calls[0][2]!.signal!.aborted).toBe(true);
   });
 
+  it('a linha do gravado abre a explicação, sem nada a excluir', async () => {
+    getView.mockResolvedValue(view({ data: { nodes: {}, edges: [{ id: 'e', from: 'a', to: 'b', type: 'serving', help: { sentence: 'A serve B.' } }] } }));
+    render(show());
+    await screen.findByRole('toolbar', { name: 'Ferramentas do diagrama' });
+    const post = (data: object) => act(async () => { window.dispatchEvent(new MessageEvent('message', { data: { source: 'archlens', ...data }, source: document.querySelector('iframe')!.contentWindow, origin: 'null' })); });
+    await post({ type: 'line', id: 'e', x: 5, y: 5 });
+    const card = screen.getByRole('dialog', { name: 'Ligação' });
+    expect(card.textContent).toContain('A serve B.');
+    expect([...card.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Como ler este tipo de relação?', 'Fechar']);
+    await post({ type: 'line', id: null });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await post({ type: 'line', id: 'outra', x: 5, y: 5 });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('avisa quando a visão não existe nela; um desenho que quebrou é dito como é', async () => {
     getView.mockRejectedValue(new api.ApiError('o elemento "novo" não existe', 'E', 400));
     const { unmount } = render(show());
