@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { planOn, answersOf, isFinal, objectVersionsOf } from '../../../../scripts/lib/index.ts';
 import { checkEdits, composeDelta, screenAnswers } from './edits.ts';
-import { checkLinks, hasLinks } from './links.ts';
-import { reach, shapeOf } from './reach.ts';
+import { checkLinks, composeLinks, emptyDelta, hasLinks, reachLinks, withLinks } from './links.ts';
+import { reachDraft } from './reach.ts';
 import type { Delta, FinalPlan, Model, Plan, StoredSnapshot, StoreInfo } from '../../../../scripts/lib/index.ts';
 import type { Edits, Kept, ScreenConflict } from './edits.ts';
 import type { Links } from './links.ts';
@@ -96,11 +96,7 @@ type Item = Plan['items'][number];
 /** What tells a question whose key is only a position in the delta (an op, a relationship): null for the others, which keep their key. */
 const placeless = (it: Item): string | null => (it.class === 'op' ? JSON.stringify(['op', it.op, it.target, 'status' in it ? it.status : null])
   : it.class === 'conflict' && it.kind === 'relationship' ? JSON.stringify(['rel', it.target, it.field]) : null);
-const EMPTY_DELTA = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'gui' }, summary: 'Edições feitas na tela' } as Delta;
 const ROUNDS = 4;
-
-/** The removals of the chat answered "no". */
-export const refusedOf = (draft: Pick<Draft, 'plan'>): ReadonlySet<string> => new Set((draft.plan?.items ?? []).filter(i => i.class === 'op' && i.op === 'remove' && i.resolution === 'no').map(i => (i as { target: string }).target));
 
 /**
  * Plans the agent's delta with the screen edits on top again over `base`, the current one, with the answers it already has
@@ -119,11 +115,15 @@ export function replanDraft(ctx: DraftContext, draft: Draft, base: StoredSnapsho
     const place = placeless(it);
     if (place) byPlace.set(place, it.resolution); else answers.set(it.key, it.resolution);
   }
-  const { composition, conflicts } = reach(shapeOf(ctx.model), draft.delta, edits, draft.kept ?? [], refusedOf(draft));
-  const delta = composeDelta(draft.delta, edits, composition) ?? (conflicts.length ? EMPTY_DELTA : null);
-  if (delta === null) return { draft: { ...draft, base: from, plan: null }, warning };
+  const reached = reachDraft(draft, ctx.model);
+  const { composition } = reached;
+  const linked = reachLinks(draft.links, draft.delta, reached), { cut } = linked;
+  const conflicts = [...reached.conflicts, ...linked.conflicts];
+  const now = linked.links === draft.links || !draft.links ? draft : withLinks(draft, linked.links);
+  const delta = composeDelta(composeLinks(draft.delta, linked), edits, composition) ?? (conflicts.length ? emptyDelta() : null);
+  if (delta === null) return { draft: { ...now, base: from, plan: null }, warning };
   const live = Object.fromEntries(Object.entries(edits).filter(([id]) => !composition.skip.has(id)));
-  const roots = new Set(composition.removed.map(r => r.root)), leaving = new Set(composition.removed.flatMap(r => [...r.ids]));
+  const roots = new Set([...composition.removed.map(r => r.root), ...cut]), leaving = new Set(composition.removed.flatMap(r => [...r.ids]));
   // the answers of the ops as they stand in this delta, so that one planning is usually enough
   const { ref } = composition;
   (delta.ops ?? []).forEach((o, i) => {
@@ -143,7 +143,7 @@ export function replanDraft(ctx: DraftContext, draft: Draft, base: StoredSnapsho
   }
   if (isFinal(plan)) plan = { ...plan, seen: seenBy(plan, base) } as SeenPlan;
   if (conflicts.length) plan = { ...plan, conflicts } as SeenPlan;
-  return { draft: { ...draft, base: from, plan }, warning };
+  return { draft: { ...now, base: from, plan }, warning };
 }
 
 /** The conflicts still waiting for the user's answer, as the last planning found them. */

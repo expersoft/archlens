@@ -45,7 +45,17 @@ export type ScreenConflict =
   /** The name of a new element, or its id, now belongs to another. */
   | { kind: 'taken'; id: string; field: 'create'; name: string; by: { id: string; name: string }; sameId: boolean }
   /** A new element whose place is gone. */
-  | { kind: 'orphan'; id: string; field: 'create'; name: string; missing: string };
+  | { kind: 'orphan'; id: string; field: 'create'; name: string; missing: string }
+  | LinkConflict;
+/** Of a relationship of the screen: `id` is where it begins, `name` both ends, `field` its own. */
+export type ElementConflict = Exclude<ScreenConflict, LinkConflict>;
+export type LinkConflict =
+  /** The person removed it, and the chat proposes it. */
+  | { kind: 'link-removed'; id: string; field: string; name: string }
+  /** Both made it, with another text or access. */
+  | { kind: 'link-differs'; id: string; field: string; name: string; part: 'description' | 'technology' | 'accessType'; mine: string; theirs: string }
+  /** It can no longer be made, or removed. */
+  | { kind: 'link-refused'; id: string; field: string; name: string; why: string };
 /** What applyEdit reads and changes of a draft. */
 interface EditableDraft { delta?: DeltaShape | null; plan?: PlanShape | null; edits?: Edits; kept?: Kept[] }
 type Fields = Record<string, unknown>;

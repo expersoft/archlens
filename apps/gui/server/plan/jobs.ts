@@ -4,7 +4,7 @@ import { applyAndDocument, checkDocText, describeItem, docsUnsupported, openQues
 import { checkDraft, conflictsOf, draftBytes, draftOpsHash, newDraft, replanDraft, DRAFT_MAX_BYTES, TOO_BIG } from './draft.ts';
 import { changeDraft, isWayOut } from './change.ts';
 import { assertEditable, knownOf } from './create.ts';
-import type { ApplyStep, Author, CodedError, Delta, Documented, Notes, Plan, PlanPreview } from '../../../../scripts/lib/index.ts';
+import type { ApplyStep, Author, CodedError, Delta, DeltaRelationship, Documented, Notes, Plan, PlanPreview } from '../../../../scripts/lib/index.ts';
 import type { BaseAccess, BaseView } from '../base-jobs.ts';
 import type { Draft } from './draft.ts';
 import type { Changed, ScreenEdit } from './change.ts';
@@ -147,7 +147,7 @@ export const planJobs: { [J in keyof PlanJobs]: (base: BaseView, input: PlanJobs
     // what the base has of it, and then what the draft puts there: that one only leaves the draft
     const relationships: Impact['relationships'] = base.model.relationships.filter(r => all.has(r.from) || all.has(r.to))
       .map(({ id: r, type, from, to }) => ({ id: r, type, from, to, fromName: name(from), toName: name(to) }));
-    (now.delta?.model?.relationships ?? []).forEach((r, i) => {
+    [...now.delta?.model?.relationships ?? [], ...now.links?.add ?? []].forEach((r: DeltaRelationship, i) => {
       const from = scene.ref(r.from), to = scene.ref(r.to);
       const there = relationships.some(x => x.id === r.id || (x.from === from && x.to === to && x.type === r.type));
       if ((all.has(from) || all.has(to)) && !there) relationships.push({ id: r.id ?? `rel:${i}`, type: r.type ?? '', from, to, fromName: name(from), toName: name(to) });
