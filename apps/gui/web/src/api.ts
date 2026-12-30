@@ -15,10 +15,14 @@ export class ApiError extends Error {
 /** `loading`: the server is still reading it for the first time; what is asked of it waits. */
 export type Capability = 'ver' | 'perguntar' | 'planejar' | 'aplicar';
 /** `can`: o que a pessoa pode fazer nela (sem login no servidor, tudo). Quem impõe é o servidor; a tela só esconde. */
-export interface BaseInfo { id: string; name: string; ok: boolean; loading?: boolean; error?: string; can?: Capability[] }
+export interface BaseInfo { id: string; name: string; ok: boolean; loading?: boolean; error?: string; can?: Capability[];
+  /** Se aceita planejamento e, se não, por quê. Ausente num servidor anterior. */
+  plan?: { ok: boolean; reason?: string } }
 /** Quem entrou. `incomplete`: o provedor não enviou todos os grupos. */
 export interface Me { id: string; name: string; email?: string; groups: string[]; incomplete?: boolean }
 export interface ViewEntry { key: string; title: string; spec: ViewSpec; saved: boolean }
+/** Como o rascunho deixa um elemento: novo, alterado, ou removido e aposentado. */
+export type Mark = '+' | '~' | '−';
 export interface ElementEntry {
   id: string; name: string; type: string; layer: string; kind?: string | null; parent?: string | null; group?: string | null;
   /** Nome ArchiMate do tipo e nome C4 do tipo (null sem tipo C4), já prontos para mostrar. */
@@ -28,6 +32,8 @@ export interface ElementEntry {
   status?: string; external?: boolean;
   /** Uma unidade sem nenhum elemento que as visões mostrem: não há o que abrir. */
   empty?: boolean;
+  /** Só no catálogo do rascunho. */
+  change?: Mark;
 }
 export interface Catalog {
   id: string; name: string; views: ViewEntry[]; elements: ElementEntry[];
@@ -36,7 +42,7 @@ export interface Catalog {
   /** Perguntas prontas da página inicial, respondidas sem modelo de linguagem. */
   starters?: { title: string; spec: ViewSpec }[];
 }
-export interface FindHit { id: string; name: string; type: string; kind?: string | null; typeLabel?: string; c4Label?: string | null; score: number }
+export interface FindHit { id: string; name: string; type: string; kind?: string | null; typeLabel?: string; c4Label?: string | null; score: number; change?: Mark }
 export type ViewSpec = { level?: string; [k: string]: unknown };
 /** Estado do aninhamento da visão (null: C4 ou sem pai visual). */
 export interface NestState { mode: 'edges' | 'nested'; except: string[]; holders: string[]; open: string[] }
@@ -74,6 +80,8 @@ export interface ViewResult {
   summary?: ViewSummary;
   /** A visão completa ainda está sendo calculada: `mode: 'full'` espera por ela. */
   pending?: boolean;
+  /** Só quando pedidos: a tabela da visão e o texto dela. */
+  answer?: ViewAnswer; markdown?: string;
 }
 export interface Action { label: string; spec?: ViewSpec; sub?: Action[]; primary?: boolean; matrix?: boolean; /** O gráfico principal do nó. */ main?: true }
 /** O que cruza entre unidades; visões nulas quando não há o que mostrar (em C4, sem sistema nem pessoa). */
@@ -145,8 +153,8 @@ export const find = (base: string, q: string) => call<FindHit[]>(`${b(base)}/fin
  * `full` espera a visão completa; `force` a calcula com o limite longo, sem olhar o tamanho. O `force` responde 200 antes
  * de calcular: a falha vem no corpo, e uma conexão que cai no meio deixa o corpo cortado.
  */
-export async function getView(base: string, spec: ViewSpec, { mode, signal }: { mode?: 'full' | 'force'; signal?: AbortSignal } = {}): Promise<ViewResult> {
-  const r = await call<(ViewResult & { error?: string; code?: string }) | null>(`${b(base)}/view`, { spec, mode }, signal);
+export async function getView(base: string, spec: ViewSpec, { mode, signal, answer }: { mode?: 'full' | 'force'; signal?: AbortSignal; answer?: boolean } = {}): Promise<ViewResult> {
+  const r = await call<(ViewResult & { error?: string; code?: string }) | null>(`${b(base)}/view`, { spec, mode, answer }, signal);
   if (!r) throw new ApiError('o servidor não terminou a resposta', undefined, 200);
   if (r.error) throw new ApiError(r.error, r.code, 200);
   return r;
@@ -155,14 +163,15 @@ export const getElement = (base: string, id: string) => call<ElementDetail>(`${b
 export const getDoc = (base: string, id: string) => call<{ text: string | null }>(`${b(base)}/elements/${encodeURIComponent(id)}/doc`);
 /** Só as ações (menu de contexto, cliques duplos, gráficos do cartão), sem o cartão. */
 /** `current`: a visão na tela ou, sem visão, só a notação a manter. */
+const over = (current?: ViewSpec | Notation) => (typeof current === 'string' ? { notation: current } : current ? { spec: current } : undefined);
 export const getActions = (base: string, id: string, current?: ViewSpec | Notation) =>
-  call<{ actions: Action[] }>(`${b(base)}/elements/${encodeURIComponent(id)}/actions`,
-    typeof current === 'string' ? { notation: current } : current ? { spec: current } : undefined);
+  call<{ actions: Action[] }>(`${b(base)}/elements/${encodeURIComponent(id)}/actions`, over(current));
 export const flip = (base: string, spec: ViewSpec) => call<{ spec: ViewSpec }>(`${b(base)}/flip`, { spec });
 
 export const getCrossing = (base: string, units: string[]) => call<Crossing>(`${b(base)}/crossing`, { units });
 
-export const getFolder = (base: string, folder: { title: string; ids: string[]; around: boolean; near?: string; notation?: Notation }) =>
+export type FolderAsk = { title: string; ids: string[]; around: boolean; near?: string; notation?: Notation };
+export const getFolder = (base: string, folder: FolderAsk) =>
   call<FolderView>(`${b(base)}/folder`, folder);
 
 /** O limite do dia de quem está na sessão; ausente quando o servidor não limita. `resetAt`: quando a conta recomeça. */
@@ -332,6 +341,8 @@ export interface PreviewQuestion { key: string; question: string; options: strin
 export interface PlanPreviewResult {
   views: PreviewView[];
   skipped: { key: string; error: string }[];
+  /** As visões salvas que mostram algo do que muda; `error`: por que não se resolve com o rascunho. */
+  affected?: { key: string; title: string; spec: ViewSpec; error?: string }[];
   summary: string;
   changes: PreviewChange[];
   questions: PreviewQuestion[];
@@ -349,9 +360,16 @@ export type Notation = 'archimate' | 'c4';
 export const planPreview = (base: string, draft: Draft, specs?: ViewSpec[], notation?: Notation, signal?: AbortSignal) =>
   call<PlanPreviewResult>(`${b(base)}/plan/preview`, { draft, ...(specs ? { specs } : {}), ...(notation ? { notation } : {}) }, signal);
 /** Context-menu actions and notation flip over the preview (the base as the draft leaves it). */
-export const planActions = (base: string, draft: Draft, id: string, spec?: ViewSpec) =>
-  call<{ actions: Action[] }>(`${b(base)}/plan/actions`, { draft, id, ...(spec ? { spec } : {}) });
+export const planActions = (base: string, draft: Draft, id: string, current?: ViewSpec | Notation) =>
+  call<{ actions: Action[] }>(`${b(base)}/plan/actions`, { draft, id, ...over(current) });
 export const planFlip = (base: string, draft: Draft, spec: ViewSpec) => call<{ spec: ViewSpec }>(`${b(base)}/plan/flip`, { draft, spec });
+/** O que as rotas da base respondem, sobre a base como o rascunho a deixa; o que ele remove vem junto, marcado. */
+export const planCatalog = (base: string, draft: Draft) => call<Catalog>(`${b(base)}/plan/catalog`, { draft });
+export const planView = (base: string, draft: Draft, spec: ViewSpec, { signal, answer }: { signal?: AbortSignal; answer?: boolean } = {}) =>
+  call<ViewResult>(`${b(base)}/plan/view`, { draft, spec, answer }, signal);
+export const planFind = (base: string, draft: Draft, q: string) => call<FindHit[]>(`${b(base)}/plan/find`, { draft, q });
+export const planFolder = (base: string, draft: Draft, folder: FolderAsk) => call<FolderView>(`${b(base)}/plan/folder`, { draft, ...folder });
+export const planCrossing = (base: string, draft: Draft, units: string[]) => call<Crossing>(`${b(base)}/plan/crossing`, { draft, units });
 
 export interface QualityResult { key: string; viewport: string; fill: number | null; minFontPx: number | null; issues: string[] }
 /** Uma visão salva que não saiu inteira na página regerada. */
