@@ -1,10 +1,10 @@
 // A árvore da arquitetura, montada a partir do catálogo. Só funções puras: quem desenha é a tela.
-import type { Catalog, ElementEntry } from './api';
+import type { Catalog, ElementEntry, Mark } from './api';
 import { ARCHIMATE_PT, C4_PT, layerLabel, typeHint } from './labels';
 import { fold } from './summary';
 
 export type NodeKind = 'folder' | 'unit' | 'element';
-export interface TreeNode { key: string; kind: NodeKind; label: string; id?: string; tag?: string; count?: number; layer?: string; status?: string; children: TreeNode[] }
+export interface TreeNode { key: string; kind: NodeKind; label: string; id?: string; tag?: string; count?: number; layer?: string; status?: string; /** O que o rascunho faz com o elemento. */ change?: Mark; children: TreeNode[] }
 export interface Row extends Omit<TreeNode, 'children'> { level: number; expandable: boolean; open: boolean; setSize: number; posInSet: number }
 
 export const INITIAL_OPEN: string[] = ['units', 'layer/business', 'layer/application'];
@@ -101,7 +101,7 @@ const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(',
 const external = (e: ElementEntry) => (e.external ? 'externo' : undefined);
 
 const elementNode = (e: ElementEntry, at: string, tag: string | undefined, children: TreeNode[] = []): TreeNode =>
-  ({ key: `${at}/${e.id}`, kind: 'element', label: e.name, id: e.id, tag, layer: e.layer, status: e.status, children });
+  ({ key: `${at}/${e.id}`, kind: 'element', label: e.name, id: e.id, tag, layer: e.layer, status: e.status, change: e.change, children });
 
 const folderNode = (key: string, label: string, children: TreeNode[], count = children.length, layer?: string): TreeNode =>
   ({ key, kind: 'folder', label, count, layer, children });
@@ -198,7 +198,7 @@ function assemble(c: Catalog, unit?: string): TreeNode[] {
     const children = typeFolders(ix, byUnit.get(u.id) ?? [], (f) => `${key}/${f.key}`, external).map((f) => f.node);
     const uses = usesFolder(ix, c.uses?.[u.id] ?? [], `${key}/uses`);
     if (uses) children.push(uses);
-    return { key, kind: 'unit', label: u.name, id: u.id, status: u.status, children };
+    return { key, kind: 'unit', label: u.name, id: u.id, status: u.status, change: u.change, children };
   });
   return [folderNode('units', 'Unidades de negócio', unitNodes), ...layers];
 }

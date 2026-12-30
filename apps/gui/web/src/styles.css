@@ -460,6 +460,15 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .at-n{flex:none}
 /* a etiqueta fica só com a sobra: o nome é cortado apenas quando sozinho já não cabe */
 .at-tag{flex:1 1 0;min-width:0;overflow:hidden;text-align:right;text-overflow:ellipsis}
+/* o que o rascunho faz: as cores da lista de mudanças */
+.at-mark{flex:none;width:1em;margin-left:auto;text-align:center;font-weight:700;color:#b7791f}
+.at-tag + .at-mark{margin-left:4px}
+[data-change=add] .at-mark{color:#2a8a3e}
+[data-change=del] .at-mark{color:#c0392b}
+[data-change=del] .at-label{text-decoration:line-through}
+.hits-box{flex:none;display:flex;align-items:flex-start;max-height:40%;margin:0 0 8px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.hits-box .hits{flex:1;min-width:0;max-height:100%;overflow:auto;padding-right:0}
+.hits-box .hits button{gap:6px}
 /* página inicial: a coluna de portas se ajusta à largura do centro, que muda com a lateral e o cartão */
 .home{flex:1;min-height:0;overflow:auto;container-type:inline-size}
 .home-in{min-width:280px;max-width:1020px;margin:0 auto;padding:40px 28px 32px}

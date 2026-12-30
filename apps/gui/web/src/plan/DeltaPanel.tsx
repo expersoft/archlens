@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import type { ChangeOrigin, PlanPreviewResult, PreviewChange } from '../api';
+import { MARK_CLASS, MARK_WORD } from '../mark';
 import { lockText, type Lock } from './lock';
 import { UndoIcon } from '../icons';
-
-const SIGN_CLASS = { '+': 'add', '~': 'mod', '−': 'del' } as const;
-const SIGN_WORD = { '+': 'adicionado', '~': 'alterado', '−': 'removido' } as const;
 
 const ORIGIN_LABEL = { chat: 'chat', tela: 'tela', ambos: 'chat · tela' } as const;
 const ORIGIN_TITLE = { chat: 'Veio do chat', tela: 'Editado na tela', ambos: 'Do chat e editado na tela' } as const;
@@ -23,9 +21,9 @@ function Undo({ c, onUndo, locked }: { c: PreviewChange; onUndo?: (id: string) =
 function Change({ c, selected, onPick, onUndo, locked }: { c: PreviewChange; selected: boolean; onPick?: (id: string) => void; onUndo?: (id: string) => void; locked?: Lock }) {
   const target = c.kind === 'element' ? c.id : null;
   return (
-    <li className={`chg ${SIGN_CLASS[c.sign]}${selected ? ' sel' : ''}`}>
+    <li className={`chg ${MARK_CLASS[c.sign]}${selected ? ' sel' : ''}`}>
       <div className="chg-head">
-        <b aria-label={SIGN_WORD[c.sign]}>{c.sign}</b>
+        <b aria-label={MARK_WORD[c.sign]}>{c.sign}</b>
         {target && onPick
           ? <button type="button" className="chg-name" title="Mostrar no diagrama" onClick={() => onPick(target)}>{c.name}</button>
           : <span className="chg-name">{c.name}</span>}
@@ -55,9 +53,9 @@ function DocChange({ c, selected, onPick, onUndo, locked }: { c: PreviewChange; 
   const added = c.lines?.added ?? (c.diff ?? []).filter((l) => l.sign === '+').length;
   const removed = c.lines?.removed ?? (c.diff ?? []).filter((l) => l.sign === '-').length;
   return (
-    <li className={`chg ${SIGN_CLASS[c.sign]}${selected ? ' sel' : ''}`}>
+    <li className={`chg ${MARK_CLASS[c.sign]}${selected ? ' sel' : ''}`}>
       <div className="chg-head">
-        <b aria-label={SIGN_WORD[c.sign]}>{c.sign}</b>
+        <b aria-label={MARK_WORD[c.sign]}>{c.sign}</b>
         {onPick
           ? <button type="button" className="chg-name" title="Mostrar no diagrama" onClick={() => onPick(c.id)}>{c.name}</button>
           : <span className="chg-name">{c.name}</span>}
