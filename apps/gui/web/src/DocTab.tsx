@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { getDoc } from './api';
 import { DocWindow } from './DocWindow';
 import { Markdown } from './plan/Markdown';
 
 type Loaded = { id: string; text: string | null; error?: undefined } | { id: string; error: string };
 
-// Só aparece sem o Planejar: com ele ligado, o painel oferece "Escrever" no lugar.
+// Só aparece a quem não pode planejar: aos outros, o cartão oferece "Escrever" no lugar.
 const EMPTY = 'Este nó ainda não tem documentação. Use a skill archlens-plan ou escreva no markdown, depois do bloco do archlens.';
 
 export interface DocTabProps {
@@ -13,6 +13,8 @@ export interface DocTabProps {
   id: string;
   /** Texto já em mãos (null = sem documentação): quando dado, não busca. */
   text?: string | null;
+  /** No lugar do aviso de que não há documentação. */
+  empty?: ReactNode;
   /** Corta a altura e oferece "Expandir" e "Tela cheia". */
   max?: boolean;
   /** Título, camada e rótulos da janela ampliada. */
@@ -22,7 +24,7 @@ export interface DocTabProps {
 }
 
 /** A documentação do nó: lida ao abrir o cartão, sempre o texto atual. */
-export function DocTab({ base, id, text, max, title, layer, labels }: DocTabProps) {
+export function DocTab({ base, id, text, empty, max, title, layer, labels }: DocTabProps) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [full, setFull] = useState(false);
@@ -44,6 +46,7 @@ export function DocTab({ base, id, text, max, title, layer, labels }: DocTabProp
     if (loaded.error !== undefined) return <p className="err">Não consegui ler a documentação: {loaded.error}</p>;
     body = loaded.text;
   }
+  if (!body && empty) return <>{empty}</>;
   if (!body) return <p className="muted">{EMPTY}</p>;
   if (!max) return <Markdown text={body} className="doc-text" />;
   return (

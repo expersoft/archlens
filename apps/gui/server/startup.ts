@@ -20,9 +20,9 @@ export function startupLines({ config, srv }: { config: GuiConfig; srv: Pick<Gui
   }
   const exposed = config.envFile && envFileWarning(config.envFile);
   if (exposed) warn(exposed);
-  if (srv.planOff) warn(`modo Planejar desligado: ${srv.planOff}`);
+  if (srv.planOff) warn(`planejamento desligado: ${srv.planOff}`);
   else if (config.plan && !config.auth && !LOCAL.includes(config.host ?? 'localhost')) {
-    warn(`o modo Planejar grava na base e o servidor escuta em ${config.host}; qualquer um que alcance a porta pode aplicar`);
+    warn(`o planejamento grava na base e o servidor escuta em ${config.host}; qualquer um que alcance a porta pode aplicar`);
   }
   return lines;
 }

@@ -1,6 +1,6 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react';
 import type { ApplyStepId, Behind, BuiltView, PlanApplyResult } from '../api';
 import { CheckIcon, CloseIcon } from '../icons';
+import { useModal } from '../modal';
 import { behindText, REFRESH } from './behind';
 
 /** A step of the apply as the checklist shows it. */
@@ -39,7 +39,6 @@ export interface ApplyDialogProps {
   onClose: () => void;
 }
 
-const FOCUSABLE = 'button:not([disabled]),[href],input:not([disabled]),[tabindex]:not([tabindex="-1"])';
 const MARK: Record<ApplyStepView['state'], JSX.Element | null> = { pending: null, running: null, done: <CheckIcon size={14} />, failed: <CloseIcon size={14} /> };
 
 const changes = (n: number) => `${n} ${n === 1 ? 'mudança' : 'mudanças'}`;
@@ -69,41 +68,17 @@ function Summary({ result }: { result: PlanApplyResult }) {
  * written (no Cancelar: a write is not stopped halfway), and the end with Fechar.
  */
 export function ApplyDialog({ phase, title: given, summary, views, steps, count, result, failure, busy, error, onConfirm, onCancel, onReplan, behind, onRefresh, onClose }: ApplyDialogProps) {
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const back = document.activeElement as HTMLElement | null;
-    root.current?.focus();
-    return () => back?.focus?.();
-  }, []);
-  // A phase change unmounts the focused button (Confirmar e aplicar): the focus goes back to the window, never behind it.
-  useEffect(() => {
-    const el = root.current;
-    if (el && !el.contains(document.activeElement)) el.focus();
-  }, [phase]);
   const confirming = phase === 'confirm';
   const ended = phase === 'done' || phase === 'failed';
   const title = given ?? (confirming ? 'Confirmar a aplicação' : `Aplicando ${changes(count)} na base`);
   const failedStep = steps.some((s) => s.state === 'failed');
 
-  const onKey = (ev: KeyboardEvent) => {
-    if (ev.key === 'Escape') {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (confirming && !busy) onCancel();
-      else if (ended) onClose();
-      return;
-    }
-    if (ev.key !== 'Tab' || !root.current) return;
-    const items = Array.from(root.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-    if (items.length === 0) { ev.preventDefault(); return; }
-    const first = items[0], last = items[items.length - 1];
-    if (ev.shiftKey && (document.activeElement === first || document.activeElement === root.current)) { ev.preventDefault(); last.focus(); }
-    else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
-  };
+  // A phase change unmounts the focused button (Confirmar e aplicar): the focus goes back to the window, never behind it.
+  const modal = useModal(() => { if (confirming && !busy) onCancel(); else if (ended) onClose(); }, phase);
 
   return (
     <div className="apply-veil">
-      <div className="apply-dialog" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={root} onKeyDown={onKey}>
+      <div className="apply-dialog" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} {...modal}>
         {confirming ? (
           <>
             <p>Aplicar grava este plano na base: <b>{summary}</b></p>

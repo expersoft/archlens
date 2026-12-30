@@ -1,4 +1,4 @@
-// Planejar no Chromium real: servidor da GUI (dist) com o provedor roteirizado sobre uma cópia da loja-online.
+// Planejar pela conversa no Chromium real: servidor da GUI (dist) com o provedor roteirizado sobre uma cópia da loja-online.
 // Rode com `npm run test:e2e` (faz o build antes). Sem navegador instalado, o teste é pulado.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -66,9 +66,9 @@ const model = () => readFileSync(join(arch, 'model.json'), 'utf8');
 test('planejar ponta a ponta', async (t) => {
   if (skip) return t.skip(skip);
   await page.goto(srv.url);
-  await page.getByRole('button', { name: 'Planejar' }).click();
+  await page.getByRole('button', { name: 'Conversa' }).click();
   const box = page.getByRole('textbox', { name: 'Mensagem' });
-  const chat = page.getByRole('list', { name: 'Conversa de planejamento' });
+  const chat = page.getByRole('list', { name: 'Mensagens' });
 
   await t.test('1. um texto vira delta e o agente pergunta a decisão por botões', async () => {
     await box.fill('troque a descrição da API de Pedidos e inclua o Sistema Novo Zeta');
@@ -83,21 +83,25 @@ test('planejar ponta a ponta', async (t) => {
     await page.waitForFunction(() => !([...document.querySelectorAll('button')].find((b) => b.textContent === 'Aplicar')?.disabled ?? true));
   });
 
-  await t.test('3. a prévia alterna entre as abas e o delta fica na lateral', async () => {
-    const tab = (name) => page.getByRole('tab', { name });
-    await tab('Plano').click();
-    assert.equal(await tab('Plano').getAttribute('aria-selected'), 'true');
-    await tab('Diagrama').click();
-    assert.equal(await tab('Diagrama').getAttribute('aria-selected'), 'true');
-    const panel = page.getByTestId('delta-panel');
+  const shown = () => page.getByRole('group', { name: 'O que mostrar' });
+  const frame = () => page.frameLocator('iframe[title="Diagrama"]');
+
+  await t.test('3. "O que muda" abre sozinha com o elemento novo; Mudanças lista o que muda e abre o plano', async () => {
+    await frame().locator('[data-node="sistema-novo"]').waitFor();
+    assert.equal(await shown().getByRole('button', { name: 'Com mudanças' }).getAttribute('aria-pressed'), 'true');
+    await page.getByRole('tab', { name: /^Mudanças/ }).click();
+    const panel = page.locator('.delta-panel');
     await panel.getByRole('button', { name: 'Sistema Novo Zeta' }).waitFor();
     await panel.getByText('API de Pedidos').waitFor();
+    await page.getByRole('button', { name: 'Ver o plano' }).click();
+    const plan = page.getByRole('dialog');
+    await plan.getByText('Sistema Novo Zeta').first().waitFor();
+    await page.keyboard.press('Escape');
+    await plan.waitFor({ state: 'detached' });
   });
 
-  await t.test('3b. ArchiMate | C4 redesenha a visão do que muda; o menu de contexto navega pela prévia', async () => {
-    const frame = () => page.frameLocator('[data-testid="plan-preview"] iframe[title="Diagrama"]');
+  await t.test('3b. ArchiMate | C4 redesenha o que muda; o menu de contexto navega pelo que o rascunho cria', async () => {
     const notation = page.getByRole('group', { name: 'Notação' });
-    await frame().locator('[data-node="sistema-novo"]').waitFor();
     const before = await notation.getByRole('button', { name: 'C4' }).getAttribute('class');
     const other = before === 'on' ? 'ArchiMate' : 'C4';
     await notation.getByRole('button', { name: other }).click();
@@ -107,25 +111,23 @@ test('planejar ponta a ponta', async (t) => {
     const menu = page.getByRole('menu');
     await menu.getByRole('menuitem').first().waitFor();
     await menu.getByRole('menuitem', { name: /Focar/ }).click();
-    await page.waitForFunction(() => {
-      const sel = document.querySelector('select[aria-label="Visão da prévia"]');
-      return sel && sel.selectedOptions[0]?.parentElement?.getAttribute('label')?.startsWith('Pedidas e navegadas');
-    });
+    await page.waitForFunction(() => document.querySelectorAll('nav[aria-label="Trilha"] button').length === 1);
     await frame().locator('[data-node="sistema-novo"]').waitFor();
   });
 
   await t.test('4. recarregar a página traz o rascunho de volta, sem gravar nada', async () => {
     await page.reload();
-    await page.getByRole('button', { name: 'Planejar' }).click();
-    await page.getByRole('list', { name: 'Conversa de planejamento' }).getByText('Plano pronto para revisar.').waitFor();
+    await page.getByRole('tab', { name: 'Conversa' }).click();
+    await page.getByRole('list', { name: 'Mensagens' }).getByText('Plano pronto para revisar.').waitFor();
     await page.waitForFunction(() => !([...document.querySelectorAll('button')].find((b) => b.textContent === 'Aplicar')?.disabled ?? true));
     assert.ok(!model().includes('sistema-novo'));
+    await page.getByRole('tab', { name: /^Mudanças/ }).click();
   });
 
   await t.test('5. aplicar pede confirmação, grava a base e atualiza o catálogo', async () => {
     await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
     await page.getByRole('dialog', { name: 'Confirmar a aplicação' }).getByRole('button', { name: 'Confirmar e aplicar' }).click();
-    await page.getByText(/Plano aplicado: base gravada/).waitFor();
+    await page.getByText(/Plano aplicado: base gravada/).first().waitFor({ state: 'attached' });
     assert.match(model(), /Sistema Novo Zeta/);
     assert.match(model(), /Descrição nova vinda do planejamento/);
     const catalog = await (await fetch(`${srv.url}/api/bases/loja/catalog`)).json();
@@ -153,11 +155,12 @@ test('planejar ponta a ponta', async (t) => {
     assert.match(doc, new RegExp(`^revision: ${revision}$`, 'm'));
     assert.match(html, new RegExp(`<meta name="archlens-source" content="revision=${revision} `));
     await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click();
+    await page.getByRole('tab', { name: 'Conversa' }).click();
     await page.getByText('Sem notas por agora.').waitFor();
   });
 });
 
-test('prévia: a pergunta sobre a visão aparece no diagrama e abre pelo teclado', async (t) => {
+test('a decisão pendente sobre a visão aparece no diagrama e abre pelo teclado', async (t) => {
   if (skip) return t.skip(skip);
   const top = mkdtempSync(join(tmpdir(), 'archlens-e2e-view-'));
   cpSync(resolve(ROOT, 'examples/loja-online/architecture'), join(top, 'architecture'), { recursive: true });
@@ -174,15 +177,14 @@ test('prévia: a pergunta sobre a visão aparece no diagrama e abre pelo teclado
   const tab = await browser.newPage({ viewport: { width: 1600, height: 900 } });
   try {
     await tab.goto(other.url);
-    await tab.getByRole('button', { name: 'Planejar' }).click();
+    await tab.getByRole('button', { name: 'Conversa' }).click();
     const box = tab.getByRole('textbox', { name: 'Mensagem' });
     await box.fill('mude o título da visão de contexto');
     await box.press('Control+Enter');
     await tab.getByText('Falta decidir o título da visão.').waitFor();
-    const views = tab.getByRole('combobox', { name: 'Visão da prévia' });
-    await views.locator('option', { hasText: 'Contexto' }).waitFor({ state: 'attached' });
-    await views.selectOption(await views.locator('option', { hasText: 'Contexto' }).getAttribute('value'));
-    const pending = tab.frameLocator('[data-testid="plan-preview"] iframe[title="Diagrama"]').locator('.view-pending');
+    await tab.getByRole('tab', { name: /^Mudanças/ }).click();
+    await tab.getByRole('list', { name: 'Visões salvas afetadas' }).getByRole('button', { name: 'Contexto da loja' }).click();
+    const pending = tab.frameLocator('iframe[title="Diagrama"]').locator('.view-pending');
     await pending.getByText('1 decisão pendente nesta visão').waitFor();
     const question = pending.locator('li');
     await tab.mouse.move(1590, 890); // the pointer left over the label opens it

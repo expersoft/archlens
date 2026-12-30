@@ -280,7 +280,7 @@ describe('a sessão volta', () => {
   });
 });
 
-describe('outra aba mudou o rascunho antes de o Planejar abrir', () => {
+describe('outra aba mudou o rascunho antes de este abrir aqui', () => {
   const other: api.Draft = { ...draft, note: 'da outra aba' };
   it('abre o que está salvo, e não a cópia de quando a base carregou', async () => {
     save('b', draft, []);

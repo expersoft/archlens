@@ -35,11 +35,6 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .side-tree{flex:1;min-height:0;display:flex;flex-direction:column}
 .side[hidden],.side-tree[hidden]{display:none}
 .side.r{border-right:0;border-left:1px solid var(--line);flex-basis:340px;width:340px}
-/* cartão do elemento: fixado é a coluna da direita; flutuante fica sobre o diagrama, abaixo da barra, longe do canto.
-   z-index 2: acima do diagrama e do véu de espera, abaixo da barra do diagrama (3), cujos menus o cobrem */
-.side.card{flex-basis:360px;width:360px}
-.side.card.float{position:absolute;z-index:2;top:calc(var(--bar-h) + 16px);right:16px;max-width:calc(100% - 32px);max-height:calc(100% - var(--bar-h) - 32px);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(34,38,43,.14)}
-.side.card>.dp{padding-top:0}
 .history-empty{padding:12px;color:var(--ink);font-size:13.5px;font-weight:700}
 .center{flex:1 1 0;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .diagram{position:relative;flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
@@ -63,6 +58,11 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
   .diagram>.toolbar>.bar-trail{min-width:96px}
   .toolbar .seg button{padding:4px 7px}
   .toolbar .play .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
+/* mais estreito (a coluna direita aberta, lado a lado): a trilha numa linha e os botões em outra, sem corte */
+@container (max-width:640px){
+  .diagram>.toolbar{height:auto;flex-wrap:wrap;padding:4px 10px}
+  .diagram>.toolbar>.bar-trail{flex-basis:100%}
 }
 .export-menu{position:relative;display:inline-block}
 .menu-pop{position:absolute;z-index:20;top:calc(100% + 6px);right:0;min-width:160px;display:flex;flex-direction:column;gap:2px;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 32px rgba(34,38,43,.14)}
@@ -111,9 +111,6 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .dp .go{border:0;background:none;color:inherit;padding:0;font:inherit;text-align:left;vertical-align:top;overflow-wrap:anywhere;cursor:pointer}.dp .go:hover{color:var(--ink);text-decoration:underline}
 .chip{display:inline-block;font-size:11.5px;border:1px solid var(--line);border-radius:10px;padding:0 7px;margin-left:4px;background:var(--bg);color:var(--ink)}
 .dp .linkish{border:0;background:none;color:var(--ink);padding:0;cursor:pointer;font:inherit;text-decoration:underline;margin-top:8px}
-.dp-tabs{display:flex;gap:4px;margin:8px 0 10px;border-bottom:1px solid var(--line)}
-.dp-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:4px 8px;cursor:pointer;font:inherit}
-.dp-tabs button.on{color:inherit;border-bottom-color:var(--sel-line)}
 .dp .err{color:#c0392b}
 .dp .doc-text{overflow-wrap:anywhere}
 .dp .doc-text h1,.dp .doc-text h2{font-size:16px;margin:14px 0 6px}
@@ -127,7 +124,6 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .dp .doc-text th,.dp .doc-text td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top}
 .dp .doc-text blockquote{margin:6px 0;padding-left:10px;border-left:3px solid var(--line);color:var(--muted)}
 .dp .doc-text a{color:var(--ink);text-decoration:underline}
-.dp .sec{border-top:1px solid var(--line);margin-top:16px;padding-top:4px}
 .tag{font-size:13.5px;font-weight:700;color:var(--ink);margin:8px 12px 2px}
 .dp .tag{margin:8px 0 2px}
 .explorer .views,.hits{list-style:none;margin:0;padding:0 8px}
@@ -158,6 +154,8 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .turn .clarify p{margin:2px 0}
 .turn button{border:1px solid var(--line-strong);background:var(--bg);color:var(--ink);border-radius:6px;padding:3px 8px;cursor:pointer;font:inherit;font-size:12px}
 .turn .acts{display:flex;gap:6px;margin:4px 0}
+.turn .view-title{margin:4px 0 0;font-weight:600}
+.turn button .t{color:var(--muted)}
 .answer{overflow-x:auto}
 .answer h4{margin:8px 0 2px;font-size:13.5px;font-weight:700;color:var(--ink)}
 .answer table{border-collapse:collapse;width:100%;font-size:12px}
@@ -172,18 +170,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .askbox .attach>button svg{vertical-align:-2px}
 .askbox .attach-form{display:flex;gap:6px;flex-wrap:wrap}
 .askbox .attach-form input{font:inherit;flex:1 1 140px;min-width:0;padding:4px 6px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg);color:var(--ink)}
-.plan{flex:1;display:flex;min-height:0;min-width:0}
-.split{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
-.split-bar{justify-content:flex-end}
-.split-bar .seg button{border:0;border-radius:0;padding:4px 8px;display:grid;place-items:center;color:var(--muted)}
-.split-bar .seg button+button{border-left:1px solid var(--line)}
-.split-bar .seg button:hover{color:var(--ink);background:var(--bg)}
-.split-bar .seg button.on{color:var(--ink);background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-strong);font-weight:700}
 .glyph{display:block}
-.split-panes{flex:1;display:flex;min-height:0;min-width:0}
-.split-pane{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:var(--panel)}
-.split-handle{flex:0 0 6px;cursor:col-resize;background:var(--line)}
-.split-handle:hover,.split-handle:focus-visible{background:var(--sel-line)}
 .plan-chat{border-top:0;margin-top:0}
 .plan-chat .askbox textarea{max-height:50vh;overflow-y:auto;flex:1;min-width:0}
 .plan-chat .compose{display:flex;gap:6px;align-items:flex-end}
@@ -198,24 +185,13 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .plan-chat .turn .acts button.on{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-strong);font-weight:700}
 .quota-notice{padding:6px 10px;background:var(--warn-bg);color:var(--warn);font-size:12px}
 .plan-notice{display:flex;gap:8px;align-items:center;padding:6px 10px;font-size:12px}
-.plan-preview{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--bg)}
-.plan-preview .toolbar button:disabled{opacity:.5;cursor:default}
 .filebtn{border:1px solid var(--line-strong);background:var(--bg);color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer;font-size:13px}
 .filebtn input{display:none}
-.plan-host{flex:1;display:flex;min-height:0;min-width:0}
-.plan-host[hidden]{display:none}
-.preview-tabs{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0}
-.preview-tabs [role=tab].on{background:var(--panel);border-color:var(--line-strong);font-weight:700}
-.preview-diagram{flex:1;display:flex;flex-direction:column;min-height:0}
-.preview-frames{flex:1;display:flex;min-height:0}
-.preview-side{flex:1 1 0;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
-.preview-delta,.preview-report{flex:1;overflow:auto;padding:8px 12px;margin:0;font-size:13px}
+.preview-report{flex:1;overflow:auto;padding:8px 12px;margin:0;font-size:13px}
 .preview-report{white-space:pre-wrap}
 .chg b{display:inline-block;width:1.4em}
 .chg.add b{color:#2a8a3e}.chg.mod b{color:#b7791f}.chg.del{text-decoration:line-through}.chg.del b{color:#c0392b}
 .plan-chat .turn p{white-space:pre-wrap}
-.reply-table summary{cursor:pointer;font-weight:700;font-size:13px}
-.reply-table .preview-report{max-height:50vh;padding:4px 0}
 /* Aplicar: modal centered over everything, like the doc window; nothing behind it is clickable */
 .apply-veil{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(20,23,28,.35);backdrop-filter:blur(3px)}
 :root[data-theme="dark"] .apply-veil{background:rgba(0,0,0,.55)}
@@ -241,7 +217,6 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .apply-dialog .note,.turn .behind .note{margin:4px 0;overflow-wrap:anywhere}
 .notes-review label{display:block;margin:6px 0;font-size:12px}
 .notes-review textarea{display:block;width:100%;box-sizing:border-box;font:inherit}
-.plan>.side.r{overflow:auto}
 .delta-panel{padding:0 12px 12px;display:flex;flex-direction:column;gap:10px;font-size:13px;overflow:auto}
 .delta-panel h3{font-size:13.5px;font-weight:700;color:var(--ink);margin:4px 0 6px}
 .delta-panel ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
@@ -279,16 +254,6 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .delta-panel .doc-diff .ln.same{color:var(--muted)}
 .delta-panel .delta-questions li{border-left:3px solid var(--sel-line);padding-left:8px}
 .delta-empty{padding:0 12px}
-.preview-pick{align-items:center}
-.view-pick{display:flex;align-items:center;gap:6px;flex:1 1 260px;min-width:0;font-size:13px;color:var(--muted)}
-.view-pick select{flex:1;min-width:0;font:inherit;color:var(--ink);padding:4px 6px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg)}
-.preview-pick .seg button{border:0;border-radius:0;padding:4px 10px}
-.preview-pick .seg button+button{border-left:1px solid var(--line)}
-.preview-pick .step{flex:none;padding:4px 9px;font-size:15px;line-height:1}
-.preview-pick .step:disabled{opacity:.4;cursor:default}
-.preview-plan{flex:1;display:flex;flex-direction:column;min-height:0}
-.preview-plan .seg button{border:0;border-radius:0;padding:4px 10px}
-.preview-plan .seg button+button{border-left:1px solid var(--line)}
 .preview-report.md{white-space:normal;line-height:1.5}
 .preview-report.md h1{font-size:18px;margin:4px 0 10px}
 .preview-report.md h2{font-size:15px;margin:16px 0 6px;padding-bottom:3px;border-bottom:1px solid var(--line)}
@@ -409,7 +374,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .doc-win-act button{border:1px solid var(--line-strong);border-radius:6px;padding:4px 12px;background:var(--panel);cursor:pointer}
 .doc-win-act button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid var(--sel-line);outline-offset:2px}
-:root[data-theme="dark"] .menu,:root[data-theme="dark"] .alert-panel,:root[data-theme="dark"] .side.card.float,:root[data-theme="dark"] .apply-dialog,:root[data-theme="dark"] .doc-win{box-shadow:0 12px 32px rgba(0,0,0,.45)}
+:root[data-theme="dark"] .menu,:root[data-theme="dark"] .alert-panel,:root[data-theme="dark"] .side.right.floating,:root[data-theme="dark"] .apply-dialog,:root[data-theme="dark"] .doc-win{box-shadow:0 12px 32px rgba(0,0,0,.45)}
 
 /* Visão resumida (SummaryBar) e a lista de sistemas (SystemList). As unidades rolam: nem 30 empurram o mapa para fora. */
 .sr-only{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -426,8 +391,6 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .summary-units:disabled,.system-list :disabled{opacity:.5}
 .summary-units:disabled *,.system-list :disabled{cursor:default}
 .trail b:focus-visible{outline-offset:-2px}
-/* só marca o que é do Navegar (o foco é conferido nele); não muda o layout */
-.browse-pane{display:contents}
 .summary-time{font-variant-numeric:tabular-nums}
 .system-list{flex:1;min-height:0;display:flex;flex-direction:column;width:100%;max-width:720px;padding:0 0 10px}
 .system-list h2{margin:0;padding:10px 10px 0;font-size:15px}
@@ -458,6 +421,63 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .at-n{flex:none}
 /* a etiqueta fica só com a sobra: o nome é cortado apenas quando sozinho já não cabe */
 .at-tag{flex:1 1 0;min-width:0;overflow:hidden;text-align:right;text-overflow:ellipsis}
+/* o que o rascunho faz: as cores da lista de mudanças */
+.at-mark{flex:none;width:1em;margin-left:auto;text-align:center;font-weight:700;color:#b7791f}
+.at-tag + .at-mark{margin-left:4px}
+[data-change=add] .at-mark{color:#2a8a3e}
+[data-change=del] .at-mark{color:#c0392b}
+[data-change=del] .at-label{text-decoration:line-through}
+.hits-box{flex:none;display:flex;align-items:flex-start;max-height:40%;margin:0 0 8px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.hits-box .hits{flex:1;min-width:0;max-height:100%;overflow:auto;padding-right:0}
+.hits-box .hits button{gap:6px}
+/* a coluna direita: ao lado do diagrama, sobre ele quando não sobra largura, ou só o cartão solto (z-index 2: acima do
+   diagrama e do véu de espera, abaixo da barra do diagrama, 3, cujos menus o cobrem) */
+.side.right{position:relative}
+.side.right.overlay{position:absolute;z-index:4;top:0;bottom:0;right:44px;max-width:calc(100% - 44px);box-shadow:-12px 0 32px rgba(34,38,43,.14)}
+.side.right.floating{position:absolute;z-index:2;top:calc(var(--bar-h) + 16px);right:60px;flex-basis:360px;width:360px;max-width:calc(100% - 76px);max-height:calc(100% - var(--bar-h) - 32px);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(34,38,43,.14)}
+.right-grip{position:absolute;z-index:1;left:0;top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none}
+.right-grip:hover,.right-grip:focus-visible{background:var(--sel-line)}
+.resizing{cursor:col-resize;user-select:none}
+.resizing iframe{pointer-events:none}
+.right-pane{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto}
+.right-pane[hidden]{display:none}
+.right-pane .plan-chat{flex:1}
+.right-picked{flex:none;display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--line);background:var(--sel-soft);color:var(--sel-ink);font-size:12.5px}
+.right-picked span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.right-picked button{flex:none;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;padding:2px}
+.rail button{position:relative}
+.rail-n{position:absolute;top:1px;right:1px;min-width:14px;padding:0 3px;border-radius:7px;background:var(--sel);color:#22262B;font-size:9.5px;line-height:14px;font-weight:700}
+.changes .toolbar{flex:none}
+.changes .toolbar>*,.changes-body>.acts button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.changes .warn,.node-panel>.warn{margin:8px 12px 0;padding:6px 10px;border-radius:4px;background:var(--warn-bg);color:var(--warn);font-size:12.5px;overflow-wrap:anywhere}
+.changes-body{display:flex;flex-direction:column;gap:10px;padding:10px 0 12px;font-size:13px}
+.changes-body>.acts{display:flex;gap:6px;padding:0 12px}
+.changes-body>.acts button{border:1px solid var(--line-strong);background:var(--bg);color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}
+.affected{padding:0 12px}
+.affected h3{margin:4px 0 6px;font-size:13.5px}
+.affected ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.affected .linkish{border:0;background:none;color:var(--ink);padding:0;cursor:pointer;font:inherit;text-align:left;text-decoration:underline}
+.affected .meta{display:block;color:var(--muted);font-size:12px}
+.plan-dialog{width:min(860px,calc(100% - 32px));padding:0;display:flex;flex-direction:column;overflow:hidden}
+.plan-dialog .toolbar{align-items:center}
+.plan-dialog h2{flex:1;margin:0;font-size:15px}
+.plan-dialog .preview-report{min-height:0;padding:12px 18px}
+/* o centro: o que a tela mostra (âmbar com as mudanças do rascunho), a visão e, lado a lado, a gravada */
+.shown-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:5px 10px;border-bottom:1px solid var(--line);background:var(--panel);font-size:13px}
+.shown-bar .seg button{border-radius:4px;padding:4px 10px;font-size:13px;white-space:nowrap}
+.shown-bar[data-shown]{background:var(--sel-soft);border-bottom-color:var(--sel-line);color:var(--sel-ink)}
+.shown-picker[aria-busy] button{color:var(--muted);transition:color 0s .3s}
+.left-out{display:flex;align-items:center;gap:8px;margin:0}
+.left-out button{border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;padding:2px}
+.left-out .x{display:inline-flex}
+.center-body{flex:1;min-height:0;display:flex;min-width:0}
+.center-body[data-shown] .center-here .diagram>.toolbar{background:var(--sel-soft);border-bottom-color:var(--sel-line)}
+.center-body[aria-busy] .home{opacity:.55;transition:opacity .15s}
+.center-here,.side-by{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column}
+.side-by{border-right:2px solid var(--line-strong)}
+.side-name{padding:0 4px}
+.instead{max-width:52ch;text-align:center;padding:16px;color:var(--ink)}
+.instead button{border:1px solid var(--ink);background:var(--ink);color:var(--panel);border-radius:6px;padding:6px 14px;cursor:pointer;font:inherit}
 /* página inicial: a coluna de portas se ajusta à largura do centro, que muda com a lateral e o cartão */
 .home{flex:1;min-height:0;overflow:auto;container-type:inline-size}
 .home-in{min-width:280px;max-width:1020px;margin:0 auto;padding:40px 28px 32px}
@@ -478,8 +498,8 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .home-list button span{flex:none;font-size:13px;color:var(--muted)}
 .home-link{border:0;background:none;padding:0;margin-top:10px;color:var(--ink);cursor:pointer;font:inherit;text-align:left;text-decoration:underline}
 .home-back{display:block;margin:0 0 14px}
-/* o cartão flutuante não cobre as portas: a página se estreita (360 px do cartão, mais as folgas) */
-@container (min-width:700px){.main:has(>.side.card.float) .home-in{max-width:none;padding-right:396px}}
+/* o cartão flutuante não cobre as portas: a página se estreita (360 px do cartão, o trilho e as folgas) */
+@container (min-width:700px){.main:has(>.side.right.floating) .home-in{max-width:none;padding-right:440px}}
 
 /* entrar, conta sem acesso e sessão vencida */
 .top .who{flex:none;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}

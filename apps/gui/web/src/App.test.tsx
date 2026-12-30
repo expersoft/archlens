@@ -117,6 +117,7 @@ describe('App', () => {
     expect(matrixCalls()).toBe(1);
     post({ type: 'ready' });
     expect(matrixCalls()).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Histórico' }));
     await userEvent.click(screen.getByText('Visão').closest('button')!);
     post({ type: 'ready' });
     expect(matrixCalls()).toBe(1);
@@ -175,12 +176,6 @@ describe('App', () => {
   it('status sem repetição: com visão aberta e sem erro, o status fica vazio', async () => {
     await boot();
     expect(document.querySelector('.status')!.textContent).toBe('');
-  });
-
-  it('o painel esquerdo não repete o título "Conversa e histórico"', async () => {
-    await boot();
-    expect(screen.getByTestId('side-left')).toBeTruthy();
-    expect(screen.queryByText('Conversa e histórico')).toBeNull();
   });
 
   it('(h) busca: nada, um e vários resultados', async () => {
@@ -448,7 +443,8 @@ describe('App: busca em texto', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const askBox = async () => {
-    const box = await screen.findByLabelText('Pergunta') as HTMLTextAreaElement;
+    fireEvent.click(await screen.findByRole('button', { name: 'Conversa' }));
+    const box = await screen.findByLabelText('Mensagem') as HTMLTextAreaElement;
     await waitFor(() => expect(box.disabled).toBe(false));
     return box;
   };
@@ -458,10 +454,9 @@ describe('App: busca em texto', () => {
     const r = render(<App />);
     await openPanorama();
     const box = await askBox();
-    getView.mockClear();
     await userEvent.type(box, 'o que suporta o checkout?{Enter}');
     await waitFor(() => expect(trail()).toBe('Inicial › Resposta'));
-    expect(getView).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Histórico' }));
     expect(srcdoc(r.container)).toContain('<p>Resposta</p>');
     expect(screen.getByRole('list', { name: 'Histórico' }).textContent).toContain('Pergunta');
     expect(bodies[0]).toMatchObject({ question: 'o que suporta o checkout?', context: { spec: { level: 'landscape' } }, history: [] });
@@ -480,20 +475,6 @@ describe('App: busca em texto', () => {
     expect(screen.getByText('cancelada')).toBeTruthy();
     expect(srcdoc(r.container)).toContain('<p>Segunda</p>');
     expect(screen.queryByText('Carregando…')).toBeNull();
-  });
-
-  it('clique de navegação cancela a pergunta em andamento', async () => {
-    handler = (_n, signal) => hang(signal);
-    render(<App />);
-    await openPanorama();
-    const box = await askBox();
-    await userEvent.type(box, 'primeira pergunta?{Enter}');
-    await waitFor(() => expect(signals).toHaveLength(1));
-    getActions.mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
-    await pick('A');
-    await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
-    expect(signals[0].aborted).toBe(true);
-    expect(screen.getByText('cancelada')).toBeTruthy();
   });
 
   it('busca do topo com pergunta vai para o agente', async () => {
@@ -524,7 +505,7 @@ describe('App: busca em texto', () => {
     await openPanorama();
     const box = await askBox();
     await userEvent.type(box, 'quem usa pedidos?{Enter}');
-    await userEvent.click(await screen.findByRole('button', { name: 'Pedidos · Sistema' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Pedidos/ }));
     await waitFor(() => expect(trail()).toBe('Inicial › Escolhida'));
     expect(bodies[1]).toMatchObject({ question: 'quem usa pedidos?', chosen: 'loja.pedidos' });
     expect(bodies[1].history).toEqual([{ question: 'quem usa pedidos?' }]);
@@ -556,13 +537,12 @@ describe('App: busca em texto', () => {
     });
   });
 
-  it('erro do agente aparece no status e a navegação segue', async () => {
+  it('erro do agente aparece na conversa e a navegação segue', async () => {
     handler = () => nd({ type: 'error', error: 'provedor fora do ar' }, { type: 'done', metrics: { total: 1 } });
     render(<App />);
     await openPanorama();
-    const box = await askBox();
-    await userEvent.type(box, 'o que suporta o checkout?{Enter}');
-    await waitFor(() => expect(document.querySelector('.status')!.textContent).toBe('provedor fora do ar'));
+    await userEvent.type(await askBox(), 'o que suporta o checkout?{Enter}');
+    expect(await screen.findByText('provedor fora do ar')).toBeTruthy();
     getActions.mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
     await pick('B');
     await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
@@ -577,17 +557,6 @@ describe('App: busca em texto', () => {
     await userEvent.type(await askBox(), 'onde fica o elemento A?{Enter}');
     expect(await screen.findByText('Texto do nó A')).toBeTruthy();
     expect(api.getDoc).toHaveBeenCalledWith('b', 'A');
-  });
-
-  it('resultado element seleciona o elemento e abre os detalhes', async () => {
-    handler = () => nd({ type: 'result', result: { kind: 'element', id: 'A' } }, { type: 'done', metrics: { total: 1 } });
-    render(<App />);
-    await openPanorama();
-    const box = await askBox();
-    getActions.mockResolvedValue({ actions: [{ label: 'Contexto (C4)', spec: { k: 'ctx' } }] });
-    await userEvent.type(box, 'onde fica o elemento A?{Enter}');
-    await waitFor(() => expect(getElement).toHaveBeenCalledWith('b', 'A'));
-    await waitFor(() => expect(trail()).toBe('Inicial › ctx'));
   });
 
   it('(i) Mostrar só uma camada do selo abre a visão com a spec da camada', async () => {

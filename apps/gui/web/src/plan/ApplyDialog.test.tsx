@@ -9,7 +9,7 @@ vi.mock('../api', async (orig) => ({
 
 import * as api from '../api';
 import { ApplyDialog, type ApplyDialogProps, type ApplyStepView } from './ApplyDialog';
-import { PlanView } from './testHost';
+import { Planning } from './testHost';
 
 const planTurn = vi.mocked(api.planTurn);
 const planPreview = vi.mocked(api.planPreview);
@@ -18,11 +18,7 @@ const planNotes = vi.mocked(api.planNotes);
 const planRefresh = vi.mocked(api.planRefresh);
 const draft = (n = 0) => ({ 'archlens-draft': 1, base: { id: 'b', version: 'v' }, delta: { x: n }, plan: { ops: n } });
 const preview = (extra: Partial<api.PlanPreviewResult> = {}): api.PlanPreviewResult => ({
-  views: [
-    { key: 'delta', title: 'O que muda', html: '<p>d</p>', kind: 'change', spec: {} },
-    { key: 'ctx', title: 'Contexto', html: '<p>c</p>', kind: 'saved', spec: {} },
-  ],
-  skipped: [], summary: '+2 ~1 −0', changes: [], questions: [], report: 'r', opsHash: 'h1', ...extra,
+  views: [], skipped: [], affected: [{ key: 'ctx', title: 'Contexto', spec: {} }], summary: '+2 ~1 −0', changes: [], questions: [], report: 'r', opsHash: 'h1', ...extra,
 });
 const applied = (build: Partial<api.PlanApplyResult['build']> = {}): api.PlanApplyResult => ({
   entry: { id: 'r1', summary: '+1 ~1 −0', added: ['pag'], changed: ['loja'], removed: [] }, doc: 'ARCHITECTURE.md', behind: [], preserved: [], notesDraftNeeded: true,
@@ -160,19 +156,18 @@ describe('ApplyDialog', () => {
   });
 });
 
-describe('Aplicar na PlanView', () => {
+describe('Aplicar em Mudanças, com a Conversa ao lado', () => {
   it('Aplicar desabilitado com pergunta aberta', async () => {
     open();
     planPreview.mockResolvedValue(preview({ questions: [{ key: 'q', question: 'x?', options: ['a'], assumed: null }], opsHash: null }));
-    render(<PlanView theme="light" base="b" />);
-    await screen.findAllByRole('tab');
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().title).toBe('responda as perguntas abertas antes de aplicar'));
     expect(aplicar().disabled).toBe(true);
   });
 
   it('Aplicar não depende do Chromium no servidor', async () => {
     open();
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
   });
 
@@ -181,7 +176,7 @@ describe('Aplicar na PlanView', () => {
     const u = userEvent.setup();
     applyOk(applied());
     ev();
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     const dlg = within(screen.getByRole('dialog'));
@@ -197,7 +192,7 @@ describe('Aplicar na PlanView', () => {
     const u = userEvent.setup();
     const novo = draft(2);
     planApply.mockRejectedValue(new api.ApiError('o plano mudou desde a confirmação (a base mudou); revise o plano novo e confirme de novo', 'E_GUI_PLAN_CHANGED', 409, { draft: novo, opsHash: 'h2', questions: [] }));
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     planPreview.mockResolvedValue(preview({ opsHash: 'h2', summary: '+9 ~0 −0' }));
@@ -205,7 +200,7 @@ describe('Aplicar na PlanView', () => {
     expect(await screen.findByText(/o plano mudou desde a confirmação/)).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(JSON.parse(localStorage.getItem('archlens-gui-draft:b')!)).toEqual(novo);
-    await waitFor(() => expect(planPreview).toHaveBeenLastCalledWith('b', novo, undefined, undefined, expect.any(AbortSignal)));
+    await waitFor(() => expect(planPreview).toHaveBeenLastCalledWith('b', novo, [], undefined, expect.any(AbortSignal)));
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     expect(within(screen.getByRole('dialog')).getByText(/\+9 ~0 −0/)).toBeTruthy(); // asks for a new review of the new plan
@@ -220,7 +215,7 @@ describe('Aplicar na PlanView', () => {
     const chg = (id: string): api.PreviewChange => ({ sign: '+', kind: 'element', id, name: id, origin: 'chat' });
     planPreview.mockResolvedValue(preview({ changes: [chg('a'), chg('b'), chg('c')] }));
     ev(notesReply, { type: 'done', metrics: { total: 1 } });
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -248,7 +243,7 @@ describe('Aplicar na PlanView', () => {
     let on!: (e: api.ApplyEvent) => void;
     let end!: () => void;
     planApply.mockImplementation((_b, _d, _c, cb) => { on = cb; return new Promise<void>((r) => { end = r; }); });
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -268,7 +263,7 @@ describe('Aplicar na PlanView', () => {
     const u = userEvent.setup();
     applyOk(applied());
     ev(notesReply, { type: 'done', metrics: { total: 1 } });
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -286,7 +281,7 @@ describe('Aplicar na PlanView', () => {
     const u = userEvent.setup();
     applyOk({ ...applied(), build: { available: false, problems: 0, results: [], reason: 'Chromium indisponível no servidor' } });
     ev();
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -299,7 +294,7 @@ describe('Aplicar na PlanView', () => {
     const u = userEvent.setup();
     applyOk({ ...applied(), build: { available: true, problems: 0, results: [], error: 'o build falhou' } });
     ev();
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -321,7 +316,7 @@ describe('Aplicar na PlanView', () => {
       on({ type: 'step', step: 'doc', state: 'start' });
       on({ type: 'error', error: 'a releitura falhou', written: true });
     });
-    render(<PlanView theme="light" base="b" onApplied={onApplied} />);
+    render(<Planning base="b" onApplied={onApplied} />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -339,7 +334,7 @@ describe('Aplicar na PlanView', () => {
     open();
     const u = userEvent.setup();
     planApply.mockImplementation(async (_b, _d, _c, on) => { applyEvents(applied()).forEach(on); throw new Error('a conexão caiu'); });
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -358,7 +353,7 @@ describe('Aplicar na PlanView', () => {
       on({ type: 'step', step: 'write', state: 'start' });
       on({ type: 'error', error: 'sem permissão de escrita', written: false });
     });
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -379,7 +374,7 @@ describe('Aplicar na PlanView', () => {
       on({ type: 'step', step: 'check', state: 'done' });
       on({ type: 'result', entry: null, doc: null, build: null, behind: [], preserved: [], notesDraftNeeded: false });
     });
-    render(<PlanView theme="light" base="b" onApplied={onApplied} />);
+    render(<Planning base="b" onApplied={onApplied} />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -395,7 +390,7 @@ describe('Aplicar na PlanView', () => {
     const onApplied = vi.fn();
     applyOk(applied());
     ev(notesReply, { type: 'done', metrics: { total: 1 } });
-    render(<PlanView theme="light" base="b" onApplied={onApplied} />);
+    render(<Planning base="b" onApplied={onApplied} />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -416,7 +411,7 @@ describe('Aplicar na PlanView', () => {
     const u = userEvent.setup();
     applyOk({ ...applied(), preserved: ['notes/removidos/application-component/x.md'] });
     ev(notesReply, { type: 'done', metrics: { total: 1 } });
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -428,7 +423,7 @@ describe('Aplicar na PlanView', () => {
     const u = userEvent.setup();
     applyOk(applied());
     ev(notesReply, { type: 'done', metrics: { total: 1 } });
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -442,7 +437,7 @@ describe('Aplicar na PlanView', () => {
     const u = userEvent.setup();
     applyOk(applied());
     ev(notesReply, { type: 'done', metrics: { total: 1 } });
-    const { unmount } = render(<PlanView theme="light" base="b" />);
+    const { unmount } = render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -455,7 +450,7 @@ describe('Aplicar na PlanView', () => {
     expect(saved).toContain('"overview":"ov"');
     unmount();
     vi.mocked(api.planOpen).mockClear();
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     expect(screen.getByText(/Plano aplicado/)).toBeTruthy();
     expect(await screen.findByLabelText('Visão geral (notes/overview.md)')).toBeTruthy();
     expect(api.planOpen).not.toHaveBeenCalled();
@@ -467,7 +462,7 @@ describe('Aplicar na PlanView', () => {
     const onApplied = vi.fn();
     applyOk({ ...applied(), doc: { error: 'a base foi gravada, mas o ARCHITECTURE.md não foi regenerado; rode "archlens doc" na base' } });
     ev();
-    render(<PlanView theme="light" base="b" onApplied={onApplied} />);
+    render(<Planning base="b" onApplied={onApplied} />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -484,7 +479,7 @@ describe('Aplicar na PlanView', () => {
     const u = userEvent.setup();
     applyOk({ ...applied(), build: { available: false, problems: 0, results: [], reason: 'Chromium indisponível no servidor' } });
     ev();
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -499,7 +494,7 @@ describe('Aplicar na PlanView', () => {
     applyOk(applied());
     planNotes.mockResolvedValue({ doc: 'ARCHITECTURE.md', behind: [] });
     ev(notesReply, { type: 'done', metrics: { total: 1 } });
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -517,7 +512,7 @@ describe('Aplicar na PlanView', () => {
     const u = userEvent.setup();
     applyOk(applied());
     ev(notesReply, { type: 'done', metrics: { total: 1 } });
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -531,7 +526,7 @@ describe('Aplicar na PlanView', () => {
     open();
     planTurn.mockImplementation(() => new Promise(() => {}));
     const u = userEvent.setup();
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.type(screen.getByLabelText('Mensagem'), 'oi{Control>}{Enter}{/Control}');
     expect(aplicar().disabled).toBe(true);
@@ -541,7 +536,7 @@ describe('Aplicar na PlanView', () => {
   it('prévia que falhou explica o motivo', async () => {
     open();
     planPreview.mockRejectedValue(new Error('x'));
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().title).toBe('a prévia falhou; tente de novo'));
   });
 
@@ -550,7 +545,7 @@ describe('Aplicar na PlanView', () => {
     const u = userEvent.setup();
     const novo = draft(3);
     planApply.mockRejectedValue(new api.ApiError('a base mudou enquanto o plano era aplicado; nada foi gravado. Revise o plano novo', 'E_PLAN_STALE', 409));
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -570,7 +565,7 @@ const ATUALIZAR = 'Atualizar arquivos salvos';
 const onlyBase = (): api.PlanApplyResult => ({ ...applied(), doc: null, build: null, behind: BEHIND });
 type Refreshed = Extract<api.RefreshEvent, { type: 'result' }>;
 const refreshed = (r: Partial<Refreshed> = {}): Refreshed => ({ type: 'result', doc: 'ARCHITECTURE.md', build: applied().build, behind: [], ...r });
-const chatNow = () => within(screen.getByRole('list', { name: 'Conversa de planejamento' }));
+const chatNow = () => within(screen.getByRole('list', { name: 'Mensagens' }));
 
 describe('Arquivos que ficaram para trás', () => {
   it('a janela diz quais são e oferece atualizá-los; sem nenhum, só Fechar', async () => {
@@ -593,7 +588,7 @@ describe('Arquivos que ficaram para trás', () => {
     const u = userEvent.setup();
     applyOk(onlyBase());
     ev(notesReply, { type: 'done', metrics: { total: 1 } });
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));
@@ -652,7 +647,7 @@ describe('Arquivos que ficaram para trás', () => {
   it('pela conversa: abre a janela, atualiza e, ao fechar, não pede as notas', async () => {
     const u = userEvent.setup();
     localStorage.setItem('archlens-gui-chat:b', JSON.stringify([{ id: 1, role: 'assistant', text: 'Plano aplicado: base gravada.', behind: BEHIND }]));
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     planRefresh.mockImplementation(async (_b, on) => { on(refreshed()); });
     await u.click(chatNow().getByRole('button', { name: ATUALIZAR }));
     await screen.findByRole('dialog', { name: 'Atualizando os arquivos salvos' });
@@ -688,7 +683,7 @@ describe('Arquivos que ficaram para trás', () => {
       on({ type: 'step', step: 'check', state: 'done' }); on({ type: 'step', step: 'write', state: 'start' }); on({ type: 'step', step: 'write', state: 'done' });
       on({ type: 'error', error: 'a releitura falhou', written: true });
     });
-    render(<PlanView theme="light" base="b" />);
+    render(<Planning base="b" />);
     await waitFor(() => expect(aplicar().disabled).toBe(false));
     await u.click(aplicar());
     await u.click(screen.getByRole('button', { name: 'Confirmar e aplicar' }));

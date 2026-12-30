@@ -1,5 +1,6 @@
 import type { AlertAction } from './AlertBadge';
 import type { NestState, ViewSpec } from './api';
+import { isChange } from './changeView';
 import { layerLabel } from './labels';
 import type { Pair } from './history';
 import { allLabel } from './nesting';
@@ -33,13 +34,16 @@ function crossingLayer(spec: ViewSpec, pair: Pair, layer: string, layerOf: (id: 
   return focus.length ? { archimate, c4: { ...pair.c4, focus } } : { archimate, c4: null, noC4: 'Nenhum sistema nem pessoa nesta camada: não há o que mostrar em C4' };
 }
 
-/** As ações do painel de avisos do Navegar: só as que se aplicam à visão e à seleção. */
+/** As ações do painel de avisos: só as que se aplicam à visão e à seleção. */
 export function alertActions(i: AlertActionsInput): AlertAction[] {
+  // o que sai de "O que muda" é uma visão comum: sem a chave dela
+  const { key: _, ...plain } = i.spec;
+  const from = isChange(i.spec) ? plain : i.spec;
   const out: AlertAction[] = [];
   if (i.nest) out.push({ id: 'nest', label: allLabel(i.nest), run: i.nestAll });
   if (i.selected) {
     const id = i.selected;
-    const spec = { ...i.spec, focus: [id], depth: 1 };
+    const spec = { ...from, focus: [id], depth: 1 };
     // o foco é no mesmo assunto: na outra notação continua o que cruza
     const pair = i.pair && { ...i.pair, [i.notation === 'c4' ? 'c4' : 'archimate']: spec };
     out.push({ id: 'focus', label: 'Focar no selecionado', run: () => i.runSpec(spec, `Focar: ${i.selectedName}`, ...(pair ? [pair] : [])) });
@@ -47,7 +51,7 @@ export function alertActions(i: AlertActionsInput): AlertAction[] {
   if (i.notation !== 'c4' && i.layers.length > 1) {
     const only = (layer: string) => {
       const label = `Só a camada ${layerLabel(layer)}`;
-      if (!i.pair || !i.layerOf) { i.runSpec({ ...i.spec, layers: [layer] }, label); return; }
+      if (!i.pair || !i.layerOf) { i.runSpec({ ...from, layers: [layer] }, label); return; }
       const pair = crossingLayer(i.spec, i.pair, layer, i.layerOf);
       i.runSpec(pair.archimate, label, pair);
     };

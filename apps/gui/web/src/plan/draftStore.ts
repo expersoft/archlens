@@ -1,7 +1,9 @@
-import type { Behind, Draft, PlanItem } from '../api';
+import type { AskOption, Behind, Draft, PlanItem, ViewAnswer, ViewSpec } from '../api';
 import { isBehind } from './behind';
 import type { CallLog } from '../CallFooter';
 
+/** A view a message opens. */
+export interface ChatView { spec: ViewSpec; title: string }
 /** One message of the planning conversation. `text` is what goes back to the agent in `history`. */
 export interface ChatMsg {
   id: number;
@@ -17,7 +19,16 @@ export interface ChatMsg {
   /** The agent's draft of the interpretation notes; `notesState` once the user decided. */
   notes?: { overview: string; notes: string };
   notesState?: 'saved' | 'skipped';
-  /** The table that answers a question; only in memory (the browser's storage is small). */
+  /** The view that answers, and those the agent suggests while planning; opened only when asked. */
+  view?: ChatView;
+  suggested?: ChatView[];
+  /** The element that answers. */
+  element?: { id: string; name: string };
+  /** "Qual deles?", and the option chosen. */
+  options?: AskOption[];
+  chosen?: string;
+  /** The table that answers a question, and as markdown; only in memory (the browser's storage is small). */
+  answer?: ViewAnswer;
   markdown?: string;
   /** How many items of the view that answered were not in the base. */
   pending?: number;
@@ -66,7 +77,7 @@ export const TRIMMED = 'a conversa antiga foi cortada para caber no navegador; o
  * an apply) only the conversation is kept.
  */
 export function save(base: string, draft: Draft | null, messages: ChatMsg[]): 'ok' | 'chat-trimmed' | 'too-big' {
-  const chat = messages.map(({ markdown: _markdown, ...m }) => m);
+  const chat = messages.map(({ markdown: _markdown, answer: _answer, ...m }) => m);
   const putDraft = () => { try { localStorage.setItem(draftKey(base), JSON.stringify(draft)); return true; } catch { return false; } };
   let trimmed = false;
   if (!draft) {

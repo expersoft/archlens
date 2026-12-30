@@ -427,3 +427,57 @@ describe('ArchTree: base grande', () => {
     expect(labelOf(active()!)).toBe('Sistema 999');
   });
 });
+
+describe('ArchTree: o que o rascunho muda', () => {
+  const change = (id: string, sign: ElementEntry['change']) => elements.map((e) => (e.id === id ? { ...e, change: sign } : e));
+  const draft = (...els: ElementEntry[]): Catalog => ({ ...catalog, elements: els });
+  const marks = (name: string) => items().filter((r) => labelOf(r) === name).map((r) => [r.getAttribute('data-change'), r.getAttribute('aria-label')]);
+
+  it('elemento marcado aparece com a marca nos dois lugares', async () => {
+    const { user } = setup({ catalog: draft(...change('p', '~'), el('novo', 'product', 'Seguro', { unit: 'u-var', change: '+' })) });
+    await user.click(arrow('Varejo'));
+    for (const r of items().filter((x) => labelOf(x) === 'Ofertas')) await user.click(r);
+    expect(marks('Seguro')).toEqual([['add', 'Seguro, adicionado'], ['add', 'Seguro, adicionado, Varejo']]);
+    expect(marks('Conta digital').map(([c]) => c)).toEqual(['mod', 'mod']);
+    expect(item('Seguro').querySelector('.at-mark')!.textContent).toBe('+');
+    expect(marks('Ofertas')).toEqual([[null, null], [null, null]]);
+  });
+
+  it('removido fica riscado e continua selecionável; no filtro também', async () => {
+    const { user, props } = setup({ catalog: draft(...change('erp', '−')) });
+    await user.type(filterBox(), 'erp');
+    expect(marks('ERP')).toEqual([['del', 'ERP, removido, Application-component, Atacado']]);
+    await user.click(item('ERP'));
+    expect(props.onSelect).toHaveBeenCalledWith('erp');
+  });
+
+  it('trocar o catálogo pelo do rascunho mantém pastas abertas, filtro, unidade e linha ativa', async () => {
+    const { user, again } = setup();
+    await user.click(item('Sistemas'));
+    await user.keyboard('{ArrowDown}');
+    const before = labelOf(active()!);
+    again({ catalog: draft(...change('erp', '~')) });
+    expect(labels()).toContain('ERP');
+    expect(labelOf(active()!)).toBe(before);
+    await user.selectOptions(unitSelect(), 'u-ata');
+    await user.type(filterBox(), 'er');
+    again({});
+    expect([(unitSelect() as HTMLSelectElement).value, (filterBox() as HTMLInputElement).value]).toEqual(['u-ata', 'er']);
+    again({ catalog: draft(...elements.filter((e) => e.id !== 'u-ata')) }); // the unit is gone: all of them again
+    expect((unitSelect() as HTMLSelectElement).value).toBe('');
+  });
+
+  it('os achados da busca aparecem no alto, com a marca; o × os fecha', async () => {
+    const onHit = vi.fn(), onClearHits = vi.fn();
+    const hits = [{ id: 'novo', name: 'Seguro', type: 'product', score: 1, change: '+' as const }, { id: 'p', name: 'Conta digital', type: 'product', score: 1 }];
+    const { user, again } = setup({ hits, onHit, onClearHits });
+    const list = screen.getByRole('list', { name: 'Resultados da busca' });
+    expect(within(list).getByRole('button', { name: /^Seguro, adicionado/ }).getAttribute('data-change')).toBe('add');
+    await user.click(within(list).getByRole('button', { name: /^Conta digital/ }));
+    expect(onHit).toHaveBeenCalledWith('p');
+    await user.click(screen.getByRole('button', { name: 'Fechar os resultados da busca' }));
+    expect(onClearHits).toHaveBeenCalledTimes(1);
+    again({ hits: [] });
+    expect(screen.queryByRole('list', { name: 'Resultados da busca' })).toBeNull();
+  });
+});

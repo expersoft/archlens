@@ -75,7 +75,7 @@ export function draftCatalog(b: Browsed): Catalog {
 export type DraftView = Pick<ViewResult, 'html' | 'data' | 'alertInfo' | 'alerts' | 'ms' | 'spec' | 'title' | 'nest' | 'cached' | 'summary'>
   & { nodes: string[] } & Partial<AnsweredView>;
 
-/** A view of the base as the draft leaves it, marked, in the shape of the views of the base. `{ key: 'delta', notation? }` is the change view. */
+/** A view of the base as the draft leaves it, marked, in the shape of the views of the base. `{ key: 'delta', notation?, nesting? }` is the change view. */
 export async function draftView(b: Browsed, asked: SpecInput, { answer = false, ...opts }: Pick<PreviewOptions, 'draw' | 'signal'> & { answer?: boolean }): Promise<DraftView> {
   const { opened: { ctx }, previewed, nav } = b;
   if (!previewed) throw Object.assign(new Error('o rascunho ainda não tem delta para pré-visualizar'), { code: 'E_GUI_PREVIEW' });

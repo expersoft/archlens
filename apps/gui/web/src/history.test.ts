@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import type { ViewSpec } from './api';
+import { CHANGE } from './changeView';
 import { initialHistory, reducer, type HistoryAction, type Step } from './history';
 
-const step = (label: string): Step => ({
-  kind: 'Menu', label, ms: 1,
+const step = (label: string, asked: ViewSpec = {}): Step => ({
+  kind: 'Menu', label, ms: 1, asked, stamp: 's1',
   view: { html: '', data: null, alerts: [], nodes: [], ms: { resolve: 0, layout: 0, render: 0 }, spec: {}, title: label, cached: false },
 });
 const run = (...as: HistoryAction[]) => as.reduce(reducer, initialHistory);
@@ -108,5 +110,26 @@ describe('history reducer', () => {
   it('no Início, o que falha, se cancela ou só esclarece não sai dele', () => {
     const w = run({ type: 'request', ticket: 1 });
     for (const a of [{ type: 'failed', ticket: 1, error: 'x' }, { type: 'cancel', ticket: 1 }, { type: 'settle', ticket: 1 }] as HistoryAction[]) expect(reducer(w, a).home).toBe(true);
+  });
+  const open = (n: number, x: Step): HistoryAction[] => [{ type: 'request', ticket: n }, { type: 'loaded', ticket: n, step: x }];
+  it('O que muda tem um só passo: abri-la de novo, em outra notação, atualiza e volta a ele', () => {
+    const c4 = { ...CHANGE, notation: 'c4' };
+    const s = run(...open(1, step('a')), ...open(2, step('muda', CHANGE)), ...open(3, step('b')), ...open(4, step('muda c4', c4)));
+    expect(s.steps.map((x) => x.label)).toEqual(['a', 'muda c4', 'b']);
+    expect(s).toMatchObject({ cur: 1, home: false, pending: null });
+    expect(s.steps[1].asked).toEqual(c4);
+  });
+  it('redrawn troca o desenho no lugar, onde quer que se esteja: nem passo novo, nem espera perdida', () => {
+    const s = run(...open(1, step('a')), ...open(2, step('muda', CHANGE)), { type: 'go', index: 0 }, { type: 'request', ticket: 3 });
+    const view = { ...step('x').view, html: 'novo' };
+    const r = reducer(s, { type: 'redrawn', index: 1, view, ms: 5, stamp: 's2' });
+    expect(r.steps[1]).toEqual({ ...step('muda', CHANGE), view, ms: 5, stamp: 's2' });
+    expect([r.steps.length, r.cur, r.pending]).toEqual([2, 0, 3]);
+    expect(reducer(s, { type: 'redrawn', index: 7, view, ms: 5, stamp: 's2' })).toBe(s);
+  });
+  it('undrawn guarda por que o passo não se desenha nesta fonte; redesenhar limpa', () => {
+    const s = reducer(run(...open(1, step('a'))), { type: 'undrawn', index: 0, stamp: 's2', error: 'não existe' });
+    expect(s.steps[0].failed).toEqual({ stamp: 's2', error: 'não existe' });
+    expect(reducer(s, { type: 'redrawn', index: 0, view: s.steps[0].view, ms: 1, stamp: 's3' }).steps[0].failed).toBeUndefined();
   });
 });

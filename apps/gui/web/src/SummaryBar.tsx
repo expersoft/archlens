@@ -13,7 +13,7 @@ export interface SummaryBarProps {
   error: string | null;
   /** Abre a visão recortada nas unidades escolhidas (os ids delas). */
   onOpen: (ids: string[]) => void;
-  /** Ausentes numa tela que não desenha a completa (a prévia do Planejar). */
+  /** Ausentes numa tela que não desenha a completa (a com mudanças). */
   onDrawAll?: () => void;
   onCancel?: () => void;
   /** Abre a lista de sistemas ("Sem unidade" não se recorta); `from` é o controle que a abriu. */

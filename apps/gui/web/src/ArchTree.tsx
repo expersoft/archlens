@@ -1,10 +1,11 @@
 // A aba Árvore: filtro, seletor de unidade, "o que cruza" e a árvore (padrão `tree` da ARIA). Só as linhas à vista
 // vão para o DOM; o que é a árvore está em `tree.ts`.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
-import type { Catalog } from './api';
+import type { Catalog, FindHit } from './api';
 import { buildTree, filterElements, INITIAL_OPEN, openTo, visibleRows, type Row } from './tree';
-import { numberText } from './labels';
-import { ChevronDownIcon, ChevronRightIcon } from './icons';
+import { numberText, typeHint } from './labels';
+import { MARK_CLASS, markedName } from './mark';
+import { ChevronDownIcon, ChevronRightIcon, CloseIcon } from './icons';
 
 export interface ArchTreeProps {
   catalog: Catalog;
@@ -21,6 +22,10 @@ export interface ArchTreeProps {
   onMarks?: () => void;
   /** Resposta do último cruzamento sem resultado. */
   crossNote?: string | null;
+  /** O que a busca do topo achou, quando é mais de um. */
+  hits?: FindHit[];
+  onHit?: (id: string) => void;
+  onClearHits?: () => void;
 }
 
 /** A altura de cada linha; a mesma de `.at-row` em styles.css. */
@@ -43,8 +48,26 @@ function indexAt(rows: Row[], key: string | null) {
 export function ArchTree(props: ArchTreeProps) {
   // fica fora da árvore que se recria: um `reveal` já atendido não vale de novo na base nova
   const revealed = useRef<number>();
-  return <Tree key={props.catalog.id} {...props} revealed={revealed} />;
+  const { hits, onHit, onClearHits } = props;
+  return (
+    <>
+      {!!hits?.length && (
+        <div className="hits-box">
+          <ul className="hits" aria-label="Resultados da busca">
+            {hits.map((h) => (
+              <li key={h.id}><button type="button" data-change={h.change && MARK_CLASS[h.change]} aria-label={markedName(h.name, h.change, typeHint(h))} onClick={() => onHit?.(h.id)}><span className="at-label">{h.name}</span><span className="t">{typeHint(h)}</span><Sign change={h.change} /></button></li>
+            ))}
+          </ul>
+          <button type="button" className="icon" aria-label="Fechar os resultados da busca" title="Fechar os resultados" onClick={onClearHits}><CloseIcon size={14} /></button>
+        </div>
+      )}
+      <Tree key={props.catalog.id} {...props} revealed={revealed} />
+    </>
+  );
 }
+
+/** O sinal do que o rascunho faz; quem não o vê o ouve no nome. */
+const Sign = ({ change }: Pick<Row, 'change'>) => (change ? <span className="at-mark" aria-hidden="true">{change}</span> : null);
 
 function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onCross, onMarks, crossNote, revealed }: ArchTreeProps & { revealed: MutableRefObject<number | undefined> }) {
   const [open, setOpen] = useState(() => new Set(INITIAL_OPEN));
@@ -208,6 +231,8 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onCro
         key={row.key}
         id={`${prefix}${row.key}`}
         role="treeitem"
+        data-change={row.change && MARK_CLASS[row.change]}
+        aria-label={markedName(row.label, row.change, tag)}
         className={['at-row', i === at && 'active', row.id && row.id === selected && 'sel'].filter(Boolean).join(' ')}
         style={{ top: i * ROW, paddingLeft: 4 + (row.level - 1) * 14 }}
         aria-level={row.level}
@@ -250,6 +275,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onCro
         <span className="at-label" title={title}>{row.label}</span>
         {row.count !== undefined && <>{' '}<span className="at-n">{numberText(row.count)}</span></>}
         {tag && <>{' '}<span className="at-tag" title={title}>{tag}</span></>}
+        <Sign change={row.change} />
       </div>
     );
   };

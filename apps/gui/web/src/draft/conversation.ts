@@ -1,24 +1,38 @@
 // The rounds of the chat over the draft of a base: what is sent, and what becomes of each answer.
-import { ApiError, planNotes, planTurn, quotaIn, type AppliedRound, type Behind, type PlanEvent, type PlanRequest, type Quota, type RepoAttach } from '../api';
-import { hasChanges, withoutBehind, type ChatMsg } from '../plan/draftStore';
+import { ApiError, planNotes, planTurn, quotaIn, type AppliedRound, type AskOption, type Behind, type PlanEvent, type PlanRequest, type Quota, type RepoAttach, type ViewSpec } from '../api';
+import { hasChanges, withoutBehind, type ChatMsg, type ChatView } from '../plan/draftStore';
 import { replyText } from '../plan/replyText';
 import type { DraftSession } from './session';
 
 const HISTORY_MAX = 40; // the server's limit
 
 export type Result = Extract<PlanEvent, { type: 'result' }>;
+/** What an answer brings to the screen. */
+export type Reply = Pick<ChatMsg, 'view' | 'element'>;
 export interface TurnRequest { message?: string; answer?: { key: string; resolution: string }; attach?: RepoAttach; applied?: AppliedRound; screen?: PlanRequest['screen']; chosen?: string }
 export interface Conversation {
   /** Cancels the round under way. `keepDraft` false: the draft that comes back is left out. `refused`: the server did not take the request. */
   send(req: TurnRequest, userText: string, opts?: { keepDraft?: boolean; refused?: () => void }): void;
   answer(msg: ChatMsg, resolution: string): void;
+  /** One of the options of a "qual deles?": the question before it goes again, with the choice. */
+  choose(msg: ChatMsg, option: AskOption, screen?: PlanRequest['screen']): void;
   /** The notes the chat proposed, approved (with the person's edits) or set aside. */
   notes(msg: ChatMsg, notes: { overview: string; notes: string } | null): void;
   cancel(): void;
   /** A fresh conversation, so the agent starts without history; the draft and its open questions stay. `confirm`: asked when an answer is pending. */
   clear(confirm: () => boolean): void;
   /** `fn` hears the round that ended with an answer, already saved in the conversation. */
-  onReply(fn: (e: Result, msgId: number) => void): () => void;
+  onReply(fn: (e: Result & Reply, msgId: number) => void): () => void;
+}
+
+const viewOf = (spec: ViewSpec): ChatView => ({ spec, title: String(spec.title ?? spec.key ?? 'Visão sugerida') });
+/** The question a message answers; a choice among options answers the question of the one that asked for it. */
+export function questionOf(chat: ChatMsg[], id: number): string {
+  let at = chat.findIndex((m) => m.id === id) - 1;
+  while (at >= 0 && chat[at].role !== 'user') at--;
+  const said = chat[at] as ChatMsg | undefined, asker = chat[at - 1] as ChatMsg | undefined;
+  const choice = asker?.options?.find((o) => o.id === asker.chosen);
+  return asker && choice && choice.name === said?.text ? questionOf(chat, asker.id) : said?.text ?? '';
 }
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -33,7 +47,7 @@ export function noteBehind(session: DraftSession, m: Omit<ChatMsg, 'id' | 'role'
 
 export function createConversation(session: DraftSession, on: { quota?(q: Quota): void } = {}): Conversation {
   let run: { ctl: AbortController; id: number; letGo: () => void } | null = null;
-  const heard = new Set<(e: Result, msgId: number) => void>();
+  const heard = new Set<(e: Result & Reply, msgId: number) => void>();
 
   const patched = (id: number, p: Partial<ChatMsg>) => session.get().chat.map((m) => (m.id === id ? { ...m, ...p } : m));
   const patch = (id: number, p: Partial<ChatMsg>) => session.chat(() => patched(id, p));
@@ -77,11 +91,14 @@ export function createConversation(session: DraftSession, on: { quota?(q: Quota)
         const msg: Partial<ChatMsg> = { status: undefined, stage: undefined, warning: reply.warning, text: replyText(reply) };
         if (reply.kind === 'notes') msg.notes = { overview: reply.overview, notes: reply.notes };
         else if (reply.kind === 'decision') msg.item = reply.item;
-        if (reply.kind === 'view') msg.pending = e.pending;
+        if (reply.kind === 'view') { msg.pending = e.pending; msg.view = { spec: reply.spec, title: reply.title }; msg.answer = e.answer; }
+        else if (reply.kind === 'element') msg.element = { id: reply.id, name: reply.name };
+        else if (reply.kind === 'clarify') msg.options = reply.options;
+        if (e.previews?.length) msg.suggested = e.previews.map(viewOf);
         // without changes the preview draws nothing: the table is where the answer shows
         if (reply.kind === 'view' && (reply.answer || !hasChanges(e.draft))) msg.markdown = e.markdown;
         session.commit(keepDraft ? e.draft : null, patched(id, msg), e.screenConflicts ?? []);
-        for (const fn of [...heard]) fn(e, id);
+        for (const fn of [...heard]) fn({ ...e, view: msg.view, element: msg.element }, id);
       } else if (e.type === 'error') {
         finished = true;
         ended(id);
@@ -107,6 +124,13 @@ export function createConversation(session: DraftSession, on: { quota?(q: Quota)
       if (!msg.item || session.get().lock === 'save') return;
       patch(msg.id, { answered: resolution });
       send({ answer: { key: msg.item.key, resolution } }, `Resposta: ${resolution}`, { refused: () => saveChat(patched(msg.id, { answered: undefined })) });
+    },
+    choose(msg, option, screen) {
+      const { chat, lock } = session.get();
+      if (msg.chosen || lock === 'save') return;
+      const message = questionOf(chat, msg.id);
+      patch(msg.id, { chosen: option.id });
+      send({ message, chosen: option.id, ...(screen ? { screen } : {}) }, option.name, { refused: () => saveChat(patched(msg.id, { chosen: undefined })) });
     },
     notes(msg, notes) {
       if (!notes) { patch(msg.id, { notesState: 'skipped', error: undefined }); return; }

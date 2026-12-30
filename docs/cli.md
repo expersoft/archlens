@@ -53,7 +53,7 @@ Consultar (nunca grava a base)
   check     [base] [--json]               valida e compara os arquivos salvos com a base: falha pelos que "outputs" mantém em dia, avisa dos demais (CI / pre-commit)
   extract   <base> [--out m.json]          imprime o modelo canônico em JSON
   serve     <base> [--port N] [--host H] [--open] [--llm anthropic|openai [--model M] [--endpoint URL] [--env-file PATH] [--plan]]
-            abre a GUI (navegador) sobre a base; padrão 127.0.0.1:5180; --llm liga a busca em texto (chave no ambiente ou .env); --plan liga o modo Planejar (exige --llm)
+            abre a GUI (navegador) sobre a base; padrão 127.0.0.1:5180; --llm liga a busca em texto (chave no ambiente ou .env); --plan liga o planejamento, para mudar a base pela tela (exige --llm)
             --config archlens-gui.json [--port N] [--host H] [--open]   a GUI sobre várias bases, com login se o arquivo tiver "auth" e "access" (docs/login.md)
             --no-auth   sobe sem login fora de localhost (há um proxy com login na frente) ou desliga o login do arquivo
 

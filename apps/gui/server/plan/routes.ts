@@ -358,7 +358,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     return STREAMED;
   }
 
-  /** An edit made on screen, over a new draft when none is sent (Navegar before any planning). */
+  /** An edit made on screen, over a new draft when none is sent (the first edit). */
   async function edit(req: IncomingMessage, b: string) {
     const { draft, edit: e } = await read(req) as { draft?: unknown; edit?: Edit };
     assertLocal(await registry.context(b));

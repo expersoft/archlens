@@ -49,7 +49,7 @@ describe('entrar', () => {
     open();
     await home('a');
     expect(screen.queryByRole('button', { name: 'Sair' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Planejar' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mudanças' })).toBeTruthy();
   });
 
   it('sem sessão: um link para entrar, sem ir sozinho e sem montar a GUI', async () => {
@@ -145,15 +145,15 @@ describe('dentro', () => {
   it('cada base mostra só o que a pessoa pode fazer nela', async () => {
     open();
     await home('a');
-    expect(screen.getByRole('button', { name: 'Planejar' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mudanças' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Perguntar' })).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Conversa e histórico' }));
-    expect(screen.getByRole('textbox', { name: 'Pergunta' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Conversa' }));
+    expect(screen.getByRole('textbox', { name: 'Mensagem' })).toBeTruthy();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Base' }), 'b');
     await home('b');
-    expect(screen.queryByRole('button', { name: 'Planejar' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Mudanças' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Perguntar' })).toBeNull();
-    expect(screen.queryByRole('textbox', { name: 'Pergunta' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Mensagem' })).toBeNull();
     expect(screen.getByRole('searchbox', { name: 'Buscar' }).getAttribute('placeholder')).toBe('Buscar elemento pelo nome (Ctrl+K)');
   });
 });
@@ -162,14 +162,14 @@ describe('sessão vencida', () => {
   const lose = async () => {
     open();
     await home('a');
-    await userEvent.click(screen.getByRole('button', { name: 'Conversa e histórico' }));
-    for (const p of ['/api/bases/a/ask', '/api/bases/a/find']) replies[p] = LOST;
-    await userEvent.type(screen.getByRole('textbox', { name: 'Pergunta' }), 'o que mudou?{Enter}'); // em fluxo
+    await userEvent.click(screen.getByRole('button', { name: 'Conversa' }));
+    for (const p of ['/api/bases/a/plan', '/api/bases/a/find']) replies[p] = LOST;
+    await userEvent.type(screen.getByRole('textbox', { name: 'Mensagem' }), 'o que mudou?{Enter}'); // em fluxo
     await screen.findByText('Sua sessão venceu.');
     await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar' }), 'loja{Enter}'); // comum
-    await userEvent.type(screen.getByRole('textbox', { name: 'Pergunta' }), 'meu texto');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Mensagem' }), 'meu texto');
   };
-  const text = () => (screen.getByRole('textbox', { name: 'Pergunta' }) as HTMLTextAreaElement).value;
+  const text = () => (screen.getByRole('textbox', { name: 'Mensagem' }) as HTMLTextAreaElement).value;
 
   it('um só aviso; o login abre em outra aba e o que foi escrito continua', async () => {
     await lose();
@@ -190,7 +190,7 @@ describe('sessão vencida', () => {
     replies['/api/bases/a/plan/open'] = LOST;
     open();
     await home('a');
-    await userEvent.click(screen.getByRole('button', { name: 'Planejar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Mudanças' }));
     await screen.findByText('Sua sessão venceu.');
     await screen.findByText(/o rascunho continua guardado/);
     expect(document.body.textContent).not.toMatch(/descarte-o/);
