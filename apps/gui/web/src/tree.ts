@@ -1,5 +1,5 @@
 // A árvore da arquitetura, montada a partir do catálogo. Só funções puras: quem desenha é a tela.
-import type { Catalog, ElementEntry, Mark } from './api';
+import type { Catalog, ElementEntry, Mark, Palette } from './api';
 import { ARCHIMATE_PT, C4_PT, layerLabel, typeHint } from './labels';
 import { fold } from './summary';
 
@@ -11,7 +11,7 @@ export const INITIAL_OPEN: string[] = ['units', 'layer/business', 'layer/applica
 
 const LAYER_KEYS = ['motivation', 'strategy', 'business', 'application', 'technology', 'implementation', 'other'];
 /** As camadas com pastas fixas; as outras têm uma pasta por tipo. */
-const CORE = ['business', 'application', 'technology'];
+export const CORE = ['business', 'application', 'technology'];
 const layerName = (layer: string) => (layer === 'technology' ? 'Tecnologia e física' : layerLabel(layer));
 
 /** `prefixed('business', 'service interface')`: business-service e business-interface. */
@@ -53,6 +53,14 @@ function folderOf(e: ElementEntry): Folder {
 }
 
 const collator = new Intl.Collator('pt-BR', { numeric: true });
+
+export interface FolderDef { key: string; label: string; layer: string; types: string[] }
+/** The folders of a layer, empty ones included, in the order of the tree; the layers without fixed folders have one per type. */
+export function foldersOf(layer: string, p: Palette): FolderDef[] {
+  const known = new Set(p.types.map((t) => t.type));
+  if (CORE.includes(layer)) return FOLDERS[layer].map(([key, label, types]) => ({ key, label, layer, types: types.filter((t) => known.has(t)) }));
+  return p.types.filter((t) => t.layer === layer).map((t) => ({ key: t.type, label: ARCHIMATE_PT[t.label] ?? t.label, layer, types: [t.type] })).sort((a, b) => collator.compare(a.label, b.label));
+}
 
 interface Index {
   /** Todos os elementos, em ordem de nome. */

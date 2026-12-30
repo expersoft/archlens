@@ -29,7 +29,11 @@ const pt = (t: { label: string }) => ARCHIMATE_PT[t.label] ?? t.label;
 const choice = (t: PaletteType, label: string, place: Place): Choice => ({ label, type: t.type, layer: t.layer, icon: t.icon, ...(t.tags ? { tags: t.tags } : {}), kind: t.kind, place });
 const isDb = (t: PaletteType) => !!t.tags?.includes('database');
 const c4Choice = (t: PaletteType, label: string, place: Place): Choice => ({ ...choice(t, label, place), icon: C4_ICON[isDb(t) ? 'database' : t.kind ?? ''] ?? t.icon });
-const insideOf = (p: Palette, kind: Holder, parent?: string) => p.inside[kind].map((t) => c4Choice(t, isDb(t) ? 'Banco de dados' : capital(c4Name(t.kind ?? '')), parent ? { parent } : {}));
+/** Of what goes inside a system or a container. */
+export const insideName = (t: PaletteType) => (isDb(t) ? 'Banco de dados' : capital(c4Name(t.kind ?? '')));
+const insideOf = (p: Palette, kind: Holder, parent?: string) => p.inside[kind].map((t) => c4Choice(t, insideName(t), parent ? { parent } : {}));
+/** The symbol of a type where it goes. */
+export const iconAt = (t: PaletteType, place: Place) => (place.parent ? c4Choice(t, '', place).icon : t.icon);
 const outside = (p: Palette, place: Place) => [['business-actor', 'Pessoa'], ['application-component', 'Sistema']].flatMap(([type, label]) => p.types.filter((t) => t.type === type).map((t) => c4Choice(t, label, place)));
 
 export const layersOf = (p: Palette): [string, string][] => LAYERS.filter(([layer]) => p.types.some((t) => t.layer === layer));
