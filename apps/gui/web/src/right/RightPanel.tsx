@@ -106,7 +106,7 @@ export function RightPanel({ tabs, right, overlay, card, hidden, changes, select
         ))}
       </aside>
       {!hidden && (
-        <nav ref={rail} className="rail r" aria-label="Painel direito">
+        <nav ref={rail} className="rail r" aria-label="Painel direito" onKeyDown={onKey}>
           {tabs.map((t) => {
             const Icon = ICON[t], on = right.open && t === tab;
             return (

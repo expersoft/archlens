@@ -67,7 +67,7 @@ O diagrama fica no centro. À esquerda, o que há na base; à direita, o element
 | Faixa esquerda | **Início**, **Árvore da arquitetura**, **Visões** e **Histórico** |
 | Faixa direita | **Detalhes** do elemento, **Conversa** e **Mudanças**, com o número do que muda |
 
-Cada pessoa vê só o que pode usar. Sem modelo de linguagem, não há **Conversa**. Sem o planejamento ligado, não há **Mudanças**, e a conversa
+Cada pessoa vê só o que pode usar. Sem modelo de linguagem, a **Conversa** só explica por que ninguém responde. Sem o planejamento ligado, não há **Mudanças**, e a conversa
 só responde perguntas. Com [login](login.md), quem é `leitor` vê só **Detalhes**.
 
 **A coluna direita.** Ao clicar num elemento com a coluna fechada, o cartão flutua sobre o diagrama; o alfinete o fixa ao lado. Abrir

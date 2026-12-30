@@ -1,6 +1,6 @@
 // The base on screen with its draft: what is shown, how it moves from one version to the other, and how a draft ends.
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { Quota, ViewSpec } from './api';
+import { onSessionBack, type Quota, type ViewSpec } from './api';
 import { CHANGE, isChange, settled } from './changeView';
 import { useChanges } from './draft/useChanges';
 import { useDraft, useStore } from './draft/useStore';
@@ -43,6 +43,8 @@ export function useWorkspace({ base, canPlan, selected, select, leave, quota }: 
   const drafting = useMemo(() => (base && draft && changes ? draftSource(base, draft, baseRev, rev) : null), [base, changes, baseRev, rev]);
   /** Why the draft cannot be shown: the screen stays on the saved base until it changes or is asked for again. */
   const [refused, setRefused] = useState<{ stamp: string; text: string } | null>(null);
+  // what the lost session refused is asked for again
+  useEffect(() => onSessionBack(() => setRefused(null)), []);
   const blocked = refused && refused.stamp === drafting?.stamp ? refused.text : null;
   const wanted = pick.shown !== 'saved' && drafting && blocked === null ? drafting : saved;
 

@@ -13,6 +13,7 @@ vi.mock('./bridge', async (orig) => ({ ...(await orig<typeof import('./bridge')>
 import * as api from './api';
 import { App } from './App';
 import { CHANGE } from './changeView';
+import { LOCKED_SAVE } from './plan/lock';
 
 type D = api.Draft & { n: number };
 /** `n`: which changes it has; 1 creates `Novo` and renames `A`, 2 also removes `B`. */
@@ -209,7 +210,7 @@ describe('clareza: nunca há item do rascunho em Gravado, nem o contrário', () 
     expect(NEW.test(treeText())).toBe(true);
   });
 
-  it('plano bloqueado: o motivo no centro, a árvore no gravado; Ver o gravado, e a sessão de volta tenta de novo', async () => {
+  it('plano bloqueado: o motivo no centro, a árvore no gravado; Ver o gravado, e pedir Com mudanças tenta de novo', async () => {
     store(DRAFT());
     m.planCatalog.mockRejectedValue(refuse('o plano está bloqueado'));
     await boot().catch(() => {}); await settle();
@@ -220,6 +221,17 @@ describe('clareza: nunca há item do rascunho em Gravado, nem o contrário', () 
     m.planCatalog.mockImplementation(async (_b, d) => drafted(d as D));
     await click('Com mudanças');
     expect(picked()).toBe('Com mudanças');
+  });
+
+  it('a sessão que volta desbloqueia Com mudanças sozinha', async () => {
+    store(DRAFT());
+    m.planCatalog.mockRejectedValue(new api.ApiError('sua sessão venceu', 'E_GUI_LOGIN', 401));
+    await boot().catch(() => {}); await settle();
+    expect(picked()).toBe('Gravado');
+    m.planCatalog.mockImplementation(async (_b, d) => drafted(d as D));
+    await act(async () => { api.sessionBack(); }); await settle();
+    expect(picked()).toBe('Com mudanças');
+    expect(screen.queryByText(/sua sessão venceu/)).toBeNull();
   });
 });
 
@@ -505,5 +517,127 @@ describe('quem não pode, e a troca de base', () => {
     fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'c' } }); await settle();
     await act(async () => fail(new Error('o servidor caiu'))); await settle();
     expect(document.querySelector('.status')!.textContent).toBe('A edição em B não foi guardada: o servidor caiu');
+  });
+});
+
+describe('nada do que a pessoa faz se perde', () => {
+  const panorama = async () => { fireEvent.click(screen.getByRole('button', { name: 'Panorama da empresa' })); await settle(); };
+  const tab = () => screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true')!.textContent;
+  const field = () => screen.queryByLabelText<HTMLInputElement>('Valor de dono');
+  const write = async (id: string, value: string) => {
+    await post({ type: 'select', id }); await settle();
+    await click('Editar propriedades');
+    fireEvent.change(field()!, { target: { value } });
+  };
+
+  it.each([
+    ['navegou', async () => { await click('Início'); await panorama(); }],
+    ['escolheu outro elemento', async () => { await post({ type: 'select', id: 'a' }); await settle(); }],
+  ])('o elemento da resposta não toma Detalhes de quem %s desde a pergunta: fica o botão', async (_, went) => {
+    await boot(); await panorama();
+    await ask('quem é o B');
+    await went();
+    await turns[0].say({ reply: { kind: 'element', id: 'b', name: 'Legado B' } }); await settle();
+    expect(tab()).toBe('Conversa');
+    await click('Ver detalhes de Legado B');
+    expect(screen.getByRole('heading', { name: 'Legado B' })).toBeTruthy();
+  });
+
+  it('descartar o rascunho pergunta pelo texto não confirmado e fecha o editor, que mostrava o rascunho', async () => {
+    store(DRAFT()); await boot(); await panorama();
+    await write('a', 'meu texto');
+    await openTab(/Mudanças/);
+    const said = vi.spyOn(window, 'confirm').mockImplementation((q) => !/edição não confirmada/.test(q!));
+    await click('Descartar rascunho');
+    expect(said).toHaveBeenLastCalledWith('Descartar a edição não confirmada?');
+    expect([picked(), field()!.value]).toEqual(['Com mudanças', 'meu texto']);
+    said.mockReturnValue(true);
+    await click('Descartar rascunho');
+    expect(field()).toBeNull();
+    expect(document.querySelector('.node-panel')!.textContent).toContain('Antigo A');
+    expect(screen.queryByRole('group', { name: 'O que mostrar' })).toBeNull();
+  });
+
+  it('um arquivo no lugar do rascunho também: recusar deixa tudo como estava', async () => {
+    store(DRAFT()); await boot(); await panorama();
+    await write('a', 'meu texto');
+    await openTab(/Mudanças/);
+    const said = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const file = () => new File([JSON.stringify(DRAFT(2))], 'r.json', { type: 'application/json' });
+    const input = document.querySelector<HTMLInputElement>('.changes input[type=file]')!;
+    await userEvent.upload(input, file()); await settle();
+    expect(said).toHaveBeenCalledTimes(1);
+    expect(field()!.value).toBe('meu texto');
+    said.mockReturnValue(true);
+    await userEvent.upload(input, file()); await settle();
+    expect(field()).toBeNull();
+    expect(rail('Mudanças (3)')).toBeTruthy();
+  });
+
+  it('o chat tira o elemento em edição: o texto fica até ser cancelado, e só então a escolha some', async () => {
+    store(DRAFT()); await boot(); await panorama(); await openTab('Detalhes');
+    await write('n', 'meu texto');
+    await ask('tire o novo');
+    m.planCatalog.mockImplementation(async () => saved());
+    m.planElement.mockRejectedValue(refuse('"n" não existe na base'));
+    m.planView.mockImplementation(async (_b, _d, spec) => drawn({ a: 'Antigo A' }, spec));
+    await turns[0].say({ reply: { kind: 'text', text: 'feito' }, draft: DRAFT(2) }); await settle();
+    await openTab('Detalhes');
+    expect(field()!.value).toBe('meu texto');
+    await click('Cancelar');
+    expect(field()).toBeNull();
+    expect(screen.getByText(/Clique num elemento do diagrama/)).toBeTruthy();
+  });
+
+  it('em Gravado, o elemento com só a documentação mudada também avisa', async () => {
+    store(DRAFT());
+    m.planPreview.mockImplementation(async (_b, d) => ({ ...preview(d as D), changes: [{ sign: '−', kind: 'doc', id: 'a', name: 'Antigo A', origin: 'tela' }] }));
+    await boot(); await panorama(); await click('Gravado');
+    await post({ type: 'select', id: 'a' }); await settle();
+    expect(screen.getByText('O rascunho altera este elemento.')).toBeTruthy();
+  });
+
+  it('em janela estreita, Esc fecha a coluna logo depois de abrir pela faixa', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1000, configurable: true, writable: true });
+    await boot();
+    await userEvent.click(rail('Conversa')!); await settle();
+    expect(screen.getByTestId('side-right').dataset.mode).toBe('overlay');
+    await userEvent.keyboard('{Escape}'); await settle();
+    expect(screen.queryByTestId('side-right')).toBeNull();
+    expect(document.activeElement).toBe(rail('Conversa'));
+  });
+
+  it('a pergunta feita na busca durante uma gravação não some calada: a tela diz por que não foi', async () => {
+    await boot(); await panorama();
+    await write('a', 'time');
+    m.planEdit.mockImplementationOnce(() => new Promise(() => {}));
+    await click('Confirmar');
+    await userEvent.type(screen.getByLabelText('Buscar'), 'o que usa o A?{Enter}'); await settle();
+    expect(turns).toHaveLength(0);
+    expect(document.querySelector('.status')!.textContent).toBe(LOCKED_SAVE);
+  });
+
+  it('Cancelar para a resposta em andamento e devolve o foco à mensagem', async () => {
+    await boot();
+    await ask('mostre');
+    await click('Cancelar a resposta');
+    expect(turns[0].signal.aborted).toBe(true);
+    expect(screen.getByText('cancelada')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Mensagem' }));
+  });
+
+  it('a conversa salva abre no fim, na primeira vez que a aba aparece', async () => {
+    const scroll = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: scroll, configurable: true });
+    try {
+      store(null, [{ id: 1, role: 'user', text: 'oi' }, { id: 2, role: 'assistant', text: 'olá' }]);
+      await boot(); await openTab('Detalhes');
+      const ends = () => scroll.mock.contexts.filter((x) => (x as HTMLElement).closest('.turns')).length;
+      expect(ends()).toBe(0);
+      await openTab('Conversa');
+      expect(ends()).toBe(1);
+      await openTab('Detalhes'); await openTab('Conversa');
+      expect(ends()).toBe(1); // where the person was reading
+    } finally { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView'); }
   });
 });

@@ -26,6 +26,9 @@ export function screenOf(nav: Pick<Navigation, 'step'>, source: Source | null, s
   };
 }
 
+/** Where the person was: how many times they navigated, and the element chosen. */
+export interface Moment { moved: number; selected: string | null }
+
 export interface TalkProps {
   base: string | null;
   owner: DraftOwner | null;
@@ -33,10 +36,10 @@ export interface TalkProps {
   asking: boolean;
   maxHistory: number;
   catalog: Catalog | null;
-  moved(): number;
+  at(): Moment;
   quota(q: Quota): void;
-  /** `moved`: as it was when the message left; `question`: the one it answers. */
-  onReply(r: Reply, question: string, moved: number): void;
+  /** `at`: as it was when the message left; `question`: the one it answers. */
+  onReply(r: Reply, question: string, at: Moment): void;
 }
 
 export function useTalk({ base, owner, asking, maxHistory, ...rest }: TalkProps) {
@@ -54,11 +57,11 @@ export function useTalk({ base, owner, asking, maxHistory, ...rest }: TalkProps)
   const chat = useStore<{ chat: ChatProps['chat'] }>(store)?.chat ?? [];
   const talk = owner ? owner.conversation : store ? query!.talk.conversation : null;
 
-  const sent = useRef(0);
+  const sent = useRef<Moment>({ moved: 0, selected: null });
   useEffect(() => talk?.onReply((r: Reply, id: number) => now.current.onReply(r, questionOf(store!.get().chat, id), sent.current)), [talk, store]);
   const conversation = useMemo((): ChatProps['conversation'] | null => {
     if (!talk) return null;
-    const left = <A extends unknown[]>(fn: (...a: A) => void) => (...a: A) => { sent.current = now.current.moved(); fn(...a); };
+    const left = <A extends unknown[]>(fn: (...a: A) => void) => (...a: A) => { sent.current = now.current.at(); fn(...a); };
     return { ...talk, send: left(talk.send), choose: left(talk.choose), ...(owner ? { answer: left(owner.conversation.answer) } : {}) };
   }, [talk, owner]);
   return { chat, conversation };

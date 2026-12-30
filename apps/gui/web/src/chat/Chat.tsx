@@ -33,6 +33,8 @@ export interface ChatProps {
   onOpenElement(id: string): void;
   /** Updates the saved files a message says are behind the base. */
   onRefresh?(): void;
+  /** False: another tab is on screen. */
+  visible?: boolean;
   /** Nobody answers: no composer, and why. */
   off?: string;
   /** Why only questions are answered, for who could plan. */
@@ -47,17 +49,25 @@ export interface ChatProps {
 }
 
 /** Follows the conversation as it grows, and stays put while an older part of it is being read or redrawn. */
-function useFollow(chat: ChatMsg[]) {
+function useFollow(chat: ChatMsg[], visible: boolean) {
   const end = useRef<HTMLLIElement>(null);
+  /** What came while the tab was hidden, where nothing scrolls. */
+  const due = useRef(true);
   const last = chat.at(-1);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new message, or the last one changing, is what scrolls
-  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }); }, [last?.id, last?.status, last?.stage]);
+  useEffect(() => { due.current = true; }, [last?.id, last?.status, last?.stage]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new message, the last one changing, or the tab coming into sight
+  useEffect(() => {
+    if (!visible || !due.current) return;
+    due.current = false;
+    end.current?.scrollIntoView?.({ block: 'end' });
+  }, [last?.id, last?.status, last?.stage, visible]);
   return end;
 }
 
 export function Chat(p: ChatProps) {
   const { chat, conversation, locked } = p;
-  const end = useFollow(chat);
+  const end = useFollow(chat, p.visible !== false);
   return (
     <div className="conversation plan-chat">
       {p.planOff && <p className="warn plan-notice" role="status">Aqui só dá para perguntar: {p.planOff}.</p>}
@@ -123,6 +133,9 @@ function Message({ m, p, running, saving }: { m: ChatMsg; p: ChatProps; running:
           onApprove={(n) => c.notes?.(m, n)} onSkip={() => c.notes?.(m, null)} />
       )}
       {m.status === 'running' && <p className="meta">{m.stage ?? 'pensando'}…</p>}
+      {m.status === 'running' && !m.notes && (
+        <div className="acts"><button type="button" aria-label="Cancelar a resposta" onClick={(e) => { const chat = e.currentTarget.closest('.plan-chat'); c.cancel(); chat?.querySelector('textarea')?.focus(); }}>Cancelar</button></div>
+      )}
       {m.status === 'canceled' && <p className="meta">cancelada</p>}
       {m.error && !m.notes && <p className="err" role="alert">{m.error}</p>}
       {m.warning && <p className="warn">{m.warning}</p>}

@@ -553,15 +553,23 @@ describe('mapa resumido: com mudanças', () => {
   });
   const show = async (name: string) => { await userEvent.click(screen.getByRole('button', { name })); await settle(); };
 
+  /** The draft recovered first: the base's own view is only asked for in Gravado. */
+  const booted = async () => {
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Com mudanças' }).getAttribute('aria-pressed')).toBe('true'));
+    await openPanorama();
+    await settle();
+  };
+
   it('o mapa e a lista, sem "Desenhar tudo" nem pedido da completa', async () => {
-    await boot();
+    await booted();
     expect(screen.getByRole('checkbox', { name: /Vendas/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Desenhar tudo mesmo assim' })).toBeNull();
     expect(calls).toEqual([]);
   });
 
   it('ir para Com mudanças aborta "Desenhar tudo", que não recomeça ao voltar', async () => {
-    await boot();
+    await booted();
     await show('Gravado');
     await drawAll();
     await show('Com mudanças');
@@ -575,7 +583,7 @@ describe('mapa resumido: com mudanças', () => {
 
   it('a completa que vinha sozinha é abortada e pedida de novo ao voltar', async () => {
     auto = () => map({ pending: true });
-    await boot();
+    await booted();
     await show('Gravado');
     await show('Com mudanças');
     expect(calls.map((c) => c.signal.aborted)).toEqual([true]);

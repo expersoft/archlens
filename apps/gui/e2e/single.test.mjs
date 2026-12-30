@@ -272,7 +272,7 @@ test('janelas menores: a 1280 × 800 a barra do diagrama cabe ao lado da coluna;
   await page.setViewportSize({ width: 1000, height: 800 });
   await page.locator('[data-testid="side-right"][data-mode="overlay"]').waitFor();
   assert.deepEqual(await outside(), []);
-  await box.focus();
+  await rail.getByRole('button', { name: /^Mudanças/ }).click(); // the focus stays on the rail
   await page.keyboard.press('Escape');
   await page.getByTestId('side-right').waitFor({ state: 'detached' });
 });

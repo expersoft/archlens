@@ -27,6 +27,7 @@ import { ChangesPanel, download, TOO_BIG } from './right/ChangesPanel';
 import { DetailsPane } from './right/DetailsPane';
 import { RightPanel } from './right/RightPanel';
 import { useCharts } from './right/useCharts';
+import { useOpenEdit } from './right/useOpenEdit';
 import { useRight, type RightTab } from './right/useRight';
 import { looksLikeQuestion } from './search';
 import { Shell } from './Shell';
@@ -37,7 +38,6 @@ import { useDelayed } from './useDelayed';
 import { useWorkspace } from './useWorkspace';
 import { ViewsTab } from './ViewsTab';
 
-const DISCARD_EDIT = 'Descartar a edição não confirmada?';
 const NOBODY = 'A busca por nome funciona. Para fazer perguntas em texto livre, quem administra precisa ligar um modelo de linguagem.';
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -56,9 +56,8 @@ export function App({ user }: { user?: Me }) {
   const revealSeq = useRef(0);
   /** What the search found, when more than one; good only for the version it was asked of. */
   const [hits, setHits] = useState<{ stamp: string; list: FindHit[] } | null>(null);
-  /** Another one opens Details again, without the text that was given up. */
-  const [epoch, setEpoch] = useState(0);
-  const dirty = useRef(false);
+  const edit = useOpenEdit();
+  const { dirty } = edit;
 
   useEffect(() => {
     let dead = false;
@@ -86,9 +85,8 @@ export function App({ user }: { user?: Me }) {
   const leave = () => {
     if (!dirty.current) return true;
     if (ws.drafted?.lock === 'save') { ws.nav.say(LOCKED_SAVE); return false; }
-    if (!window.confirm(DISCARD_EDIT)) return false;
-    dirty.current = false;
-    setEpoch((n) => n + 1);
+    if (!edit.agreed()) return false;
+    edit.close();
     return true;
   };
 
@@ -108,13 +106,22 @@ export function App({ user }: { user?: Me }) {
 
   // what the version now on screen does not have is no longer chosen
   const known = useRef(catalog);
+  /** Chosen still, only for the text in its editor. */
+  const gone = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only another catalog decides it
   useEffect(() => {
     const had = known.current;
     known.current = catalog;
     const has = (c: typeof catalog) => !!c?.elements.some((e) => e.id === selected);
-    if (selected && had?.id === catalog?.id && has(had) && !has(catalog)) sel.choose(null);
+    if (has(catalog)) gone.current = null;
+    else if (selected && had?.id === catalog?.id && has(had)) { if (dirty.current) gone.current = selected; else sel.choose(null); }
   }, [catalog]);
+  const onDirty = (d: boolean) => {
+    dirty.current = d;
+    if (d || !gone.current) return;
+    if (gone.current === selected) sel.choose(null);
+    gone.current = null;
+  };
 
   /** A click in the tree, in Mudanças or in an answer: its card, without changing the diagram. False: the person stayed in the edit. */
   const selectOnly = (id: string) => {
@@ -136,7 +143,7 @@ export function App({ user }: { user?: Me }) {
   const showViews = (s: Shown) => {
     if (s !== ws.showing && (s === 'saved' || ws.showing === 'saved')) {
       if (!leave()) return;
-      setEpoch((n) => n + 1);
+      edit.close();
     }
     ws.show(s);
   };
@@ -146,13 +153,14 @@ export function App({ user }: { user?: Me }) {
 
   const { chat, conversation } = useTalk({
     base, owner, asking: askEnabled && !!info && !canPlan, maxHistory: (info?.ask?.enabled ? info.ask.maxHistory : undefined) ?? 4,
-    catalog, moved: nav.moved, quota: setQuota,
-    onReply: ({ view: v, element }, question, moved) => {
+    catalog, at: () => ({ moved: nav.moved(), selected }), quota: setQuota,
+    onReply: ({ view: v, element }, question, { moved, selected: had }) => {
       if (v) ws.openLater({ spec: v.spec, label: question || v.title, kind: 'Pergunta', moved });
-      else if (element && !dirty.current) showDetails(element.id);
+      else if (element && !dirty.current && moved === nav.moved() && had === selected) showDetails(element.id);
     },
   });
   const ask = (q: string) => {
+    if (drafted?.lock === 'save') { say(LOCKED_SAVE); return; }
     right.show('chat');
     conversation?.send({ message: q, screen: screenOf(nav, source, selected) }, q);
   };
@@ -182,14 +190,14 @@ export function App({ user }: { user?: Me }) {
   const sayNow = useRef(say);
   sayNow.current = say;
   const editing = useMemo((): DraftSession | null => session && {
-    ...session,
+    ...session, ...edit.over(session),
     edit: async (op) => {
       const r = await session.edit(op);
       const name = now.current.bases.find((x) => x.id === session.base)?.name ?? session.base;
       if (now.current.base !== session.base) sayNow.current(r.ok ? `A edição foi guardada no rascunho de ${name}${r.trimmed ? `; ${TRIMMED}` : ''}` : `A edição em ${name} não foi guardada: ${r.error}`);
       return r;
     },
-  }, [session]);
+  }, [session, edit]);
 
   const onBase = (id: string) => {
     if (id === base || (drafted?.lock !== 'save' && !leave())) return;
@@ -239,10 +247,10 @@ export function App({ user }: { user?: Me }) {
 
   const details = source && (
     <DetailsPane
-      key={`${source.base}:${epoch}`}
+      key={`${source.base}:${edit.epoch}`}
       source={source} id={selected} session={editing} lock={editLock} toDraft={ws.toDraft}
-      change={read.list?.find((c) => c.kind === 'element' && c.id === selected)?.sign}
-      onDirty={(d) => { dirty.current = d; }}
+      change={read.list?.find((c) => c.kind === 'element' && c.id === selected)?.sign ?? (read.list?.some((c) => c.kind === 'doc' && c.id === selected) ? '~' : undefined)}
+      onDirty={onDirty}
       details={{
         viewNode, viewEdges: viewData?.edges ?? [],
         // a unit is in the view without being a node of it, and the home page has no view: neither "in this view" nor "not in it"
@@ -264,7 +272,7 @@ export function App({ user }: { user?: Me }) {
     <Chat
       key={source?.base}
       chat={chat} conversation={conversation ?? { send() {}, choose() {}, cancel() {}, clear() {} }}
-      screen={() => screenOf(nav, source, selected)}
+      screen={() => screenOf(nav, source, selected)} visible={right.open && right.tab === 'chat' && !presenting}
       onOpenView={(v, m) => nav.openSpec(v.spec, v.title, { kind: m.suggested?.includes(v) ? 'Visão' : 'Pergunta' })}
       onOpenElement={showDetails}
       onRefresh={owner ? () => void owner.applying.refresh() : undefined}
