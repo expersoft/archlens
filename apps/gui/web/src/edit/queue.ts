@@ -77,6 +77,8 @@ export function createQueue(session: DraftSession): CreateQueue {
   const soon = () => queueMicrotask(() => { void pump(); });
   const leave = session.subscribe(() => { if (state.waiting.length && !busy) soon(); });
 
+  session.onCalledOff(() => { if (!closed && !busy && state.waiting.length) stop('O rascunho foi descartado.', state.waiting); });
+
   return {
     get: () => state,
     subscribe(fn) { heard.add(fn); return () => { heard.delete(fn); }; },

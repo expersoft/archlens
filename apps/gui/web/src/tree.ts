@@ -175,8 +175,12 @@ function usesFolder(ix: Index, used: string[], at: string): TreeNode | undefined
 
 const fullTrees = new WeakMap<Catalog, TreeNode[]>();
 
-/** A árvore inteira, montada uma vez por catálogo; com `unit`, só as camadas com os elementos dela. */
-export function buildTree(c: Catalog, unit?: string | null): TreeNode[] {
+/**
+ * A árvore inteira, montada uma vez por catálogo; com `unit`, só as camadas com os elementos dela. `scaffold`: as unidades e
+ * as camadas principais também sem nada dentro, para uma base começar por ali.
+ */
+export function buildTree(c: Catalog, unit?: string | null, { scaffold = false } = {}): TreeNode[] {
+  if (scaffold) return [unitsNode(), ...CORE.map(layerNode)].filter((n) => !assemble(c).some((o) => o.key === n.key)).reduce(insert, assemble(c));
   if (unit) return assemble(c, unit);
   let out = fullTrees.get(c);
   if (!out) fullTrees.set(c, out = assemble(c));

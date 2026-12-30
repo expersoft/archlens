@@ -644,4 +644,25 @@ describe('ArchTree: criar e editar', () => {
       expect(items().length).toBeLessThan(60);
     }
   });
+
+  it('Outros lugares: só o que a árvore não tem; escolher cria ali', async () => {
+    const { user, queue } = setupEdit({}, { catalog: full(elements.filter((e) => e.type !== 'grouping')) });
+    await user.click(screen.getByRole('button', { name: 'Outros lugares' }));
+    expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Unidades de negócio', 'Motivação', 'Estratégia', 'Tecnologia e física', 'Implementação']);
+    await user.click(screen.getByRole('menuitem', { name: 'Estratégia' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Capacidade' }));
+    expect(document.activeElement).toBe(field());
+    expect(labels().slice(0, 3)).toEqual(['Estratégia', 'Capacidade', 'Negócio']);
+    await user.keyboard('Vender{Enter}');
+    expect(queue.add.mock.calls[0][2].type).toBe('capability');
+  });
+  it('sem nada faltando, sem o botão; e sem edit também', () => {
+    const one = (type: string) => { const t = p.types.find((x) => x.type === type)!; return el(type, type, type, { layer: t.layer, typeLabel: t.label }); };
+    const all = [...elements, one('goal'), one('capability'), one('node'), one('work-package')];
+    const r = setupEdit({}, { catalog: full(all) });
+    expect(screen.queryByRole('button', { name: 'Outros lugares' })).toBeNull();
+    r.unmount();
+    setup();
+    expect(screen.queryByRole('button', { name: 'Outros lugares' })).toBeNull();
+  });
 });

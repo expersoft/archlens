@@ -13,6 +13,7 @@ import * as api from './api';
 import { App } from './App';
 import { send } from './bridge';
 import served from './edit/palette.fixture.json';
+import { CHANGE } from './changeView';
 import { openPanorama } from './openPanorama';
 
 type D = api.Draft & { log: api.ScreenEdit[] };
@@ -24,7 +25,7 @@ const BASE = [el('a', 'Loja'), el('a.x', 'Site', { kind: 'container', parent: 'a
 function after(log: api.ScreenEdit[]) {
   let list = BASE.map((e) => ({ ...e }));
   for (const op of log) {
-    if (op.op === 'create') for (const n of op.names) list.push(el(n.toLowerCase(), n, { change: '+', kind: 'container', parent: op.parent }));
+    if (op.op === 'create') for (const n of op.names) list.push(el(n.toLowerCase(), n, { change: '+', kind: op.parent ? 'container' : 'softwareSystem', parent: op.parent, unit: op.group ?? null }));
     else if (op.op === 'rename') list = list.map((e) => (e.id === op.id ? { ...e, name: op.name ?? e.name, change: '~' as const } : e));
     else if (op.op === 'remove') list = list.map((e) => (e.id === op.id || e.id.startsWith(`${op.id}.`) ? { ...e, change: '−' as const } : e));
     else if (op.op === 'undo') list = BASE.map((e) => ({ ...e }));
@@ -552,5 +553,68 @@ describe('Novo, na barra de cima', () => {
     m.getInfo.mockResolvedValue({ ask: { enabled: false } });
     await boot(null);
     expect(button()).toBeNull();
+  });
+});
+
+describe('criar pela árvore', () => {
+  const tree = () => screen.getByRole('tree', { name: 'Árvore da arquitetura' });
+  const plus = (where: string) => fireEvent.click(screen.getByRole('button', { name: `Novo em ${where}` }));
+  const type = async (text: string) => { await userEvent.type(within(tree()).getByLabelText('Nome'), `${text}{Enter}`); await settle(); };
+  const treeText = () => [...tree().querySelectorAll('.at-row .at-label')].map((x) => x.textContent);
+  it('em Gravado: cria no rascunho, sem trocar a visão, e o último fica escolhido com o campo pronto', async () => {
+    await boot(null);
+    plus('Sistemas');
+    await type('Frete');
+    expect(m.planEdit).toHaveBeenCalledWith('b', null, { op: 'create', names: ['Frete'], type: 'application-component' });
+    await type('Estoque');
+    expect(m.planEdit.mock.calls.at(-1)![2]).toMatchObject({ names: ['Estoque'] });
+    expect(treeText()).toEqual(expect.arrayContaining(['Frete', 'Estoque']));
+    expect(screen.getByRole('navigation', { name: 'Trilha' }).textContent).toBe('Panorama');
+    expect(m.planView.mock.calls.every(([, , spec]) => spec.level === 'landscape')).toBe(true);
+    expect(screen.getByRole('heading', { name: 'Estoque' })).toBeTruthy();
+    expect(document.activeElement).toBe(within(tree()).getByLabelText('Nome'));
+  });
+  it('na página inicial, abre "O que muda"', async () => {
+    render(<App />);
+    await settle();
+    plus('Sistemas');
+    await type('Frete');
+    expect(m.planView.mock.calls.map(([, , spec]) => spec)).toContainEqual(CHANGE);
+  });
+  it('⋯ Editar de quem não está na visão abre o cartão; Excluir pinta de vermelho o que ela mostra', async () => {
+    await boot(null);
+    fireEvent.click([...tree().querySelectorAll('.at-row')].find((r) => r.querySelector('.at-label')!.textContent === 'Sistemas')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Mais ações de Fora' }));
+    expect(screen.queryByRole('menuitem', { name: 'Novo a partir daqui' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Editar nome e descrição' }));
+    await settle();
+    expect(dialog('Editar Fora')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Mais ações de Loja' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Excluir' }));
+    await settle();
+    expect(vi.mocked(send).mock.calls.map(([, x]) => x).filter((x) => x.type === 'mark').at(-1)).toEqual({ type: 'mark', ids: ['a', 'a.x'] });
+  });
+  it('base vazia: quatro lugares para começar; sem poder planejar, a frase de hoje', async () => {
+    m.getCatalog.mockResolvedValue({ ...catalog([]), views: [] });
+    const r = render(<App />);
+    await settle();
+    expect(treeText()).toEqual(['Unidades de negócio', 'Negócio', 'Aplicação', 'Tecnologia e física']);
+    const said = () => document.querySelector('.arch-tree .at-note')!.textContent;
+    expect(said()).toBe('');
+    r.unmount();
+    m.getInfo.mockResolvedValue({ ask: { enabled: false } });
+    render(<App />);
+    await settle();
+    expect(said()).toBe('Esta base ainda não tem elementos.');
+  });
+  it('trocar de base com nomes na fila pergunta antes', async () => {
+    await boot(null);
+    plus('Sistemas');
+    m.planEdit.mockImplementation(() => new Promise(() => {}));
+    await type('Frete');
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'c' } });
+    expect(ask).toHaveBeenCalledWith('1 nome ainda não entrou no rascunho. Sair mesmo assim?');
+    expect(screen.getByLabelText<HTMLSelectElement>('Base').value).toBe('b');
   });
 });

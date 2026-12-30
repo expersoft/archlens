@@ -12,8 +12,10 @@ type Op = Extract<ScreenEdit, { op: 'create' }>;
 let asked: { op: Op; say(d: Done): Promise<void> }[];
 let state: DraftState;
 let heard: Set<() => void>;
+let callOff: () => void;
 const session = () => ({
   base: 'b', get: () => state, subscribe: (fn: () => void) => { heard.add(fn); return () => heard.delete(fn); },
+  onCalledOff: (fn: () => void) => { callOff = fn; },
   edit: (op: Op) => new Promise<Done>((r) => { asked.push({ op, say: async (d) => { r(d); await tick(); } }); }),
 }) as unknown as DraftSession;
 const lock = (l: DraftState['lock']) => { state = { ...state, lock: l }; for (const fn of heard) fn(); };
@@ -113,5 +115,15 @@ describe('fila', () => {
     expect(asked).toEqual([]);
     expect(q.add(['a'], offer, proc)).toBe(true);
     expect(q.get().error).toBeNull();
+  });
+  it('o rascunho descartado: o que ainda não entrou não entra no próximo sem a pessoa pedir', async () => {
+    lock('chat');
+    const q = createQueue(session());
+    q.add(['a'], offer, proc);
+    callOff();
+    lock(false);
+    await tick();
+    expect(asked).toEqual([]);
+    expect(q.get().error).toEqual({ text: 'O rascunho foi descartado.', names: ['a'] });
   });
 });

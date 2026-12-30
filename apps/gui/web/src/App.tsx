@@ -195,7 +195,7 @@ export function App({ user }: { user?: Me }) {
   const editing = useEditing(session, edit, (id) => now.current.base === id, (id) => now.current.bases.find((x) => x.id === id)?.name ?? id, say);
 
   const onBase = (id: string) => {
-    if (id === base || (drafted?.lock !== 'save' && !leave())) return;
+    if (id === base || (drafted?.lock !== 'save' && !leave()) || !editor.mayGo()) return;
     edit.close();
     closeMenu();
     ws.reset();
@@ -205,7 +205,7 @@ export function App({ user }: { user?: Me }) {
     openBase(id);
   };
   const onLogout = () => {
-    if (!leave()) return;
+    if (!leave() || !editor.mayGo()) return;
     logout().then((r) => { tellTabs({ user: null }); go(r.url); }, (e: unknown) => say(`Não consegui sair: ${errMsg(e)}`));
   };
 
@@ -237,7 +237,7 @@ export function App({ user }: { user?: Me }) {
   const draft = drafted?.draft ?? null;
   const editor = useEditor({
     sel, session: editing, toDraft: ws.toDraft, catalog, list: read.list, step, notation, presenting, lock: drafted?.lock, opening: editLock,
-    covered: narrow && right.open, drawn: !!view && !step?.failed && !hist.home && !overMap && !matrix, home: hist.home, leave, onDirty: onDirty('card'), say, onElement: showDetails, onDetails: () => right.show('details'),
+    covered: narrow && right.open, drawn: !!view && !step?.failed && !hist.home && !overMap && !matrix, home: hist.home, leave, dirty, onDirty: onDirty('card'), say, onElement: showDetails, onDetails: () => right.show('details'),
   });
   edit.closeCard.current = editor.close;
   const { made } = editor;
@@ -307,7 +307,7 @@ export function App({ user }: { user?: Me }) {
       leftContent={{
         tree: catalog && (
           <ArchTree
-            catalog={catalog} selected={selected} reveal={reveal} onSelect={selectOnly} onOpen={openMain} onOpenFolder={nav.openFolder} onEdit={(id, k) => editor.open(k === 'F2' ? 'edit' : 'remove', id)}
+            catalog={catalog} selected={selected} reveal={reveal} onSelect={selectOnly} onOpen={openMain} onOpenFolder={nav.openFolder} edit={editor.tree} onEdit={(id, k) => editor.open(k === 'F2' ? 'edit' : 'remove', id)}
             onCross={nav.openCrossing} onMarks={nav.clearCross} crossNote={nav.crossNote}
             hits={hits && hits.stamp === source?.stamp ? hits.list : undefined} onHit={pickElement} onClearHits={() => setHits(null)}
           />

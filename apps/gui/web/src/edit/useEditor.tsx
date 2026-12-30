@@ -16,6 +16,7 @@ import type { Rect } from './place';
 import { Popover } from './Popover';
 import { RemoveCard } from './RemoveCard';
 import { useNodeEdit, type OpenCard } from './useNodeEdit';
+import { useTreeEdit } from './useTreeEdit';
 
 export interface EditorProps {
   sel: Selection;
@@ -40,6 +41,8 @@ export interface EditorProps {
   opening: Lock;
   /** The text not confirmed of a card: asks first; false: the person stays. */
   leave(): boolean;
+  /** There is a text not confirmed. */
+  dirty: { readonly current: boolean };
   onDirty(d: boolean): void;
   say(text: string): void;
   onElement(id: string): void;
@@ -172,8 +175,23 @@ export function useEditor(p: EditorProps) {
   const nameOf = (id: string) => catalog?.elements.find((e) => e.id === id)?.name ?? id;
   const run = (w: { id: string; field: string }) => { if (now.current.leave()) void edit.undo(w.id, w.field); };
 
+  const menu = (id: string, node = true): EditItem[] => {
+    if (!session || presenting || !catalog?.elements.some((e) => e.id === id)) return [];
+    const back = wayBack(list, id), off = p.opening ? lockText(p.opening) : undefined;
+    if (back === null) return [];
+    if (back) return [{ label: back.label, off, run: () => run(back) }];
+    return MENU.filter(([kind]) => node || kind !== 'new').map(([kind, label]) => ({ label, off, run: () => open(kind, id) }));
+  };
+  const tree = useTreeEdit({
+    session, toDraft: p.toDraft, waiting: lock === 'chat', say: p.say, catalog, menu: (id) => menu(id, false),
+    // who is in the middle of another text stays with it
+    onMade: (id) => { if (!p.dirty.current && !card) sel.select(id, false, true); },
+  });
+
   return {
     open, close,
+    /** By the rows of the tree. */
+    tree: tree.edit, mayGo: tree.mayGo,
     /** The button of the bar on top: from any screen. */
     create: session ? { run: start, off: p.opening ? lockText(p.opening) : undefined } : undefined,
     /** Before a creation is undone from the list. False: not now — the person stays in a text, or sees first what goes along. */
@@ -202,13 +220,7 @@ export function useEditor(p: EditorProps) {
     </>),
     /** In Details, of who is not in the view. */
     inPane: card?.id && !over ? popover(null, null) : null,
-    menu: (id: string): EditItem[] => {
-      if (!session || presenting || !catalog?.elements.some((e) => e.id === id)) return [];
-      const back = wayBack(list, id), off = p.opening ? lockText(p.opening) : undefined;
-      if (back === null) return [];
-      if (back) return [{ label: back.label, off, run: () => run(back) }];
-      return MENU.map(([kind, label]) => ({ label, off, run: () => open(kind, id) }));
-    },
+    menu: (id: string) => menu(id),
     made: note, forgetMade: () => setMade(null),
     /** Made just now, or on its way to the screen: it has its own notice. */
     making: !!note || (!!made && !made.here),

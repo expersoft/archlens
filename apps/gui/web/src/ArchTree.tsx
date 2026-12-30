@@ -94,7 +94,8 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
   const prefix = useId();
 
   // montar a árvore custa caro numa base grande: só quando muda a base ou a unidade
-  const full = useMemo(() => buildTree(catalog), [catalog]);
+  const bare = !!edit && !catalog.elements.length;
+  const full = useMemo(() => buildTree(catalog, null, { scaffold: bare }), [catalog, bare]);
   const units = useMemo(() => full.find((n) => n.key === 'units')?.children ?? [], [full]);
   const unit = units.some((u) => u.id === chosen) ? chosen : '';
   const nodes = useMemo(() => (unit ? buildTree(catalog, unit) : full), [catalog, unit, full]);
@@ -387,6 +388,15 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
         >
           <div role="presentation" className="at-rows" style={{ height: total }}>{drawn.map(drawLine)}</div>
         </div>
+      )}
+      {edit && !found && create.missing(placed).length > 0 && (
+        <button
+          type="button" className="linkish at-more" aria-haspopup="menu"
+          onClick={(ev) => {
+            const { left, bottom } = ev.currentTarget.getBoundingClientRect(), at = { x: left, y: bottom };
+            create.openMenu({ at, title: 'Criar em', items: create.missing(placed).map((row) => ({ label: row.label, run: () => create.begin(create.createAt(row), row.label, row.key, at) })) });
+          }}
+        >Outros lugares</button>
       )}
       {edit && <NotCreated queue={edit.queue} onOpen={(id) => { onSelect(id); }} />}
       {create.menu && <RowMenu {...create.menu} onClose={() => { back(); create.closeMenu(); }} />}
