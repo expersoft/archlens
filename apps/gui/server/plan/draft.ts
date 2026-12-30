@@ -3,9 +3,10 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { planOn, answersOf, isFinal, objectVersionsOf } from '../../../../scripts/lib/index.ts';
-import { checkEdits, composeDelta, screenAnswers, screenConflicts, findDeltaElement } from './edits.ts';
-import type { Answers, Delta, FinalPlan, Model, Plan, StoredSnapshot, StoreInfo } from '../../../../scripts/lib/index.ts';
-import type { Edits, Kept } from './edits.ts';
+import { checkEdits, composeDelta, screenAnswers } from './edits.ts';
+import { reach, shapeOf } from './reach.ts';
+import type { Delta, FinalPlan, Model, Plan, StoredSnapshot, StoreInfo } from '../../../../scripts/lib/index.ts';
+import type { Edits, Kept, ScreenConflict } from './edits.ts';
 
 export interface DraftRepo { url: string; ref?: string; commit: string }
 /**
@@ -82,50 +83,66 @@ export function checkDraft(obj: unknown, ctx: DraftContext, base: StoredSnapshot
   return { ...obj, repo, edits, kept } as Draft & { edits: Edits; kept: Kept[] };
 }
 
-/**
- * Ids whose screen edits are dropped: nodes the agent's delta removes (from its plan, cascade included) and nodes that
- * are neither in the base nor in the agent's delta (new nodes the chat stopped proposing).
- */
-function removedIds(ctx: DraftContext, base: StoredSnapshot | null, delta: Delta | null, edits: Edits, answers: Answers): Set<string> {
-  const out = new Set<string>();
-  const ids = Object.keys(edits);
-  if (!ids.length) return out;
-  if (delta?.ops?.some(o => o?.op === 'remove')) {
-    for (const it of planOn(ctx.store, base, delta, { answers }).plan.items) {
-      if (it.class !== 'op' || it.op !== 'remove' || it.resolution === 'no') continue;
-      for (const id of it.cascade?.elements?.length ? it.cascade.elements : [it.target]) out.add(id);
-    }
-  }
-  for (const id of ids) {
-    if (!ctx.model?.elements?.has?.(id) && !findDeltaElement(delta, id)) out.add(id);
-  }
-  return out;
-}
+type Item = Plan['items'][number];
+/** What tells a question whose key is only a position in the delta (an op, a relationship): null for the others, which keep their key. */
+const placeless = (it: Item): string | null => (it.class === 'op' ? JSON.stringify(['op', it.op, it.target, 'status' in it ? it.status : null])
+  : it.class === 'conflict' && it.kind === 'relationship' ? JSON.stringify(['rel', it.target, it.field]) : null);
+const EMPTY_DELTA = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'gui' }, summary: 'Edições feitas na tela' } as Delta;
+const ROUNDS = 4;
+
+/** The removals of the chat answered "no". */
+export const refusedOf = (draft: Pick<Draft, 'plan'>): ReadonlySet<string> => new Set((draft.plan?.items ?? []).filter(i => i.class === 'op' && i.op === 'remove' && i.resolution === 'no').map(i => (i as { target: string }).target));
 
 /**
  * Plans the agent's delta with the screen edits on top again over `base`, the current one, with the answers it already has
- * plus `take` for the questions an edit answers; `warning` when the base changed.
+ * plus the ones the edits give; `warning` when the base changed. The answers of ops go by what they are about, never by
+ * their key: composing moves the ops, and a "yes" to one removal would be given to another.
  */
 export function replanDraft(ctx: DraftContext, draft: Draft, base: StoredSnapshot | null): { draft: Draft; warning?: string } {
   const warning = draft.base.version !== ctx.version
     ? 'a base mudou desde este rascunho; o plano foi refeito contra a base atual' : undefined;
   const from = { id: ctx.id, version: ctx.version };
   const edits = draft.edits ?? {};
-  const answers = draft.plan ? answersOf(draft.plan, draft.delta as Delta).answers : new Map<string, unknown>();
-  const delta = composeDelta(draft.delta, edits, removedIds(ctx, base, draft.delta, edits, answers));
+  const answers = new Map<string, unknown>(), byPlace = new Map<string, unknown>();
+  if (draft.plan) answersOf(draft.plan, draft.delta as Delta); // refuses what is not a plan
+  for (const it of draft.plan?.items ?? []) {
+    if (it.resolution == null) continue;
+    const place = placeless(it);
+    if (place) byPlace.set(place, it.resolution); else answers.set(it.key, it.resolution);
+  }
+  const { composition, conflicts } = reach(shapeOf(ctx.model), draft.delta, edits, draft.kept ?? [], refusedOf(draft));
+  const delta = composeDelta(draft.delta, edits, composition) ?? (conflicts.length ? EMPTY_DELTA : null);
   if (delta === null) return { draft: { ...draft, base: from, plan: null }, warning };
+  const live = Object.fromEntries(Object.entries(edits).filter(([id]) => !composition.skip.has(id)));
+  const roots = new Set(composition.removed.map(r => r.root)), leaving = new Set(composition.removed.flatMap(r => [...r.ids]));
+  // the answers of the ops as they stand in this delta, so that one planning is usually enough
+  const { ref } = composition;
+  (delta.ops ?? []).forEach((o, i) => {
+    const target = ref(o?.id), mine = o?.op === 'remove' ? roots.has(target) : o?.op === 'status' && live[target]?.status === o.status;
+    const given = mine ? 'yes' : byPlace.get(JSON.stringify(['op', o?.op, target, o?.op === 'status' ? o.status : null]));
+    if (given !== undefined) answers.set(`op:${i}`, given);
+  });
   let { plan } = planOn(ctx.store, base, delta, { answers });
-  const screen = Object.entries(screenAnswers(plan, edits)).filter(([k, r]) => answers.get(k) !== r);
-  if (screen.length) ({ plan } = planOn(ctx.store, base, delta, { answers: new Map([...answers, ...screen]) }));
+  // an answer may bring other questions (a removal refused, the ops on what stays): again, until nothing is new
+  for (let round = 0; round < ROUNDS; round++) {
+    const known: [string, unknown][] = [];
+    for (const it of plan.items) { const place = placeless(it); if ('resolution' in it && place && byPlace.has(place)) known.push([it.key, byPlace.get(place)]); }
+    const fresh = [...known, ...Object.entries(screenAnswers(plan, live, roots, leaving))].filter(([k, r]) => answers.get(k) !== r);
+    if (!fresh.length) break;
+    for (const [k, r] of fresh) answers.set(k, r);
+    ({ plan } = planOn(ctx.store, base, delta, { answers }));
+  }
   if (isFinal(plan)) plan = { ...plan, seen: seenBy(plan, base) } as SeenPlan;
+  if (conflicts.length) plan = { ...plan, conflicts } as SeenPlan;
   return { draft: { ...draft, base: from, plan }, warning };
 }
 
-/** The ops hash the user confirms before the apply: null while a question or a chat × screen conflict is pending. */
-export function draftOpsHash(draft: Pick<Draft, 'delta' | 'plan' | 'edits' | 'kept'>): string | null {
-  if (!draft.plan) return null;
-  if (screenConflicts(draft.delta, draft.edits ?? {}, draft.kept ?? []).length) return null;
-  return opsHashOf(draft.plan);
+/** The conflicts still waiting for the user's answer, as the last planning found them. */
+export const conflictsOf = (draft: Pick<Draft, 'plan'>): ScreenConflict[] => (draft.plan as SeenPlan | null)?.conflicts ?? [];
+
+/** The ops hash the user confirms before the apply: null while a question or a conflict is pending. */
+export function draftOpsHash(draft: Pick<Draft, 'plan'>): string | null {
+  return conflictsOf(draft).length ? null : opsHashOf(draft.plan);
 }
 
 const sha = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -135,7 +152,8 @@ const sha = (value: unknown): string => createHash('sha256').update(JSON.stringi
  * base for every object, and any change anywhere would count.
  */
 const seenBy = (plan: FinalPlan, base: StoredSnapshot | null) => sha([...objectVersionsOf(base, Object.keys(plan.objects ?? {}))]);
-type SeenPlan = FinalPlan & { seen?: string };
+/** `conflicts`: only when there are any. */
+type SeenPlan = FinalPlan & { seen?: string; conflicts?: ScreenConflict[] };
 
 /**
  * What the user confirms of a plan, hashed: its store operations, the content they were decided on (`seen`, put by

@@ -14,7 +14,7 @@ import { ChangesPanel, type ChangesPanelProps } from './ChangesPanel';
 const DRAFT = { 'archlens-draft': 1, base: { id: 'b', version: 'v' }, delta: { x: 1 }, plan: null };
 const RESULT: api.PlanPreviewResult = {
   views: [], skipped: [], summary: '~1', report: '# Plano', opsHash: 'h', questions: [],
-  changes: [{ sign: '~', kind: 'element', id: 'a', name: 'Cashback', origin: 'tela', fields: [] }],
+  changes: [{ sign: '~', kind: 'element', id: 'a', name: 'Cashback', origin: 'tela', undo: ['name'], fields: [] }],
   affected: [{ key: 'v1', title: 'Panorama', spec: { level: 'landscape' } }, { key: 'v2', title: 'Quebrada', spec: { k: 2 }, error: 'a âncora sumiu' }],
 };
 const CONFLICT: api.ScreenConflict = { id: 'a', field: 'properties.dono', mine: 'time', theirs: 'squad' };
@@ -107,11 +107,36 @@ describe('Mudanças', () => {
     const o = owner();
     planEdit.mockRejectedValue(new Error('não dá'));
     const { rerender } = show(o);
-    fireEvent.click(btn(/desfazer/));
-    await waitFor(() => expect(planEdit).toHaveBeenCalledWith('b', DRAFT, { op: 'undo', id: 'a' }));
+    fireEvent.click(btn(/^Desfazer/));
+    await waitFor(() => expect(planEdit).toHaveBeenCalledWith('b', DRAFT, { op: 'undo', id: 'a', field: 'name' }));
     expect((await screen.findByRole('alert')).textContent).toBe('não dá');
     rerender(<ChangesPanel {...props({ ...o, lock: 'view' })} />);
-    expect(btn(/desfazer/).disabled).toBe(true);
+    expect(btn(/^Desfazer/).disabled).toBe(true);
+  });
+
+  it('responder uma pergunta vai para o rascunho, sem a Conversa; depois da última, Aplicar fica livre', async () => {
+    const o = owner();
+    const ask: api.PreviewQuestion[] = [{ key: 'q1', question: 'Cashback é o mesmo que Fidelidade?', options: ['same', 'different'], assumed: null }];
+    planEdit.mockResolvedValue({ draft: DRAFT, opsHash: 'h', screenConflicts: [] });
+    const { rerender } = show({ ...o, result: { ...RESULT, questions: ask } });
+    fireEvent.click(btn('É outro'));
+    await waitFor(() => expect(planEdit).toHaveBeenCalledWith('b', DRAFT, { op: 'answer', key: 'q1', resolution: 'different' }));
+    rerender(<ChangesPanel {...props(o)} />);
+    expect(state('Aplicar')).toEqual([false, '']);
+  });
+
+  it('o nome tomado: Renomear manda o novo; se ele também existe, a pessoa decide', async () => {
+    const o = owner();
+    o.session.commit(DRAFT, [], [{ kind: 'taken', id: 'x', field: 'create', name: 'Estorno', by: { id: 'd', name: 'Devolução' }, sameId: false }]);
+    planEdit.mockResolvedValueOnce({ draft: DRAFT, opsHash: null, screenConflicts: o.session.get().conflicts, held: [{ name: 'Troca', why: 'alike', same: true, of: { id: 't', name: 'Troca', type: 'x' } }] });
+    show(o);
+    fireEvent.change(screen.getByLabelText('Outro nome'), { target: { value: 'Troca' } });
+    fireEvent.click(btn('Renomear'));
+    await waitFor(() => expect(planEdit).toHaveBeenCalledWith('b', DRAFT, { op: 'rename', id: 'x', name: 'Troca' }));
+    planEdit.mockResolvedValue({ draft: DRAFT, opsHash: 'h', screenConflicts: [] });
+    fireEvent.click(await screen.findByRole('button', { name: /É outro/ }));
+    await waitFor(() => expect(planEdit).toHaveBeenLastCalledWith('b', DRAFT, { op: 'rename', id: 'x', name: 'Troca', distinct: true }));
+    await waitFor(() => expect(screen.queryByLabelText('Outro nome')).toBeNull());
   });
 
   it('clicar num item chama onPick', () => {

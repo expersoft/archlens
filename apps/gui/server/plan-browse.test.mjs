@@ -136,7 +136,7 @@ test('a lista diz se a base aceita plano', async () => {
     assert.equal(plan.ok, false);
     assert.match(plan.reason, /modo MCP; use a skill archlens-plan/);
   }, { registry: { ...real, get: id => mcp(real.get(id)), context: async id => mcp(await real.context(id)) } });
-  await withServer(async (_post, srv) => assert.match((await list(srv)).plan.reason, /LLM com ferramentas/), { provider: scripted([], { tools: false }) });
+  await withServer(async (_post, srv) => assert.deepEqual((await list(srv)).plan, { ok: true }, 'editar pela tela não pede modelo'), { provider: scripted([], { tools: false }) });
 });
 
 test('rotas: o pedido errado é 400', () => withServer(async post => {

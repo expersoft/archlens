@@ -12,10 +12,10 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 // Adding a name here is a decision: the boundary is what the core promises to its consumers.
 const NAMES = `
   MANIFEST openStore resolveBase readJson docsUnsupported
-  normalizeModel c4KindOf ELEMENT_TYPES C4_LABELS LAYER_LABELS supportDirection similarity
+  normalizeModel c4KindOf ELEMENT_TYPES C4_LABELS LAYER_LABELS supportDirection similarity aliasKey findCandidates describe inferKind ICONS
   queryOn filterByStatus resolveView nestingSpec visualParents groupOf emptyViewMessage whereEmptyNote viewAnswer
   formatViewAnswer suggestViews explainEdge
-  layoutView renderHtml viewData CLIENT_SCRIPT_HASH buildView drawSummary drawWhole resolveFilled sizeAlerts
+  layoutView renderHtml hostData CLIENT_SCRIPT_HASH buildView drawSummary drawWhole resolveFilled sizeAlerts
   viewAlertInfo fitsView isHeavy summarizeView tooLargeNote buildDiagrams
   planOn previewOn showOn answersOf isFinal objectVersionsOf authorName applyAndDocument refreshDocument writeNotes behindAfter readOutputs savedFiles openQuestions relationshipIds resolutionKind
   validResolution describeItem annotateView previewSummary

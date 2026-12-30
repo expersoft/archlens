@@ -111,9 +111,9 @@ test('config: plan.allowFileUrls é booleano, falso por padrão', () => {
   assert.throws(() => loadConfig({ file: write({ llm: LLM, plan: { allowFileUrls: 'sim' } }) }), e => e.code === 'E_GUI_CONFIG');
 });
 
-test('config: plan sem llm', () => {
-  assert.throws(() => loadConfig({ file: write({ plan: true }) }), e => e.code === 'E_GUI_CONFIG' && /plan exige llm/.test(e.message));
-  assert.throws(() => loadConfig({ base: 'x', plan: true }), e => e.code === 'E_GUI_CONFIG' && /plan exige llm/.test(e.message));
+test('config: plan sem llm vale, para editar pela tela', () => {
+  assert.equal(loadConfig({ file: write({ plan: true }) }).plan.maxRounds, loadConfig({ file: write({ llm: LLM, plan: true }) }).plan.maxRounds);
+  assert.equal(loadConfig({ base: 'x', plan: true }).planSource, 'cli');
 });
 
 test('config: --plan na linha de comando', () => {

@@ -1,4 +1,4 @@
-import { ArchlensMark, HistoryIcon, HomeIcon, MoonIcon, SunIcon, TreeIcon, ViewsIcon } from './icons';
+import { ArchlensMark, HistoryIcon, HomeIcon, MoonIcon, PlusIcon, SunIcon, TreeIcon, ViewsIcon } from './icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { BaseInfo, Info, Me } from './api';
 import { useStoredState } from './store';
@@ -21,6 +21,8 @@ export interface ShellProps {
   children: ReactNode;
   /** O botão Início, o primeiro da faixa, que age sobre o centro; `active`: a página inicial está na tela. */
   home?: { active: boolean; onHome: () => void };
+  /** O botão Novo, que cria sem partir de um nó; ausente para quem não edita. `off`: por que espera. */
+  create?: { run(): void; off?: string };
   presenting?: boolean;
   status?: ReactNode;
   /** Se informado, o tema é controlado por quem chama (App); senão o Shell guarda o seu. */
@@ -149,6 +151,7 @@ export function Shell(p: ShellProps) {
               if (q) p.onSearch?.(q);
             }}
           />
+          {p.create && <button type="button" className="new" disabled={!!p.create.off} title={p.create.off ?? 'Criar um elemento'} onClick={p.create.run}><PlusIcon size={16} />Novo</button>}
           <div className="seg" role="group" aria-label="Notação">
             <button className={p.notation !== 'c4' ? 'on' : ''} disabled={!p.onNotation} title={!p.onNotation ? p.notationHint : undefined} onClick={() => p.notation === 'c4' && p.onNotation?.('archimate')}>ArchiMate</button>
             <button className={p.notation === 'c4' ? 'on' : ''} disabled={!p.onNotation} title={!p.onNotation ? p.notationHint : undefined} onClick={() => p.notation !== 'c4' && p.onNotation?.('c4')}>C4</button>

@@ -4,8 +4,8 @@
 // plan, then what the base keeps up to date), /plan/notes (the interpretation notes) and /plan/outputs (the saved
 // document and diagrams, brought up to date).
 import { dirname, relative, sep } from 'node:path';
-import { conflictsOf } from './jobs.ts';
-import { draftOpsHash, DRAFT_MAX_BYTES } from './draft.ts';
+import { conflictsOf, draftOpsHash, DRAFT_MAX_BYTES } from './draft.ts';
+import { palette } from './palette.ts';
 import { createOpenedDrafts } from './opened.ts';
 import { runPlan } from './agent.ts';
 import { hideMachinePaths } from '../redact.ts';
@@ -36,7 +36,7 @@ import type { BaseContext, Registry } from '../bases.ts';
 import type { GuiConfig, PlanConfig } from '../config.ts';
 import type { ViewPool } from '../view-pool.ts';
 import type { AppliedRound, PlanAnswer, PlanRunError, PlanScreen, Turn } from './agent.ts';
-import type { Edit } from './edits.ts';
+import type { ScreenEdit } from './change.ts';
 import type { JobStep, Unconfirmed, WrittenRound } from './jobs.ts';
 import type { PreviewOptions } from './preview.ts';
 import type { FolderRequest, Notation } from '../navigation.ts';
@@ -63,8 +63,10 @@ export interface ServerHelpers {
   llmOf(req: IncomingMessage, base: string, kind: UsageKind | (() => UsageKind)): MeteredLlm;
 }
 export interface PlanRoutesOptions {
-  registry: Registry; provider: Provider; config: GuiConfig & { plan: PlanConfig }; telemetry: Telemetry; h: ServerHelpers;
+  registry: Registry; config: GuiConfig & { plan: PlanConfig }; telemetry: Telemetry; h: ServerHelpers;
   pool: Pick<ViewPool, 'draw' | 'layout'>;
+  /** Who plans in the conversation; null, with `chatOff` saying why, when nobody does: the screen still edits. */
+  provider: Provider | null; chatOff: string | null;
   /** With login: the record of who wrote. */
   audit?: Audit;
 }
@@ -184,6 +186,8 @@ function screenOf(screen: unknown, httpError: MakeHttpError): PlanScreen | undef
   return { spec, nodes, selected, showing: showing ?? undefined };
 }
 
+/** The edits that are not about one element. */
+const WITHOUT_ID = new Set(['create', 'answer']);
 const NOTATIONS = new Set<unknown>(['archimate', 'c4']);
 
 /**
@@ -191,7 +195,7 @@ const NOTATIONS = new Set<unknown>(['archimate', 'c4']);
  * `h` brings the server's helpers (readJson, httpError, streaming headers) so this file does not import app.ts. `pool` calculates
  * the views (view-pool.ts).
  */
-export function planRoutes({ registry, provider, config, telemetry, h, pool, audit }: PlanRoutesOptions): Route[] {
+export function planRoutes({ registry, provider, chatOff, config, telemetry, h, pool, audit }: PlanRoutesOptions): Route[] {
   const { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf } = h;
   /** Who signs what the request writes: the session says it, never the request. */
   const signedBy = (req: IncomingMessage) => { const user = userOf(req); const author = user && authorOf(user); return author ? { author } : {}; };
@@ -239,6 +243,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     (config.auth ? { credentials: url && isReleased(config.plan.repositories, b, url) ? 'server' : 'none' } : {});
 
   async function plan(req: IncomingMessage, res: ServerResponse, b: string) {
+    if (!provider || chatOff) throw httpError(409, `a conversa não pede mudanças neste servidor: ${chatOff}`, 'E_GUI_LLM');
     const body = await read(req);
     const message = typeof body.message === 'string' ? scrubCredentials(body.message.trim()) : undefined;
     if (body.message !== undefined && message === undefined) throw httpError(400, 'message deve ser texto');
@@ -311,7 +316,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
     return {
       // the base is written: a document that failed is reported, not thrown
       entry: round.entry, doc: round.docError ? { error: DOC_FAILED_AFTER_WRITE } : round.doc && docName(store, round.doc), build,
-      behind: behindOf(store, freshOf(round.doc, build)), preserved: round.preserved, notesDraftNeeded: true,
+      behind: behindOf(store, freshOf(round.doc, build)), preserved: round.preserved, notesDraftNeeded: !!provider && !chatOff,
       ...(round.commit ? { commit: round.commit } : {}),
     };
   }
@@ -360,11 +365,21 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
 
   /** An edit made on screen, over a new draft when none is sent (the first edit). */
   async function edit(req: IncomingMessage, b: string) {
-    const { draft, edit: e } = await read(req) as { draft?: unknown; edit?: Edit };
+    const { draft, edit: e } = await read(req);
     assertLocal(await registry.context(b));
-    if (!isObject(e) || typeof e.id !== 'string' || !e.id.trim()) throw httpError(400, 'informe a edição em {edit}, com o id do nó');
-    const { out } = await registry.run(b, 'edit', { draft, edit: e as Body & { id: string } });
+    if (!isObject(e) || typeof e.op !== 'string') throw httpError(400, 'informe a edição em {edit}, com a operação em {op}');
+    if (!WITHOUT_ID.has(e.op) && (typeof e.id !== 'string' || !e.id.trim())) throw httpError(400, 'informe a edição em {edit}, com o id do nó');
+    const { out } = await registry.run(b, 'edit', { draft, edit: e as unknown as ScreenEdit });
     return { ...out, opsHash: draftOpsHash(out.draft), screenConflicts: conflictsOf(out.draft) };
+  }
+
+  /** What excluding or retiring an element takes with it, over the draft (the base, when none is sent). */
+  async function impact(req: IncomingMessage, b: string) {
+    const { draft, id, action } = await read(req);
+    if (typeof id !== 'string' || !id.trim()) throw httpError(400, 'informe o id do elemento');
+    if (action !== 'remove' && action !== 'retired') throw httpError(400, 'action deve ser remove ou retired');
+    assertLocal(await registry.context(b));
+    return (await registry.run(b, 'impact', { draft, id, action })).out;
   }
 
   /** A node as the draft (a new one when `input` has none) leaves it: its card over the preview, its documentation and whether the draft removes it. */
@@ -456,7 +471,7 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
       if (specs && specs.length > SPECS_MAX) throw httpError(400, `no máximo ${SPECS_MAX} visões por pedido`);
       if (notation !== undefined && !NOTATIONS.has(notation)) throw httpError(400, 'notation deve ser archimate ou c4');
       const { draft: replanned, preview } = await open(b, { draft });
-      return { ...(await buildPreview(await preview(), replanned.edits ?? {}, specs as SpecInput[] | undefined, { notation, draw: pool.draw, signal } as PreviewOptions)), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
+      return { ...(await buildPreview(await preview(), replanned, specs as SpecInput[] | undefined, { notation, draw: pool.draw, signal } as PreviewOptions)), opsHash: draftOpsHash(replanned), screenConflicts: conflictsOf(replanned) };
     }],
     // Navigation over the preview: the context menu and the notation flip see what the draft adds.
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/actions$/, 'planejar', async (req, [b]) => {
@@ -485,6 +500,8 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
       return { spec: previewFlip(await preview(), spec as SpecInput) };
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/edit$/, 'planejar', async (req, [b]) => edit(req, b)],
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/impact$/, 'planejar', async (req, [b]) => impact(req, b)],
+    ['GET', /^\/api\/bases\/([^/]+)\/plan\/palette$/, 'planejar', async () => palette()],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/element$/, 'planejar', async (req, [b]) => element(req, b)],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/apply$/, 'aplicar', (req, [b], _url, res) => apply(req, res, b)],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/notes$/, 'aplicar', async (req, [b]) => notes(req, b)],

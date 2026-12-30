@@ -32,6 +32,10 @@ export interface CenterProps {
   /** How many of the last changes the open view does not draw. */
   leftOut: number;
   onSeeChange(): void; onCloseLeftOut(): void;
+  /** Created just now, and the open view does not draw it. */
+  made?: { name: string; onAsk?(): void; onClose(): void } | null;
+  /** What edits the chosen node, over the diagram; never over the saved one beside it. */
+  overlay?: ReactNode;
   /** What is said when there is nothing to show yet. */
   status: string;
   theme: Theme; onTheme(t: Theme): void;
@@ -157,7 +161,14 @@ export function Center(p: CenterProps) {
       {p.changes && !p.presenting && (
         <div className="shown-bar" data-testid="shown-bar" data-shown={amber}>
           <ShownPicker shown={shown} busy={p.busy} onPick={p.onShown} />
-          {p.leftOut > 0 && step && (
+          {p.made ? (
+            <p className="left-out" role="status" data-testid="made-note">
+              <span><b>{p.made.name}</b> não aparece nesta visão: ainda não tem ligação com o que ela mostra. Está na árvore e em O que muda.</span>
+              <button type="button" onClick={p.onSeeChange}>Ver em O que muda</button>
+              {p.made.onAsk && <button type="button" onClick={p.made.onAsk}>Pedir a ligação na Conversa</button>}
+              <button type="button" className="x" aria-label="Fechar o aviso" onClick={p.made.onClose}><CloseIcon size={14} /></button>
+            </p>
+          ) : p.leftOut > 0 && step && (
             <p className="left-out" role="status">
               <span>{p.leftOut === 1 ? '1 mudança não aparece nesta visão.' : `${p.leftOut} mudanças não aparecem nesta visão.`}</span>
               <button type="button" onClick={p.onSeeChange}>Ver o que muda</button>
@@ -168,7 +179,7 @@ export function Center(p: CenterProps) {
       )}
       <div className="center-body" data-testid="center-body" data-shown={amber} data-side={side || undefined} aria-busy={p.busy || undefined}>
         {side && source && <Compare base={source.base} spec={view.spec} theme={p.theme} />}
-        <section key="here" className="center-here" ref={big.pane} aria-label={side ? 'Com mudanças' : undefined}>{body}</section>
+        <section key="here" className="center-here" ref={big.pane} aria-label={side ? 'Com mudanças' : undefined}>{body}{p.overlay}</section>
       </div>
       <p className="sr-only" aria-live="polite">{big.news}</p>
     </>

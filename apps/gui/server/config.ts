@@ -103,13 +103,12 @@ function checkLlm(llm: unknown): LlmConfig {
 const HOSTNAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
 const inRange = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 
-/** The `plan` block (`true` or an object): defaults filled, ranges checked; it needs an `llm`. Returns null when off. */
-function checkPlan(plan: unknown, hasLlm: boolean, baseIds: string[]): PlanConfig | null {
+/** The `plan` block (`true` or an object): defaults filled, ranges checked. Returns null when off. */
+function checkPlan(plan: unknown, baseIds: string[]): PlanConfig | null {
   if (plan === undefined || plan === false) return null;
   if (plan !== true && !isObj(plan)) throw configError('plan deve ser verdadeiro ou um objeto');
   const p: { [K in keyof PlanConfig]?: unknown } = plan === true ? {} : plan;
   const bad = (what: string) => { throw configError(`plan: ${what}`); };
-  if (!hasLlm) bad('plan exige llm (configure "llm" ou use --llm)');
   if (p.maxRounds !== undefined && !inRange(p.maxRounds, 1, 100)) bad('maxRounds deve ser um inteiro de 1 a 100');
   if (p.timeoutMs !== undefined && !inRange(p.timeoutMs, 10000, 1800000)) bad('timeoutMs deve ser um inteiro de 10000 a 1800000');
   if (p.maxTokens !== undefined && !(Number.isInteger(p.maxTokens) && (p.maxTokens as number) >= 1)) bad('maxTokens deve ser um inteiro positivo');
@@ -140,8 +139,8 @@ function checkPlan(plan: unknown, hasLlm: boolean, baseIds: string[]): PlanConfi
 }
 
 /** The plan part: `plan` + where it came from, only when planning is on. */
-function planPart(plan: unknown, llmCfg: LlmPart, source: Source, baseIds: string[] = []): PlanPart {
-  const checked = checkPlan(plan, !!llmCfg.llm, baseIds);
+function planPart(plan: unknown, source: Source, baseIds: string[] = []): PlanPart {
+  const checked = checkPlan(plan, baseIds);
   return checked ? { plan: checked, planSource: source } : {};
 }
 
@@ -249,14 +248,14 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth 
       port: port ?? (cfg.port as number | undefined) ?? DEFAULT_PORT, ...(h ? { host: h } : {}), bases,
       ...llmCfg,
       ...authPart(cfg, llmCfg.llm?.dailyTokens, noAuth, bases, ef, dir),
-      ...(plan ? planPart(isObj(cfg.plan) ? cfg.plan : true, llmCfg, 'cli', ids) : planPart(cfg.plan, llmCfg, 'file', ids)),
+      ...(plan ? planPart(isObj(cfg.plan) ? cfg.plan : true, 'cli', ids) : planPart(cfg.plan, 'file', ids)),
       ...(cfg.brand !== undefined ? { brand: checkBrand(cfg.brand, dir) } : {}),
       ...(cfg.telemetry !== undefined ? { telemetry: checkTelemetry(cfg.telemetry, dir) } : {}),
     };
   }
   const common = { port: port ?? DEFAULT_PORT, ...(host ? { host } : {}), ...(noAuth ? { auth: false as const } : {}) };
   const llmCfg = llmPart(llm, envFile ? resolve(envFile) : undefined, process.cwd(), 'cli');
-  const planCfg = planPart(plan ? true : undefined, llmCfg, 'cli');
+  const planCfg = planPart(plan ? true : undefined, 'cli');
   if (base) {
     const abs = resolve(base);
     return { ...common, bases: [{ id: basename(abs), path: abs }], ...llmCfg, ...planCfg };

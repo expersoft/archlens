@@ -332,6 +332,19 @@ describe('editar o elemento pelos Detalhes', () => {
     expect(screen.getByRole('navigation', { name: 'Trilha' })).toBeTruthy();
   });
 
+  it('base trocada durante a gravação, e o nome não entrou: não diz que guardou', async () => {
+    let finish!: (r: Awaited<ReturnType<typeof api.planEdit>>) => void;
+    vi.mocked(api.planEdit).mockImplementation(() => new Promise((r) => { finish = r; }));
+    await selectA();
+    await editDono('novo');
+    fireEvent.click(confirmBtn());
+    await waitFor(() => expect(api.planEdit).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'c' } });
+    await openPanorama();
+    await act(async () => { finish({ draft: edited, opsHash: 'h', screenConflicts: [], held: [{ name: 'Catálogo', why: 'alike', same: true, of: { id: 'k', name: 'Catálogo', type: 'x' } }] }); });
+    expect(await screen.findByText('A edição em B não foi guardada: já existe Catálogo')).toBeTruthy();
+  });
+
   it('base trocada durante a gravação: a edição vai para o rascunho da base de origem e a nova base avisa', async () => {
     let finish!: (r: Awaited<ReturnType<typeof api.planEdit>>) => void;
     vi.mocked(api.planEdit).mockImplementation(() => new Promise((r) => { finish = r; }));

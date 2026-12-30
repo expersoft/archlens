@@ -4,6 +4,9 @@ import type { Action, NestState } from './api';
 import { oneLabel } from './nesting';
 import { ChevronRightIcon } from './icons';
 
+/** `off`: why it waits. */
+export interface EditItem { label: string; off?: string; run(): void }
+
 export interface ContextMenuProps {
   at: { x: number; y: number };
   title: string;
@@ -15,9 +18,11 @@ export interface ContextMenuProps {
   nest?: NestState | null;
   nodeId?: string;
   onNest?: (id: string) => void;
+  /** What edits the node, after what shows it. */
+  edits?: EditItem[];
 }
 
-export function ContextMenu({ at, title, items, onPick, onClose, nest, nodeId, onNest }: ContextMenuProps) {
+export function ContextMenu({ at, title, items, onPick, onClose, nest, nodeId, onNest, edits }: ContextMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(at);
   const [open, setOpen] = useState<number | null>(null);
@@ -102,6 +107,16 @@ export function ContextMenu({ at, title, items, onPick, onClose, nest, nodeId, o
           <span>{oneLabel(nest!, nodeId!)}</span>
         </div>
       )}
+      {!!edits?.length && <hr />}
+      {edits?.map((x) => {
+        const run = () => { if (x.off) return; onClose(); x.run(); };
+        return (
+          <div
+            key={x.label} role="menuitem" tabIndex={-1} className={x.off ? 'mi off' : 'mi'} aria-disabled={!!x.off || undefined} title={x.off}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); run(); } }} onClick={(e) => { e.stopPropagation(); run(); }}
+          ><span>{x.label}</span></div>
+        );
+      })}
     </div>,
     document.body,
   );

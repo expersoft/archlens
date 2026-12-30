@@ -1,5 +1,5 @@
 // What is chosen and what the diagram says: its clicks, its menu, and what it is told back.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action, ViewData } from '../api';
 import { send, type BridgeEvent } from '../bridge';
 import type { Step } from '../history';
@@ -9,7 +9,26 @@ import type { Source } from '../source';
 /** `items` null: the actions are on their way (the menu is open already). */
 export type Menu = { id: string; at: { x: number; y: number }; title: string; items: Action[] | null };
 
-const drawsIt = (step: Step | undefined, id: string) => !!(step?.view.data as ViewData | null | undefined)?.nodes?.[id];
+/** Where the chosen node, or frame, is on the page of the diagram. */
+export interface Box { id: string; x: number; y: number; w: number; h: number; visible: boolean }
+
+/** A node of the view, a frame of it or a system drawn around others. */
+export const drawsIt = (step: Step | undefined, id: string) => {
+  const data = step?.view.data as ViewData | null | undefined;
+  return !!(data?.nodes?.[id] || data?.frames?.[id] || data?.boundaries?.includes(id));
+};
+
+/** It moves with each frame of a zoom: whoever draws by it subscribes, and the rest of the screen stays still. */
+function boxStore(chosen: () => string | null) {
+  let box: Box | null = null;
+  const heard = new Set<() => void>();
+  return {
+    get: () => (box && box.id === chosen() ? box : null),
+    set(b: Box | null) { if (b === box) return; box = b; for (const fn of [...heard]) fn(); },
+    subscribe: (fn: () => void) => { heard.add(fn); return () => { heard.delete(fn); }; },
+  };
+}
+export type BoxStore = Pick<ReturnType<typeof boxStore>, 'get' | 'subscribe'>;
 
 /** The chosen element. `step`: the view on screen, told by `now` on every render. */
 export function useSelection() {
@@ -19,6 +38,14 @@ export function useSelection() {
   const frame = useRef<HTMLIFrameElement>(null);
   const now = useRef<{ selected: string | null; step?: Step }>({ selected });
   now.current.selected = selected;
+  const box = useMemo(() => boxStore(() => now.current.selected), []);
+  const marked = useRef<string[]>([]);
+  /** Paints these as on their way out; another page of the diagram is told again. */
+  const mark = useCallback((ids: string[]) => {
+    if (!ids.length && !marked.current.length) return;
+    marked.current = ids;
+    if (!now.current.step?.view.summary) send(frame.current, { type: 'mark', ids });
+  }, []);
   // The selects told to the page whose answer did not come yet: it answers each with the same one (or null, when it does
   // not draw the node). That answer is not the person choosing, not even when it comes after another choice.
   const echoes = useRef<(string | null)[]>([]);
@@ -38,11 +65,11 @@ export function useSelection() {
     }
     choose(id, tree);
   }, [tell, choose]);
-  return { selected, fromTree, setFromTree, frame, now, echoes, tell, choose, select };
+  return { selected, fromTree, setFromTree, frame, now, echoes, tell, choose, select, box, mark, marked };
 }
 export type Selection = ReturnType<typeof useSelection>;
 
-export function useBridge({ sel, nav, source, busy, leave }: { sel: Selection; nav: Navigation; source: Source | null; busy: boolean; leave(): boolean }) {
+export function useBridge({ sel, nav, source, busy, leave, onKey }: { sel: Selection; nav: Navigation; source: Source | null; busy: boolean; leave(): boolean; onKey(key: 'F2' | 'Delete'): void }) {
   const [menu, setMenu] = useState<Menu | null>(null);
   const menuTicket = useRef(0);
   const closeMenu = useCallback(() => { menuTicket.current++; setMenu(null); }, []);
@@ -59,7 +86,17 @@ export function useBridge({ sel, nav, source, busy, leave }: { sel: Selection; n
   // biome-ignore lint/correctness/useExhaustiveDependencies: another step is what starts it again
   useEffect(() => { matrixSent.current = null; }, [step]);
 
+  /** The matrix is over the diagram. */
+  const [matrix, setMatrix] = useState(false);
+  // another page (or none) is on its way: what the one before still says is of no use
+  const html = step?.view.html, ready = useRef(false), { box } = sel;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another drawing is what starts it again
+  useLayoutEffect(() => { ready.current = false; box.set(null); setMatrix(false); }, [html, box]);
+
   const onEvent = (e: BridgeEvent) => {
+    if (e.type === 'state') { setMatrix(e.matrix); return; }
+    if (e.type === 'key') { if (e.key === 'F2' || e.key === 'Delete') onKey(e.key); return; }
+    if (e.type === 'box') { if (ready.current) box.set(e.id === null ? null : { id: e.id, x: e.x, y: e.y, w: e.w, h: e.h, visible: e.visible }); return; }
     const { frame, tell, echoes, selected: prev } = sel;
     if (busy && (e.type === 'context' || e.type === 'expand')) return;
     if (e.type === 'select') {
@@ -74,6 +111,10 @@ export function useBridge({ sel, nav, source, busy, leave }: { sel: Selection; n
       sel.choose(e.id);
     } else if (e.type === 'ready') {
       echoes.current = []; // another page: the one before answers no more
+      ready.current = true;
+      setMatrix(false);
+      box.set(null);
+      if (sel.marked.current.length && !step?.view.summary) sel.mark(sel.marked.current);
       if (prev && !step?.view.summary && drawsIt(step, prev)) tell(prev);
       if (step?.matrix && matrixSent.current !== step) {
         matrixSent.current = step;
@@ -95,5 +136,5 @@ export function useBridge({ sel, nav, source, busy, leave }: { sel: Selection; n
       nav.expand(e.id);
     }
   };
-  return { menu, closeMenu, onEvent };
+  return { menu, closeMenu, onEvent, matrix };
 }

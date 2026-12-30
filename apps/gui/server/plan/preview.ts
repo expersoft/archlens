@@ -9,16 +9,15 @@ import { labelsOf } from '../catalog.ts';
 import { hideMachinePaths } from '../redact.ts';
 import { drawResolved } from '../views.ts';
 import { abortError, raceAbort } from '../ask/abort.ts';
-import { originOf } from './edits.ts';
+import { deltaElements, fieldsOf as editedFields, originOf } from './edits.ts';
 import { flipSpec, titleFor } from '../navigation.ts';
 import type {
-  Change, ChangeKind, CodedError, DiffLine, ElementCard, ElementType, Model, PendingQuestion, PlanPreview, SpecInput, View,
+  Change, ChangeKind, CodedError, DeltaElement, DiffLine, ElementCard, ElementType, Model, PendingQuestion, PlanPreview, SpecInput, View,
 } from '../../../../scripts/lib/index.ts';
 import type { BaseContext } from '../bases.ts';
 import type { ElementLabels, Mark } from '../catalog.ts';
 import type { Action, NavContext, Notation } from '../navigation.ts';
 import type { DrawView, ResolvedDrawing } from '../views.ts';
-import type { Edits } from './edits.ts';
 import type { PreviewDraft, Previewed } from './jobs.ts';
 
 /** The card of an element, with the labels the screen shows. */
@@ -27,7 +26,13 @@ type LabeledCard = ElementCard & { element: ElementLabels };
 export type Origin = 'tela' | 'chat' | 'ambos';
 /** `before` and `after` as text, '—' when absent. */
 export interface FieldDiff { field: string; before: string; after: string; origin: 'tela' | 'chat' }
-interface ChangeBase { sign: Mark; id: string; name: string; origin: Origin }
+interface ChangeBase {
+  sign: Mark; id: string; name: string; origin: Origin;
+  /** What the screen can take back of it, as the `undo` edit names it. */
+  undo?: string[];
+  /** The element whose removal takes this one along. */
+  with?: string;
+}
 export type DocChange = ChangeBase & { kind: 'doc'; origin: 'tela' | 'chat'; lines: { added: number; removed: number }; diff: DiffLine[] };
 export type DraftChange = DocChange
   | ChangeBase & { kind: 'element'; type: string; description?: string; fields: FieldDiff[] }
@@ -45,6 +50,9 @@ export interface PreviewResult {
   affected: AffectedView[];
   questions: Omit<PendingQuestion, 'n'>[]; report: string | null; warning?: string;
 }
+
+/** The draft previewed: who made each change comes from it. */
+type PreviewedDraft = Pick<PreviewDraft, 'edits' | 'delta'>;
 
 const TOUCHED = new Set<ChangeKind>(['added', 'changed', 'removed', 'retired']);
 /** The drawing broke, not the spec. */
@@ -173,16 +181,16 @@ const PROPS = 'properties';
 const ownKey = (o: unknown, k: string): o is Record<string, unknown> => o !== null && typeof o === 'object' && Object.hasOwn(o, k);
 
 /** The fields that change, `properties` one field per key (`properties.<k>`, '—' when absent), with their origin. */
-function fieldsOf(c: Change, origin: (field: string) => 'tela' | 'chat'): FieldDiff[] {
+function fieldsOf(c: Change, origin: (field: string, before: unknown) => 'tela' | 'chat'): FieldDiff[] {
   const out: FieldDiff[] = [];
   for (const f of c.fields ?? []) {
-    if (f.field !== PROPS) { out.push({ field: f.field, before: text(f.before), after: text(f.after), origin: origin(f.field) }); continue; }
+    if (f.field !== PROPS) { out.push({ field: f.field, before: text(f.before), after: text(f.after), origin: origin(f.field, f.before) }); continue; }
     const before = f.before ?? {}, after = f.after ?? {};
     for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
       const b = ownKey(before, k) ? before[k] : undefined, a = ownKey(after, k) ? after[k] : undefined;
       if (JSON.stringify(b) === JSON.stringify(a)) continue;
       const field = `${PROPS}.${k}`;
-      out.push({ field, before: text(b), after: text(a), origin: origin(field) });
+      out.push({ field, before: text(b), after: text(a), origin: origin(field, b) });
     }
   }
   return out;
@@ -195,7 +203,29 @@ const originAll = (origins: Set<Origin>): Origin => (origins.has('tela') && orig
  * What the draft adds (+), changes (~) and removes (−), elements then relationships, with the type, the description of
  * what is added and the fields that change, the documentation written (with its line diff), and the questions still open.
  */
-function deltaList(model: Model, p: PlanPreview, edits: Edits): Pick<PreviewResult, 'changes' | 'questions'> {
+function deltaList(model: Model, p: PlanPreview, { edits: given, delta }: PreviewedDraft): Pick<PreviewResult, 'changes' | 'questions'> {
+  const edits = given ?? {};
+  const chat = new Map(deltaElements(delta).map(({ el }) => [el.id as string, el as DeltaElement]));
+  /** What each removal of the plan takes along: id → the element removed. */
+  const taken = new Map<string, string>();
+  for (const it of p.plan?.items ?? []) {
+    if (it.class !== 'op' || it.op !== 'remove' || !('cascade' in it) || it.resolution === 'no') continue;
+    for (const x of [...it.cascade!.elements, ...it.cascade!.relationships]) taken.set(x, it.target);
+  }
+  const removedBy = (id: string) => (Object.hasOwn(edits, id) && edits[id].remove ? 'tela' : 'chat');
+  const withOf = (id: string) => { const root = taken.get(id); return root === undefined || root === id ? {} : { with: root }; };
+  /** Who set a field of a node: what only the screen created is all its own, and a rename also leaves the old name behind. */
+  const originFor = (id: string, field: string, before: unknown) => {
+    if (Object.hasOwn(edits, id) && edits[id].create && !chat.has(id)) return 'tela';
+    if (field === 'group' && typeof before === 'string' && taken.has(before)) return removedBy(before);
+    return originOf(edits, id, field === 'aliases' && !chat.get(id)?.aliases ? 'name' : field);
+  };
+  /** The name of what was created on screen goes with its creation. */
+  const undoOf = (id: string) => {
+    const entry = Object.hasOwn(edits, id) ? edits[id] : undefined;
+    const undo = entry?.remove ? ['remove'] : editedFields(entry).filter(f => !(f === 'name' && entry!.create));
+    return undo.length ? { undo } : {};
+  };
   // The documentation travels apart from the model: its changes come from the plan's items, in full (no VALUE_MAX cut).
   const docs: DocChange[] = [];
   for (const it of p.plan?.items ?? []) {
@@ -204,20 +234,24 @@ function deltaList(model: Model, p: PlanPreview, edits: Edits): Pick<PreviewResu
     const sign = !before.trim() ? '+' : !after.trim() ? '−' : '~';
     const diff = lineDiff(before, after);
     const lines = { added: diff.filter(l => l.sign === '+').length, removed: diff.filter(l => l.sign === '-').length };
-    docs.push({ sign, kind: 'doc', id: it.target, name: model.elements.get(it.target)?.name ?? it.target, origin: originOf(edits, it.target, 'doc'), lines, diff });
+    docs.push({ sign, kind: 'doc', id: it.target, name: model.elements.get(it.target)?.name ?? it.target, origin: originOf(edits, it.target, 'doc'), lines, diff, ...(originOf(edits, it.target, 'doc') === 'tela' ? { undo: ['doc'] } : {}) });
   }
   const changes = [...p.changes].map(([id, c]): DraftChange => {
     const el = model.elements.get(id);
-    const fields = fieldsOf(c, field => originOf(edits, id, field));
-    // Only the chat adds, removes or retires a node; the screen edits a node it adds. A screen documentation counts too.
+    const fields = fieldsOf(c, (field, before) => originFor(id, field, before));
+    // A screen documentation counts too.
     const origins = new Set<Origin>(fields.map(f => f.origin));
-    if (c.kind !== 'changed') origins.add('chat');
-    if (c.kind === 'added' && originOf(edits, id) === 'tela') origins.add('tela');
+    if (c.kind === 'removed') origins.add(removedBy(taken.get(id) ?? id));
+    if (c.kind === 'retired' && !fields.length) origins.add(originOf(edits, id, 'status'));
+    if (c.kind === 'added') {
+      if (chat.has(id) || !(Object.hasOwn(edits, id) && edits[id].create)) origins.add('chat');
+      if (originOf(edits, id) === 'tela') origins.add('tela');
+    }
     const doc = docs.find(d => d.id === id);
     if (doc) origins.add(doc.origin);
     return {
       sign: SIGN[c.kind], kind: 'element', id, name: el?.name ?? id, type: ELEMENT_TYPES[el?.type as ElementType]?.label ?? el?.type ?? '',
-      ...(c.kind === 'added' && el?.description ? { description: text(el.description) } : {}), fields, origin: originAll(origins),
+      ...(c.kind === 'added' && el?.description ? { description: text(el.description) } : {}), fields, origin: originAll(origins), ...(taken.has(id) && taken.get(id) !== id ? withOf(id) : undoOf(id)),
     };
   });
   const ends = new Map([...relationshipIds(p.raw)].map(([r, id]) => [id, r]));
@@ -226,8 +260,14 @@ function deltaList(model: Model, p: PlanPreview, edits: Edits): Pick<PreviewResu
     const name = r ? `${model.elements.get(r.from)?.name ?? r.from} → ${model.elements.get(r.to)?.name ?? r.to}` : id;
     changes.push({
       sign: SIGN[c.kind], kind: 'relationship', id, name, type: r?.type ?? '', ends: r ? [r.from, r.to] : [],
-      ...(c.kind === 'added' && r?.description ? { description: text(r.description) } : {}), fields: fieldsOf(c, () => 'chat'), origin: 'chat',
+      ...(c.kind === 'added' && r?.description ? { description: text(r.description) } : {}), fields: fieldsOf(c, () => 'chat'), origin: taken.has(id) ? removedBy(taken.get(id)!) : 'chat', ...withOf(id),
     });
+  }
+  // a new element the screen removed never gets to the plan: it is told all the same, or there would be no taking it back
+  for (const [id, e] of Object.entries(edits)) {
+    if (!e.remove || p.changes.has(id) || model.elements.has(id)) continue;
+    const type = e.create?.type ?? chat.get(id)?.type?.replace(/^archimate:/, '') ?? '';
+    changes.push({ sign: '−', kind: 'element', id, name: e.name ?? chat.get(id)?.name ?? id, type: ELEMENT_TYPES[type as ElementType]?.label ?? type, fields: [], origin: 'tela', undo: ['remove'] });
   }
   changes.push(...docs);
   const seen = new Set<string>();
@@ -268,7 +308,7 @@ export async function drawView(previewed: Previewed, asked: SpecInput, { draw: d
  * them; an invalid one is an error, and one whose drawing broke (its map included) comes back with an `error`. A view that is too large, or was
  * stopped by time or memory, comes back as its map, with `summary`. `signal`: the client gave up.
  */
-export async function buildPreview(previewed: Previewed, edits: Edits, specs: SpecInput[] | undefined, { notation, draw: drawing, signal }: PreviewOptions): Promise<PreviewResult> {
+export async function buildPreview(previewed: Previewed, draft: PreviewedDraft, specs: SpecInput[] | undefined, { notation, draw: drawing, signal }: PreviewOptions): Promise<PreviewResult> {
   const { p, warning, model } = open(previewed);
   const views: PreviewView[] = [], skipped: PreviewResult['skipped'] = [];
   const drawOne = async (spec: SpecInput, kind: ViewKind): Promise<PreviewView> => {
@@ -293,5 +333,5 @@ export async function buildPreview(previewed: Previewed, edits: Edits, specs: Sp
     await attempt(change, 'change', error => views.push({ kind: 'change', key: 'delta', title: 'O que muda', error, spec: change }));
     for (const s of saved) await attempt(s, 'saved', error => skipped.push({ key: s.key, error }));
   }
-  return { views, skipped, affected: affectedViews(model, p), summary: previewSummary(p), ...deltaList(model, p, edits), report: previewed.report, ...(warning ? { warning } : {}) };
+  return { views, skipped, affected: affectedViews(model, p), summary: previewSummary(p), ...deltaList(model, p, draft), report: previewed.report, ...(warning ? { warning } : {}) };
 }

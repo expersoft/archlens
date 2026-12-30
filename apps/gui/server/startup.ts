@@ -7,7 +7,7 @@ export interface StartupLine { text: string; warn?: true }
 const LOCAL = ['localhost', '127.0.0.1', '::1'];
 
 /** The address first; then the login, what is off and why, and what whoever starts the server should know. */
-export function startupLines({ config, srv }: { config: GuiConfig; srv: Pick<GuiServer, 'publicUrl' | 'provider' | 'askOff' | 'planOff'> }): StartupLine[] {
+export function startupLines({ config, srv }: { config: GuiConfig; srv: Pick<GuiServer, 'publicUrl' | 'provider' | 'askOff' | 'planChatOff'> }): StartupLine[] {
   const lines: StartupLine[] = [{ text: `archlens GUI: ${srv.publicUrl}` }];
   const warn = (text: string) => { lines.push({ text: `aviso: ${text}`, warn: true }); };
   if (config.auth) lines.push({ text: `login: ${config.auth.issuer}` });
@@ -20,8 +20,8 @@ export function startupLines({ config, srv }: { config: GuiConfig; srv: Pick<Gui
   }
   const exposed = config.envFile && envFileWarning(config.envFile);
   if (exposed) warn(exposed);
-  if (srv.planOff) warn(`planejamento desligado: ${srv.planOff}`);
-  else if (config.plan && !config.auth && !LOCAL.includes(config.host ?? 'localhost')) {
+  if (srv.planChatOff) warn(`o planejamento edita pela tela, sem a conversa: ${srv.planChatOff}`);
+  if (config.plan && !config.auth && !LOCAL.includes(config.host ?? 'localhost')) {
     warn(`o planejamento grava na base e o servidor escuta em ${config.host}; qualquer um que alcance a porta pode aplicar`);
   }
   return lines;

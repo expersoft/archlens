@@ -75,10 +75,22 @@ function deltaSummary(delta: Delta): string {
 const editValue = (v: EditValue) => (v === null ? '(removida)' : typeof v === 'string' ? v : JSON.stringify(v));
 const lineCount = (text: string) => (text.trim() ? text.trim().split(/\r?\n/).length : 0);
 
+const DESCRIPTION_MAX = 200;
 /** The user's screen edits, one per field: `<id>: properties.<k> = <v>`, `<id>: documentação (<n> linhas | apagada)`. */
-function screenEdits(edits: Edits | undefined): string[] {
+function screenEdits({ edits, plan }: Pick<Draft, 'edits' | 'plan'>): string[] {
   const out: string[] = [];
   for (const [id, e] of Object.entries(edits ?? {})) {
+    if (e.create) {
+      const place = e.create.parent ?? e.create.group;
+      out.push(`${id}: criado na tela ("${e.name}", ${e.create.type}${place ? `, em ${place}` : ''})`);
+    } else if (e.name !== undefined) out.push(`${id}: nome = ${e.name}`);
+    if (e.description !== undefined) out.push(`${id}: descrição = ${e.description.length > DESCRIPTION_MAX ? `${e.description.slice(0, DESCRIPTION_MAX)}…` : e.description || '(apagada)'}`);
+    if (e.status) out.push(`${id}: ciclo de vida = ${e.status}`);
+    if (e.remove) {
+      const op = plan?.items.find(i => i.class === 'op' && i.op === 'remove' && i.target === id);
+      const inside = op && 'cascade' in op ? op.cascade!.elements.length - 1 : 0;
+      out.push(`${id}: excluído na tela${inside ? `, com ${inside} dentro` : ''}`);
+    }
     for (const [k, v] of Object.entries(e.properties ?? {})) out.push(`${id}: properties.${k} = ${editValue(v)}`);
     if (typeof e.doc === 'string') out.push(`${id}: documentação (${e.doc.trim() ? `${lineCount(e.doc)} linhas` : 'apagada'})`);
   }
@@ -100,7 +112,7 @@ function draftState(draft: Draft): string {
     const given = draft.plan.items.filter(i => i.resolution !== undefined && i.resolution !== null).map(i => `${i.key} = ${i.resolution}`);
     if (given.length) lines.push(`respostas já dadas: ${given.join('; ')}`);
   } else lines.push('plano: nenhum');
-  const edited = screenEdits(draft.edits);
+  const edited = screenEdits(draft);
   if (edited.length) lines.push(`edições feitas na tela (não refaça nem contradiga sem perguntar): ${edited.join('; ')}`);
   if (draft.note) lines.push(`nota: ${draft.note}`);
   if (draft.repo) lines.push(`repositório: ${draft.repo.url}${draft.repo.ref ? ` @ ${draft.repo.ref}` : ''} (${draft.repo.commit})`);

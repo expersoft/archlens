@@ -34,6 +34,7 @@ Vale para a linha v1 (o login não existe na 0.x). Cada barreira cita o teste qu
 | O documento do diagrama declara uma CSP: só o script do cliente roda (pelo hash) e a página não faz requisição por script nem carrega recurso de fora, com exceção de imagens `https` (a documentação de um nó pode mostrá-las). A fonte vem embutida na página (`font-src data:`, também na CSP do host, que o iframe herda) | `tests/render-csp.test.mjs`, `apps/gui/e2e/standalone.test.mjs` |
 | Na GUI, o diagrama roda num iframe sem origem (`sandbox="allow-scripts allow-downloads"`): não lê a página, o armazenamento nem a API do host | `apps/gui/e2e/isolation.test.mjs` |
 | A ponte entre a GUI e o diagrama só aceita mensagens do iframe dela, de origem `null`, com forma e tamanho conferidos | `apps/gui/web/src/bridge.test.ts` |
+| O diagrama só diz onde está o nó escolhido (`box`: um id e números) e que `F2` ou `Delete` foi apertado; a GUI só lhe manda ids para pintar (`mark`). O nome que a barra mostra vem da base, não da página, e `Delete` só abre o cartão: quem exclui é um botão da GUI, que a página não alcança | `apps/gui/e2e/isolation.test.mjs` |
 
 O teste de cargas reprova quando a CSP precisa agir: uma violação significa que o escape falhou e só a segunda
 barreira segurou.
@@ -63,7 +64,7 @@ Só existe com `auth` na configuração ([login.md](login.md)).
 | A telemetria, que pode trazer perguntas de todos, é recusada pela API | `apps/gui/server/auth-access.test.mjs` |
 | O rascunho e a conversa no navegador são separados por pessoa; quem só lê ou só pergunta não vê um rascunho antigo, e a tela nem pede `/plan` | `apps/gui/e2e/login.test.mjs`, `apps/gui/e2e/single.test.mjs` |
 | Com `llm.dailyTokens`, quem atingiu o limite do dia não chama mais o modelo, nem cancelando pedidos no meio nem reiniciando o servidor (com `usage.file`) | `apps/gui/server/quota.test.mjs`, `apps/gui/server/usage.test.mjs` |
-| Consultar a base como o rascunho a deixa (busca, pastas, visões, ações em `/plan/*`) exige `planejar`, como editar; nada disso grava a base. O servidor guarda em memória só os últimos rascunhos abertos, pelo conteúdo: só quem envia o mesmo rascunho recebe o mesmo resultado | `apps/gui/server/auth-access.test.mjs`, `apps/gui/server/plan-browse.test.mjs`, `apps/gui/server/plan-opened.test.mjs` |
+| Consultar a base como o rascunho a deixa (busca, pastas, visões, ações, impacto de excluir e tipos que dá para criar, em `/plan/*`) exige `planejar`, como editar; nada disso grava a base. O servidor guarda em memória só os últimos rascunhos abertos, pelo conteúdo: só quem envia o mesmo rascunho recebe o mesmo resultado | `apps/gui/server/auth-access.test.mjs`, `apps/gui/server/plan-browse.test.mjs`, `apps/gui/server/plan-opened.test.mjs` |
 | Segredos nunca entram em mensagem, log ou resposta | `apps/gui/server/auth-config.test.mjs`, `apps/gui/server/auth-issuer.test.mjs` |
 
 ### Servidor da GUI → rede (clone de repositórios)

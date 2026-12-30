@@ -52,6 +52,22 @@ describe('parseMessage', () => {
     expect(p({ type: 'context', id: 'a'.repeat(501), x: 1, y: 1 })).toBeNull();
     expect(p({ type: 'context', id: 'a', x: Infinity, y: NaN })).toEqual({ type: 'context', id: 'a', x: 0, y: 0 });
   });
+  it('box: a posição do nó, só com id curto e números que existem', () => {
+    const f = frame();
+    const p = (d: object) => parseMessage(ev(f.contentWindow, { source: 'archlens', type: 'box', id: 'a', x: -4.5, y: 2, w: 10, h: 20, visible: true, ...d }), f);
+    expect(p({ outro: 1 })).toEqual({ type: 'box', id: 'a', x: -4.5, y: 2, w: 10, h: 20, visible: true });
+    expect(p({ id: null })).toMatchObject({ type: 'box', id: null });
+    for (const bad of [{ id: 'a'.repeat(501) }, { id: 3 }, { x: NaN }, { y: Infinity }, { x: '4' }, { w: -1 }, { h: -1 }, { w: null }]) expect(p(bad)).toBeNull();
+    expect(p({ visible: 'sim' })).toMatchObject({ visible: false });
+  });
+  it('key: F2 e Delete passam sozinhas; com Ctrl, Meta ou Alt, não', () => {
+    const f = frame();
+    const p = (d: object) => parseMessage(ev(f.contentWindow, { source: 'archlens', type: 'key', ...d }), f);
+    expect(p({ key: 'F2', code: 'F2' })).toMatchObject({ type: 'key', key: 'F2' });
+    expect(p({ key: 'Delete', code: 'Delete' })).toMatchObject({ type: 'key', key: 'Delete' });
+    for (const m of ['ctrlKey', 'metaKey', 'altKey']) expect(p({ key: 'Delete', code: 'Delete', [m]: true })).toBeNull();
+    expect(p({ key: 'F3', code: 'F3' })).toBeNull();
+  });
   it('key: só Escape e os atalhos da GUI passam', () => {
     const f = frame();
     const p = (d: object) => parseMessage(ev(f.contentWindow, { source: 'archlens', type: 'key', ...d }), f);

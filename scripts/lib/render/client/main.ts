@@ -1,5 +1,6 @@
 // The script of the diagram page. It is the only module that runs when loaded: npm run client joins all of them into ../client.gen.ts.
 // The order is the one the listeners are called in.
+import { initFrames } from './box.ts';
 import { initBridge, post } from './bridge.ts';
 import { initCard, pinCard, preview } from './card.ts';
 import { initDrawer } from './drawer.ts';
@@ -16,6 +17,7 @@ import { fit, focusNode, initZoom, watchSize } from './zoom.ts';
 initState();
 initRings();
 initTheme();
+initFrames();
 initZoom();
 initCard();
 watchSize();

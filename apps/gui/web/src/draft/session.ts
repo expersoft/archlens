@@ -1,5 +1,5 @@
 // The draft of a base and its conversation, in memory and in the browser's storage: the one owner every screen goes through.
-import { isSessionLost, onSessionBack, planEdit, planOpen, type Draft, type ScreenConflict, type ScreenEdit } from '../api';
+import { isSessionLost, onSessionBack, planEdit, planOpen, type Draft, type Held, type OtherElement, type ScreenConflict, type ScreenEdit } from '../api';
 import { clear, load, save, unreadable, type ChatMsg } from '../plan/draftStore';
 import { lockText } from '../plan/lock';
 
@@ -23,8 +23,8 @@ export interface DraftState {
   /** What is saved cannot be read; it stays there until discarded or replaced by a draft. */
   unreadable: boolean;
 }
-/** `trimmed`: the oldest saved messages were cut for the draft to fit. An empty `error`: the person gave up. */
-export type Done = { ok: true; trimmed?: true } | { ok: false; error: string };
+/** `trimmed`: the oldest saved messages were cut for the draft to fit. `created`, `held`, `also`: as the server answered the edit. An empty `error`: the person gave up. */
+export type Done = { ok: true; trimmed?: true; created?: string[]; held?: Held[]; also?: OtherElement[] } | { ok: false; error: string };
 export interface DraftSession {
   readonly base: string;
   get(): DraftState;
@@ -193,7 +193,8 @@ export function createDraftSession(base: string): DraftSession {
         commit(asked, state.chat); // nobody holds it in memory: what was saved goes back
         return { ok: false, error: TOO_BIG };
       }
-      return state.stored === 'chat-trimmed' ? { ok: true, trimmed: true } : { ok: true };
+      const { created, held, also } = r;
+      return { ok: true, ...(state.stored === 'chat-trimmed' ? { trimmed: true } : {}), ...(created ? { created } : {}), ...(held ? { held } : {}), ...(also ? { also } : {}) };
     } catch (e) { return { ok: false, error: errMsg(e) }; } finally { letGo(); }
   }
 

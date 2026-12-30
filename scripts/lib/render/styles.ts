@@ -285,3 +285,13 @@ body.presenting .failed-views{display:none}
 .failed-views ul{margin:6px 0 0;padding-left:18px}
 .failed-views li{overflow-wrap:anywhere}
 `;
+
+// Only inside the GUI: frames that can be chosen, and what is on its way out while the person decides. The exported page stays as it is.
+export const EMBED_CSS = `:root {--bar-h:0px}
+.gframe.sel .f-box,.boundary.sel rect{stroke:var(--focus);stroke-width:5;stroke-dasharray:none}
+.boundary .b-title[role]{cursor:pointer}
+.boundary .b-title[role]:focus-visible{outline:3px solid var(--focus);outline-offset:4px}
+.node.gone .shape,.gframe.gone .f-box,.boundary.gone rect{stroke:var(--removed);stroke-width:4;stroke-dasharray:none}
+.edge.gone .line,.edge.gone .sk-edge,.node.gone .sk-line{stroke:var(--removed)}
+.dimming .node.gone .shape,.dimming .node.gone text,.dimming .node.gone .icon,.dimming .edge.gone.gone.gone{opacity:1}
+`;

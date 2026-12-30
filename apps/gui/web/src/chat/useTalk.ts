@@ -53,16 +53,17 @@ export function useTalk({ base, owner, asking, maxHistory, ...rest }: TalkProps)
     setQuery({ base, talk });
     return () => { talk.close(); setQuery(null); };
   }, [base, asking, maxHistory]);
-  const store = owner ? owner.session : asking && query?.base === base ? query.talk : null;
+  const own = asking ? null : owner; // a draft may be edited on screen with nobody to change it here
+  const store = own ? own.session : asking && query?.base === base ? query.talk : null;
   const chat = useStore<{ chat: ChatProps['chat'] }>(store)?.chat ?? [];
-  const talk = owner ? owner.conversation : store ? query!.talk.conversation : null;
+  const talk = own ? own.conversation : store ? query!.talk.conversation : null;
 
   const sent = useRef<Moment>({ moved: 0, selected: null });
   useEffect(() => talk?.onReply((r: Reply, id: number) => now.current.onReply(r, questionOf(store!.get().chat, id), sent.current)), [talk, store]);
   const conversation = useMemo((): ChatProps['conversation'] | null => {
     if (!talk) return null;
     const left = <A extends unknown[]>(fn: (...a: A) => void) => (...a: A) => { sent.current = now.current.at(); fn(...a); };
-    return { ...talk, send: left(talk.send), choose: left(talk.choose), ...(owner ? { answer: left(owner.conversation.answer) } : {}) };
-  }, [talk, owner]);
+    return { ...talk, send: left(talk.send), choose: left(talk.choose), ...(own ? { answer: left(own.conversation.answer) } : {}) };
+  }, [talk, own]);
   return { chat, conversation };
 }

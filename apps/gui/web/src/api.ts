@@ -89,14 +89,14 @@ export interface Crossing { title: string; archimate: ViewSpec | null; c4: ViewS
 /** O diagrama de uma pasta da árvore; `open`: a notação que abre. */
 export interface FolderView { archimate: ViewSpec | null; c4: ViewSpec | null; open: Notation }
 export interface ViewNode {
-  name: string; typeLabel?: string; c4Label?: string | null; layer?: string; technology?: string | null; description?: string | null;
+  name: string; nestedIn?: string | null; typeLabel?: string; c4Label?: string | null; layer?: string; technology?: string | null; description?: string | null;
   role?: string | null; isAnchor?: boolean; distance?: number | null; status?: string; whereFrame?: boolean;
 }
 export interface ViewEdge {
   id: string; from: string; to: string; type: string; label?: string | null; technology?: string | null; derived?: boolean;
   help?: { sentence?: string };
 }
-export interface ViewData { nodes: Record<string, ViewNode>; edges: ViewEdge[]; /** As unidades emolduradas na visão. */ frames?: Record<string, { name?: string }> }
+export interface ViewData { nodes: Record<string, ViewNode>; edges: ViewEdge[]; /** As unidades emolduradas na visão. */ frames?: Record<string, { name?: string }>; /** Os sistemas C4 desenhados em volta dos que estão dentro deles. */ boundaries?: string[]; /** As relações que cada linha representa e os elementos por onde uma derivada passa, por id. */ stands?: Record<string, { rels: string[]; via: string[] }> }
 export interface Ref { id: string; name: string; type?: string }
 export interface RelRef extends Ref { label?: string | null; technology?: string | null; sentence?: string }
 export interface Card {
@@ -180,7 +180,7 @@ export interface Quota { limit: number; used: number; resetAt: string }
 export const quotaIn = (e: unknown) => (e instanceof ApiError ? e.extra.quota as Quota | undefined : undefined);
 export interface Info { quota?: Quota; brand?: { name?: string; logo: string; logoDark?: string }
   ask: { enabled: false; reason?: string } | { enabled: true; provider: string; model: string; mode: 'tools' | 'json'; /** Perguntas anteriores enviadas junto (llm.maxHistory). */ maxHistory?: number }
-  plan?: { enabled: false; reason?: string } | { enabled: true; maxRounds: number; timeoutMs: number; } }
+  plan?: { enabled: false; reason?: string } | { enabled: true; /** Se a conversa aceita pedidos de mudança; `reason` diz por que não. */ chat?: boolean; reason?: string; maxRounds: number; timeoutMs: number } }
 export const getInfo = () => call<Info>('/api/info');
 
 export interface AskOption { id: string; name: string; typeLabel?: string; c4Label?: string | null; type?: string }
@@ -255,10 +255,47 @@ export type PropValue = string | number | boolean | string[];
 export type ScreenEdit =
   | { op: 'properties'; id: string; properties: Record<string, PropValue | null> }
   | { op: 'doc'; id: string; text: string }
-  | { op: 'undo'; id: string }
+  | { op: 'create'; names: string[]; type: string; tags?: string[]; parent?: string; group?: string; description?: string; distinct?: boolean }
+  | { op: 'rename'; id: string; name?: string; description?: string; distinct?: boolean }
+  | { op: 'status'; id: string; status: EditStatus }
+  | { op: 'remove'; id: string }
+  /** Sem `field`, tudo o que a tela mudou do elemento; com, só ele (ver PreviewChange.undo). */
+  | { op: 'undo'; id: string; field?: string }
+  | { op: 'answer'; key: string; resolution: string }
   | { op: 'resolve'; id: string; field: string; choice: 'mine' | 'theirs' };
-/** O chat propõe, para um campo editado na tela (`properties.<k>` ou `doc`), outro valor; espera a resposta do usuário. */
-export interface ScreenConflict { id: string; field: string; mine: PropValue | null; theirs: PropValue | null }
+export type EditStatus = 'draft' | 'planned' | 'active' | 'deprecated' | 'retired';
+/** O que o chat ou a tela toca; de uma relação, `id` é a ponta de fora e `name` as duas. */
+export interface Touch { id: string; name: string; what: 'create' | 'change' | 'link' }
+export type ScreenConflict =
+  /** O chat propõe, para um campo editado na tela, outro valor; espera a resposta do usuário. */
+  | { kind?: undefined; id: string; field: string; mine: PropValue | null; theirs: PropValue | null }
+  /** A tela excluiu e o chat mexe ali; o chat exclui e a tela mexeu ali. */
+  | { kind: 'removed-here' | 'removed-there'; id: string; field: string; touches: Touch[] }
+  /** O nome (ou o identificador) de um elemento criado passou a ser de outro. */
+  | { kind: 'taken'; id: string; field: string; name: string; by: { id: string; name: string }; sameId: boolean }
+  /** O lugar de um elemento criado sumiu. */
+  | { kind: 'orphan'; id: string; field: string; name: string; missing: string };
+export interface OtherElement { id: string; name: string; type: string }
+/** Um nome que não foi aceito. `alias`: é um nome antigo de `of`; `alike`: igual (`same`) ou parecido, a pessoa decide. */
+export interface Held { name: string; why: 'alias' | 'alike'; same: boolean; of: OtherElement }
+export interface EditResult {
+  draft: Draft; warning?: string; opsHash: string | null; screenConflicts: ScreenConflict[];
+  created?: string[]; held?: Held[]; /** Mesmo nome, outro tipo: só para informar. */ also?: OtherElement[];
+}
+/** O que excluir ou aposentar um elemento leva junto. */
+export interface Impact {
+  elements: OtherElement[];
+  relationships: { id: string; type: string; from: string; to: string; fromName: string; toName: string }[];
+  /** Os que ficam sem unidade. */
+  members: { id: string; name: string }[];
+  views: { key: string; title: string; action: 'remove' | 'trim' | 'hide' }[];
+  /** Por que não dá, com a mensagem que a edição daria. */
+  refused?: string;
+}
+/** `label` em inglês, como no registro; `kind`: o papel no C4 naquele lugar. */
+/** `icon`: the ArchiMate symbol, in SVG, in a box of 28 by 20. */
+export interface PaletteType { type: string; label: string; layer: string; icon: string; tags?: string[]; kind: string | null }
+export interface Palette { types: PaletteType[]; unit: PaletteType; inside: { softwareSystem: PaletteType[]; container: PaletteType[] } }
 /** Origem de uma mudança no Delta. */
 export type ChangeOrigin = 'tela' | 'chat';
 export interface PlanItem { n: number; key: string; question: string; options: string[]; recommendation: string; reason?: string }
@@ -305,7 +342,9 @@ export const planOpen = (base: string, draft: Draft) =>
  * rascunho (null), o servidor começa um novo (a primeira edição).
  */
 export const planEdit = (base: string, draft: Draft | null, edit: ScreenEdit) =>
-  call<{ draft: Draft; warning?: string; opsHash: string | null; screenConflicts: ScreenConflict[] }>(`${b(base)}/plan/edit`, { draft, edit });
+  call<EditResult>(`${b(base)}/plan/edit`, { draft, edit });
+export const planImpact = (base: string, draft: Draft | null, id: string, action: 'remove' | 'retired') => call<Impact>(`${b(base)}/plan/impact`, { draft, id, action });
+export const getPalette = (base: string) => call<Palette>(`${b(base)}/plan/palette`);
 /** Um nó como o rascunho o deixa: o cartão sobre a prévia e a documentação (a do rascunho, senão a da base). */
 export interface PlanElement {
   card: Card;
@@ -328,6 +367,10 @@ export interface PreviewChange {
   sign: '+' | '~' | '−'; kind: 'element' | 'relationship' | 'doc'; id: string; name: string;
   /** Element type label, or the relationship type. */
   type?: string; description?: string; fields?: PreviewField[];
+  /** O que a tela pode desfazer dele, um a um (o `field` de undo). */
+  undo?: string[];
+  /** O elemento cuja exclusão o leva junto. */
+  with?: string;
   /** A relationship's ends (ids). */
   ends?: string[];
   /** A doc's line diff, whole: ' ' is a line kept. */

@@ -16,13 +16,13 @@ import { CHANGE } from './changeView';
 import { LOCKED_SAVE } from './plan/lock';
 
 type D = api.Draft & { n: number };
-/** `n`: which changes it has; 1 creates `Novo` and renames `A`, 2 also removes `B`. */
+/** `n`: which changes it has; 1 creates `Frete` and renames `A`, 2 also removes `B`. */
 const DRAFT = (n = 1): D => ({ 'archlens-draft': 1, base: { id: 'b' }, delta: { n }, plan: null, n });
 type Entry = api.ElementEntry & api.FindHit;
 const el = (id: string, name: string, change?: api.Mark): Entry => ({ score: 1, id, name, type: 'application-component', layer: 'application', kind: 'softwareSystem', ...(change ? { change } : {}) });
 const views = [{ key: 'p', title: 'Panorama', spec: { key: 'p', level: 'landscape', notation: 'c4' }, saved: true }];
 const saved = (id = 'b'): api.Catalog & { elements: Entry[] } => ({ id, name: `Base ${id}`, views, elements: [el('a', 'Antigo A'), el('b', 'Legado B')] });
-const drafted = (d: D): ReturnType<typeof saved> => ({ ...saved(), elements: [el('a', 'Renomeado A', '~'), el('b', 'Legado B', d.n > 1 ? '−' : undefined), el('n', 'Novo', '+')] });
+const drafted = (d: D): ReturnType<typeof saved> => ({ ...saved(), elements: [el('a', 'Renomeado A', '~'), el('b', 'Legado B', d.n > 1 ? '−' : undefined), el('n', 'Frete', '+')] });
 const card = (id: string, name: string): api.Card => ({ element: { id, name, type: 'application-component', layer: 'application' }, parent: null, children: [], outgoing: {}, incoming: {}, properties: { dono: name } });
 const drawn = (names: Record<string, string>, spec: api.ViewSpec): api.ViewResult => {
   const title = String(spec.title ?? spec.k ?? 'Panorama');
@@ -32,7 +32,7 @@ const refuse = (m: string) => new api.ApiError(m, 'E_VIEW_SPEC', 400);
 const change = (sign: api.Mark, id: string, name: string): api.PreviewChange => ({ sign, kind: 'element', id, name, origin: 'chat', fields: [] });
 const preview = (d: D): api.PlanPreviewResult => ({
   views: [], skipped: [], affected: [], summary: '', report: '# Plano', opsHash: `h${d.n}`, questions: [], screenConflicts: [],
-  changes: [change('+', 'n', 'Novo'), change('~', 'a', 'Renomeado A'), ...(d.n > 1 ? [change('−', 'b', 'Legado B')] : [])],
+  changes: [change('+', 'n', 'Frete'), change('~', 'a', 'Renomeado A'), ...(d.n > 1 ? [change('−', 'b', 'Legado B')] : [])],
 });
 const m = Object.fromEntries(Object.entries(api).map(([k, v]) => [k, v])) as unknown as { [K in keyof typeof api]: (typeof api)[K] extends (...a: infer A) => infer R ? ReturnType<typeof vi.fn<(...a: A) => R>> : never };
 type Turn = { body: api.PlanRequest; say(e: Partial<Extract<api.PlanEvent, { type: 'result' }>> & { reply: api.PlanReply }): Promise<void>; signal: AbortSignal };
@@ -56,7 +56,7 @@ beforeEach(() => {
   m.getView.mockImplementation(async (_b, spec) => {
     if (!written && (spec.k === 'so-novo' || (spec.focus as string[] | undefined)?.includes('n') || spec.key === 'delta')) throw refuse('"n" não existe na base');
     if (written && spec.k === 'some') throw refuse('"b" não existe na base');
-    return drawn(written ? { a: 'Renomeado A', b: 'Legado B', n: 'Novo' } : { a: 'Antigo A', b: 'Legado B' }, spec);
+    return drawn(written ? { a: 'Renomeado A', b: 'Legado B', n: 'Frete' } : { a: 'Antigo A', b: 'Legado B' }, spec);
   });
   m.getElement.mockImplementation(async (_b, id) => ({ card: card(id, id === 'a' ? 'Antigo A' : 'Legado B'), actions: [], docs: true }));
   m.getDoc.mockResolvedValue({ text: null });
@@ -69,7 +69,7 @@ beforeEach(() => {
   m.planView.mockImplementation(async (_b, d, spec) => {
     if (spec.k === 'some' && (d as D).n > 1) throw refuse('"b" foi removido');
     // the view `x` does not draw what the draft creates
-    return drawn({ a: 'Renomeado A', b: 'Legado B', ...(spec.k === 'x' ? {} : { n: 'Novo' }) }, spec);
+    return drawn({ a: 'Renomeado A', b: 'Legado B', ...(spec.k === 'x' ? {} : { n: 'Frete' }) }, spec);
   });
   m.planPreview.mockImplementation(async (_b, d) => preview(d as D));
   m.planElement.mockImplementation(async (_b, d, id) => ({ card: card(id, d ? drafted(d as D).elements.find((e) => e.id === id)!.name : 'Antigo A'), doc: null, docRaw: null, docs: true, removed: false }));
@@ -121,7 +121,7 @@ describe('a base e o rascunho', () => {
 
   it('a primeira mudança na página inicial abre O que muda; as seguintes a redesenham no lugar', async () => {
     await boot();
-    await ask('crie Novo');
+    await ask('crie Frete');
     await turns[0].say({ reply: { kind: 'text', text: 'feito' }, draft: DRAFT() });
     await settle();
     expect([picked(), trail()]).toEqual(['Com mudanças', 'O que muda']);
@@ -163,7 +163,7 @@ describe('a base e o rascunho', () => {
 });
 
 describe('clareza: nunca há item do rascunho em Gravado, nem o contrário', () => {
-  const NEW = /Novo|Renomeado/, OLD = /Antigo A/;
+  const NEW = /Frete|Renomeado/, OLD = /Antigo A/;
   const everywhere = () => { const c = document.body.cloneNode(true) as HTMLElement; for (const x of c.querySelectorAll('.changes, .turns')) x.remove(); return `${c.textContent} ${frames().join(' ')}`; };
   it('em cada um, árvore, busca, detalhes, página inicial e diagrama dizem uma coisa só, também durante a troca', async () => {
     store(DRAFT());
@@ -189,8 +189,8 @@ describe('clareza: nunca há item do rascunho em Gravado, nem o contrário', () 
       expect([NEW.test(everywhere()), OLD.test(everywhere())]).toEqual([true, false]);
     }
     const box = screen.getByLabelText('Buscar');
-    await userEvent.type(box, 'Novo{Enter}'); await settle();
-    expect(screen.getByRole('heading', { name: 'Novo' })).toBeTruthy();
+    await userEvent.type(box, 'Frete{Enter}'); await settle();
+    expect(screen.getByRole('heading', { name: 'Frete' })).toBeTruthy();
     await click('Gravado');
     m.planFind.mockClear();
     await userEvent.clear(box); await userEvent.type(box, 'Legado{Enter}'); await settle();
@@ -322,6 +322,29 @@ describe('a conversa', () => {
   });
 });
 
+describe('planejar sem quem converse', () => {
+  const plan = { enabled: true, chat: false, reason: 'sem chave', maxRounds: 9, timeoutMs: 9 } as const;
+  it('sem modelo: Mudanças continua, e a Conversa explica', async () => {
+    m.getInfo.mockResolvedValue({ ask: { enabled: false, reason: 'sem chave' }, plan });
+    store(DRAFT());
+    await boot();
+    expect(rail(/Mudanças/)).toBeTruthy();
+    await openTab('Conversa');
+    expect(within(screen.getByTestId('side-right')).queryByRole('textbox')).toBeNull();
+    expect(screen.getByText(/sem chave.*feitas pela tela continuam/)).toBeTruthy();
+  });
+
+  it('modelo sem ferramentas: pergunta, mesmo com um rascunho, e diz por que não muda', async () => {
+    m.getInfo.mockResolvedValue({ ask: { enabled: true, provider: 'x', model: 'm', mode: 'json' }, plan: { ...plan, reason: 'exige ferramentas' } });
+    store(DRAFT());
+    await boot();
+    await ask('o que há?');
+    expect([asked.length, turns.length]).toEqual([1, 0]);
+    expect(screen.getByText(/só dá para perguntar: exige ferramentas/)).toBeTruthy();
+    expect(rail(/Mudanças/)).toBeTruthy();
+  });
+});
+
 describe('a busca', () => {
   const search = async (q: string) => { const box = screen.getByLabelText('Buscar'); await userEvent.clear(box); await userEvent.type(box, `${q}{Enter}`); await settle(); };
   it('um achado abre; vários aparecem na Árvore; nenhum, ou uma pergunta, vai para a Conversa', async () => {
@@ -415,9 +438,9 @@ describe('selecionar e editar', () => {
     await boot();
     await click('Gravado');
     await openTab(/Mudanças/);
-    await click('Novo');
+    await click('Frete');
     expect(picked()).toBe('Com mudanças');
-    expect(screen.getByRole('heading', { name: 'Novo' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Frete' })).toBeTruthy();
   });
 });
 
@@ -436,9 +459,9 @@ describe('o fim do rascunho', () => {
     const spec = m.getView.mock.calls.at(-1)![1];
     expect(spec).toMatchObject({ focus: ['a', 'n'], title: 'O que muda' });
     expect(spec).not.toHaveProperty('key');
-    expect(frames()[0]).toContain('Novo');
+    expect(frames()[0]).toContain('Frete');
     await openAll();
-    expect(treeText()).toContain('Novo');
+    expect(treeText()).toContain('Frete');
   });
 
   it('aplicou e a visão aberta perdeu o assunto: a anterior que ainda abre', async () => {
@@ -469,7 +492,7 @@ describe('o fim do rascunho', () => {
     expect(screen.getByText('Esta visão só existe com as mudanças do rascunho.')).toBeTruthy();
     expect(frames()).toEqual([]);
     await click('Ver com mudanças');
-    expect(frames()[0]).toContain('Novo');
+    expect(frames()[0]).toContain('Frete');
   });
 });
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createBaseRegistry } from './bases.ts';
-import { newDraft, checkDraft as check, replanDraft as replan, draftOpsHash, cleanRepoUrl, DRAFT_VERSION, DRAFT_MAX_BYTES } from './plan/draft.ts';
+import { conflictsOf, newDraft, checkDraft as check, replanDraft as replan, draftOpsHash, cleanRepoUrl, DRAFT_VERSION, DRAFT_MAX_BYTES } from './plan/draft.ts';
 import { applyEdit } from './plan/edits.ts';
 import { openQuestions } from '../../../scripts/lib/merge.ts';
 import { openStore } from '../../../scripts/lib/store/index.ts';
@@ -234,4 +234,76 @@ test('abrir um rascunho planeja mais de uma vez sobre uma leitura só da base', 
   const base = await readBase(ctx);
   const { draft: out } = replan(ctx, check(draft, ctx, base), base);
   assert.equal(out.plan.state, 'final', 'a edição da tela respondeu à pergunta: planejou duas vezes');
+}));
+
+const itemOf = (d, op, id) => d.plan.items.find(i => i.op === op && i.target === id);
+const answered = (d, op, id, resolution) => ({ ...d, plan: { ...d.plan, items: d.plan.items.map(i => (i.op === op && i.target === id ? { ...i, resolution } : i)) } });
+
+test('o sim de uma exclusão não passa para outra quando as operações mudam de lugar', () => withBase(async ctx => {
+  const again = async d => (await replanDraft(ctx, d)).draft;
+  const chat = chatDelta([], { ops: [{ op: 'rename', id: 'cliente', name: 'Consumidor' }, { op: 'remove', id: 'atendente' }] });
+  const one = await again({ ...newDraft(ctx), delta: chat, edits: { 'loja.busca': { remove: true } } });
+  assert.equal(itemOf(one, 'remove', 'loja.busca').resolution, 'yes');
+  assert.equal(itemOf(one, 'remove', 'atendente').resolution, null);
+  const two = await again({ ...one, edits: { ...one.edits, cliente: { name: 'Freguês' } }, kept: [{ id: 'cliente', field: 'name', value: 'Consumidor' }] });
+  assert.notEqual(itemOf(two, 'remove', 'atendente').key, itemOf(one, 'remove', 'atendente').key, 'mudou de lugar');
+  assert.equal(itemOf(two, 'remove', 'atendente').resolution, null);
+  assert.equal(itemOf(two, 'remove', 'loja.busca').resolution, 'yes');
+  const no = await again(answered(two, 'remove', 'atendente', 'no'));
+  assert.ok(draftOpsHash(no));
+  const back = await again({ ...no, edits: {} });
+  assert.equal(itemOf(back, 'remove', 'atendente').resolution, 'no', 'a resposta segue a operação');
+  assert.equal(itemOf(back, 'remove', 'loja.busca'), undefined);
+}));
+
+test('a resposta de uma relação segue a relação', () => withBase(async ctx => {
+  const rels = ctx.model.relationships.filter(r => r.description && ![r.from, r.to].some(x => x.startsWith('erp')));
+  const [r] = rels;
+  const chat = chatDelta([]);
+  chat.model.relationships = [{ from: 'erp', to: 'crm', type: 'flow', description: 'nova' }, { id: r.id, from: r.from, to: r.to, type: r.type, description: 'mudou' }];
+  let { draft } = await replanDraft(ctx, { ...newDraft(ctx), delta: chat });
+  draft = { ...draft, plan: { ...draft.plan, items: draft.plan.items.map(i => (i.key === 'rel:1:description' ? { ...i, resolution: 'keep' } : i)) }, edits: { erp: { remove: true } }, kept: [] };
+  ({ draft } = await replanDraft(ctx, draft));
+  assert.equal(draft.plan.items.find(i => i.key === 'rel:0:description').resolution, 'keep');
+}));
+
+test('excluir vence as edições de dentro, que ficam guardadas, e nada do que saiu entra no histórico', () => withBase(async ctx => {
+  const edits = { loja: { remove: true }, 'loja.api': { doc: 'x' }, 'loja.busca': { properties: { a: '1' } }, 'loja.fila': { name: 'Fila', create: { type: 'application-component', parent: 'loja' } } };
+  const { draft } = await replanDraft(ctx, { ...newDraft(ctx), edits });
+  assert.deepEqual(draft.plan.errors, []);
+  assert.deepEqual(draft.edits, edits);
+  assert.deepEqual(draft.plan.entry.added, []);
+  assert.ok(draft.plan.entry.removed.includes('loja.busca') && !draft.plan.entry.removed.includes('loja.fila'));
+  assert.ok(draftOpsHash(draft));
+}));
+
+test('criar, renomear, descrever e aposentar pela tela dá um plano final, com a fonte da tela em cada criado', () => withBase(async ctx => {
+  const delta = chatDelta([{ id: 'svc', name: 'Zeta Nova', type: 'application-component' }], { source: { kind: 'repo', ref: 'https://x/y@1' } });
+  const edits = { 'loja.fila': { name: 'Mensageria', create: { type: 'application-component', parent: 'loja' }, distinct: [] }, crm: { name: 'Relacionamento', description: 'nova', status: 'retired' } };
+  const { draft } = await replanDraft(ctx, { ...newDraft(ctx), delta, edits });
+  assert.deepEqual(openQuestions(draft.plan), []);
+  const put = Object.fromEntries(draft.plan.ops.filter(o => o.op === 'upsertElement').map(o => [o.element.id, o.element]));
+  assert.deepEqual(put['loja.fila'].sources, [{ kind: 'prompt', ref: 'gui' }]);
+  assert.equal(put['loja.fila'].c4.kind, 'container');
+  assert.equal(put.svc.sources[0].kind, 'repo');
+  assert.equal(put.crm.name, 'Relacionamento');
+  assert.ok(put.crm.status === 'retired' && put.crm.description === 'nova');
+}));
+
+test('uma visão do chat que cita o elemento novo que sai não prende o plano', () => withBase(async ctx => {
+  const delta = chatDelta([{ id: 'sis', name: 'Zeta Nova', type: 'application-component' }], { views: [{ key: 'zeta', title: 'Zeta', notation: 'c4', level: 'container', scope: 'sis' }] });
+  const { draft } = await replanDraft(ctx, { ...newDraft(ctx), delta, edits: { sis: { remove: true } }, kept: [] });
+  assert.deepEqual(draft.plan.errors, []);
+  assert.deepEqual(openQuestions(draft.plan), []);
+}));
+
+test('os conflitos viajam no plano, refeitos aqui: o que o navegador manda não conta', () => withBase(async ctx => {
+  const delta = chatDelta([], { ops: [{ op: 'remove', id: 'loja' }] });
+  const { draft } = await replanDraft(ctx, { ...newDraft(ctx), delta, edits: { 'loja.busca': { name: 'B' } } });
+  assert.deepEqual(conflictsOf(draft).map(c => c.kind), ['removed-there']);
+  const forged = { ...answered(draft, 'remove', 'loja', 'yes') };
+  forged.plan = { ...forged.plan, conflicts: [] };
+  const out = (await replanDraft(ctx, await checkDraft(JSON.parse(JSON.stringify(forged)), ctx))).draft;
+  assert.equal(conflictsOf(out).length, 1);
+  assert.equal(draftOpsHash(out), null);
 }));

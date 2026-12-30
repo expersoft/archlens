@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { Draft, PlanPreviewResult, ScreenEdit, ViewSpec } from '../api';
+import type { Draft, Held, PlanPreviewResult, ScreenEdit, ViewSpec } from '../api';
 import { CHANGE } from '../changeView';
 import type { Applying } from '../draft/apply';
 import { behindNow } from '../draft/conversation';
 import type { DraftSession } from '../draft/session';
 import { useStore } from '../draft/useStore';
+import { HeldList } from '../edit/Held';
 import { ChangesIcon, CheckIcon, DownloadIcon, ListIcon, OpenIcon, TrashIcon } from '../icons';
 import { ApplyDialog } from '../plan/ApplyDialog';
 import { DeltaPanel } from '../plan/DeltaPanel';
@@ -25,6 +26,8 @@ export interface ChangesPanelProps {
   mayApply: boolean;
   selected: string | null;
   onPick(id: string): void;
+  /** Before a creation is undone; false: not now. */
+  mayUncreate?(id: string): boolean;
   onOpenView(spec: ViewSpec, title: string): void;
 }
 
@@ -59,11 +62,13 @@ export function download(base: string, draft: Draft): void {
 }
 
 /** What the draft changes, with what is done to the whole of it: open, save, discard, apply. */
-export function ChangesPanel({ base, session, applying, result, error, lock, mayApply, selected, onPick, onOpenView }: ChangesPanelProps) {
+export function ChangesPanel({ base, session, applying, result, error, lock, mayApply, selected, onPick, mayUncreate, onOpenView }: ChangesPanelProps) {
   const { draft, chat, conflicts, stored, unreadable } = useStore(session);
   const { open, run, error: applyError, replannable } = useStore(applying);
   const [plan, setPlan] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  /** The name tried for an element whose own was taken, when it is another's too. */
+  const [held, setHeld] = useState<Held[]>([]);
   const changed = hasChanges(draft);
   // the list of before stays while the next one is read; only `result` vouches for the draft
   const last = useRef<PlanPreviewResult | null>(null);
@@ -78,8 +83,9 @@ export function ChangesPanel({ base, session, applying, result, error, lock, may
 
   const edit = async (op: ScreenEdit) => {
     setEditError(null);
+    setHeld([]);
     const r = await session.edit(op);
-    if (!r.ok) setEditError(r.error);
+    if (r.ok) setHeld(r.held ?? []); else setEditError(r.error);
   };
   const upload = async (file: File) => {
     try { await session.upload(await readText(file), () => window.confirm(REPLACE)); }
@@ -108,8 +114,10 @@ export function ChangesPanel({ base, session, applying, result, error, lock, may
       {error && changed && <p className="warn plan-notice" role="alert">{error}</p>}
       {result?.warning && <p className="warn plan-notice" role="status">{result.warning}</p>}
       {conflict && (
-        <ScreenConflictDialog key={`${conflict.id}:${conflict.field}`} conflict={conflict} nodeName={listed?.changes.find((c) => c.id === conflict.id)?.name ?? conflict.id} locked={lock}
-          onChoose={(choice) => void edit({ op: 'resolve', id: conflict.id, field: conflict.field, choice })} />
+        <ScreenConflictDialog key={`${conflict.id}:${conflict.field}`} conflict={conflict} nodeName={listed?.changes.find((c) => c.id === conflict.id)?.name ?? conflict.id} locked={lock} of={conflicts.length}
+          onChoose={(choice) => void edit({ op: 'resolve', id: conflict.id, field: conflict.field, choice })} onRename={(name) => void edit({ op: 'rename', id: conflict.id, name })}>
+          <HeldList held={held} verb="salvar" busy={!!lock} onOpen={onPick} onDistinct={(name) => void edit({ op: 'rename', id: conflict.id, name, distinct: true })} />
+        </ScreenConflictDialog>
       )}
       {editError && <p className="warn plan-notice" role="alert">{editError}</p>}
       {!changed ? !unreadable && <p className="meta delta-empty">{NOTHING}</p> : (
@@ -118,7 +126,7 @@ export function ChangesPanel({ base, session, applying, result, error, lock, may
             <button type="button" onClick={() => onOpenView(CHANGE, CHANGE.title)}><ChangesIcon size={16} />{CHANGE.title}</button>
             {listed?.report && <button type="button" onClick={() => setPlan(true)}><ListIcon size={16} />Ver o plano</button>}
           </div>
-          {listed ? <DeltaPanel result={listed} selected={selected} onPick={onPick} onUndo={(id) => void edit({ op: 'undo', id })} locked={lock} />
+          {listed ? <DeltaPanel result={listed} selected={selected} onPick={onPick} onUndo={(id, field) => { if (field !== 'create' || mayUncreate?.(id) !== false) void edit({ op: 'undo', id, field }); }} onAnswer={(key, resolution) => void edit({ op: 'answer', key, resolution })} locked={lock} />
             : !error && <p className="meta delta-empty">Calculando o que muda…</p>}
           {affected.length > 0 && (
             <section className="affected">

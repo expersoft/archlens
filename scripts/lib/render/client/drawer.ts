@@ -22,7 +22,6 @@ export function frameHtml(v: ViewData, id: string): string {
 
 export function openFrame(id: string): void {
   const v = view(); if (!v.frames?.[id]) return;
-  if (embedded()) { post({ type: 'select', id }); return; }
   $('.drawer-body').innerHTML = frameHtml(v, id);
   $('.drawer').classList.add('open');
 }
