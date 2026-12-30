@@ -258,7 +258,7 @@ test('plan/preview: com uma unidade entre as mudanças, a visão do que muda mos
   const made = [{ id: 'nova', name: 'Nova', type: 'grouping' }, { id: 'trocar', name: 'Trocar', type: 'business-process', group: 'nova' }];
   assert.deepEqual(await change(made), ['trocar']);
   assert.deepEqual(await change([made[0], { id: 'erp-novo', name: 'Faturador', type: 'application-component', group: 'nova' }], { notation: 'archimate' }), ['erp-novo']);
-  const { ctx, close } = ctxOf(dir);
+  const { ctx, close } = await ctxOf(dir);
   const unit = [...ctx.model.elements.values()].find(e => e.type === 'grouping');
   const inside = resolveView(ctx.model, { key: 'x', notation: 'archimate', viewpoint: 'layered', groups: { only: [unit.id] } }).nodes.map(n => n.id).sort();
   close();
