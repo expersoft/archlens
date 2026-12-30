@@ -2,7 +2,7 @@
 import { explainEdge } from '../../../../scripts/lib/index.ts';
 import { assertEditable, knownOf } from './create.ts';
 import { reopen } from './edits.ts';
-import { answerLink, chatLinks, citedText, citing, isLinkType, linkKey, NO_LINKS, reachLinks, refusalOf, sameText, saidOf, viewsOf, withLinks } from './links.ts';
+import { answerLink, chatLinks, citedText, citing, isLinkType, linkKey, NO_LINKS, refusalOf, sameText, saidOf, viewsOf, withLinks } from './links.ts';
 import { ACCESS_TYPES } from './phrases.ts';
 import { reachDraft } from './reach.ts';
 import type { ElementType, Model, Plan, RelationshipType } from '../../../../scripts/lib/index.ts';

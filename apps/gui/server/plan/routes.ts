@@ -15,6 +15,7 @@ import { ONE_REPO } from './tools.ts';
 import {
   normalizeRepoUrl, buildDiagrams, plainWikilinks, savedFiles, behindAfter,
 } from '../../../../scripts/lib/index.ts';
+import { lineRels } from './line.ts';
 import { buildPreview, previewFlip, previewElement } from './preview.ts';
 import { browse, draftActions, draftCatalog, draftFind, draftView } from './browse.ts';
 import { crossing, currentOf, folderView } from '../navigation.ts';
@@ -187,7 +188,9 @@ function screenOf(screen: unknown, httpError: MakeHttpError): PlanScreen | undef
 }
 
 /** The edits that are not about one element. */
-const WITHOUT_ID = new Set(['create', 'answer']);
+const WITHOUT_ID = new Set(['create', 'answer', 'link', 'unlink', 'undo-link']);
+/** What a line may stand for, and go through. */
+const LINE_RELS = 200, LINE_PATH = 20;
 const NOTATIONS = new Set<unknown>(['archimate', 'c4']);
 
 /**
@@ -382,6 +385,23 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
     return (await registry.run(b, 'impact', { draft, id, action })).out;
   }
 
+  /** What may link two elements, over the draft. */
+  async function link(req: IncomingMessage, b: string) {
+    const { draft, from, to } = await read(req);
+    if (typeof from !== 'string' || !from.trim() || typeof to !== 'string' || !to.trim()) throw httpError(400, 'informe a origem e o destino da ligação');
+    assertLocal(await registry.context(b));
+    return (await registry.run(b, 'link', { draft, from, to })).out;
+  }
+
+  /** The relationships a line of a view stands for, over the draft. */
+  async function line(req: IncomingMessage, b: string) {
+    const { draft, rels, path = [] } = await read(req);
+    const ids = (v: unknown, max: number): v is string[] => Array.isArray(v) && v.length <= max && v.every(x => typeof x === 'string');
+    if (!ids(rels, LINE_RELS) || !ids(path, LINE_PATH) || rels.length + path.length === 0) throw httpError(400, 'informe as relações da linha');
+    const { ctx, draft: now, changed, preview } = await open(b, draft == null ? {} : { draft });
+    return lineRels(ctx.model, now, changed ? await preview() : null, rels, path);
+  }
+
   /** A node as the draft (a new one when `input` has none) leaves it: its card over the preview, its documentation and whether the draft removes it. */
   async function element(req: IncomingMessage, b: string) {
     const { draft, id } = await read(req);
@@ -500,6 +520,8 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
       return { spec: previewFlip(await preview(), spec as SpecInput) };
     }],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/edit$/, 'planejar', async (req, [b]) => edit(req, b)],
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/link$/, 'planejar', async (req, [b]) => link(req, b)],
+    ['POST', /^\/api\/bases\/([^/]+)\/plan\/line$/, 'planejar', async (req, [b]) => line(req, b)],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/impact$/, 'planejar', async (req, [b]) => impact(req, b)],
     ['GET', /^\/api\/bases\/([^/]+)\/plan\/palette$/, 'planejar', async () => palette()],
     ['POST', /^\/api\/bases\/([^/]+)\/plan\/element$/, 'planejar', async (req, [b]) => element(req, b)],

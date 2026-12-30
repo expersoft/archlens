@@ -4,11 +4,13 @@ import { applyAndDocument, checkDocText, describeItem, docsUnsupported, openQues
 import { checkDraft, conflictsOf, draftBytes, draftOpsHash, newDraft, replanDraft, DRAFT_MAX_BYTES, TOO_BIG } from './draft.ts';
 import { changeDraft, isWayOut } from './change.ts';
 import { assertEditable, knownOf } from './create.ts';
+import { linkOptions } from './line.ts';
 import type { ApplyStep, Author, CodedError, Delta, DeltaRelationship, Documented, Notes, Plan, PlanPreview } from '../../../../scripts/lib/index.ts';
 import type { BaseAccess, BaseView } from '../base-jobs.ts';
 import type { Draft } from './draft.ts';
 import type { Changed, ScreenEdit } from './change.ts';
 import type { ScreenConflict } from './edits.ts';
+import type { LinkOptions } from './line.ts';
 
 /** A draft planned again; `warning`: the base is not the one it was made on. */
 export interface Replanned { draft: Draft; warning?: string }
@@ -39,6 +41,8 @@ export interface PlanJobs {
   edit: { input: { draft?: unknown; edit: ScreenEdit }; output: Edited };
   /** What removing or retiring an element takes with it, over the draft; nothing changes. */
   impact: { input: { draft?: unknown; id: string; action: 'remove' | 'retired' }; output: Impact };
+  /** What may link two elements, over the draft; nothing changes. */
+  link: { input: { draft?: unknown; from: string; to: string }; output: LinkOptions };
   /** Only the refusal of a delta that cannot be planned. */
   check: { input: { delta: Delta }; output: null };
   report: { input: { plan: Plan }; output: string };
@@ -158,6 +162,8 @@ export const planJobs: { [J in keyof PlanJobs]: (base: BaseView, input: PlanJobs
       views: (op && 'cascade' in op ? op.cascade?.views ?? [] : []).map(v => view(v.key, v.action)), ...rest,
     };
   },
+
+  link: (base, { draft, from, to }) => linkOptions(checkDraft(draft ?? newDraft(base), base, base.snapshot), base.model, from, to),
 
   check(base, { delta }) { planOn(base.store, base.snapshot, delta); return null; },
   report: (base, { plan }) => showOn(base.store, base.snapshot, plan) as string,

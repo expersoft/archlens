@@ -22,7 +22,7 @@ const NEEDS = {
   'GET /api/bases/B/elements/x/doc': 'ver', 'GET /api/bases/B/elements/x/actions': 'ver', 'POST /api/bases/B/elements/x/actions': 'ver',
   'POST /api/bases/B/crossing': 'ver', 'POST /api/bases/B/folder': 'ver', 'POST /api/bases/B/flip': 'ver',
   'POST /api/bases/B/ask': 'perguntar',
-  ...Object.fromEntries(['', '/open', '/preview', '/actions', '/flip', '/edit', '/impact', '/element', '/find', '/folder', '/crossing', '/catalog', '/view'].map(p => [`POST /api/bases/B/plan${p}`, 'planejar'])),
+  ...Object.fromEntries(['', '/open', '/preview', '/actions', '/flip', '/edit', '/impact', '/link', '/line', '/element', '/find', '/folder', '/crossing', '/catalog', '/view'].map(p => [`POST /api/bases/B/plan${p}`, 'planejar'])),
   'GET /api/bases/B/plan/palette': 'planejar',
   ...Object.fromEntries(['/apply', '/notes', '/outputs'].map(p => [`POST /api/bases/B/plan${p}`, 'aplicar'])),
 };

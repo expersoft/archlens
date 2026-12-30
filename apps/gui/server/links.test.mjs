@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { modelOf } from './base-jobs.ts';
@@ -47,8 +46,6 @@ const start = (raw, more = {}) => ({ ...newDraft(ctxOf(raw)), ...more });
 const plan = (raw, draft) => { const ctx = ctxOf(raw), base = { raw, notes: {}, version: 'v' }; return replanDraft(ctx, checkDraft(JSON.parse(JSON.stringify(draft)), ctx, base), base).draft; };
 const rel = (from, to, type = 'serving', more = {}) => ({ from, to, type, ...more });
 const layer = (add = [], remove = []) => ({ add, remove });
-/** The relationships the store is told to write and to take away. */
-const written = d => (d.plan?.ops ?? []).filter(o => /rel/i.test(o.op)).map(o => ({ op: o.op, id: o.id, ...(o.relationship ?? o.rel ?? {}) }));
 const errors = d => d.plan?.errors ?? [];
 const removals = d => d.plan.items.filter(i => i.class === 'op' && i.op === 'remove');
 

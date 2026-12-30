@@ -9,16 +9,20 @@ import { labelsOf } from '../catalog.ts';
 import { hideMachinePaths } from '../redact.ts';
 import { drawResolved } from '../views.ts';
 import { abortError, raceAbort } from '../ask/abort.ts';
+import { linkKey, linkName, NO_LINKS } from './links.ts';
+import { baseIds, originOfLink, refOf } from './line.ts';
+import { reachDraft } from './reach.ts';
 import { deltaElements, fieldsOf as editedFields, originOf } from './edits.ts';
 import { flipSpec, titleFor } from '../navigation.ts';
 import type {
-  Change, ChangeKind, CodedError, DeltaElement, DiffLine, ElementCard, ElementType, Model, PendingQuestion, PlanPreview, SpecInput, View,
+  Change, ChangeKind, CodedError, DeltaElement, DiffLine, ElementCard, ElementType, Model, ModelRelationship, PendingQuestion, PlanPreview, RawRelationship, SpecInput, View,
 } from '../../../../scripts/lib/index.ts';
 import type { BaseContext } from '../bases.ts';
 import type { ElementLabels, Mark } from '../catalog.ts';
 import type { Action, NavContext, Notation } from '../navigation.ts';
 import type { DrawView, ResolvedDrawing } from '../views.ts';
 import type { PreviewDraft, Previewed } from './jobs.ts';
+import type { LinkRef } from './link-edits.ts';
 
 /** The card of an element, with the labels the screen shows. */
 type LabeledCard = ElementCard & { element: ElementLabels };
@@ -36,7 +40,7 @@ interface ChangeBase {
 export type DocChange = ChangeBase & { kind: 'doc'; origin: 'tela' | 'chat'; lines: { added: number; removed: number }; diff: DiffLine[] };
 export type DraftChange = DocChange
   | ChangeBase & { kind: 'element'; type: string; description?: string; fields: FieldDiff[] }
-  | ChangeBase & { kind: 'relationship'; type: string; ends: string[]; description?: string; fields: FieldDiff[] };
+  | ChangeBase & { kind: 'relationship'; type: string; ends: string[]; description?: string; fields: FieldDiff[]; /** The screen can take it back, by this name (`undo-link`). */ link?: LinkRef };
 type ViewKind = 'change' | 'saved' | 'asked';
 /** A view of the preview: drawn, or the `error` that stood in its place. */
 export type PreviewView = { key: string; title: string | null; kind: ViewKind; spec: SpecInput } & (
@@ -52,7 +56,6 @@ export interface PreviewResult {
 }
 
 /** The draft previewed: who made each change comes from it. */
-type PreviewedDraft = Pick<PreviewDraft, 'edits' | 'delta'>;
 
 const TOUCHED = new Set<ChangeKind>(['added', 'changed', 'removed', 'retired']);
 /** The drawing broke, not the spec. */
@@ -210,7 +213,10 @@ const originAll = (origins: Set<Origin>): Origin => (origins.has('tela') && orig
  * What the draft adds (+), changes (~) and removes (−), elements then relationships, with the type, the description of
  * what is added and the fields that change, the documentation written (with its line diff), and the questions still open.
  */
-function deltaList(model: Model, p: PlanPreview, { edits: given, delta }: PreviewedDraft): Pick<PreviewResult, 'changes' | 'questions'> {
+/** What the draft changes, for whoever has only the preview. */
+export const changesOf = (previewed: Previewed, draft: PreviewDraft): DraftChange[] => deltaList(previewModel(previewed), previewed.preview, draft).changes;
+
+function deltaList(model: Model, p: PlanPreview, { edits: given, delta, plan, links = NO_LINKS }: PreviewDraft): Pick<PreviewResult, 'changes' | 'questions'> {
   const edits = given ?? {};
   const chat = new Map(deltaElements(delta).map(({ el }) => [el.id as string, el as DeltaElement]));
   /** What each removal of the plan takes along: id → the element removed. */
@@ -262,13 +268,32 @@ function deltaList(model: Model, p: PlanPreview, { edits: given, delta }: Previe
     };
   });
   const ends = new Map([...relationshipIds(p.raw)].map(([r, id]) => [id, r]));
+  // over the preview, whose elements are the base's and the draft's: only who proposes each link is read of it
+  const { scene } = reachDraft({ delta, plan, edits }, model), proposer = originOfLink(scene, links, delta), back = baseIds(p);
+  const cuts = new Map(links.remove.filter(c => c.id !== undefined).map(c => [c.id!, c])), made = new Set(links.add.map(linkKey));
+  const asked = new Set((delta?.ops ?? []).filter(o => o?.op === 'remove').map(o => o.id));
+  const named = ({ id, from, to, type, description, technology }: LinkRef): LinkRef => refOf({ from, to, type, description, technology } as ModelRelationship, id === undefined ? undefined : { id, from, to, type, description, technology } as ModelRelationship);
+  /** Whose the change is, and what the screen can take back of it. */
+  const linkOf = (now: string, r: RawRelationship | undefined, kind: ChangeKind): { origin: Origin; link?: LinkRef; with?: string } => {
+    const id = back.get(now) ?? now, root = taken.get(id);
+    if (root !== undefined && root !== id) return { origin: removedBy(root), with: root };
+    const cut = kind === 'removed' ? cuts.get(id) : undefined;
+    if (cut) return { origin: asked.has(id) ? 'ambos' : 'tela', link: named(cut) };
+    if (kind === 'removed' || !r || !made.has(linkKey(r as LinkRef))) return { origin: 'chat' };
+    return { origin: proposer(r as LinkRef), link: named(links.add.find(l => linkKey(l) === linkKey(r as LinkRef))!) };
+  };
   for (const [id, c] of p.relChanges) {
     const r = ends.get(id);
     const name = r ? `${model.elements.get(r.from)?.name ?? r.from} → ${model.elements.get(r.to)?.name ?? r.to}` : id;
     changes.push({
       sign: SIGN[c.kind], kind: 'relationship', id, name, type: r?.type ?? '', ends: r ? [r.from, r.to] : [],
-      ...(c.kind === 'added' && r?.description ? { description: text(r.description) } : {}), fields: fieldsOf(c, () => 'chat'), origin: taken.has(id) ? removedBy(taken.get(id)!) : 'chat', ...withOf(id),
+      ...(c.kind === 'added' && r?.description ? { description: text(r.description) } : {}), fields: fieldsOf(c, () => 'chat'), ...linkOf(id, r, c.kind),
     });
+  }
+  // what only the chat proposed, and the screen took out, is not in the plan either
+  for (const cut of links.remove) {
+    if (cut.id !== undefined) continue;
+    changes.push({ sign: '−', kind: 'relationship', id: `out:${linkKey(cut)}${cut.description ?? ''}`, name: linkName(scene, cut), type: cut.type, ends: [cut.from, cut.to], fields: [], origin: 'tela', link: named(cut) });
   }
   // a new element the screen removed never gets to the plan: it is told all the same, or there would be no taking it back
   for (const [id, e] of Object.entries(edits)) {
@@ -315,7 +340,7 @@ export async function drawView(previewed: Previewed, asked: SpecInput, { draw: d
  * them; an invalid one is an error, and one whose drawing broke (its map included) comes back with an `error`. A view that is too large, or was
  * stopped by time or memory, comes back as its map, with `summary`. `signal`: the client gave up.
  */
-export async function buildPreview(previewed: Previewed, draft: PreviewedDraft, specs: SpecInput[] | undefined, { notation, draw: drawing, signal }: PreviewOptions): Promise<PreviewResult> {
+export async function buildPreview(previewed: Previewed, draft: PreviewDraft, specs: SpecInput[] | undefined, { notation, draw: drawing, signal }: PreviewOptions): Promise<PreviewResult> {
   const { p, warning, model } = open(previewed);
   const views: PreviewView[] = [], skipped: PreviewResult['skipped'] = [];
   const drawOne = async (spec: SpecInput, kind: ViewKind): Promise<PreviewView> => {

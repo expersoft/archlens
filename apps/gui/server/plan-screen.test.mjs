@@ -101,6 +101,26 @@ test('prévia: a origem de cada mudança, o que desfazer e com quem sai', () => 
   assert.deepEqual([again.sign, again.name, again.undo, again.origin], ['−', 'Zeta Velha', ['remove'], 'tela'], 'o que nem entrou no plano ainda se desfaz');
 }));
 
+test('ligar pela tela: as opções, a lista de mudanças, a linha e o que se grava', () => served(async ({ ok, edit, post, dir }) => {
+  for (const [path, body] of [['link', { from: 'crm' }], ['link', { from: 'crm', to: 4 }], ['line', { rels: 'x' }], ['line', { rels: [] }], ['line', { rels: Array(201).fill('x') }], ['line', { rels: [], path: Array(21).fill('x') }], ['line', { rels: [1] }]]) {
+    assert.equal((await post(path, body)).status, 400, path + JSON.stringify(body).slice(0, 40));
+  }
+  const options = await ok('link', { from: 'crm', to: 'erp' });
+  assert.deepEqual([options.from.name, options.to.name, options.inside, options.refused], ['CRM', 'ERP', null, undefined]);
+  assert.ok(options.phrases.length && options.more.length > options.phrases.length);
+  const pick = options.phrases[0];
+  const { draft, opsHash } = await edit(null, { op: 'link', from: pick.from, to: pick.to, type: pick.type });
+  assert.ok(opsHash);
+  assert.ok((await ok('link', { draft, from: 'erp', to: 'crm' })).now.some(n => n.type === pick.type && n.from === pick.from && n.to === pick.to));
+  const p = await ok('preview', { draft });
+  const [c] = p.changes;
+  assert.deepEqual([p.changes.length, c.sign, c.origin, c.link], [1, '+', 'tela', { from: pick.from, to: pick.to, type: pick.type }]);
+  const { rels: [line] } = await ok('line', { draft, rels: [c.id] });
+  assert.deepEqual([line.origin, line.ref, line.leaving], ['tela', { from: pick.from, to: pick.to, type: pick.type }, undefined]);
+  await ok('apply', { draft, confirm: opsHash });
+  assert.match(readFileSync(join(dir, 'model.json'), 'utf8') + readFileSync(join(dir, 'relationships.json'), { encoding: 'utf8', flag: 'a+' }), /"gui"/);
+}));
+
 const ANA = { sub: 'u-ana', name: 'Ana Souza', email: 'ana@exemplo.com', groups: ['e'] };
 const LEO = { sub: 'u-leo', name: 'Leo Reis', email: 'leo@exemplo.com', groups: ['l'] };
 const GIL = { sub: 'u-gil', name: 'Gil Reis', email: 'gil@exemplo.com', groups: ['a'] };
@@ -115,6 +135,8 @@ test('com login: leitor e quem só pergunta não usam as rotas da tela', () => w
     const c = client(url, await loginAs(who));
     assert.equal((await c.post('edit', { edit: { op: 'remove', id: 'crm' } })).status, 403);
     assert.equal((await c.post('impact', { id: 'crm', action: 'remove' })).status, 403);
+    assert.equal((await c.post('link', { from: 'crm', to: 'erp' })).status, 403);
+    assert.equal((await c.post('line', { rels: ['x'] })).status, 403);
     assert.equal((await c.get('/api/bases/loja/plan/palette')).status, 403);
   }
   assert.ok((await client(url, await loginAs(ANA)).edit(null, { op: 'remove', id: 'crm' })).opsHash);
