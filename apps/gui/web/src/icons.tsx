@@ -38,6 +38,8 @@ export const ListIcon = make('list', <path d="M4 7h16M4 12h16M4 17h16" />);
 export const BulletListIcon = make('bullet-list', <><path d="M10 7h10M10 12h10M10 17h10" /><circle cx="5" cy="7" r="1.2" fill="currentColor" /><circle cx="5" cy="12" r="1.2" fill="currentColor" /><circle cx="5" cy="17" r="1.2" fill="currentColor" /></>);
 export const PlusIcon = make('plus', <path d="M12 5v14M5 12h14" />);
 export const TrashIcon = make('trash', <><path d="M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13" /><path d="M10 11v6M14 11v6" /></>);
+// uma volta com a etapa marcada
+export const LifeIcon = make('life', <><path d="M20 12a8 8 0 1 1-2.6-5.9" /><path d="M20.5 3.5v4h-4" /><circle cx="12" cy="12" r="2.2" fill="currentColor" /></>);
 export const OpenIcon = make('open', <path d="M3 19V5h6l2 3h8v3M3 19l3.5-8H22l-3.5 8z" />);
 export const DownloadIcon = make('download', <><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5" /><path d="M4 16v4h16v-4" /></>);
 export const SendIcon = make('send', <><path d="M3 4l18 8-18 8 2.4-8z" /><path d="M5.4 12H13" /></>);

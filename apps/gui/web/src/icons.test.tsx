@@ -7,7 +7,7 @@ const NAMES: [keyof typeof icons, string][] = [
   ['CloseIcon', 'close'], ['PinIcon', 'pin'], ['ChevronDownIcon', 'chevron-down'], ['ChevronRightIcon', 'chevron-right'],
   ['PlayIcon', 'play'], ['WarnIcon', 'warn'], ['EditIcon', 'edit'], ['UndoIcon', 'undo'], ['CheckIcon', 'check'],
   ['LinkIcon', 'link'], ['QuoteIcon', 'quote'], ['TableIcon', 'table'], ['ListIcon', 'list'], ['InfoIcon', 'info'],
-  ['BulletListIcon', 'bullet-list'], ['PlusIcon', 'plus'], ['TrashIcon', 'trash'], ['SendIcon', 'send'],
+  ['BulletListIcon', 'bullet-list'], ['PlusIcon', 'plus'], ['TrashIcon', 'trash'], ['LifeIcon', 'life'], ['SendIcon', 'send'],
 ];
 
 describe('ícones', () => {
