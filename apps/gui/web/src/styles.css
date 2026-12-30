@@ -502,13 +502,13 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 /* o centro: o que a tela mostra (âmbar com as mudanças do rascunho), a visão e, lado a lado, a gravada */
 .shown-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:5px 10px;border-bottom:1px solid var(--line);background:var(--panel);font-size:13px}
 .shown-bar .seg button{border-radius:4px;padding:4px 10px;font-size:13px;white-space:nowrap}
-.shown-bar[data-shown]{background:var(--sel-soft);border-bottom-color:var(--sel);color:var(--sel-ink)}
+.shown-bar[data-shown]{background:var(--sel-soft);border-bottom-color:var(--sel-line);color:var(--sel-ink)}
 .shown-picker[aria-busy] button{color:var(--muted);transition:color 0s .3s}
 .left-out{display:flex;align-items:center;gap:8px;margin:0}
 .left-out button{border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;padding:2px}
 .left-out .x{display:inline-flex}
 .center-body{flex:1;min-height:0;display:flex;min-width:0}
-.center-body[data-shown] .center-here .diagram>.toolbar{background:var(--sel-soft);border-bottom-color:var(--sel)}
+.center-body[data-shown] .center-here .diagram>.toolbar{background:var(--sel-soft);border-bottom-color:var(--sel-line)}
 .center-body[aria-busy] .home{opacity:.55;transition:opacity .15s}
 .center-here,.side-by{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column}
 .side-by{border-right:2px solid var(--line-strong)}
