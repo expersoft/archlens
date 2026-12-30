@@ -8,6 +8,7 @@ import {
 /** `doc`, `docRaw`: only from the draft; in the base the documentation is asked for apart. */
 export interface SourceElement { card: Card | null; docs: boolean; removed: boolean; doc?: string | null; docRaw?: string | null }
 export interface Source {
+  readonly base: string;
   readonly showing: 'base' | 'draft';
   /** Changes whenever what this source answers may have changed. */
   readonly stamp: string;
@@ -26,7 +27,7 @@ export interface Source {
 /** `baseRev`: grows when the base may have been written. */
 export function savedSource(base: string, baseRev: number): Source {
   return {
-    showing: 'base', stamp: `${base}\u0000${baseRev}`,
+    base, showing: 'base', stamp: `${base}\u0000${baseRev}`,
     catalog: () => getCatalog(base),
     view: (spec, opts) => getView(base, spec, opts),
     actions: (id, current) => getActions(base, id, current),
@@ -41,7 +42,7 @@ export function savedSource(base: string, baseRev: number): Source {
 /** `draftRev`: the `rev` of the draft session. */
 export function draftSource(base: string, draft: Draft, baseRev: number, draftRev: number): Source {
   return {
-    showing: 'draft', stamp: `${base}\u0000${baseRev}\u0000${draftRev}`,
+    base, showing: 'draft', stamp: `${base}\u0000${baseRev}\u0000${draftRev}`,
     catalog: () => planCatalog(base, draft),
     view: (spec, opts) => planView(base, draft, spec, opts),
     actions: (id, current) => planActions(base, draft, id, current),
