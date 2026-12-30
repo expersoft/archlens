@@ -249,6 +249,23 @@ test('plan/preview: "O que muda" traz tudo o que muda; em C4, o nível que mostr
   assert.equal((await change({ notation: 'c4' }))['loja.devolucoes']?.change, 'added');
 }));
 
+test('plan/preview: com uma unidade entre as mudanças, a visão do que muda mostra os elementos; só a unidade, os que são dela', () => withPlan(async (url, _srv, dir) => {
+  const change = async (elements, ask = {}) => {
+    const { views } = await (await post(url, 'plan/preview', { draft: await draftWith(url, delta({ elements })), ...ask })).json();
+    assert.equal(views[0].error, undefined);
+    return Object.keys(views[0].viewData.nodes).sort();
+  };
+  const made = [{ id: 'nova', name: 'Nova', type: 'grouping' }, { id: 'trocar', name: 'Trocar', type: 'business-process', group: 'nova' }];
+  assert.deepEqual(await change(made), ['trocar']);
+  assert.deepEqual(await change([made[0], { id: 'erp-novo', name: 'Faturador', type: 'application-component', group: 'nova' }], { notation: 'archimate' }), ['erp-novo']);
+  const { ctx, close } = ctxOf(dir);
+  const unit = [...ctx.model.elements.values()].find(e => e.type === 'grouping');
+  const inside = resolveView(ctx.model, { key: 'x', notation: 'archimate', viewpoint: 'layered', groups: { only: [unit.id] } }).nodes.map(n => n.id).sort();
+  close();
+  assert.ok(inside.length > 0);
+  assert.deepEqual(await change([{ id: unit.id, name: `${unit.name} e trocas`, type: 'grouping' }]), inside);
+}));
+
 test('plan/preview: remoção continua visível na visão do que muda', () => withPlan(async url => {
   const draft = await draftWith(url, { ...delta({}), ops: [{ op: 'remove', id: 'loja.cache' }] });
   const { views } = await (await post(url, 'plan/preview', { draft })).json();
