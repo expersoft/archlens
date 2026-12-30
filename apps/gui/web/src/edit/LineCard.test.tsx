@@ -100,6 +100,15 @@ describe('o cartão da linha', () => {
     expect(boxes().map((b) => b.checked)).toEqual([false, false]);
   });
 
+  it('recusado duas vezes com o mesmo motivo: lida de novo, a lista deixa tentar outra vez', () => {
+    const { again, onRemove } = card({ rels: [rel('b')], error: 'mudou' });
+    for (let i = 1; i < 4; i++) {
+      fireEvent.click(button('Excluir')!);
+      expect(onRemove).toHaveBeenCalledTimes(i);
+      again({ rels: [rel('b')], error: 'mudou' });
+    }
+  });
+
   it('mais do que cabe: diz', () => {
     card({ rels: [rel('b'), rel('c')], cut: true });
     expect(screen.getByText(/^Há mais ligações nesta linha/)).toBeTruthy();

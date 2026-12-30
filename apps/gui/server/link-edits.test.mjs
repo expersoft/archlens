@@ -69,13 +69,40 @@ test('exclui, desfaz e religa: a de antes volta como estava', () => {
   assert.ok(draftOpsHash(w.draft));
   w.do(unlink);
   assert.equal(w.draft.links.remove.length, 1, 'de novo não faz nada');
-  const again = w.do(link('pagamentos', 'checkout', 'serving', { description: 'nova' }));
+  const again = w.do(link('pagamentos', 'checkout'));
   assert.deepEqual([again.restored, w.draft.links, w.draft.plan], [true, undefined, null]);
   w.do(unlink);
   w.do({ op: 'undo-link', rel: { id: ID, ...R } });
   assert.equal(w.draft.links, undefined);
   w.refuses({ op: 'undo-link', rel: { id: ID, ...R } }, /a tela não/);
   assert.equal(isWayOut({ op: 'undo-link' }), true);
+});
+
+test('religar com outro acesso ou outro texto é trocar: sai a de antes, entra a que se leu', () => {
+  const A = rel('checkout', 'pedido', 'access'), id = 'checkout-access-pedido', grava = { ...A, accessType: 'write' };
+  const kinds = w => [w.draft.plan.items.filter(i => i.kind === 'relationship').map(i => i.class), w.draft.plan.items.filter(i => i.class === 'op').map(i => [i.target, i.resolution]), !!draftOpsHash(w.draft)];
+  for (const [was, now] of [[grava, { ...A, accessType: 'read' }], [{ ...grava, description: 'x', technology: 't' }, { ...A, accessType: 'read', description: 'x', technology: 't' }],
+    [{ ...grava, description: 'x' }, { ...grava, description: 'y' }], [grava, { ...grava, technology: 'SQL' }], [{ ...grava, description: 'x' }, { ...grava, technology: 'SQL' }]]) {
+    const w = world([was]);
+    w.do({ op: 'unlink', rels: [{ id, ...was }] });
+    const out = w.do({ op: 'link', ...now });
+    assert.equal(out.restored, undefined);
+    assert.deepEqual([w.draft.links.add, w.draft.links.remove.map(c => c.id)], [[now], [id]]);
+    assert.deepEqual(kinds(w), [['new'], [[id, 'yes']], true], JSON.stringify(now));
+    w.refuses({ op: 'link', ...now }, /já existe/);
+    w.do({ op: 'undo-link', rel: now });
+    assert.equal(w.do({ op: 'link', ...grava }).restored, true, 'a mesma, sem texto escrito: volta');
+    assert.equal(w.draft.links, undefined);
+  }
+});
+
+test('o cartão aberto, e as paralelas de acesso trocam de lugar: confere de novo', () => {
+  const A = rel('checkout', 'pedido', 'access'), id = 'checkout-access-pedido';
+  const w = world([{ ...A, accessType: 'write' }, { ...A, accessType: 'read' }]);
+  w.refuses({ op: 'unlink', rels: [{ id: `${id}#2`, ...A, accessType: 'write' }] }, /confira de novo/);
+  w.refuses({ op: 'unlink', rels: [{ id: `${id}#2`, ...A, accessType: 'tudo' }] }, /acesso/);
+  w.do({ op: 'unlink', rels: [{ id: `${id}#2`, ...A, accessType: 'read' }] });
+  assert.deepEqual(w.draft.links.remove, [{ id: `${id}#2`, ...A, accessType: 'read' }]);
 });
 
 test('exclui o que a tela fez, o que o chat propôs, e o que os dois disseram', () => {

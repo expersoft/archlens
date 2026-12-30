@@ -95,6 +95,19 @@ const to = async (id: string) => { await post({ type: 'picked', id }); await set
 const row = (name: string) => screen.getByRole('treeitem', { name });
 const openFolder = async (name: RegExp) => { fireEvent.click(screen.getByRole('treeitem', { name })); await settle(); };
 
+describe('a busca, com muitos do mesmo nome', () => {
+  it('pede só quem pode ser ligado, e diz quando há mais', async () => {
+    elements = [...BASE, ...Array.from({ length: 51 }, (_, i) => el(`api${i}`, 'API'))];
+    await boot();
+    await begin();
+    await userEvent.type(field(), 'API');
+    await screen.findAllByRole('option', { name: /^API/ });
+    expect(m.find).toHaveBeenLastCalledWith('b', 'API', true);
+    expect(within(strip()!).getAllByRole('option')).toHaveLength(50);
+    expect(strip()!.textContent).toContain('Mostrando 50.');
+  });
+});
+
 describe('por onde começa', () => {
   it('pela barra, pela tecla C, pelo menu e por Detalhes: a mesma faixa', async () => {
     await boot();

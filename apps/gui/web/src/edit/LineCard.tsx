@@ -31,7 +31,7 @@ export function LineCard({ help, derived, rels, cut, alone, canUndo, busy, wait,
   useEffect(() => setPicked(NONE), [rels]);
   /** A second click asks for nothing. */
   const sent = useRef(false);
-  useEffect(() => { if (!busy) sent.current = false; }, [busy, error]);
+  useEffect(() => { if (!busy) sent.current = false; }, [busy, error, rels]);
 
   const list = rels ?? [], one = !derived && list.length === 1;
   const free = (r: LineRel) => !r.leaving && !r.locked;

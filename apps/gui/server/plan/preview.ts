@@ -272,7 +272,10 @@ function deltaList(model: Model, p: PlanPreview, { edits: given, delta, plan, li
   const { scene } = reachDraft({ delta, plan, edits }, model), proposer = originOfLink(scene, links, delta), back = baseIds(p);
   const cuts = new Map(links.remove.filter(c => c.id !== undefined).map(c => [c.id!, c])), made = new Set(links.add.map(linkKey));
   const asked = new Set((delta?.ops ?? []).filter(o => o?.op === 'remove').map(o => o.id));
-  const named = ({ id, from, to, type, description, technology }: LinkRef): LinkRef => refOf({ from, to, type, description, technology } as ModelRelationship, id === undefined ? undefined : { id, from, to, type, description, technology } as ModelRelationship);
+  const named = ({ id, from, to, type, description, technology, accessType }: LinkRef): LinkRef => { const r = { id, from, to, type, description, technology, accessType } as ModelRelationship; return refOf(r, id === undefined ? undefined : r); };
+  /** Which of two parallels leaves is told by what it says. */
+  const saying = (r: { description?: string | null; technology?: string | null } | undefined) => { const d = [r?.description, r?.technology].filter(Boolean).join(', '); return d ? { description: text(d) } : {}; };
+  const typeOf = (r: { type?: string; accessType?: string | null } | undefined) => (r?.type === 'access' && r.accessType ? `access (${r.accessType})` : r?.type ?? '');
   /** Whose the change is, and what the screen can take back of it. */
   const linkOf = (now: string, r: RawRelationship | undefined, kind: ChangeKind): { origin: Origin; link?: LinkRef; with?: string } => {
     const id = back.get(now) ?? now, root = taken.get(id);
@@ -286,14 +289,14 @@ function deltaList(model: Model, p: PlanPreview, { edits: given, delta, plan, li
     const r = ends.get(id);
     const name = r ? `${model.elements.get(r.from)?.name ?? r.from} → ${model.elements.get(r.to)?.name ?? r.to}` : id;
     changes.push({
-      sign: SIGN[c.kind], kind: 'relationship', id, name, type: r?.type ?? '', ends: r ? [r.from, r.to] : [],
-      ...(c.kind === 'added' && r?.description ? { description: text(r.description) } : {}), fields: fieldsOf(c, () => 'chat'), ...linkOf(id, r, c.kind),
+      sign: SIGN[c.kind], kind: 'relationship', id, name, type: typeOf(r), ends: r ? [r.from, r.to] : [],
+      ...(c.kind === 'added' && r?.description ? { description: text(r.description) } : c.kind === 'removed' ? saying(r) : {}), fields: fieldsOf(c, () => 'chat'), ...linkOf(id, r, c.kind),
     });
   }
   // what only the chat proposed, and the screen took out, is not in the plan either
   for (const cut of links.remove) {
     if (cut.id !== undefined) continue;
-    changes.push({ sign: '−', kind: 'relationship', id: `out:${linkKey(cut)}${cut.description ?? ''}`, name: linkName(scene, cut), type: cut.type, ends: [cut.from, cut.to], fields: [], origin: 'tela', link: named(cut) });
+    changes.push({ sign: '−', kind: 'relationship', id: `out:${linkKey(cut)}${JSON.stringify([cut.description, cut.technology, cut.accessType])}`, name: linkName(scene, cut), type: typeOf(cut), ends: [cut.from, cut.to], ...saying(cut), fields: [], origin: 'tela', link: named(cut) });
   }
   // a new element the screen removed never gets to the plan: it is told all the same, or there would be no taking it back
   for (const [id, e] of Object.entries(edits)) {

@@ -150,7 +150,8 @@ export const getMe = () => call<{ login: false } | { login: true; user: Me | nul
 export const logout = () => call<{ url: string }>('/auth/logout', {});
 export const getBases = () => call<BaseInfo[]>('/api/bases');
 export const getCatalog = (base: string) => call<Catalog>(`${b(base)}/catalog`);
-export const find = (base: string, q: string) => call<FindHit[]>(`${b(base)}/find?q=${encodeURIComponent(q)}`);
+/** `ends`: whoever a relationship may have at its end, more of them than the common search lists. */
+export const find = (base: string, q: string, ends = false) => call<FindHit[]>(`${b(base)}/find?q=${encodeURIComponent(q)}${ends ? '&ends=1' : ''}`);
 /**
  * `full` espera a visão completa; `force` a calcula com o limite longo, sem olhar o tamanho. O `force` responde 200 antes
  * de calcular: a falha vem no corpo, e uma conexão que cai no meio deixa o corpo cortado.
@@ -270,7 +271,7 @@ export type ScreenEdit =
   | { op: 'resolve'; id: string; field: string; choice: 'mine' | 'theirs' };
 export type AccessType = 'read' | 'write' | 'readwrite';
 /** A relationship as the server names it; `id` only when it is in the base. It goes back as it came. */
-export interface LinkRef { id?: string; from: string; to: string; type: string; description?: string; technology?: string }
+export interface LinkRef { id?: string; from: string; to: string; type: string; description?: string; technology?: string; accessType?: AccessType }
 /** `rare`: accepted, with a reservation. */
 export interface LinkChoice { type: string; accessType?: AccessType; from: string; to: string; phrase: string; sentence: string; impact: string; rare?: true }
 /** What may link two elements, over the draft. `now`: what already does; `inside`: the one that is inside the other. */
@@ -438,7 +439,7 @@ export const planFlip = (base: string, draft: Draft, spec: ViewSpec) => call<{ s
 export const planCatalog = (base: string, draft: Draft) => call<Catalog>(`${b(base)}/plan/catalog`, { draft });
 export const planView = (base: string, draft: Draft, spec: ViewSpec, { signal, answer }: { signal?: AbortSignal; answer?: boolean } = {}) =>
   call<ViewResult>(`${b(base)}/plan/view`, { draft, spec, answer }, signal);
-export const planFind = (base: string, draft: Draft, q: string) => call<FindHit[]>(`${b(base)}/plan/find`, { draft, q });
+export const planFind = (base: string, draft: Draft, q: string, ends = false) => call<FindHit[]>(`${b(base)}/plan/find`, { draft, q, ...(ends ? { ends } : {}) });
 export const planFolder = (base: string, draft: Draft, folder: FolderAsk) => call<FolderView>(`${b(base)}/plan/folder`, { draft, ...folder });
 export const planCrossing = (base: string, draft: Draft, units: string[]) => call<Crossing>(`${b(base)}/plan/crossing`, { draft, units });
 

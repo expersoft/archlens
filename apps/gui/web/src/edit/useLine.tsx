@@ -45,7 +45,7 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const nothing = () => {};
 const noBox: BoxStore = { get: () => null, subscribe: () => nothing };
 const over = () => document.querySelector('[data-mode="floating"]');
-const same = (a: LinkRef, b: LinkRef) => (a.id || b.id ? a.id === b.id : a.from === b.from && a.to === b.to && a.type === b.type && (a.description ?? '') === (b.description ?? ''));
+const same = (a: LinkRef, b: LinkRef) => (a.id || b.id ? a.id === b.id : a.from === b.from && a.to === b.to && a.type === b.type && (['description', 'technology', 'accessType'] as const).every((f) => (a[f] ?? '') === (b[f] ?? '')));
 
 /** By the point that was clicked, or in the middle of the diagram. */
 export function LineLayer({ frame, at, hidden, onClose, card }: { frame: RefObject<HTMLIFrameElement>; at: Open['at']; hidden: boolean; onClose(): void; card: LineCardProps }) {

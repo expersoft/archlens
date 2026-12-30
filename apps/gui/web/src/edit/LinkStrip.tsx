@@ -21,6 +21,8 @@ export interface LinkStripProps {
 }
 
 const PAUSE = 180;
+/** The server gives one more when there are others. */
+const SHOWN = 50;
 
 /** Over the diagram, while the other end is chosen: there, in the tree or by its name here. */
 export function LinkStrip({ name, error, hidden, focus, find, placeOf, drawn, onPick, onCancel }: LinkStripProps) {
@@ -48,7 +50,7 @@ export function LinkStrip({ name, error, hidden, focus, find, placeOf, drawn, on
   // biome-ignore lint/correctness/useExhaustiveDependencies: the active one is what scrolls
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' }); }, [at]);
 
-  const hits = got && text ? got.hits : [];
+  const all = got && text ? got.hits : [], hits = all.slice(0, SHOWN);
   // an answer of what was written before is not chosen by Enter
   const fresh = got?.q === text;
   const onKey = (e: KeyboardEvent) => {
@@ -85,6 +87,7 @@ export function LinkStrip({ name, error, hidden, focus, find, placeOf, drawn, on
           );
         })}
       </div>
+      {all.length > SHOWN && <p className="card-note" role="status">Mostrando {SHOWN}. Escreva mais do nome, ou também onde ele está.</p>}
     </section>
   );
 }

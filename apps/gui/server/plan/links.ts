@@ -8,8 +8,8 @@ import type { LinkConflict } from './edits.ts';
 import type { AccessType } from './phrases.ts';
 import type { Reached, Scene } from './reach.ts';
 
-interface Link { from: string; to: string; type: RelationshipType; description?: string; technology?: string; /** What the chat said of it that was already answered. */ seen?: string[] }
-export interface NewLink extends Link { accessType?: AccessType }
+interface Link { from: string; to: string; type: RelationshipType; description?: string; technology?: string; accessType?: AccessType; /** What the chat said of it that was already answered. */ seen?: string[] }
+export type NewLink = Link;
 /** `id`: the one it has in the base; without it, only the chat proposed it. The rest is to find it again: the id of a parallel is its position. */
 export interface CutLink extends Link { id?: string; /** It was the only one of its type between the two: the one there now is it, whatever it says. */ alone?: true }
 /** `add`: one for each from, type and to. */
@@ -24,11 +24,11 @@ const linkError = (message: string) => Object.assign(new Error(message), { code:
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v: unknown) => typeof v === 'string' && v.trim() !== '';
 export const isLinkType = (v: unknown): v is RelationshipType => typeof v === 'string' && Object.hasOwn(RELATIONSHIP_TYPES, v);
-const COMMON = ['from', 'to', 'type', 'description', 'technology', 'seen'];
+const COMMON = ['from', 'to', 'type', 'description', 'technology', 'accessType', 'seen'];
 
-function checkLink(l: unknown, own: 'accessType' | 'id'): void {
+function checkLink(l: unknown, cut = false): void {
   if (!isObject(l) || !isText(l.from) || !isText(l.to) || !isLinkType(l.type)) throw linkError('uma ligação da tela no rascunho é inválida');
-  const extra = Object.keys(l).filter(k => !COMMON.includes(k) && k !== own && !(own === 'id' && k === 'alone'));
+  const extra = Object.keys(l).filter(k => !COMMON.includes(k) && !(cut && ['id', 'alone'].includes(k)));
   if (extra.length) throw linkError(`campos desconhecidos numa ligação da tela: ${extra.join(', ')}`);
   for (const f of ['description', 'technology']) if (Object.hasOwn(l, f) && typeof l[f] !== 'string') throw linkError('a descrição e a tecnologia de uma ligação precisam ser texto');
   if (Object.hasOwn(l, 'seen') && !(Array.isArray(l.seen) && l.seen.every(x => typeof x === 'string'))) throw linkError('uma ligação da tela no rascunho é inválida');
@@ -42,8 +42,8 @@ export function checkLinks(v: unknown): Links {
   if (v === undefined) return NO_LINKS;
   if (!isObject(v) || !Array.isArray(v.add) || !Array.isArray(v.remove) || Object.keys(v).length !== 2) throw linkError('as ligações da tela no rascunho são inválidas');
   if (v.add.length + v.remove.length > LINKS_MAX) throw linkError(`o rascunho passa de ${LINKS_MAX} ligações feitas ou excluídas na tela`);
-  for (const l of v.add) checkLink(l, 'accessType');
-  for (const l of v.remove) checkLink(l, 'id');
+  for (const l of v.add) checkLink(l);
+  for (const l of v.remove) checkLink(l, true);
   if (new Set(v.add.map(linkKey)).size !== v.add.length) throw linkError('o rascunho tem a mesma ligação duas vezes');
   return v as unknown as Links;
 }
@@ -54,7 +54,9 @@ type Rel = DeltaRelationship;
 export const linkName = (scene: Scene, l: { from: string; to: string }): string => `${scene.name(l.from)} → ${scene.name(l.to)}`;
 /** What tells an entry of the layer in a conflict. */
 export const fieldOf = (l: NewLink | CutLink): string => `link:${linkKey(l)}${(l as CutLink).id ?? ''}`;
-export const sameText = (a: { description?: string | null; technology?: string | null }, b: { description?: string | null; technology?: string | null }) => (a.description ?? '') === (b.description ?? '') && (a.technology ?? '') === (b.technology ?? '');
+interface Said { description?: string | null; technology?: string | null; accessType?: string | null }
+/** What tells parallels apart: of two accesses with no text, one may read and the other write. */
+export const sameSaid = (a: Said, b: Said) => (['description', 'technology', 'accessType'] as const).every(f => (a[f] ?? '') === (b[f] ?? ''));
 
 /** A relationship of the chat as it will be read: `uses` turned round, old names resolved. Null: the plan says what is wrong with it. */
 export function chatLink(scene: Scene, r: Rel): (Rel & { type: RelationshipType }) | null {
@@ -87,8 +89,8 @@ function placed(model: Model, cuts: CutLink[]): Map<CutLink, string> {
   const put = (c: CutLink, r: ModelRelationship | undefined) => { if (r && !taken.has(r.id)) { taken.add(r.id); out.set(c, r.id); } };
   const all = (c: CutLink) => byKey.get(linkKey(c)) ?? [];
   const named = cuts.filter(c => c.id !== undefined);
-  for (const c of named) put(c, all(c).find(r => r.id === c.id && sameText(r, c)));
-  for (const c of named) if (!out.has(c)) put(c, all(c).find(r => !taken.has(r.id) && sameText(r, c)));
+  for (const c of named) put(c, all(c).find(r => r.id === c.id && sameSaid(r, c)));
+  for (const c of named) if (!out.has(c)) put(c, all(c).find(r => !taken.has(r.id) && sameSaid(r, c)));
   // an id written in the base is of that one, whatever it says now; a place in the list is not
   const isPlace = (c: CutLink) => c.id!.startsWith(`${c.from}-${c.type}-${c.to}`);
   for (const c of named) if (!out.has(c)) put(c, isPlace(c) ? (c.alone && all(c).length === 1 ? all(c)[0] : undefined) : all(c).find(r => r.id === c.id));
@@ -121,9 +123,9 @@ export function refusalOf(scene: Scene, l: { from: string; to: string; type: Rel
   return problem?.level === 'error' ? problem.hint : null;
 }
 
-/** What the chat says of a relationship cut. With `others`, parallels that stay, only what is surely of this one; of two of its own, the one with the same text. */
+/** What the chat says of a relationship cut. With `others`, parallels that stay, only what is surely of this one; of two of its own, the one that says the same. */
 function aboutIt(chat: ChatLink[], c: CutLink, others: boolean): ChatLink[] {
-  const all = chat.filter(({ r }) => linkKey(r) === linkKey(c)), exact = all.filter(({ r }) => (c.id !== undefined && r.id === c.id) || sameText(r, c));
+  const all = chat.filter(({ r }) => linkKey(r) === linkKey(c)), exact = all.filter(({ r }) => (c.id !== undefined && r.id === c.id) || sameSaid(r, c));
   return others || (c.id === undefined && exact.length) ? exact : all;
 }
 /** The digests of what the chat says of it now: a cut made with it at sight is the answer to it. */

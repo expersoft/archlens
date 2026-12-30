@@ -433,12 +433,13 @@ Os tipos que o cartão **Novo** oferece vêm do servidor: em ArchiMate, por cama
 ### Ligar e excluir ligações
 
 **Ligar.** Comece pela barra, pela tecla `C`, por **Ligar a…** no botão direito ou no `⋯` da árvore, ou por **Detalhes**. Escolha então o destino: clique nele no diagrama ou
-na árvore, ou procure pelo nome, que acha também quem não está na visão. `Esc` desiste. O cartão oferece só frases que valem para o par ("usa", "envia dados para",
+na árvore, ou procure pelo nome, que acha também quem não está na visão (com nomes iguais, escreva também onde ele está: "api loja"). `Esc` desiste. O cartão oferece só frases que valem para o par ("usa", "envia dados para",
 "realiza"…), da mais comum à menos:
 
 - **Mais tipos** mostra todas as relações aceitas entre os dois, e **Inverter** troca o sentido; **Detalhes** guarda a descrição e a tecnologia, opcionais.
 - **Vai gravar** diz, por extenso, a relação que entra no rascunho e o que ela muda na análise de impacto.
-- Se os dois já têm ligação, o cartão diz qual. Refazer uma que você acabou de excluir a traz de volta como estava.
+- Se os dois já têm ligação, o cartão diz qual. Refazer uma que você acabou de excluir a traz de volta como estava; com outro acesso, descrição ou tecnologia, entra a nova
+  no lugar dela.
 - Se a visão aberta não mostra a ligação criada, um aviso diz isso e leva a **O que muda**.
 
 **Ver e excluir.** Clique numa linha para ler o que ela diz; em **Detalhes**, o `⋯` ao lado de cada relação abre o mesmo cartão. Quem pode editar vê também o que está gravado

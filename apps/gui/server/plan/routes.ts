@@ -502,9 +502,9 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
       const over = await browse(await open(b, { draft }));
       return { actions: draftActions(over, id, spec ? currentOf(over.nav.model, spec as SpecInput) : notation ? { spec: { notation: notation as Notation } } : undefined) };
     }],
-    browsing('find', (over, { q }) => {
+    browsing('find', (over, { q, ends }) => {
       if (typeof q !== 'string' || q.length > QUERY_MAX) throw httpError(400, `q deve ser um texto de até ${QUERY_MAX} caracteres`);
-      return draftFind(over, q);
+      return draftFind(over, q, ends === true);
     }),
     browsing('folder', (over, body) => folderView(over.nav, body as FolderRequest)),
     browsing('crossing', (over, { units }) => crossing(over.nav, units)),

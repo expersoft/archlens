@@ -117,6 +117,7 @@ const draftOf = d => ({ ...newDraft({ id: ID, version: '' }), delta: d });
 test('rotas: busca, pasta, cruzamento, ações e catálogo do rascunho', () => withServer(async post => {
   const draft = draftOf(ONLY_ADD);
   const find = await post('plan/find', { draft, q: 'inédito' });
+  assert.equal((await post('plan/find', { draft, q: 'inédito', ends: true })).length, find.length);
   assert.deepEqual([find.status, find.body[0]?.id, find.body[0]?.change], [200, 'novo', '+']);
   assert.ok(JSON.stringify((await post('plan/folder', { draft, ids: ['novo'], title: 'x' })).body).includes('novo'));
   assert.ok((await post('plan/crossing', { draft, units: ['u0', 'u1'] })).body.archimate.include.includes('novo'));

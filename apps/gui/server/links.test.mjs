@@ -15,7 +15,7 @@ test('a camada das ligações: ausente é vazia, e o que não presta é recusado
   const bad = [[], 'x', { add: [], remove: [], more: 1 }, { add: {}, remove: [] }, { add: [null], remove: [] }, { add: [{ ...one, tags: [] }], remove: [] }, { add: [{ ...one, id: 'r' }], remove: [] },
     { add: [{ ...one, type: 'uses' }], remove: [] }, { add: [{ ...one, type: 'constructor' }], remove: [] }, { add: [{ ...one, accessType: 'read' }], remove: [] }, { add: [{ ...one, type: 'access', accessType: 'all' }], remove: [] },
     { add: [{ ...one, from: ' ' }], remove: [] }, { add: [{ from: 'a', type: 'flow' }], remove: [] }, { add: [one, { ...one, description: 'outra' }], remove: [] }, { add: [{ ...one, description: 1 }], remove: [] },
-    { add: [{ ...one, seen: 'x' }], remove: [] }, { add: [], remove: [{ ...one, id: '' }] }, { add: [], remove: [{ ...one, technology: null }] },
+    { add: [{ ...one, seen: 'x' }], remove: [] }, { add: [], remove: [{ ...one, id: '' }] }, { add: [], remove: [{ ...one, accessType: 'read' }] }, { add: [], remove: [{ ...one, technology: null }] },
     { add: Array.from({ length: LINKS_MAX + 1 }, (_, i) => ({ ...one, from: `a${i}` })), remove: [] }];
   for (const x of bad) assert.throws(() => checkLinks(x), { code: 'E_GUI_DRAFT' }, JSON.stringify(x).slice(0, 90));
 });
@@ -81,6 +81,14 @@ test('paralelas: sai a que foi escolhida, onde quer que ela esteja agora, ou nen
   const changed = plan(rawOf([rel('crm', 'checkout', 'serving', { description: 'nova' })]), start(rawOf(), { links: layer([], [before]) }));
   assert.deepEqual(removals(changed).map(i => i.target), ['crm-serving-checkout'], 'a única das duas pontas é ela, mesmo com outro texto');
   assert.equal(plan(rawOf([y]), start(rawOf(), { links: layer([], [{ ...x, id }]) })).plan, null, 'havia duas: a que ficou é a outra');
+});
+
+test('paralelas de acesso, sem texto: ler e gravar são ligações diferentes', () => {
+  const lê = rel('checkout', 'pedido', 'access', { accessType: 'read' }), grava = { ...lê, accessType: 'write' }, id = 'checkout-access-pedido';
+  const targets = rels => { const d = plan(rawOf(rels), start(rawOf(), { links: layer([], [{ ...grava, id: `${id}#2` }]) })); return d.plan ? removals(d).map(i => i.target) : []; };
+  assert.deepEqual(targets([lê, grava]), [`${id}#2`]);
+  assert.deepEqual(targets([grava, lê]), [id], 'trocaram de lugar');
+  assert.deepEqual(targets([lê]), [], 'alguém já a excluiu: a que sobrou não paga por ela');
 });
 
 test('uma ponta que sai leva a ligação da tela, que volta com ela', () => {

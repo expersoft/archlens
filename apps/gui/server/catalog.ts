@@ -98,17 +98,24 @@ export function catalog(ctx: BaseContext): Catalog {
 
 const norm = (s: unknown) => String(s ?? '').toLowerCase();
 
-export function findElements(ctx: NavContext, text: string, limit = 8): FoundElement[] {
+/** As many ends of a relationship as the search for one lists, and one more: there are others. */
+export const ENDS_MAX = 51;
+/** `ends`: only what a relationship may have at its end, and those with the same name are found by where they are too ("api loja"). */
+export function findElements(ctx: NavContext, text: string, limit = 8, ends = false): FoundElement[] {
   const q = norm(text).trim();
   if (!q) return [];
+  const words = q.split(/\s+/), { elements } = ctx.model;
+  const placed = (e: ModelElement) => { const own = norm(e.name), all = `${own} ${[e.parent, e.group].map(id => norm(id && elements.get(id)?.name)).join(' ')}`; return words.length > 1 && words.some(w => own.includes(w)) && words.every(w => all.includes(w)); };
   const out: FoundElement[] = [];
   for (const e of ctx.model.elements.values()) {
+    if (ends && e.type === 'grouping') continue;
     const name = norm(e.name);
     let score = 0;
     if (name.includes(q) || norm(e.id).includes(q)) {
       // inclusion beats similarity; the larger share of the name it covers, the better
       score = 0.9 + 0.1 * Math.min(1, q.length / Math.max(name.length, 1));
-    } else {
+    } else if (ends && placed(e)) score = 1; // all that was written is said of it
+    else {
       const s = Math.max(similarity(text, e.name ?? ''), ...(e.aliases ?? []).map(a => similarity(text, a)));
       if (s >= 0.5) score = s;
     }

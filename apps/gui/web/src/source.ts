@@ -33,7 +33,8 @@ export interface Source {
   flip(spec: ViewSpec): Promise<{ spec: ViewSpec }>;
   folder(folder: FolderAsk): Promise<FolderView>;
   crossing(units: string[]): Promise<Crossing>;
-  find(q: string): Promise<FindHit[]>;
+  /** `ends`: of a relationship. */
+  find(q: string, ends?: boolean): Promise<FindHit[]>;
   element(id: string): Promise<SourceElement>;
 }
 
@@ -47,7 +48,7 @@ export function savedSource(base: string, baseRev: number): Source {
     flip: (spec) => flip(base, spec),
     folder: (folder) => getFolder(base, folder),
     crossing: (units) => getCrossing(base, units),
-    find: (q) => find(base, q),
+    find: (q, ends) => find(base, q, ends),
     element: async (id) => { const { card, docs } = await getElement(base, id); return { card, docs: !!docs, removed: false }; },
   };
 }
@@ -62,7 +63,7 @@ export function draftSource(base: string, draft: Draft, baseRev: number, draftRe
     flip: (spec) => planFlip(base, draft, own(spec)),
     folder: (folder) => planFolder(base, draft, folder),
     crossing: (units) => planCrossing(base, draft, units),
-    find: (q) => planFind(base, draft, q),
+    find: (q, ends) => planFind(base, draft, q, ends),
     element: (id) => planElement(base, draft, id),
   };
 }

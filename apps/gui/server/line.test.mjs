@@ -16,7 +16,7 @@ const chat = (relationships = [], extra = {}) => ({ 'archlens-delta': '1.0', sou
 const ID = 'pagamentos-serving-checkout', R = rel('pagamentos', 'checkout');
 function world(relationships = [], more = {}) {
   const raw = { archlens: '2.0', name: 'T', views: [], model: { relationships, elements: [el('vendas', 'Vendas', { type: 'grouping' }), el('checkout', 'Checkout', system), el('checkout.api', 'API', { parent: 'checkout', c4: { kind: 'container' } }),
-    el('pagamentos', 'Pagamentos', system), el('crm', 'CRM', system)] }, ...more };
+    el('pagamentos', 'Pagamentos', system), el('crm', 'CRM', system), el('pedido', 'Pedido', { type: 'data-object' })] }, ...more };
   const base = { id: 't', version: 'v', model: modelOf(raw), store, snapshot: { raw, notes: {}, version: 'v' } };
   const w = { base, draft: newDraft(base), do(edit) { w.draft = planJobs.edit(base, { draft: w.draft, edit }).draft; return w; },
     say(delta) { w.draft = planJobs.open(base, { draft: { ...w.draft, delta } }).draft; return w; },
@@ -67,6 +67,16 @@ test('paralelas: a referência é a da base, mesmo com a prévia numerada de out
   const seen = w.line([ID, `${ID}#2`, `${ID}#removed`]).rels.map(r => [r.ref.id, r.ref.description, r.leaving]);
   assert.deepEqual(seen, [[`${ID}#2`, 'y', undefined], [ID, 'x', true]]);
   assert.deepEqual(w.changes().map(brief), [['−', 'tela', { id: ID, ...x }, undefined]]);
+});
+
+test('paralelas de acesso se distinguem na linha e em Mudanças', () => {
+  const lê = rel('checkout', 'pedido', 'access', { accessType: 'read', technology: 'SQL' }), grava = rel('checkout', 'pedido', 'access', { accessType: 'write' }), id = 'checkout-access-pedido';
+  const w = world([lê, grava]).do({ op: 'unlink', rels: [{ id: `${id}#2`, ...grava }] });
+  const c = w.changes()[0];
+  assert.deepEqual([c.sign, c.type, c.description, c.link], ['−', 'access (write)', undefined, { id: `${id}#2`, ...grava }]);
+  w.do({ op: 'undo-link', rel: c.link }).do({ op: 'unlink', rels: [{ id, ...lê }] });
+  const [d] = w.changes();
+  assert.deepEqual([d.type, d.description, d.link], ['access (read)', 'SQL', { id, ...lê }]);
 });
 
 test('uma relação usada como passo diz por que não sai', () => {

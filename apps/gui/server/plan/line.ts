@@ -2,7 +2,7 @@
 import { explainEdge } from '../../../../scripts/lib/index.ts';
 import { assertEditable, knownOf } from './create.ts';
 import { citedText, citing, linkKey, NO_LINKS, reachLinks, refusalOf, chatLinks, viewsOf } from './links.ts';
-import { allChoices, phrasesFor } from './phrases.ts';
+import { ACCESS_TYPES, allChoices, phrasesFor } from './phrases.ts';
 import { previewModel } from './preview.ts';
 import { reachDraft } from './reach.ts';
 import type { Delta, ElementType, Model, ModelRelationship, PlanPreview, RelationshipType } from '../../../../scripts/lib/index.ts';
@@ -50,7 +50,9 @@ export function linkOptions(draft: Draft, model: Model, from: string, to: string
 
 /** Preview id → id in the base. */
 export const baseIds = (p: Pick<PlanPreview, 'relMap'>): Map<string, string> => new Map([...p.relMap].map(([base, now]) => [now, base]));
-const texts = (r: { description?: string | null; technology?: string | null }) => ({ ...(r.description ? { description: r.description } : {}), ...(r.technology ? { technology: r.technology } : {}) });
+const texts = (r: { type: string; description?: string | null; technology?: string | null; accessType?: string | null }) => ({
+  ...(r.description ? { description: r.description } : {}), ...(r.technology ? { technology: r.technology } : {}), ...(r.type === 'access' && ACCESS_TYPES.includes(r.accessType as AccessType) ? { accessType: r.accessType as AccessType } : {}),
+});
 /** A relationship as the screen names it: with its id and its texts of the base, when it is there. */
 export function refOf(r: ModelRelationship, inBase: ModelRelationship | undefined): LinkRef {
   const x = inBase ?? r;

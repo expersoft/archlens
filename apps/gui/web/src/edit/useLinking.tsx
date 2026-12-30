@@ -192,7 +192,7 @@ export function useLinking(p: LinkingProps) {
     strip: at && !at.to && source && (
       <LinkStrip
         name={nameOf(at.from)} error={error} hidden={presenting} focus={!quiet}
-        find={async (q) => (await source.find(q)).filter((h) => !why(h.id, at.from))}
+        find={async (q) => (await source.find(q, true)).filter((h) => !why(h.id, at.from))}
         placeOf={(x) => { const e = elements.get(x), up = e?.parent ?? e?.unit; return up ? nameOf(up) : undefined; }}
         drawn={(x) => p.home || drawsIt(step, x)} onPick={pick} onCancel={end}
       />
