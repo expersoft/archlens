@@ -22,7 +22,7 @@ const NEEDS = {
   'GET /api/bases/B/elements/x/doc': 'ver', 'GET /api/bases/B/elements/x/actions': 'ver', 'POST /api/bases/B/elements/x/actions': 'ver',
   'POST /api/bases/B/crossing': 'ver', 'POST /api/bases/B/folder': 'ver', 'POST /api/bases/B/flip': 'ver',
   'POST /api/bases/B/ask': 'perguntar',
-  ...Object.fromEntries(['', '/open', '/preview', '/actions', '/flip', '/edit', '/element'].map(p => [`POST /api/bases/B/plan${p}`, 'planejar'])),
+  ...Object.fromEntries(['', '/open', '/preview', '/actions', '/flip', '/edit', '/element', '/find', '/folder', '/crossing', '/catalog', '/view'].map(p => [`POST /api/bases/B/plan${p}`, 'planejar'])),
   ...Object.fromEntries(['/apply', '/notes', '/outputs'].map(p => [`POST /api/bases/B/plan${p}`, 'aplicar'])),
 };
 
@@ -89,6 +89,12 @@ test('a lista traz só as bases da pessoa, com o que ela pode em cada uma', () =
   assert.deepEqual(await list('t', 'a'), [['loja', MAY.analista], ['tele', ['ver']]]);
   assert.deepEqual(await list('chefia'), [['loja', MAY.editor], ['tele', MAY.editor]]);
   assert.deepEqual(await list(), []);
+}));
+
+test('se a base aceita plano, só para quem planeja', () => withLogin(async s => {
+  const one = async g => (await (await s.call('/api/bases', { cookie: await as(s, g) })).json()).find(b => b.id === 'loja');
+  assert.deepEqual((await one('e')).plan, { ok: true });
+  assert.ok(!('plan' in (await one('a'))));
 }));
 
 test('o papel é o da configuração atual, não o de quando a pessoa entrou', () => withLogin(async s => {

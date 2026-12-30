@@ -272,7 +272,7 @@ test('base MCP → 409 E_GUI_PLAN_MCP', async () => {
   await real.ready;
   const registry = { list: () => real.list(), close: () => real.close(), context: async id => ({ ...real.get(id), store: { ...real.get(id).store, mcp: true } }) };
   return withPlan(async url => {
-    for (const p of ['plan', 'plan/open', 'plan/preview', 'plan/actions', 'plan/flip', 'plan/apply', 'plan/notes', 'plan/outputs', 'plan/edit', 'plan/element']) {
+    for (const p of ['plan', 'plan/open', 'plan/preview', 'plan/actions', 'plan/flip', 'plan/apply', 'plan/notes', 'plan/outputs', 'plan/edit', 'plan/element', 'plan/find', 'plan/folder', 'plan/crossing', 'plan/catalog', 'plan/view']) {
       const r = await post(url, p, { draft: newDraft({ id: 'loja', version: '' }), message: 'x', history: [], confirm: 'x', notes: 'x', id: 'loja', spec: {} });
       assert.equal(r.status, 409);
       const e = await r.json();
@@ -573,3 +573,46 @@ test('prévia: a visão salva que o rascunho só muda na definição entra, com 
   assert.deepEqual(saved.map(v => [v.key, v.viewData.pending.length]), [['contexto', 1]]);
   assert.match(saved[0].html, /1 decisão pendente nesta visão/);
 }));
+
+const newLog = () => join(mkdtempSync(join(tmpdir(), 'archlens-telemetry-')), 't.jsonl');
+const recorded = file => readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+
+test('uma pergunta volta com a tabela da resposta, sem desenho e com o rascunho intacto', () => {
+  const p = scripted([turn([['show_view', { view: 'contexto', answer: true, text: 'Eis.' }]]), turn([['show_element', { id: 'loja' }]])]);
+  const file = newLog();
+  return withPlan(async url => {
+    const ask = async body => (await lines(await post(url, 'plan', body))).find(e => e.type === 'result');
+    const result = await ask({ message: 'qual o contexto?', screen: { spec: { notation: 'c4', level: 'landscape' }, nodes: ['loja'], selected: 'sumiu', showing: 'base' }, chosen: 'loja' });
+    assert.equal(result.reply.kind, 'view');
+    assert.equal(result.reply.text, 'Eis.');
+    assert.ok(result.answer.sections.length > 0);
+    assert.match(result.markdown, /^# /);
+    assert.equal(result.pending, 0);
+    assert.equal(result.draft.delta, null);
+    assert.ok(!JSON.stringify(result).includes('<svg') && !('view' in result));
+    assert.match(p.seen[0].input.text, /Visão atual: .*landscape[\s\S]*Selecionado: sumiu[\s\S]*Escolha do usuário: loja/);
+    const element = await ask({ message: 'e a loja?' });
+    assert.equal(element.reply.name, element.reply.name.trim());
+    assert.ok(!('answer' in element));
+    assert.deepEqual(recorded(file).map(e => [e.route, e.asked, e.outcome, 'question' in e]), [['plan', true, 'view', false], ['plan', true, 'element', false]]);
+  }, { provider: p, config: { telemetry: { file } } });
+});
+
+const changeLog = newLog();
+test('uma mudança não conta como pergunta na telemetria', () => withPlan(async url => {
+  await lines(await post(url, 'plan', { message: 'crie' }));
+  assert.deepEqual(recorded(changeLog).map(e => [e.route, 'asked' in e]), [['plan', false]]);
+}, { provider: scripted([turn([['set_delta', { delta: NEW }]]), turn([['reply', { text: 'ok' }]])]), config: { telemetry: { file: changeLog } } }));
+
+test('o contexto da tela com a forma errada é recusado antes do modelo', () => {
+  const p = scripted([]);
+  return withPlan(async url => {
+    const screens = [[], 'x', { spec: 'x' }, { spec: [] }, { spec: { title: 'x'.repeat(20001) } }, { nodes: [1] }, { nodes: 'loja' }, { nodes: Array(5001).fill('a') }, { nodes: ['x'.repeat(501)] }, { selected: {} }, { showing: 'outro' }];
+    for (const body of [...screens.map(screen => ({ screen })), { chosen: 3 }, { chosen: 'x'.repeat(501) }]) {
+      const r = await post(url, 'plan', { message: 'oi', ...body });
+      assert.equal(r.status, 400, JSON.stringify(body).slice(0, 80));
+      assert.match((await r.json()).error, /^(screen|chosen) deve/);
+    }
+    assert.equal(p.seen.length, 0);
+  }, { provider: p });
+});

@@ -263,7 +263,8 @@ processo. Para um arquivo, relativo à pasta do `archlens-gui.json`:
 {"at":"2026-12-29T13:02:11.000Z","org":"default","user":"8f2c…","base":"varejo","kind":"ask","input":812,"output":164,"cacheRead":5120,"cacheWrite":0}
 ```
 
-`user` é o identificador da pessoa no provedor, o mesmo `id` do [registro](#registro-do-servidor); `kind` é `ask` ou `plan`. Nome, email, pergunta,
+`user` é o identificador da pessoa no provedor, o mesmo `id` do [registro](#registro-do-servidor); `kind` é `ask` ou `plan` (no Planejar,
+uma chamada conta como `ask` até a mensagem mexer no rascunho). Nome, email, pergunta,
 resposta e conteúdo da base nunca entram. `"estimated": true` marca o que o provedor não informou.
 
 **Como escolher o teto:** configure só o `usage.file`, sem `dailyTokens`, por alguns dias. O servidor mede sem limitar. Some por pessoa e

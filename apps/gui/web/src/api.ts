@@ -258,6 +258,9 @@ export type PlanReply =
   | { kind: 'decision'; item: PlanItem; warning?: string }
   | { kind: 'question'; question: string; warning?: string }
   | { kind: 'notes'; overview: string; notes: string; warning?: string }
+  | { kind: 'view'; spec: ViewSpec; title: string; text?: string; answer: boolean; warning?: string }
+  | { kind: 'element'; id: string; name: string; text?: string; warning?: string }
+  | { kind: 'clarify'; question: string; options: AskOption[]; warning?: string }
   | { kind: 'none'; warning?: string };
 /** Um repositório anexado por URL git (o servidor clona; credencial só pelo ambiente do servidor). */
 export interface RepoAttach { url: string; ref?: string }
@@ -267,15 +270,19 @@ export interface PlanRequest {
   message?: string;
   attach?: RepoAttach;
   answer?: { key: string; resolution: string };
+  /** O que a tela mostra, e a opção escolhida num "qual deles?". */
+  screen?: AskRequest['context'] & { showing?: 'base' | 'draft' };
+  chosen?: string;
   /** A rodada recém-aplicada (do changelog), para o rascunho das notas. */
   applied?: AppliedRound;
   /** Só os turnos anteriores; o texto atual vai em `message`. */
   history: { role: 'user' | 'assistant'; text: string }[];
 }
+/** With a view that answers, `result` brings its table; `pending`: how many of its nodes and relationships are not in the base yet. */
 export type PlanEvent =
   | { type: 'stage'; stage: string }
   | { type: 'tool'; name: string; ok: boolean; ms: number }
-  | { type: 'result'; draft: Draft; reply: PlanReply; previews: ViewSpec[]; opsHash?: string | null; screenConflicts?: ScreenConflict[] }
+  | { type: 'result'; draft: Draft; reply: PlanReply; previews: ViewSpec[]; opsHash?: string | null; screenConflicts?: ScreenConflict[]; answer?: ViewAnswer; markdown?: string; pending?: number }
   | { type: 'error'; error: string; code?: string; draft: Draft; previews: ViewSpec[]; warning?: string }
   | { type: 'done'; metrics: CallMetrics; quota?: Quota };
 

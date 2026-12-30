@@ -8,10 +8,14 @@ import type { NavContext } from './navigation.ts';
 
 export interface ElementLabels { layer?: Layer; typeLabel: string; c4Label: string | null }
 export interface CatalogView { key: string; title: string; spec: SpecInput; saved: boolean }
+/** How a draft leaves an element: new, changed, or gone (removed or retired). */
+export type Mark = '+' | '~' | '−';
 export interface CatalogElement extends ElementLabels {
   id: string; name: string; type: ElementType; kind: C4Kind | null; parent: string | null; group: string | null;
   /** The unit it belongs to, its own or inherited; `empty`: a unit with nothing the views show. */
   unit: string | null; status: Status; external: boolean; empty?: boolean;
+  /** Only in the catalog of a draft, on what it touches. */
+  change?: Mark;
 }
 /** A ready question of the home page. */
 export interface Starter { title: string; spec: SpecInput }

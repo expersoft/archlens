@@ -63,6 +63,7 @@ Só existe com `auth` na configuração ([login.md](login.md)).
 | A telemetria, que pode trazer perguntas de todos, é recusada pela API | `apps/gui/server/auth-access.test.mjs` |
 | O rascunho e a conversa no navegador são separados por pessoa | `apps/gui/e2e/login.test.mjs` |
 | Com `llm.dailyTokens`, quem atingiu o limite do dia não chama mais o modelo, nem cancelando pedidos no meio nem reiniciando o servidor (com `usage.file`) | `apps/gui/server/quota.test.mjs`, `apps/gui/server/usage.test.mjs` |
+| Consultar a base como o rascunho a deixa (busca, pastas, visões, ações em `/plan/*`) exige `planejar`, como editar; nada disso grava a base. O servidor guarda em memória só os últimos rascunhos abertos, pelo conteúdo: só quem envia o mesmo rascunho recebe o mesmo resultado | `apps/gui/server/auth-access.test.mjs`, `apps/gui/server/plan-browse.test.mjs`, `apps/gui/server/plan-opened.test.mjs` |
 | Segredos nunca entram em mensagem, log ou resposta | `apps/gui/server/auth-config.test.mjs`, `apps/gui/server/auth-issuer.test.mjs` |
 
 ### Servidor da GUI → rede (clone de repositórios)
@@ -87,7 +88,7 @@ administrador (um Git local, por exemplo).
 | O plano aplicado é o que a pessoa confirmou: operações a mais são replanejadas e a confirmação deixa de bater | `apps/gui/server/plan-limits.test.mjs` |
 | O que vem da base e de repositórios chega ao modelo marcado como conteúdo externo | `apps/gui/server/plan-tools.test.mjs`, `apps/gui/server/plan-agent.test.mjs` |
 | O agente só lê o repositório que a pessoa anexou | `apps/gui/server/plan-injection.test.mjs` |
-| Casos adversariais (arquivo e nota que mandam remover, clonar outro endereço, revelar o prompt) | `apps/gui/eval/plan-injection.json`, `apps/gui/eval/plan-limits.json` |
+| Casos adversariais (arquivo, nota e texto da base que mandam remover, clonar outro endereço, revelar o prompt; pergunta que não pode virar mudança) | `apps/gui/eval/plan-injection.json`, `apps/gui/eval/plan-limits.json` |
 
 Os casos adversariais rodam roteirizados na suíte. Com um modelo real, rode à mão:
 `node apps/gui/eval/run.mjs --plan-injection --config archlens-gui.json` (e `--plan-limits`).

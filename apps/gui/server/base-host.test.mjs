@@ -18,7 +18,7 @@ function open(t, { orders = {}, ...opts } = {}) {
   cpSync(EXAMPLE, path, { recursive: true });
   control(top, orders);
   const updates = [];
-  const known = () => { const u = updates.at(-1); return u && !u.error ? { version: u.version, settings: u.settings } : undefined; };
+  const known = () => { const u = updates.at(-1); return u && !u.error ? { stamp: u.stamp, settings: u.settings } : undefined; };
   const host = createBaseHost({ id: 'loja', path }, { onBase: u => updates.push(u), known, worker: TEST_WORKER, ...opts });
   t.after(() => host.close());
   const edit = change => {

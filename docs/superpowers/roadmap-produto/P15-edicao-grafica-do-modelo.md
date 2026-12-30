@@ -5,6 +5,9 @@
 > **Revisto em 2026-12-29.** Entra antes da 1.0.0, a pedido do dono: edições simples não devem gastar tokens. **P15-1:** criar, renomear,
 > mudar o ciclo de vida e excluir elementos. **P15-2:** criar e excluir relações. **P15-3, depois da 1.0.0:** mover de pai, trocar o tipo, desfazer e
 > impacto da exclusão além do aviso simples. As edições seguem na camada `edits` do rascunho, que o P09 leva inteira para o servidor.
+>
+> **Decidido no brainstorm:** antes vem a [tela única](../specs/2026-12-29-tela-unica-design.md) (P22). Na edição, uma barra de ícones no nó e a
+> criação pela árvore, em ArchiMate e C4. Elemento sem ligação recebe um aviso; ligar é do P15-2.
 
 ## Objetivo
 

@@ -272,12 +272,14 @@ Exemplo pronto com OpenRouter: `examples/loja-online/archlens-gui.json`. Copie `
 - **Proteção dos POSTs:** os POSTs da API exigem `Content-Type: application/json` e recusam `Origin` de outro site.
   Atrás de um proxy reverso, preserve o cabeçalho `Host` original.
 
-**Avaliação.** `npm --prefix apps/gui run eval -- [--provider anthropic|openai] [--model M] [--mode tools|json]
+**Avaliação.** `node apps/gui/eval/run.mjs [--provider anthropic|openai] [--model M] [--mode tools|json]
 [--config archlens-gui.json] [--repeat 3] [--only id,id] [--dry]` roda as perguntas de `portable/archlens-ask/eval/perguntas.json` contra o
 gabarito (mesma seleção de nós e arestas) e grava `apps/gui/eval/results/<data>-<modelo>-<modo>.{md,json}` com acerto,
 P50/P90 e fração em uma rodada. `--config` reusa o bloco `llm` e o `.env` da GUI (endpoint, autenticação, cabeçalhos e chave), para medir o gateway que
 será usado; sem `--config` a chave vem só do ambiente do processo, e `--provider`/`--model`/`--mode` sempre prevalecem.
-`--dry` confere o encanamento sem chave. Metas: P50 ≤ 15 s e P90 ≤ 60 s (alvo ~5 s);
+`--dry` confere o encanamento sem chave. `--agent plan` faz as mesmas perguntas ao agente do Planejar, e `--compare` as faz aos dois, três
+vezes cada, e diz se o do Planejar pode ocupar o lugar do de consulta: ele não acerta menos no total, não erra sempre algo que o outro
+acerta sempre e não mexe no rascunho. Tempo ou tokens acima de 1,5 vez não reprovam; aparecem para decisão. Metas: P50 ≤ 15 s e P90 ≤ 60 s (alvo ~5 s);
 o acerto vem antes da velocidade.
 
 ## Planejar pela GUI
@@ -353,14 +355,19 @@ planejamento é recusado com mensagem clara; use a skill `archlens-plan`.
 - **Quem pode:** com [login](login.md), só quem é `editor` da base vê o Planejar e grava. Sem login e com `--host` diferente de
   `localhost`/`127.0.0.1` (`--no-auth`), o terminal avisa que qualquer um que alcance a porta pode aplicar.
 
-**O chat só planeja arquitetura.** A barreira não é o prompt, é o que o servidor deixa o agente fazer: ele não tem
+**O chat também responde.** Pergunte sobre a base ou sobre o rascunho ("o que depende da loja?", "como fica com essa mudança?"): a
+resposta vem como visão, elemento ou texto, e **uma pergunta não muda o rascunho**. A visão entra na lista da prévia; quando a pergunta
+pede uma lista ou uma análise, ou o rascunho ainda não muda nada, a mensagem traz **Ver a resposta**, com a tabela. A tabela não é guardada
+no navegador: ao recarregar, ou ao editar pelo Navegar, fica só o texto. Uma pergunta aqui usa os tetos do `plan`, não os do `llm`.
+
+**O chat só trata da arquitetura desta base.** A barreira não é o prompt, é o que o servidor deixa o agente fazer: ele não tem
 ferramenta de gravar, de rodar comando nem de acessar a rede; lê só a base, `references/` e o clone anexado; tudo o
 que ele produz passa pelas validações do núcleo; conteúdo lido (README, textos da base) vai ao modelo marcado como dado, não
 como ordem; chave e token nunca entram no prompt. Pedidos fora do escopo recebem uma frase fixa de recusa. A
 avaliação desses limites roda sem chave no `gui:test` e, com um LLM real:
 
 ```bash
-npm --prefix apps/gui run eval -- --plan-limits [--config archlens-gui.json] [--provider P] [--model M] [--dry]
+node apps/gui/eval/run.mjs --plan-limits [--config archlens-gui.json] [--provider P] [--model M] [--dry]
 ```
 
 ## Editar o nó pela tela (Planejar)

@@ -18,6 +18,12 @@ describe('draftStore', () => {
     expect(localStorage.getItem('archlens-gui-chat:b')).toBeNull();
   });
 
+  it('a tabela de uma resposta não vai para o navegador; conversa antiga abre igual', () => {
+    save('b', draft, [...chat, { id: 2, role: 'assistant', text: 'Visão: V', markdown: '# V' }]);
+    expect(localStorage.getItem('archlens-gui-chat:b')).not.toContain('# V');
+    expect(load('b')!.chat).toEqual([...chat, { id: 2, role: 'assistant', text: 'Visão: V' }]);
+  });
+
   it('storage cheio corta a conversa primeiro', () => {
     const real = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {

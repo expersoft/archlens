@@ -9,7 +9,7 @@ vi.mock('../api', async (orig) => ({
 
 import * as api from '../api';
 import { ApplyDialog, type ApplyDialogProps, type ApplyStepView } from './ApplyDialog';
-import { PlanView } from './PlanView';
+import { PlanView } from './testHost';
 
 const planTurn = vi.mocked(api.planTurn);
 const planPreview = vi.mocked(api.planPreview);

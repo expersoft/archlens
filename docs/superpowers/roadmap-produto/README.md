@@ -267,13 +267,14 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
 | [P12](P12-conectores-remotos.md) | v1 | PostgreSQL, S3, neo4j (um ciclo por conector) | P04 | G |
 | [P13](P13-app-desktop-electron.md) | v1 | App desktop, local ou ligado a um servidor | P02, P07, P17 | M |
 | [P14](P14-distribuicao-release-e-docs.md) | v0 e v1 | Release automatizado das duas linhas, roadmap vivo, documentação | P01 | P |
-| [P15](P15-edicao-grafica-do-modelo.md) | v1 | Criar, alterar e excluir nós e conexões pela tela | P03, P07 | G |
+| [P15](P15-edicao-grafica-do-modelo.md) | v1 | Criar, alterar e excluir nós e conexões pela tela | P03, P07, P22 | G |
 | [P16](P16-primario-e-replicas.md) | v1 | Uma fonte primária → n réplicas, com qualquer conector nos dois papéis | P04; P12 antes, na ordem | G |
 | [P17](P17-api-remota-e-clientes.md) | v1 | API v1, conector remoto, servidor MCP, CLI e GUI como clientes | P02, P04, P06, P09-1 | G |
 | [P18](P18-saas-multi-tenant.md) | depois da 1.0 | Tenants, SSO corporativo, isolamento, cobrança | todos | G |
 | [P19](P19-identidade-visual-da-gui.md) | v0 (corte 1, feito) e v1 (corte 2, feito) | Identidade visual da GUI: moldura neutra, âmbar como lente, diagrama com mais espaço | P07; P03 no corte 2 | M |
 | [P20](P20-arvore-da-arquitetura-e-tela-inicial.md) | v0 | Abrir a base sem o panorama; aba com a árvore da arquitetura e gráficos a partir do nó | P05 (medição), P19 corte 1 | M |
 | [P21](P21-documento-e-diagramas-sob-demanda.md) | v1 | Aplicar só grava a base; `ARCHITECTURE.md` e diagramas salvos passam a ser gerados sob demanda | P02 | P |
+| [P22](../specs/2026-12-29-tela-unica-design.md) | v1 | Tela única: um chat e um diagrama para consultar e mudar (spec, sem brief) | P06, P19 corte 2 | G |
 
 **Ordem sugerida.**
 
@@ -305,12 +306,12 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
 
    | Trilha | Sequência | Espera por |
    |---|---|---|
-   | Tela e revisão | P15-1 → P15-2 → P09-1 → P09-2 | P09-1 espera o P12 (PostgreSQL) |
+   | Tela e revisão | P22 → P15-1 → P15-2 → P09-1 → P09-2 | P09-1 espera o P12 (PostgreSQL) |
    | Dados e operação | P08-A → P12 (PostgreSQL) → P16 | nada pendente |
    | Acesso remoto | P17-1 → P17-2 → P17-3 | P17-1 espera o P09-1 |
    | Relatório e visões | P11-1 (relatório) → P10 (visões novas, opcionais) | nada pendente |
 
-   Com uma sessão por vez: P15-1, P15-2, P08-A, P12, P16, P09-1, P09-2, P17-1, P17-2, P17-3, com o P11-1 em qualquer intervalo.
+   Com uma sessão por vez: P22, P15-1, P15-2, P08-A, P12, P16, P09-1, P09-2, P17-1, P17-2, P17-3, com o P11-1 em qualquer intervalo.
 6. **1.0.0** quando essas trilhas estiverem estáveis; as visões do P10 não a seguram. É também o fim da 0.x.
 7. **Depois da 1.0.0:** P08-B (várias cópias do servidor), P15-3, P09-3 (comparar versões), os outros formatos do P11, P17-4 (escrita por MCP),
    P13, S3 e neo4j (P12) e, por último, o P18.

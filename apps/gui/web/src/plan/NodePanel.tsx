@@ -1,33 +1,32 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { planEdit, planElement, type Draft, type PlanElement, type PropValue, type ScreenConflict, type ScreenEdit } from '../api';
+import { planElement, type Draft, type PlanElement, type PropValue, type ScreenEdit } from '../api';
 import { Details } from '../Details';
 import { DocTab } from '../DocTab';
 import { DocEditor } from './DocEditor';
 import { PropsEditor } from './PropsEditor';
 import { lockText, type Lock } from './lock';
 import { EditIcon } from '../icons';
+import type { Done } from '../draft/session';
 
 export interface NodePanelProps {
   base: string;
   draft: Draft | null;
   /** O nó selecionado na prévia; null sem seleção. */
   id: string | null;
-  /** Uma edição da tela devolveu um rascunho novo (usado pelo editor do nó). */
-  onDraft: (draft: Draft, opsHash: string | null, conflicts: ScreenConflict[]) => void;
+  /** Põe uma edição confirmada no rascunho. */
+  onEdit: (edit: ScreenEdit) => Promise<Done>;
   /** Vai para outro nó (um clique em pai, filho ou relação). */
   onPick?: (id: string) => void;
   /** Há texto de edição não confirmado (o PlanView pergunta antes de trocar de nó ou de aba). */
   onDirty?: (dirty: boolean) => void;
   /** Um turno do chat está rodando (true ou 'chat') ou outra gravação no rascunho ('save'): editar agora seria sobrescrito. */
   locked?: Lock;
-  /** Uma edição confirmada está sendo gravada no rascunho (o PlanView segura o chat até ela voltar). */
-  onWriting?: (writing: boolean) => void;
 }
 
 type Loaded = { draft: Draft; id: string; el: PlanElement } | { draft: Draft; id: string; error: string };
 
 /** A aba Nó do Planejar: o nó como o rascunho o deixa, com os mesmos cartões da tela Navegar. */
-export function NodePanel({ base, draft, id, onPick, onDraft, onDirty, locked, onWriting }: NodePanelProps) {
+export function NodePanel({ base, draft, id, onPick, onEdit, onDirty, locked }: NodePanelProps) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [editing, setEditing] = useState<{ id: string; kind: 'properties' | 'doc' } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -35,8 +34,6 @@ export function NodePanel({ base, draft, id, onPick, onDraft, onDirty, locked, o
   // The host's callback may change identity on every render: it is read through a ref, never a dependency.
   const onDirtyRef = useRef(onDirty);
   onDirtyRef.current = onDirty;
-  const onWritingRef = useRef(onWriting);
-  onWritingRef.current = onWriting;
   const setDirty = useCallback((d: boolean) => { onDirtyRef.current?.(d); }, []);
   useEffect(() => () => { onDirtyRef.current?.(false); }, []);
   // Another node never inherits the editor of the previous one (the host already asked before leaving a dirty one).
@@ -63,18 +60,10 @@ export function NodePanel({ base, draft, id, onPick, onDraft, onDirty, locked, o
   const open = (kind: 'properties' | 'doc') => { setEditError(null); setEditing({ id, kind }); };
   const save = async (edit: ScreenEdit) => {
     setBusy(true);
-    onWritingRef.current?.(true);
     setEditError(null);
-    try {
-      const r = await planEdit(base, draft, edit);
-      close();
-      onDraft(r.draft, r.opsHash, r.screenConflicts);
-    } catch (e) {
-      setEditError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-      onWritingRef.current?.(false);
-    }
+    const r = await onEdit(edit);
+    if (r.ok) close(); else setEditError(r.error);
+    setBusy(false);
   };
   const err = editError && <p className="warn np-edit-err" role="alert">{editError}</p>;
   const props = (el.card.properties ?? {}) as Record<string, PropValue>;

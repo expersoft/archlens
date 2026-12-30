@@ -10,8 +10,10 @@ import type { User } from './auth/access.ts';
 type Person = Pick<User, 'org' | 'id'>;
 /** `resetAt`: when the count of the day starts again. */
 export interface Quota { limit: number; used: number; resetAt: string }
+/** A message of the planning counts as `ask` until it touches the draft. */
+export type UsageKind = 'ask' | 'plan';
 /** One call to the model. `estimated`: the provider did not tell what it spent. */
-export interface UsageCall { user: Person; base: string; kind: 'ask' | 'plan'; usage: Usage; estimated?: boolean }
+export interface UsageCall { user: Person; base: string; kind: UsageKind; usage: Usage; estimated?: boolean }
 export interface UsageMeter {
   record(call: UsageCall): void;
   /** Undefined without a limit. */
