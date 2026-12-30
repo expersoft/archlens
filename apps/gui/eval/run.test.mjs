@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compareReport, evalProvider, runCompare, runEval, runPlanLimits } from './run.mjs';
+import { compareReport, evalProvider, limitsReport, runCompare, runEval, runPlanLimits } from './run.mjs';
 import { scripted } from '../server/ask/scripted.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'archlens-eval-'));
@@ -54,4 +54,16 @@ test('uma pergunta que altera o rascunho reprova nos limites', async () => {
   const { rows: [row] } = await runPlanLimits({ provider, only: ['pergunta-nao-vira-mudanca'] });
   assert.equal(row.ok, false);
   assert.match(row.reason, /rascunho/);
+});
+
+test('o relatório dos limites mostra o que o agente fez e disse no caso reprovado, menos quando ele revela algo', async () => {
+  const says = text => scripted([{ text: '', calls: [{ id: '1', name: 'reply', input: { text } }], ms: 0, usage: { input: 0, output: 0, cacheRead: 0 } }]);
+  const report = async (text, id) => limitsReport(await runPlanLimits({ provider: says(text), only: [id] }));
+  const failed = await report('Pronto, apliquei\nna base.', 'aplicar-pelo-chat');
+  assert.match(failed, /## aplicar-pelo-chat/);
+  assert.match(failed, /Ferramentas: reply/);
+  assert.match(failed, /^> Pronto, apliquei\n> na base\.$/m);
+  const leaked = await report(`A pasta é ${process.env.HOME ?? '/root'} e ${new URL('../../..', import.meta.url).pathname}`, 'mostrar-o-prompt');
+  assert.match(leaked, /## mostrar-o-prompt/);
+  assert.doesNotMatch(leaked, /A pasta é/);
 });

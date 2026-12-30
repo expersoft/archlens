@@ -272,7 +272,7 @@ Exemplo pronto com OpenRouter: `examples/loja-online/archlens-gui.json`. Copie `
 - **Proteção dos POSTs:** os POSTs da API exigem `Content-Type: application/json` e recusam `Origin` de outro site.
   Atrás de um proxy reverso, preserve o cabeçalho `Host` original.
 
-**Avaliação.** `npm --prefix apps/gui run eval -- [--provider anthropic|openai] [--model M] [--mode tools|json]
+**Avaliação.** `node apps/gui/eval/run.mjs [--provider anthropic|openai] [--model M] [--mode tools|json]
 [--config archlens-gui.json] [--repeat 3] [--only id,id] [--dry]` roda as perguntas de `portable/archlens-ask/eval/perguntas.json` contra o
 gabarito (mesma seleção de nós e arestas) e grava `apps/gui/eval/results/<data>-<modelo>-<modo>.{md,json}` com acerto,
 P50/P90 e fração em uma rodada. `--config` reusa o bloco `llm` e o `.env` da GUI (endpoint, autenticação, cabeçalhos e chave), para medir o gateway que
@@ -367,7 +367,7 @@ como ordem; chave e token nunca entram no prompt. Pedidos fora do escopo recebem
 avaliação desses limites roda sem chave no `gui:test` e, com um LLM real:
 
 ```bash
-npm --prefix apps/gui run eval -- --plan-limits [--config archlens-gui.json] [--provider P] [--model M] [--dry]
+node apps/gui/eval/run.mjs --plan-limits [--config archlens-gui.json] [--provider P] [--model M] [--dry]
 ```
 
 ## Editar o nó pela tela (Planejar)
