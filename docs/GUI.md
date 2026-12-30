@@ -424,7 +424,10 @@ diagrama C4, o título da moldura do sistema também se escolhe.
 `Enter` confirma, `Esc` fecha o cartão, e as setas andam pela barra. As mesmas ações estão no botão direito do nó e em **Detalhes**; na árvore, `F2` e `Delete` valem para a linha ativa. O nó excluído continua na tela, marcado, com
 **Desfazer a exclusão**. O que você cria pode não aparecer na visão aberta (falta uma ligação, por exemplo): a tela diz por quê e onde ele está.
 
-Os tipos que o cartão **Novo** oferece vêm do servidor: em ArchiMate, por camada; em C4, os que cabem no nível. Nada disso chama o modelo de linguagem.
+Para criar sem escolher um nó, use **Novo** na barra de cima, em qualquer tela, inclusive na página inicial e com a base vazia. Dentro de um sistema em C4, o cartão já vem para criar nele; **Dentro de** e
+**Unidade** mudam o lugar.
+
+Os tipos que o cartão **Novo** oferece vêm do servidor: em ArchiMate, por camada; em C4, os que cabem no nível. Cada tipo aparece com o seu símbolo, sobre a cor da camada. Nada disso chama o modelo de linguagem.
 
 **Detalhes** tem ainda `Editar` nas propriedades e na documentação. Toda mudança entra no rascunho, junto do que veio da conversa, e a tela passa
 a **Com mudanças**, sem trocar de visão. Editar a partir de **Gravado** começa sempre do nó como o rascunho o deixa.

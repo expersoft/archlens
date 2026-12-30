@@ -139,6 +139,14 @@ test('a paleta: todo tipo existe, e o papel é o que o plano dá', () => {
   for (const t of p.types) assert.equal(kinds[t.type], t.kind, t.type);
 });
 
+test('a paleta: cada tipo traz o símbolo que o diagrama desenha, e na mesma camada nenhum se repete', () => {
+  const p = palette(), layers = Map.groupBy(p.types, t => t.layer);
+  for (const [layer, types] of layers) {
+    assert.ok(types.every(t => t.icon.startsWith('<g ')), layer);
+    assert.equal(new Set(types.map(t => t.icon)).size, types.length, layer);
+  }
+});
+
 test('a paleta que os testes da tela usam é a que o servidor manda', async () => {
   const kept = JSON.parse(await readFile(new URL('../web/src/edit/palette.fixture.json', import.meta.url), 'utf8'));
   assert.deepEqual(kept, JSON.parse(JSON.stringify(palette())), 'atualize apps/gui/web/src/edit/palette.fixture.json');

@@ -12,7 +12,7 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   onde você está. `Enter` passa a enviar a mensagem. Rascunhos e conversas já guardados no navegador continuam valendo
   ([para onde foi cada coisa](docs/GUIA.md#planejar-pela-gui)).
 - **Editar no próprio diagrama, sem gastar tokens.** Clicar num nó, em ArchiMate ou C4, põe junto dele uma barra para mudar nome e descrição, o ciclo de vida, criar um
-  elemento e excluir, com o impacto mostrado antes, em vermelho no diagrama. **Mudanças** passa a desfazer campo a campo e a responder às perguntas do plano. Funciona com
+  elemento e excluir, com o impacto mostrado antes, em vermelho no diagrama. **Novo**, na barra de cima, cria de qualquer tela, sem escolher um nó. **Mudanças** passa a desfazer campo a campo e a responder às perguntas do plano. Funciona com
   `plan` ligado e sem `llm`; só a Conversa fica sem quem responda ([GUI](docs/GUI.md#editar-o-nó-pela-tela)).
 - **Login da empresa e permissões por base na GUI.** Com os blocos `auth` e `access` no `archlens-gui.json`, cada pessoa entra pelo provedor
   da empresa (OIDC: Entra ID, Okta, Cognito, Keycloak) e, em cada base, é `leitor`, `analista` ou `editor`, conforme o grupo. As

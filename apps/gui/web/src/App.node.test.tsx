@@ -498,3 +498,59 @@ it('depois de guardar: mesma visão, mesmo nó, mesma notação', async () => {
   expect(m.planView).toHaveBeenLastCalledWith('b', expect.anything(), expect.objectContaining({ level: 'landscape', notation: 'c4' }), expect.anything());
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Loja nova' })).toBeTruthy());
 });
+
+describe('Novo, na barra de cima', () => {
+  const button = () => within(screen.getByTestId('topbar')).queryByRole<HTMLButtonElement>('button', { name: 'Novo' });
+  const start = async () => { fireEvent.click(button()!); await settle(); };
+  it('cria sem nada escolhido, e o novo fica escolhido', async () => {
+    await boot(null);
+    await start();
+    expect(dialog('Novo elemento')).toBeTruthy();
+    expect(m.planElement).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog()!).getByLabelText('Sistema'));
+    await userEvent.type(nameField(), 'Frete{Enter}');
+    await settle();
+    expect(m.planEdit).toHaveBeenCalledWith('b', null, { op: 'create', names: ['Frete'], type: 'application-component' });
+    expect(dialog()).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Frete' })).toBeTruthy();
+  });
+  it('na visão de um sistema, começa dentro dele', async () => {
+    const at = catalog(BASE);
+    at.views[0].spec = { level: 'container', notation: 'c4', scope: 'a' };
+    m.getCatalog.mockResolvedValue(at);
+    m.planCatalog.mockResolvedValue(at);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Visões' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Inicial/ }))[0]);
+    await settle();
+    await start();
+    expect(within(dialog()!).getByLabelText<HTMLSelectElement>('Dentro de').value).toBe('a');
+  });
+  it('na página inicial e com a base vazia também', async () => {
+    m.getCatalog.mockResolvedValue({ ...catalog([]), views: [] });
+    m.planCatalog.mockImplementation(async (_b, d) => ({ ...catalog(logOf(d).length ? [el('frete', 'Frete', { change: '+' })] : []), views: [] }));
+    render(<App />);
+    await settle();
+    await start();
+    fireEvent.click(within(dialog('Novo elemento')!).getByLabelText('Processo de negócio'));
+    await userEvent.type(nameField(), 'Frete{Enter}');
+    await settle();
+    expect(m.planEdit).toHaveBeenCalledWith('b', null, { op: 'create', names: ['Frete'], type: 'business-process' });
+    expect(dialog()).toBeNull();
+    expect(screen.queryByText(/não aparece nesta visão/)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Frete' })).toBeTruthy();
+  });
+  it('clicar num nó não fecha o cartão nem perde o texto', async () => {
+    await boot(null);
+    await start();
+    await userEvent.type(nameField(), 'Fre');
+    await post({ type: 'select', id: 'a' });
+    await box('a');
+    expect(nameField().value).toBe('Fre');
+  });
+  it('sem poder planejar, não aparece', async () => {
+    m.getInfo.mockResolvedValue({ ask: { enabled: false } });
+    await boot(null);
+    expect(button()).toBeNull();
+  });
+});

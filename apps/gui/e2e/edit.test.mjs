@@ -118,6 +118,37 @@ test('C4: cria dentro do sistema, renomeia, aposenta, exclui vendo o vermelho e 
   await s.clean();
 });
 
+test('Novo, na barra de cima: cria no sistema da visão e, da página inicial, onde se escolher; cada tipo com o seu símbolo', async (t) => {
+  if (skip) return t.skip(skip);
+  const s = await open(), { page, here, bar, card } = s;
+  const start = () => page.getByTestId('topbar').getByRole('button', { name: 'Novo', exact: true }).click();
+  const symbols = () => card.locator('.type-symbol i').evaluateAll((all) => all.map((i) => getComputedStyle(i).maskImage));
+  await start();
+  assert.equal(await card.getByLabel('Dentro de').locator('option:checked').textContent(), 'Plataforma de E-commerce');
+  const c4 = await symbols();
+  assert.ok(c4.length >= 4 && c4.every((x) => x.startsWith('url(')));
+  assert.equal(new Set(c4).size, c4.length);
+  await card.getByLabel('Nome').fill('Busca Semântica');
+  await page.keyboard.press('Enter');
+  await s.drawn(here().locator('.node', { hasText: 'Busca Semântica' }).first());
+  await bar('Busca Semântica').waitFor();
+  await page.getByRole('button', { name: 'Início', exact: true }).click();
+  await start();
+  await card.getByLabel('Camada').selectOption('application');
+  const types = await symbols();
+  assert.equal(new Set(types).size, types.length);
+  await card.getByText('Componente de aplicação', { exact: true }).click();
+  await card.getByLabel('Nome').fill('Central de Frete');
+  await card.getByRole('button', { name: 'Criar', exact: true }).click();
+  await card.waitFor({ state: 'detached' });
+  await page.getByRole('heading', { name: 'Central de Frete' }).waitFor();
+  const model = await s.apply();
+  const made = (name) => model.elements.find((e) => e.name === name);
+  assert.equal(made('Busca Semântica').parent, 'loja');
+  assert.ok(made('Central de Frete') && !made('Central de Frete').parent);
+  await s.clean();
+});
+
 test('ArchiMate, só pelo teclado: escolhe, cria, muda o ciclo de vida e exclui', async (t) => {
   if (skip) return t.skip(skip);
   const s = await open({ view: 'Camada de Negócio' }), { page, bar, card } = s;

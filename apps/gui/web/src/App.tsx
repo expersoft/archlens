@@ -237,7 +237,7 @@ export function App({ user }: { user?: Me }) {
   const draft = drafted?.draft ?? null;
   const editor = useEditor({
     sel, session: editing, toDraft: ws.toDraft, catalog, list: read.list, step, notation, presenting, lock: drafted?.lock, opening: editLock,
-    covered: narrow && right.open, drawn: !!view && !step?.failed && !hist.home && !overMap && !matrix, leave, onDirty: onDirty('card'), say, onElement: showDetails, onDetails: () => right.show('details'),
+    covered: narrow && right.open, drawn: !!view && !step?.failed && !hist.home && !overMap && !matrix, home: hist.home, leave, onDirty: onDirty('card'), say, onElement: showDetails, onDetails: () => right.show('details'),
   });
   edit.closeCard.current = editor.close;
   const { made } = editor;
@@ -297,7 +297,7 @@ export function App({ user }: { user?: Me }) {
   return (
     <Shell
       home={{ active: hist.home, onHome: () => { closeMenu(); nav.goHome(); } }}
-      theme={theme} onThemeChange={setTheme} brand={info?.brand} presenting={presenting}
+      create={editor.create} theme={theme} onThemeChange={setTheme} brand={info?.brand} presenting={presenting}
       status={shownStatus} progress={progress}
       notation={notation} onNotation={view && !step?.failed && !loading && !moving && !noPair ? nav.setNotation : undefined}
       notationHint={loading || moving ? LOCKED_VIEW : !view ? 'Abra uma visão para escolher a notação' : noPair ? step?.pair?.noC4 ?? 'Nenhum sistema nem pessoa cruza: não há o que mostrar em C4' : undefined}

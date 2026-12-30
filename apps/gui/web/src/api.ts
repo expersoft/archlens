@@ -293,7 +293,8 @@ export interface Impact {
   refused?: string;
 }
 /** `label` em inglês, como no registro; `kind`: o papel no C4 naquele lugar. */
-export interface PaletteType { type: string; label: string; layer: string; tags?: string[]; kind: string | null }
+/** `icon`: the ArchiMate symbol, in SVG, in a box of 28 by 20. */
+export interface PaletteType { type: string; label: string; layer: string; icon: string; tags?: string[]; kind: string | null }
 export interface Palette { types: PaletteType[]; unit: PaletteType; inside: { softwareSystem: PaletteType[]; container: PaletteType[] } }
 /** Origem de uma mudança no Delta. */
 export type ChangeOrigin = 'tela' | 'chat';

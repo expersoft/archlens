@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Catalog, ElementEntry, Palette } from '../api';
 import served from './palette.fixture.json';
-import { choicesAt, choicesOf, layersOf, otherNotation, typeName } from './palette';
+import { choicesAnywhere, choicesAt, choicesOf, layersOf, otherNotation, typeName } from './palette';
 
 const p = served as Palette;
 const e = (id: string, over: Partial<ElementEntry> = {}): ElementEntry => ({ id, name: id, type: 'application-component', layer: 'application', ...over });
@@ -62,4 +62,37 @@ it('diz como aparece na outra notação', () => {
   expect(otherNotation(db, 'archimate')).toBe('No C4, aparece como contêiner.');
   expect(otherNotation(choicesAt(p, job, 'archimate', c)[0], 'archimate')).toBe('Não aparece nas visões C4.');
   expect(typeName(p, 'application-service')).toBe('serviço de aplicação');
+});
+
+describe('sem partir de um nó', () => {
+  const free = (about: ElementEntry | null, cat = c) => choicesAnywhere(p, about, 'c4', cat).map((k) => [k.label, k.within ?? null, k.place]);
+  it('dentro de um sistema em C4: primeiro o que cabe nele, depois o resto', () => {
+    expect(free(shop)).toEqual([
+      ['Contêiner', 'softwareSystem', { parent: 'loja' }], ['Banco de dados', 'softwareSystem', { parent: 'loja' }],
+      ['Pessoa', null, { group: 'varejo' }], ['Sistema', null, { group: 'varejo' }], ['Componente', 'container', {}],
+    ]);
+  });
+  it('dentro de um contêiner: o componente nele, e contêineres no sistema em volta', () => {
+    expect(free(web).slice(0, 3)).toEqual([
+      ['Componente', 'container', { parent: 'loja.web' }], ['Contêiner', 'softwareSystem', { parent: 'loja' }], ['Banco de dados', 'softwareSystem', { parent: 'loja' }],
+    ]);
+  });
+  it('na visão geral: pessoa e sistema primeiro', () => {
+    expect(free(null).map(([l]) => l)).toEqual(['Pessoa', 'Sistema', 'Contêiner', 'Banco de dados', 'Componente']);
+  });
+  it('o que não tem onde ficar não é oferecido', () => {
+    expect(free(null, { ...c, elements: [] }).map(([l]) => l)).toEqual(['Pessoa', 'Sistema']);
+    expect(free(null, { ...c, elements: [bank, { ...shop, change: '−' }] }).map(([l]) => l)).toEqual(['Pessoa', 'Sistema']);
+  });
+  it('em ArchiMate: a camada do assunto, ou Negócio', () => {
+    expect(choicesAnywhere(p, null, 'archimate', c).every((x) => x.layer === 'business')).toBe(true);
+    expect(choicesAnywhere(p, shop, 'archimate', c)[0]).toMatchObject({ layer: 'application', place: { group: 'varejo' } });
+  });
+});
+
+describe('os símbolos', () => {
+  it('são distintos entre o que se oferece junto', () => {
+    const lists = [choicesAnywhere(p, null, 'c4', c), choicesAt(p, shop, 'archimate', c), choicesAt(p, web, 'c4', c), ...layersOf(p).map(([l]) => choicesOf(p, l, {}))];
+    for (const l of lists) { expect(l.every((x) => x.icon)).toBe(true); expect(new Set(l.map((x) => x.icon)).size).toBe(l.length); }
+  });
 });

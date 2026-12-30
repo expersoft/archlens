@@ -8,7 +8,9 @@ import type { CardKind } from './NodeBar';
 
 export type CreateOp = Extract<ScreenEdit, { op: 'create' }>;
 export interface OpenCard {
-  kind: CardKind; id: string;
+  kind: CardKind;
+  /** Empty: a creation with no node to begin from. */
+  id: string;
   /** What the card began from, as the draft leaves it. */
   start: { name: string; description: string; status: EditStatus; type: string };
   /** What `remove` confirms. */
@@ -25,6 +27,8 @@ export interface NodeEdit {
   /** What the open removal would take away, to paint. */
   gone: string[];
   open(kind: CardKind, id: string): Promise<void>;
+  /** A creation with no node to begin from. */
+  begin(): Promise<void>;
   close(): void;
   rename(name: string, description: string, distinct?: boolean): Promise<void>;
   status(s: EditStatus): Promise<void>;
@@ -134,6 +138,18 @@ export function useNodeEdit({ session, toDraft, lock, onDirty, say, isNew }: Nod
           reset(null);
           now.current.say(errMsg(e));
         }
+      },
+      async begin() {
+        const { session: s, lock: locked } = now.current;
+        if (!s || locked) return;
+        reset(null);
+        const mine = ticket.current;
+        setBusy(true);
+        try { await now.current.toDraft(); } catch (e) {
+          if (mine === ticket.current) { reset(null); now.current.say(errMsg(e)); }
+          return;
+        }
+        if (mine === ticket.current) reset({ kind: 'new', id: '', action: 'remove', fresh: false, start: { name: '', description: '', status: 'active', type: '' } });
       },
       async rename(name: string, description: string, distinct?: boolean) {
         const { card: c } = now.current;

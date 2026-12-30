@@ -19,6 +19,8 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .seg button.on{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-strong);font-weight:700}
 /* só depois de um tempo: numa visão que abre logo, o seletor não pisca */
 .top .seg button:disabled{color:var(--muted);cursor:default;transition:color 0s .3s}
+.top .new{flex:none;display:inline-flex;align-items:center;gap:5px;padding:5px 12px 5px 8px;border:1px solid var(--ink);border-radius:6px;background:var(--ink);color:var(--panel);cursor:pointer;font:inherit;font-weight:700}
+.top .new:disabled{opacity:.55;cursor:default}
 .top .cancel{flex:none;border:1px solid var(--line-strong);background:var(--bg);color:var(--ink);border-radius:6px;padding:3px 8px;cursor:pointer;font:inherit;font-size:12px}
 .top .progress{position:absolute;left:0;right:0;bottom:0;height:2px;overflow:hidden;pointer-events:none}
 .top .progress::before{content:"";position:absolute;top:0;bottom:0;width:30%;background:var(--accent);animation:progress-slide 1.1s ease-in-out infinite}
@@ -85,6 +87,10 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 /* a edição no nó: por cima do diagrama, sem barrar o que não é dela */
 .edit-layer{position:absolute;overflow:hidden;pointer-events:none;z-index:2}
 .edit-layer.above{z-index:3}
+/* o cartão sem nó: sobre o centro, em qualquer tela */
+.new-free{position:absolute;z-index:5;inset:calc(var(--bar-h) + 12px) 8px 8px;display:flex;justify-content:center;align-items:flex-start;pointer-events:none}
+.new-free[hidden]{display:none}
+.new-free .node-card.in-pane{width:340px;max-height:100%;margin:0;pointer-events:auto;box-shadow:0 12px 32px rgba(34,38,43,.2)}
 .edit-layer>*{pointer-events:auto}
 .node-bar{position:absolute;z-index:1;display:flex;gap:2px;padding:3px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);box-shadow:0 4px 14px rgba(34,38,43,.18)}
 .node-bar button{position:relative;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--ink);cursor:pointer;font:inherit;font-size:13px}
@@ -598,7 +604,8 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .card-types legend{padding:0;margin-bottom:3px;color:var(--muted);font-size:12px}
 .card-types>div{display:flex;flex-wrap:wrap;gap:4px;max-height:168px;overflow:auto;padding:2px}
 .node-card .card-types label{display:inline-flex;align-items:center;gap:6px;min-height:32px;margin:0;padding:4px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg);color:var(--ink);font-size:13px;cursor:pointer}
-.card-types label::before{content:"";flex:none;width:10px;height:10px;border:1px solid var(--cs);border-radius:2px;background:var(--c)}
+.type-symbol{flex:none;display:grid;place-items:center;width:32px;height:24px;margin-left:-5px;border:1px solid var(--cs);border-radius:4px;background:var(--c)}
+.type-symbol i{width:25px;height:18px;background:var(--ink);mask:center/contain no-repeat}
 .node-card .card-types label:has(:checked){border-color:var(--sel-line);background:var(--sel-soft);color:var(--sel-ink);font-weight:700}
 .card-types label:has(:focus-visible){outline:2px solid var(--sel-line);outline-offset:1px}
 .node-card .card-types input{position:absolute;width:1px;height:1px;opacity:0}

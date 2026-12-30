@@ -28,6 +28,8 @@ export interface EditorProps {
   step: Step | undefined;
   /** A diagram with its nodes is on screen: not a map, a matrix, a list nor the home page. */
   drawn: boolean;
+  /** The home page is on screen: `step` is the view of before. */
+  home: boolean;
   presenting: boolean;
   /** The column on the right covers the diagram: the cards open in it. */
   covered: boolean;
@@ -104,15 +106,26 @@ export function useEditor(p: EditorProps) {
     void edit.open(kind, id);
   }, [edit.open]);
 
+  const start = useCallback(() => {
+    const { session: had, opening, presenting: showing, leave } = now.current;
+    if (!had || opening || showing || !leave()) return;
+    target.current = null;
+    void edit.begin();
+  }, [edit.begin]);
+  /** What the open view is of: a system, a container, an element or a unit. */
+  const spec = p.home ? undefined : (step?.view.spec as { scope?: string; anchor?: string; groups?: { only?: string[] } } | undefined);
+  const subject = spec?.scope ?? spec?.anchor ?? (spec?.groups?.only?.length === 1 ? spec.groups.only[0] : undefined);
+  const about = catalog?.elements.find((e) => e.id === subject && e.change !== '−') ?? null;
+
   const [made, setMade] = useState<Made | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the version that has it, on screen, is what is waited for
   useEffect(() => {
     if (!made || made.here || !catalog?.elements.some((e) => e.id === made.id)) return;
     setMade({ ...made, here: true, asked: step?.asked });
-    if (selected === made.from) sel.select(made.id, false, true);
+    if (selected === made.from) { sel.select(made.id, false, true); if (!drawn) p.onDetails(); }
   }, [made, catalog]);
   // it is about the view that was open, and only until something else happens
-  const note = made?.here && step && made.asked === step.asked && !drawsIt(step, made.id) && catalog?.elements.some((e) => e.id === made.id) ? made : null;
+  const note = made?.here && step && !p.home && made.asked === step.asked && !drawsIt(step, made.id) && catalog?.elements.some((e) => e.id === made.id) ? made : null;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: another base has another catalog
   useEffect(() => setMade(null), [base]);
@@ -134,11 +147,11 @@ export function useEditor(p: EditorProps) {
       );
     }
     // who it began from may leave the draft meanwhile (the chat, another tab): the text stays, and the server says what is wrong
-    const from = catalog?.elements.find((e) => e.id === c.id) ?? (began.current?.id === c.id ? began.current : undefined);
+    const free = !c.id, from = catalog?.elements.find((e) => e.id === c.id) ?? (began.current?.id === c.id ? began.current : undefined);
     began.current = from ?? null;
-    return palette && from && (
+    return palette && (free || from) && (
       <NewCard
-        {...shared} palette={palette} from={from} notation={notation} catalog={catalog!} held={held} also={edit.also}
+        {...shared} palette={palette} from={from ?? null} about={about} notation={notation} catalog={catalog!} held={held} also={edit.also}
         onCreate={edit.create} onCancel={close} onDirty={p.onDirty} onOpen={p.onElement} onForget={edit.forget}
         onDone={(id, n) => {
           const others = edit.others();
@@ -151,7 +164,7 @@ export function useEditor(p: EditorProps) {
   };
   const popover = (at: Rect | null, stage: Rect | null) => {
     if (!card || (card.kind === 'new' && !palette)) return null;
-    const label = `${card.kind === 'remove' && card.action === 'retired' ? 'Aposentar' : LABEL[card.kind]} ${card.start.name}`;
+    const label = !card.id ? 'Novo elemento' : `${card.kind === 'remove' && card.action === 'retired' ? 'Aposentar' : LABEL[card.kind]} ${card.start.name}`;
     return <Popover key={`${card.kind}/${card.id}/${card.action}`} box={at} stage={stage} label={label} onClose={() => { if (now.current.leave()) close(); }}>{cardOf(card)}</Popover>;
   };
 
@@ -161,6 +174,8 @@ export function useEditor(p: EditorProps) {
 
   return {
     open, close,
+    /** The button of the bar on top: from any screen. */
+    create: session ? { run: start, off: p.opening ? lockText(p.opening) : undefined } : undefined,
     /** Before a creation is undone from the list. False: not now — the person stays in a text, or sees first what goes along. */
     mayUncreate: (id: string): boolean => {
       const all = catalog?.elements ?? [], parentOf = new Map(all.map((e) => [e.id, e.parent]));
@@ -173,9 +188,9 @@ export function useEditor(p: EditorProps) {
     /** Of the diagram and of the lists: the chosen one. */
     onKey: (key: 'F2' | 'Delete') => { if (selected) open(key === 'F2' ? 'edit' : 'remove', selected); },
     /** Over the diagram. */
-    layer: session && (
+    layer: session && (<>
       <EditLayer
-        frame={sel.frame} box={sel.box} hidden={presenting} over={() => document.querySelector('[data-mode="floating"]')} card={card && over ? card.id : null} cardAt={popover}
+        frame={sel.frame} box={sel.box} hidden={presenting} over={() => document.querySelector('[data-mode="floating"]')} card={card?.id && over ? card.id : null} cardAt={popover}
         bar={(at, stage) => (!drawn || presenting || undone === null || !catalog?.elements.some((e) => e.id === at.id) ? null : (
           <NodeBar
             key={at.id} box={at} stage={stage} name={nameOf(at.id)} open={card?.id === at.id ? card.kind : null} lock={p.opening}
@@ -183,9 +198,10 @@ export function useEditor(p: EditorProps) {
           />
         ))}
       />
-    ),
+      {card && !card.id && <div className="new-free" hidden={presenting}>{popover(null, null)}</div>}
+    </>),
     /** In Details, of who is not in the view. */
-    inPane: card && !over ? popover(null, null) : null,
+    inPane: card?.id && !over ? popover(null, null) : null,
     menu: (id: string): EditItem[] => {
       if (!session || presenting || !catalog?.elements.some((e) => e.id === id)) return [];
       const back = wayBack(list, id), off = p.opening ? lockText(p.opening) : undefined;

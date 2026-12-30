@@ -11,9 +11,9 @@ const c: Catalog = { id: 'b', name: 'B', views: [], elements: [
   e('loja', 'Loja', { kind: 'softwareSystem', unit: 'varejo' }), e('pedir', 'Pedir', { type: 'business-process', layer: 'business', unit: 'varejo' }),
   e('varejo', 'Varejo', { type: 'grouping', layer: 'other' }), e('atacado', 'Atacado', { type: 'grouping', layer: 'other' }), e('saindo', 'Saindo', { type: 'grouping', layer: 'other', change: '−' }),
 ] };
-const card = (from: string, notation: 'c4' | 'archimate', over: Partial<NewCardProps> = {}) => {
+const card = (from: string | null, notation: 'c4' | 'archimate', over: Partial<NewCardProps> = {}) => {
   const f = { onCreate: vi.fn<NewCardProps['onCreate']>(async () => ['novo']), onDone: vi.fn(), onCancel: vi.fn(), onDirty: vi.fn(), onOpen: vi.fn(), onForget: vi.fn() };
-  const props = { palette: p, from: c.elements.find((x) => x.id === from)!, notation, catalog: c, busy: false, error: null, held: [], also: [], ...f, ...over };
+  const props = { palette: p, from: c.elements.find((x) => x.id === from) ?? null, notation, catalog: c, busy: false, error: null, held: [], also: [], ...f, ...over };
   return { ...f, ...render(<NewCard {...props} />), props };
 };
 const name = () => screen.getByLabelText<HTMLInputElement>('Nome');
@@ -119,4 +119,38 @@ it('nome parecido: "É outro, criar" manda distinct, para o mesmo botão que foi
 it('o mesmo nome em outro tipo é só informação', () => {
   card('loja', 'c4', { also: [{ id: 's', name: 'Checkout', type: 'application-service' }] });
   expect(screen.getByText('Também existe Checkout (serviço de aplicação).')).toBeTruthy();
+});
+
+describe('Novo sem partir de um nó', () => {
+  const where = () => screen.getByLabelText<HTMLSelectElement>('Dentro de');
+  it('pessoa e sistema vão para a unidade que se escolhe', async () => {
+    const f = card(null, 'c4');
+    expect(types()).toEqual(['Pessoa', 'Sistema', 'Contêiner', 'Banco de dados']);
+    expect(screen.getByLabelText<HTMLSelectElement>('Unidade').value).toBe('');
+    await userEvent.click(screen.getByLabelText('Sistema'));
+    await userEvent.selectOptions(screen.getByLabelText('Unidade'), 'atacado');
+    await userEvent.type(name(), 'Frete{Enter}');
+    expect(f.onCreate).toHaveBeenCalledWith({ op: 'create', names: ['Frete'], type: 'application-component', group: 'atacado' });
+  });
+  it('o contêiner pede o sistema: sem ele, diz o que falta e não cria', async () => {
+    const f = card(null, 'c4');
+    await userEvent.click(screen.getByLabelText('Contêiner'));
+    expect(screen.queryByLabelText('Unidade')).toBeNull();
+    expect([...where().options].map((o) => o.text)).toEqual(['Escolha o sistema', 'Loja']);
+    await userEvent.type(name(), 'Busca{Enter}');
+    expect(f.onCreate).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe('Escolha o sistema em que ele fica.');
+    expect(document.activeElement).toBe(where());
+    await userEvent.selectOptions(where(), 'loja');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await press('Criar');
+    expect(f.onCreate).toHaveBeenCalledWith({ op: 'create', names: ['Busca'], type: 'application-component', parent: 'loja' });
+  });
+  it('na visão de um sistema, já vem dentro dele', async () => {
+    const f = card(null, 'c4', { about: c.elements[0] });
+    expect(chosen()).toBe('Contêiner');
+    expect(where().value).toBe('loja');
+    await userEvent.type(name(), 'Busca{Enter}');
+    expect(f.onCreate).toHaveBeenCalledWith({ op: 'create', names: ['Busca'], type: 'application-component', parent: 'loja' });
+  });
 });
