@@ -90,6 +90,9 @@ const placeless = (it: Item): string | null => (it.class === 'op' ? JSON.stringi
 const EMPTY_DELTA = { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'gui' }, summary: 'Edições feitas na tela' } as Delta;
 const ROUNDS = 4;
 
+/** The removals of the chat answered "no". */
+export const refusedOf = (draft: Pick<Draft, 'plan'>): ReadonlySet<string> => new Set((draft.plan?.items ?? []).filter(i => i.class === 'op' && i.op === 'remove' && i.resolution === 'no').map(i => (i as { target: string }).target));
+
 /**
  * Plans the agent's delta with the screen edits on top again over `base`, the current one, with the answers it already has
  * plus the ones the edits give; `warning` when the base changed. The answers of ops go by what they are about, never by
@@ -100,15 +103,14 @@ export function replanDraft(ctx: DraftContext, draft: Draft, base: StoredSnapsho
     ? 'a base mudou desde este rascunho; o plano foi refeito contra a base atual' : undefined;
   const from = { id: ctx.id, version: ctx.version };
   const edits = draft.edits ?? {};
-  const answers = new Map<string, unknown>(), byPlace = new Map<string, unknown>(), refused = new Set<string>();
+  const answers = new Map<string, unknown>(), byPlace = new Map<string, unknown>();
   if (draft.plan) answersOf(draft.plan, draft.delta as Delta); // refuses what is not a plan
   for (const it of draft.plan?.items ?? []) {
     if (it.resolution == null) continue;
     const place = placeless(it);
     if (place) byPlace.set(place, it.resolution); else answers.set(it.key, it.resolution);
-    if (it.class === 'op' && it.op === 'remove' && it.resolution === 'no') refused.add(it.target);
   }
-  const { composition, conflicts } = reach(shapeOf(ctx.model), draft.delta, edits, draft.kept ?? [], refused);
+  const { composition, conflicts } = reach(shapeOf(ctx.model), draft.delta, edits, draft.kept ?? [], refusedOf(draft));
   const delta = composeDelta(draft.delta, edits, composition) ?? (conflicts.length ? EMPTY_DELTA : null);
   if (delta === null) return { draft: { ...draft, base: from, plan: null }, warning };
   const live = Object.fromEntries(Object.entries(edits).filter(([id]) => !composition.skip.has(id)));

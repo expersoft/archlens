@@ -2,14 +2,29 @@
 // read, which they never change; those of writeJobs write it, and read it again before and after.
 import { applyAndDocument, checkDocText, describeItem, docsUnsupported, openQuestions, planOn, previewOn, readOutputs, refreshDocument, showOn, writeNotes } from '../../../../scripts/lib/index.ts';
 import { checkDraft, conflictsOf, draftBytes, draftOpsHash, newDraft, replanDraft, DRAFT_MAX_BYTES, TOO_BIG } from './draft.ts';
-import { applyEdit, findDeltaElement } from './edits.ts';
+import { changeDraft, isWayOut } from './change.ts';
+import { assertEditable, knownOf } from './create.ts';
 import type { ApplyStep, Author, CodedError, Delta, Documented, Notes, Plan, PlanPreview } from '../../../../scripts/lib/index.ts';
 import type { BaseAccess, BaseView } from '../base-jobs.ts';
 import type { Draft } from './draft.ts';
-import type { Edit, ScreenConflict } from './edits.ts';
+import type { Changed, ScreenEdit } from './change.ts';
+import type { ScreenConflict } from './edits.ts';
 
 /** A draft planned again; `warning`: the base is not the one it was made on. */
 export interface Replanned { draft: Draft; warning?: string }
+/** With what the edit left out, made or found: see Changed. */
+export type Edited = Replanned & Omit<Changed, 'draft'>;
+export interface Impact {
+  /** Without the element itself. */
+  elements: { id: string; name: string; type: string }[];
+  relationships: { id: string; type: string; from: string; to: string; fromName: string; toName: string }[];
+  /** Elements left without a unit. */
+  members: { id: string; name: string }[];
+  /** `hide`: retiring takes the element out of it. */
+  views: { key: string; title: string; action: 'remove' | 'trim' | 'hide' }[];
+  /** Why it cannot be done, as the edit would answer. */
+  refused?: string;
+}
 /** What the preview reads of a draft. */
 export type PreviewDraft = Pick<Draft, 'delta' | 'plan' | 'edits'>;
 /** The base as a draft would leave it; `report`: the plan told as text, when asked for. */
@@ -21,7 +36,9 @@ export interface PlanJobs {
   /** A draft this server already checked, planned again. */
   replan: { input: { draft: Draft }; output: Replanned };
   /** An edit made on screen, put in the draft and planned again. */
-  edit: { input: { draft?: unknown; edit: Edit & { id: string } }; output: Replanned };
+  edit: { input: { draft?: unknown; edit: ScreenEdit }; output: Edited };
+  /** What removing or retiring an element takes with it, over the draft; nothing changes. */
+  impact: { input: { draft?: unknown; id: string; action: 'remove' | 'retired' }; output: Impact };
   /** Only the refusal of a delta that cannot be planned. */
   check: { input: { delta: Delta }; output: null };
   report: { input: { plan: Plan }; output: string };
@@ -63,11 +80,35 @@ function dropDoc<D extends Pick<Draft, 'edits' | 'kept'>>(draft: D, id: string):
 }
 
 /** The documentation an edit writes, as text the core accepts. */
-function editedDoc(base: BaseView, { id, text }: Edit & { id: string }): string {
+function editedDoc(base: BaseView, { id, text }: { id: string; text?: unknown }): string {
   if (!base.store.supportsDocs) { const e = docsUnsupported(); throw refusal(coreMessage(e), e.code); }
   if (typeof text !== 'string') throw refusal(`a documentação editada de "${id}" precisa ser texto`, 'E_GUI_DRAFT');
   try { checkDocText(text, id); } catch (e) { throw refusal(coreMessage(e as CodedError), (e as CodedError).code); }
   return text;
+}
+
+/** A refusal of an edit, as the browser gets it. */
+function asked<T>(run: () => T): T {
+  try { return run(); } catch (e) {
+    const { code } = e as CodedError;
+    if (code === 'E_GUI_DRAFT' || code === 'E_UNKNOWN_REF') throw Object.assign(e as Error, { status: 400 });
+    throw e;
+  }
+}
+
+type PlanFault = NonNullable<Plan['errors']>[number];
+/** The error `next` has and `before` has not, unless the edit left fewer of them. */
+function faultOf(next: Draft, before: Draft): PlanFault | undefined {
+  const now = next.plan?.errors ?? [], had = before.plan?.errors ?? [];
+  const same = (a: PlanFault, b: PlanFault) => a.code === b.code && a.message === b.message;
+  return now.length < had.length ? undefined : now.find(e => !had.some(h => same(e, h)));
+}
+const worse = (next: Draft, before: Draft): string | null => faultOf(next, before)?.message ?? null;
+/** An edit that leaves the plan with an error it had not is refused: the person would have a draft that cannot be applied and not know why. */
+function assertNoWorse(next: Draft, before: () => Draft): void {
+  if (!next.plan?.errors?.length) return;
+  const e = faultOf(next, before());
+  if (e) throw refusal(coreMessage(Object.assign(new Error(e.message), { code: e.code })), e.code);
 }
 
 export const planJobs: { [J in keyof PlanJobs]: (base: BaseView, input: PlanJobs[J]['input']) => PlanJobs[J]['output'] } = {
@@ -76,22 +117,47 @@ export const planJobs: { [J in keyof PlanJobs]: (base: BaseView, input: PlanJobs
 
   /** A documentation equal to the base's leaves the screen layer (unless the chat proposes another text): it changes nothing. */
   edit(base, { draft, edit }) {
-    const { id } = edit;
-    const inBase = base.model.elements.get(id);
-    const doc = edit.op === 'doc' ? editedDoc(base, edit) : null;
+    const doc = edit.op === 'doc' ? editedDoc(base, edit as ScreenEdit & { id: string }) : null;
     const checked = checkDraft(draft ?? newDraft(base), base, base.snapshot);
-    if ((edit.op === 'properties' || edit.op === 'doc') && !inBase && !findDeltaElement(checked.delta, id)) {
-      throw refusal(`"${id}" não existe na base nem no rascunho`, 'E_UNKNOWN_REF');
-    }
-    let next = applyEdit(checked, edit, inBase?.properties ?? {});
-    const docs = base.snapshot.docs ?? {};
-    if (doc !== null && doc.trim() === (inBase && Object.hasOwn(docs, id) ? docs[id] : '').trim()) {
+    const { draft: changed, ...told } = asked(() => changeDraft(checked, edit, base.model));
+    let next = changed;
+    if (doc !== null) {
+      const { id } = edit as { id: string }, docs = base.snapshot.docs ?? {};
       const chat = checked.delta?.docs?.find(d => d?.id === id);
-      if (!chat || chat.text.trim() === doc.trim()) next = dropDoc(next, id);
+      if (doc.trim() === (base.model.elements.has(id) && Object.hasOwn(docs, id) ? docs[id] : '').trim() && (!chat || chat.text.trim() === doc.trim())) next = dropDoc(next, id);
     }
     // the cap the draft is opened with: an edit never leaves a draft that would not open again
     if (draftBytes(next) > DRAFT_MAX_BYTES) throw refusal(TOO_BIG, 'E_GUI_DRAFT');
-    return replanDraft(base, next, base.snapshot); // applyEdit leaves the plan's state and ops behind
+    const out = replanDraft(base, next, base.snapshot); // the edit leaves the plan's state and ops behind
+    if (!isWayOut(edit)) assertNoWorse(out.draft, () => replanDraft(base, checked, base.snapshot).draft);
+    return { ...out, ...told };
+  },
+
+  impact(base, { draft, id, action }) {
+    const { draft: now } = replanDraft(base, checkDraft(draft ?? newDraft(base), base, base.snapshot), base.snapshot);
+    const known = knownOf(now, base.model), { scene } = known;
+    asked(() => assertEditable(id, known));
+    const next = replanDraft(base, changeDraft(now, action === 'remove' ? { op: 'remove', id } : { op: 'status', id, status: 'retired' }, base.model).draft, base.snapshot).draft;
+    const op = next.plan?.items.find(i => i.class === 'op' && i.target === id && i.op === (action === 'remove' ? 'remove' : 'status'));
+    const titles = new Map([...base.snapshot.raw.views ?? [], ...now.delta?.views ?? []].map(v => [v.key, v.title ?? v.key]));
+    const view = (key: string, how: Impact['views'][number]['action']) => ({ key, title: titles.get(key) ?? key, action: how });
+    const refused = worse(next, now);
+    const rest = refused === null ? {} : { refused };
+    if (action === 'retired') return { elements: [], relationships: [], members: [], views: (op && 'views' in op ? op.views ?? [] : []).map(k => view(k, 'hide')), ...rest };
+    const all = scene.subtree(id), name = (x: string) => scene.name(x);
+    // what the base has of it, and then what the draft puts there: that one only leaves the draft
+    const relationships: Impact['relationships'] = base.model.relationships.filter(r => all.has(r.from) || all.has(r.to))
+      .map(({ id: r, type, from, to }) => ({ id: r, type, from, to, fromName: name(from), toName: name(to) }));
+    (now.delta?.model?.relationships ?? []).forEach((r, i) => {
+      const from = scene.base.ref(r.from), to = scene.base.ref(r.to);
+      const there = relationships.some(x => x.id === r.id || (x.from === from && x.to === to && x.type === r.type));
+      if ((all.has(from) || all.has(to)) && !there) relationships.push({ id: r.id ?? `rel:${i}`, type: r.type ?? '', from, to, fromName: name(from), toName: name(to) });
+    });
+    return {
+      elements: [...all].filter(x => x !== id).map(x => ({ id: x, name: name(x), type: scene.type(x) ?? '' })), relationships,
+      members: known.others(id).filter(o => scene.type(id) === 'grouping' && (scene.group(o.id) === id || scene.parent(o.id) === id)).map(o => ({ id: o.id, name: o.name })),
+      views: (op && 'cascade' in op ? op.cascade?.views ?? [] : []).map(v => view(v.key, v.action)), ...rest,
+    };
   },
 
   check(base, { delta }) { planOn(base.store, base.snapshot, delta); return null; },

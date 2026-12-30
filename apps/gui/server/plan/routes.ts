@@ -35,7 +35,7 @@ import type { BaseContext, Registry } from '../bases.ts';
 import type { GuiConfig, PlanConfig } from '../config.ts';
 import type { ViewPool } from '../view-pool.ts';
 import type { AppliedRound, PlanAnswer, PlanRunError, PlanScreen, Turn } from './agent.ts';
-import type { Edit } from './edits.ts';
+import type { ScreenEdit } from './change.ts';
 import type { JobStep, Unconfirmed, WrittenRound } from './jobs.ts';
 import type { PreviewOptions } from './preview.ts';
 import type { FolderRequest, Notation } from '../navigation.ts';
@@ -183,6 +183,8 @@ function screenOf(screen: unknown, httpError: MakeHttpError): PlanScreen | undef
   return { spec, nodes, selected, showing: showing ?? undefined };
 }
 
+/** The edits that are not about one element. */
+const WITHOUT_ID = new Set(['create', 'answer']);
 const NOTATIONS = new Set<unknown>(['archimate', 'c4']);
 
 /**
@@ -359,11 +361,21 @@ export function planRoutes({ registry, provider, config, telemetry, h, pool, aud
 
   /** An edit made on screen, over a new draft when none is sent (the first edit). */
   async function edit(req: IncomingMessage, b: string) {
-    const { draft, edit: e } = await read(req) as { draft?: unknown; edit?: Edit };
+    const { draft, edit: e } = await read(req);
     assertLocal(await registry.context(b));
-    if (!isObject(e) || typeof e.id !== 'string' || !e.id.trim()) throw httpError(400, 'informe a edição em {edit}, com o id do nó');
-    const { out } = await registry.run(b, 'edit', { draft, edit: e as Body & { id: string } });
+    if (!isObject(e) || typeof e.op !== 'string') throw httpError(400, 'informe a edição em {edit}, com a operação em {op}');
+    if (!WITHOUT_ID.has(e.op) && (typeof e.id !== 'string' || !e.id.trim())) throw httpError(400, 'informe a edição em {edit}, com o id do nó');
+    const { out } = await registry.run(b, 'edit', { draft, edit: e as unknown as ScreenEdit });
     return { ...out, opsHash: draftOpsHash(out.draft), screenConflicts: conflictsOf(out.draft) };
+  }
+
+  /** What excluding or retiring an element takes with it, over the draft (the base, when none is sent). */
+  async function impact(req: IncomingMessage, b: string) {
+    const { draft, id, action } = await read(req);
+    if (typeof id !== 'string' || !id.trim()) throw httpError(400, 'informe o id do elemento');
+    if (action !== 'remove' && action !== 'retired') throw httpError(400, 'action deve ser remove ou retired');
+    assertLocal(await registry.context(b));
+    return (await registry.run(b, 'impact', { draft, id, action })).out;
   }
 
   /** A node as the draft (a new one when `input` has none) leaves it: its card over the preview, its documentation and whether the draft removes it. */

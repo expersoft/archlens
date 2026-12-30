@@ -2,10 +2,11 @@
 import { aliasKey, describe, findCandidates } from '../../../../scripts/lib/index.ts';
 import { checkDescription, checkEdits, checkName, deltaElements, NAME_MAX, RESERVED_KEYS } from './edits.ts';
 import { palette } from './palette.ts';
-import { reach, sceneOf, shapeOf } from './reach.ts';
+import { reach, shapeOf } from './reach.ts';
+import { refusedOf } from './draft.ts';
 import type { ElementType, Model, RawElement } from '../../../../scripts/lib/index.ts';
 import type { Draft } from './draft.ts';
-import type { Edits, NewElement, NodeEdits } from './edits.ts';
+import type { Edits, NewElement, NodeEdits, ScreenConflict } from './edits.ts';
 import type { Scene } from './reach.ts';
 
 /** `distinct`: the person said they are others, whatever they look like. */
@@ -20,27 +21,26 @@ export const CREATE_MAX = 50;
 const ID_MAX = 80;
 const refuse = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_DRAFT' });
 
-/** What there is to compare a name with. */
-interface Known {
+/** What there is to compare a name with, and what is on its way out. */
+export interface Known {
   scene: Scene;
-  /** What the screen removes, and all inside it. */
-  gone: ReadonlySet<string>;
-  /** What the chat removes, with all inside it: nothing goes in there. */
-  leaving: ReadonlySet<string>;
+  conflicts: ScreenConflict[];
+  /** What the screen (`gone`) and the chat (`leaving`) remove: root → it and all inside it. Nothing goes in there. */
+  gone: ReadonlyMap<string, ReadonlySet<string>>;
+  leaving: ReadonlyMap<string, ReadonlySet<string>>;
   others(except?: string): { id: string; name: string; aliases: string[]; type: string; parent: string | null }[];
   usedIds: ReadonlySet<string>;
 }
 
 export function knownOf(draft: Draft, model: Model): Known {
   const edits = draft.edits ?? {}, base = shapeOf(model);
-  const refused = new Set(draft.plan?.items.filter(i => i.class === 'op' && i.op === 'remove' && i.resolution === 'no').map(i => i.target));
-  const { scene, composition } = reach(base, draft.delta, edits, draft.kept ?? [], refused);
-  const gone = new Set(composition.removed.flatMap(r => [...r.ids]));
-  const leaving = new Set((draft.delta?.ops ?? []).filter(o => o?.op === 'remove' && !refused.has(base.ref(o.id)) && !composition.overruled.has(base.ref(o.id)) && scene.known(base.ref(o.id))).flatMap(o => [...scene.subtree(base.ref(o.id))]));
+  const { scene, composition, conflicts, leaves: leaving } = reach(base, draft.delta, edits, draft.kept ?? [], refusedOf(draft));
+  const gone = new Map(composition.removed.map(r => [r.root, r.ids]));
+  const out = new Set(composition.removed.flatMap(r => [...r.ids]));
   const ids = new Set([...model.elements.keys(), ...scene.chat.keys(), ...Object.keys(edits).filter(id => edits[id].create)]);
   return {
-    scene, gone, leaving,
-    others: except => [...ids].filter(id => id !== except && !gone.has(id)).map(id => {
+    scene, conflicts, gone, leaving,
+    others: except => [...ids].filter(id => id !== except && !out.has(id)).map(id => {
       const el = model.elements.get(id), name = scene.name(id);
       // the name an element of the base has now becomes an old one when the draft renames it
       const old = el && aliasKey(el.name) !== aliasKey(name) ? [el.name] : [];
@@ -75,7 +75,7 @@ export function alikeOf(id: string, name: string, type: string, parent: string |
   return findCandidates(describe({ id, name, type } as RawElement, parent), pool).map(c => c.id);
 }
 
-function freeId(name: string, parent: string | undefined, known: Known): string {
+export function freeId(name: string, parent: string | undefined, known: Known): string {
   const part = aliasKey(name).replaceAll(' ', '-').slice(0, ID_MAX).replace(/-+$/, '') || 'elemento';
   const stem = parent ? `${parent}.${part}` : part;
   // an id that reads as an old name would be taken for its owner
@@ -85,13 +85,22 @@ function freeId(name: string, parent: string | undefined, known: Known): string 
   return id;
 }
 
+/** Refuses to edit what does not exist or is on its way out: the edit would have no effect. */
+export function assertEditable(id: string, { scene, gone, leaving }: Known): void {
+  if (!scene.known(id)) throw Object.assign(refuse(`"${id}" não existe na base nem no rascunho`), { code: 'E_UNKNOWN_REF' });
+  const rootOf = (all: Known['gone']) => [...all].find(([, ids]) => ids.has(id))?.[0];
+  const chat = rootOf(leaving), mine = rootOf(gone);
+  if (chat !== undefined) throw refuse(`responda em Mudanças: o chat quer excluir "${scene.name(chat)}"`);
+  if (mine !== undefined) throw refuse(`desfaça a exclusão de "${scene.name(mine)}" para mudar o que está nele`);
+}
+
 /** What the browser asks to create, checked against the palette and the place. */
 function checkCreate(op: CreateOp, known: Known): NewElement {
   const { scene } = known, { type, parent, group, tags } = op;
   const p = palette(), same = (t: { type: string; tags?: string[] }) => t.type === type && JSON.stringify(t.tags ?? []) === JSON.stringify(tags ?? []);
   const here = (id: unknown, what: string): id is string => {
     if (typeof id !== 'string' || !scene.known(id)) throw refuse(`${what} "${id}" não existe na base nem no rascunho`);
-    if (known.gone.has(id) || known.leaving.has(id)) throw refuse(`"${scene.name(id)}" é excluído pelo rascunho`);
+    assertEditable(id, known);
     return true;
   };
   if (parent !== undefined && here(parent, 'o elemento')) {

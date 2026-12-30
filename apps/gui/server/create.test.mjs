@@ -104,7 +104,7 @@ test('recusas: lugar, unidade, tipo e quantidade', () => {
   rejects(() => make(start(), { names: ['x'.repeat(201)] }), /200/);
   rejects(() => make(start(), { names: [' '] }), /nome/);
   rejects(() => make(start(), { names: 'X' }), /nome/);
-  rejects(() => make(start({ edits: { loja: { remove: true } } }), { ...app, parent: 'loja' }), /excluíd/);
+  rejects(() => make(start({ edits: { loja: { remove: true } } }), { ...app, parent: 'loja' }), /desfaça/);
 });
 
 test('a base mudou e o nome ou o identificador é de outro: nada é gravado nele até resolver', () => {

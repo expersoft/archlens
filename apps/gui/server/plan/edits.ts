@@ -353,7 +353,7 @@ export function withEntry(edits: Edits, id: string, entry: NodeEdits): Edits {
  * `mine` keeps the edit for that proposal, `theirs` gives the field back to the chat). `baseProperties` is the node's
  * properties in the base (`{}` for a node new in the delta).
  */
-export function applyEdit<D extends EditableDraft>(draft: D, edit: Edit, baseProperties: Fields | null = {}): D & EditableDraft & { edits: Edits; kept: Kept[] } {
+export function applyEdit<D extends EditableDraft>(draft: D, edit: Edit, baseProperties: Fields | null = {}, reading?: Reading): D & EditableDraft & { edits: Edits; kept: Kept[] } {
   const { edits, kept } = checkEdits(draft.edits, draft.kept);
   if (!isObject(edit) || typeof edit.id !== 'string' || !edit.id.trim()) throw editError('edição inválida');
   const { id } = edit;
@@ -390,7 +390,7 @@ export function applyEdit<D extends EditableDraft>(draft: D, edit: Edit, basePro
       next = { edits: withEntry(edits, id, {}), left: fieldsOf(entry), kept: kept.filter(k => k.id !== id) };
       break;
     case 'resolve': {
-      const c = screenConflicts(draft.delta, edits, kept).find(x => x.id === id && x.field === edit.field);
+      const c = screenConflicts(draft.delta, edits, kept, reading).find(x => x.id === id && x.field === edit.field);
       if (!c) throw editError(`não há conflito em "${edit.field}" de "${id}"`);
       if (edit.choice === 'mine') next = { edits, left: [], kept: [...kept, { id, field: c.field, value: c.theirs }] };
       else if (edit.choice === 'theirs') {

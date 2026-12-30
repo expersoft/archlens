@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { aliasKey, inferKind } from '../../../../scripts/lib/index.ts';
 import { deltaElements, fieldsOf, screenConflicts } from './edits.ts';
 import type { C4Kind, Delta, DeltaElement, ElementType, Model } from '../../../../scripts/lib/index.ts';
-import type { Composition, Edits, Kept, ScreenConflict, Touch } from './edits.ts';
+import type { Composition, Edits, Kept, Reading, ScreenConflict, Touch } from './edits.ts';
 
 /** What is read of the base. */
 export interface BaseShape {
@@ -43,6 +43,8 @@ export interface Scene {
   type(id: string): string | undefined;
   kind(id: string): C4Kind | null;
   parent(id: string): string | undefined;
+  /** The unit it is in. */
+  group(id: string): string | undefined;
   /** The chat's elements by id, as the delta has them. */
   chat: ReadonlyMap<string, DeltaElement>;
   /** Who has this old name, an alias the chat gives included. */
@@ -72,6 +74,7 @@ export function sceneOf(base: BaseShape, delta: Delta | null, edits: Edits): Sce
     name: id => (Object.hasOwn(edits, id) ? edits[id].name : undefined) ?? base.model.elements.get(id)?.name ?? chat.get(id)?.name ?? id,
     type: id => made(id)?.type ?? base.model.elements.get(id)?.type ?? plainType(chat.get(id)?.type),
     parent: id => places.get(id) ?? base.model.elements.get(id)?.parent ?? undefined,
+    group: id => made(id)?.group ?? chat.get(id)?.group ?? base.model.elements.get(id)?.group ?? undefined,
     kind(id) {
       const el = chat.get(id), known = base.model.elements.get(id)?.c4?.kind ?? el?.c4?.kind;
       if (known) return known;
@@ -138,12 +141,32 @@ export function takenBy(scene: Scene, id: string, name: string, leaving: Readonl
   return undefined;
 }
 
+export interface Reached {
+  scene: Scene; composition: Composition; conflicts: ScreenConflict[];
+  /** What the chat removes and the draft does not hold back: root → it and all inside it. */
+  leaves: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/** What the chat's values are compared with. */
+export function readingOf(base: BaseShape): Reading {
+  return {
+    ref: base.ref,
+    says(id, field, value) {
+      const now = base.model.elements.get(id);
+      if (!now) return true;
+      if (field === 'name') return ![now.name, ...now.aliases].some(n => aliasKey(n) === aliasKey(value));
+      return value !== (now[field] ?? (field === 'status' ? 'active' : undefined));
+    },
+  };
+}
+
 /** `refused`: the removals of the chat answered "no". */
-export function reach(base: BaseShape, delta: Delta | null, edits: Edits, kept: Kept[], refused: ReadonlySet<string>): { scene: Scene; composition: Composition; conflicts: ScreenConflict[] } {
+export function reach(base: BaseShape, delta: Delta | null, edits: Edits, kept: Kept[], refused: ReadonlySet<string>): Reached {
   const scene = sceneOf(base, delta, edits);
   const ids = Object.keys(edits);
   const conflicts: ScreenConflict[] = [];
   const skip = new Set<string>(), overruled = new Set<string>(), leaving = new Set<string>(), strip = new Set<string>();
+  const leaves = new Map<string, ReadonlySet<string>>();
   const isKept = (id: string, field: string) => kept.find(k => k.id === id && k.field === field);
 
   for (const op of list(delta?.ops)) {
@@ -153,6 +176,7 @@ export function reach(base: BaseShape, delta: Delta | null, edits: Edits, kept: 
     const mine = ids.filter(id => all.has(id) && fieldsOf(edits[id]).some(f => f !== 'remove'));
     if (mine.length && isKept(root, 'remove-chat')) { overruled.add(root); continue; }
     leaving.add(root);
+    leaves.set(root, all);
     for (const id of ids) if (all.has(id)) skip.add(id);
     if (mine.length) conflicts.push({ kind: 'removed-there', id: root, field: 'remove-chat', touches: mine.map(id => ({ id, name: scene.name(id), what: edits[id].create ? 'create' : 'change' })) });
   }
@@ -191,12 +215,6 @@ export function reach(base: BaseShape, delta: Delta | null, edits: Edits, kept: 
   }
 
   const live = Object.fromEntries(Object.entries(edits).filter(([id]) => !skip.has(id) && !gone.has(id)));
-  const says = (id: string, field: 'name' | 'description' | 'status', value: unknown) => {
-    const now = base.model.elements.get(id);
-    if (!now) return true;
-    if (field === 'name') return ![now.name, ...now.aliases].some(n => aliasKey(n) === aliasKey(value));
-    return value !== (now[field] ?? undefined);
-  };
-  conflicts.push(...screenConflicts(delta, live, kept, { ref: base.ref, says }));
-  return { scene, conflicts, composition: { inBase: base.has, ref: base.ref, known: scene.known, parent: scene.parent, removed, strip, skip, overruled } };
+  conflicts.push(...screenConflicts(delta, live, kept, readingOf(base)));
+  return { scene, conflicts, leaves, composition: { inBase: base.has, ref: base.ref, known: scene.known, parent: scene.parent, removed, strip, skip, overruled } };
 }
