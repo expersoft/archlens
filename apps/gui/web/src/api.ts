@@ -89,14 +89,14 @@ export interface Crossing { title: string; archimate: ViewSpec | null; c4: ViewS
 /** O diagrama de uma pasta da árvore; `open`: a notação que abre. */
 export interface FolderView { archimate: ViewSpec | null; c4: ViewSpec | null; open: Notation }
 export interface ViewNode {
-  name: string; typeLabel?: string; c4Label?: string | null; layer?: string; technology?: string | null; description?: string | null;
+  name: string; nestedIn?: string | null; typeLabel?: string; c4Label?: string | null; layer?: string; technology?: string | null; description?: string | null;
   role?: string | null; isAnchor?: boolean; distance?: number | null; status?: string; whereFrame?: boolean;
 }
 export interface ViewEdge {
   id: string; from: string; to: string; type: string; label?: string | null; technology?: string | null; derived?: boolean;
   help?: { sentence?: string };
 }
-export interface ViewData { nodes: Record<string, ViewNode>; edges: ViewEdge[]; /** As unidades emolduradas na visão. */ frames?: Record<string, { name?: string }>; /** Os sistemas C4 desenhados em volta dos que estão dentro deles. */ boundaries?: string[] }
+export interface ViewData { nodes: Record<string, ViewNode>; edges: ViewEdge[]; /** As unidades emolduradas na visão. */ frames?: Record<string, { name?: string }>; /** Os sistemas C4 desenhados em volta dos que estão dentro deles. */ boundaries?: string[]; /** As relações que cada linha representa e os elementos por onde uma derivada passa, por id. */ stands?: Record<string, { rels: string[]; via: string[] }> }
 export interface Ref { id: string; name: string; type?: string }
 export interface RelRef extends Ref { label?: string | null; technology?: string | null; sentence?: string }
 export interface Card {

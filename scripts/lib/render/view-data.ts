@@ -34,9 +34,14 @@ export interface ViewData {
   summary?: MapView['summary'];
 }
 
-/** What the GUI is told besides: the C4 systems drawn around others, by id. The page itself does not carry it. */
-export type HostData = ViewData & { boundaries: string[] };
-export const hostData = (v: LaidView): HostData => ({ ...viewData(v), boundaries: (v.boundaries ?? []).map(b => b.id) });
+/** The relationships a line stands for, and the elements a derived one goes through, by id. */
+export interface Stands { rels: string[]; via: string[] }
+/** What the GUI is told besides: the C4 systems drawn around others, and what each line stands for, by id. The page itself does not carry it. */
+export type HostData = ViewData & { boundaries: string[]; stands: Record<string, Stands> };
+export const hostData = (v: LaidView): HostData => ({
+  ...viewData(v), boundaries: (v.boundaries ?? []).map(b => b.id),
+  stands: Object.fromEntries(v.edges.filter(e => e.relIds?.length || e.viaIds?.length).map(e => [e.id, { rels: e.relIds ?? [], via: e.viaIds ?? [] }])),
+});
 
 export function viewData(v: LaidView): ViewData {
   // layer of the outermost nesting box: a nested child is shown with that box's band

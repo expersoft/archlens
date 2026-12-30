@@ -103,6 +103,7 @@ test('C4: cria dentro do sistema, renomeia, aposenta, exclui vendo o vermelho e 
   await s.choose('loja.cache', 'Cache de Carrinho');
   await page.keyboard.press('Delete');
   await card.getByTestId('impact').waitFor();
+  assert.match(await card.getByTestId('impact').innerText(), /^Some junto 1 relação\.$/m, 'a relação está à vista');
   await here().locator('.node.gone[data-node="loja.cache"]').first().waitFor();
   assert.notEqual(await here().locator('.edge.gone').count(), 0, 'as ligações dele também em vermelho');
   await card.getByRole('button', { name: 'Excluir', exact: true }).click();

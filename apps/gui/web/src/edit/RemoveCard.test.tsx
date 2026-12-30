@@ -36,6 +36,18 @@ describe('excluir', () => {
     expect(text()).toBe(want);
   });
 
+  it('em C4 a linha tem outro id e outro sentido, e junta várias: conta pelo que ela representa', () => {
+    const viewData: ViewData = { nodes: {}, edges: [{ id: 'web->loja', from: 'web', to: 'loja', type: 'uses' }], stands: { 'web->loja': { rels: ['1', '2'], via: [] } } };
+    card({ impact: impact({ relationships: [rel('1'), rel('2')] }), viewData });
+    expect(text()).toBe('Somem junto 2 relações.');
+  });
+
+  it('uma linha derivada mostra as relações do caminho; a caixa dentro da outra, a composição', () => {
+    const viewData: ViewData = { nodes: { b: { name: 'B', nestedIn: 'a' } }, edges: [{ id: 'derived', from: 'z', to: 'a', type: 'serving' }], stands: { derived: { rels: [], via: ['3'] } } };
+    card({ impact: impact({ relationships: [rel('3'), { ...rel('b'), type: 'composition' }, rel('9')] }), viewData });
+    expect(text()).toBe('Somem junto 3 relações, 1 delas não aparece nesta visão.');
+  });
+
   it('sem visão aberta não fala dela', () => {
     card({ impact: impact({ relationships: [rel('9')] }), viewData: null });
     expect(text()).toBe('Some junto 1 relação.');

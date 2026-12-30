@@ -13,7 +13,11 @@ export function useEditing(session: DraftSession | null, open: ReturnType<typeof
     edit: async (op) => {
       const r = await session.edit(op);
       const { onScreen: here, nameOf: name, say: tell } = now.current;
-      if (!here(session.base)) tell(r.ok ? `A edição foi guardada no rascunho de ${name(session.base)}${r.trimmed ? `; ${TRIMMED}` : ''}` : `A edição em ${name(session.base)} não foi guardada: ${r.error}`);
+      const at = name(session.base);
+      if (here(session.base)) return r;
+      // nothing got in: the card that would say why is gone
+      if (r.ok && r.held?.length && !r.created?.length) tell(`A edição em ${at} não foi guardada: já existe ${r.held.map((h) => h.of.name).join(', ')}`);
+      else tell(r.ok ? `A edição foi guardada no rascunho de ${at}${r.trimmed ? `; ${TRIMMED}` : ''}` : `A edição em ${at} não foi guardada: ${r.error}`);
       return r;
     },
   }, [session, over]);

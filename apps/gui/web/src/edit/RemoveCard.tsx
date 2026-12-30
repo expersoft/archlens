@@ -17,9 +17,19 @@ export interface RemoveCardProps {
 }
 
 const plural = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
-/** The view may draw it lifted to the ones around, or made of several. */
-const shows = (v: ViewData, r: Impact['relationships'][number]) =>
-  v.edges.some((e) => e.id === r.id || (e.from === r.from && e.to === r.to) || (e as { via?: string[] }).via?.includes(r.id));
+/** The view may draw it lifted to the ones around, joined with others, as a step of a derived one, or as a box inside another. */
+function shows(v: ViewData, r: Impact['relationships'][number]): boolean {
+  const pair = (a?: string, b?: string) => (a === r.from && b === r.to) || (a === r.to && b === r.from);
+  const inside = r.type === 'composition' || r.type === 'aggregation';
+  if (inside && (v.nodes[r.to]?.nestedIn === r.from || v.nodes[r.from]?.nestedIn === r.to)) return true;
+  return v.edges.some((e) => {
+    const of = v.stands?.[e.id];
+    if (e.id === r.id || of?.rels.includes(r.id)) return true;
+    if (!of?.via.length) return false;
+    const path = [e.from, ...of.via, e.to];
+    return path.some((id, i) => i > 0 && pair(path[i - 1], id));
+  });
+}
 
 /** What goes along with it, before the person says yes. */
 export function RemoveCard({ name, unit, action, fresh, impact, viewData, busy, wait, error, onRemove, onRetire, onCancel }: RemoveCardProps) {

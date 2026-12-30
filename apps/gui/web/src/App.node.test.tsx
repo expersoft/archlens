@@ -98,6 +98,48 @@ const open = async (name: string) => { fireEvent.click(icon(name)); await settle
 const key = (k: string) => post({ type: 'key', key: k, code: k });
 const nameField = () => within(dialog()!).getByLabelText<HTMLInputElement>('Nome');
 
+describe('excluído pelo chat', () => {
+  it('quem sai junto não oferece um desfazer que não funciona', async () => {
+    m.planPreview.mockImplementation(async (_b, d) => ({ views: [], skipped: [], affected: [], summary: '', report: null, questions: [], changes: changesOf(logOf(d)).map((c) => ({ ...c, origin: 'chat' as const, undo: undefined })) }));
+    await boot();
+    await open('Excluir');
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Excluir' }));
+    await settle();
+    await post({ type: 'ready' });
+    await post({ type: 'select', id: 'a.x' });
+    await box('a.x');
+    expect(bar()).toBeNull();
+    await post({ type: 'context', id: 'a.x', x: 1, y: 1 });
+    await settle();
+    expect(screen.queryByRole('button', { name: /^Desfazer/ })).toBeNull();
+  });
+});
+
+describe('na apresentação', () => {
+  it('nada se edita, e nada fica em vermelho', async () => {
+    await boot();
+    await open('Excluir');
+    const marks = () => vi.mocked(send).mock.calls.map(([, x]) => x).filter((x) => x.type === 'mark').at(-1);
+    expect(marks()).toEqual({ type: 'mark', ids: ['a', 'a.x'] });
+    Object.defineProperty(document, 'fullscreenElement', { value: document.body, configurable: true });
+    try {
+      await act(async () => { document.dispatchEvent(new Event('fullscreenchange')); });
+      expect(marks()).toEqual({ type: 'mark', ids: [] });
+      m.planImpact.mockClear();
+      m.planElement.mockClear();
+      await key('Delete');
+      await key('F2');
+      await settle();
+      expect(m.planElement).not.toHaveBeenCalled();
+      await post({ type: 'context', id: 'a', x: 1, y: 1 });
+      await settle();
+      expect(screen.queryByRole('button', { name: 'Editar nome e descrição' })).toBeNull();
+    } finally {
+      Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
+    }
+  });
+});
+
 describe('onde a barra aparece', () => {
   it('com um nó escolhido, em Gravado e em Com mudanças; sem nó, não', async () => {
     await boot(null);
@@ -358,6 +400,58 @@ describe('criar', () => {
     await place('busca');
     expect(bar()!.getAttribute('aria-label')).toBe('Editar Busca');
     expect(screen.queryByText(/Não aparece nesta visão:/)).toBeNull();
+  });
+  const undoCreation = () => fireEvent.click(screen.getByRole('button', { name: 'Desfazer a criação' }));
+  const inChanges = () => fireEvent.click(within(screen.getByRole('navigation', { name: 'Painel direito' })).getByRole('button', { name: /Mudanças/ }));
+  const madeInChanges = () => m.planPreview.mockImplementation(async (_b, d) => ({
+    views: [], skipped: [], affected: [], summary: '', report: null, questions: [], changes: changesOf(logOf(d)).map((c) => (c.id === 'pai' ? { ...c, undo: ['create'] } : { ...c, undo: undefined })),
+  }));
+  it('desfazer a criação de quem já tem algo dentro mostra antes o que some', async () => {
+    madeInChanges();
+    await boot();
+    await create('Pai');
+    await place('pai');
+    await create('Filho');
+    m.planEdit.mockClear();
+    inChanges();
+    undoCreation();
+    await settle();
+    expect(m.planEdit).not.toHaveBeenCalled();
+    expect(dialog('Excluir Pai')).toBeTruthy();
+    expect(m.planImpact).toHaveBeenLastCalledWith('b', expect.anything(), 'pai', 'remove');
+  });
+  it('desfazer a criação com texto por salvar num cartão pergunta antes; se a pessoa fica, o texto também', async () => {
+    madeInChanges();
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await boot();
+    await create('Pai');
+    await place('pai');
+    await open('Novo');
+    await userEvent.type(nameField(), 'Filho');
+    m.planEdit.mockClear();
+    inChanges();
+    undoCreation();
+    await settle();
+    expect(ask).toHaveBeenCalled();
+    expect(m.planEdit).not.toHaveBeenCalled();
+    expect(nameField().value).toBe('Filho');
+  });
+  it('se quem deu origem ao novo sai do rascunho por fora, o cartão e o texto continuam', async () => {
+    await boot();
+    await create('Pai');
+    await place('pai');
+    await open('Novo');
+    await userEvent.type(nameField(), 'Filho');
+    const k = 'archlens-gui-draft:b', text = JSON.stringify(draftOf([{ op: 'rename', id: 'b', name: 'Outro' }, { op: 'status', id: 'b', status: 'planned' }]));
+    expect(localStorage.getItem(k)).toBeTruthy();
+    localStorage.setItem(k, text);
+    m.planEdit.mockRejectedValue(new Error('Pai não existe mais'));
+    fireEvent.click(within(dialog()!).getByRole('button', { name: 'Criar' })); // reads what the other tab saved
+    await settle();
+    await settle();
+    expect(m.planCatalog.mock.calls.at(-1)![1]).toEqual(JSON.parse(text));
+    expect(nameField().value).toBe('Filho');
+    expect(within(dialog()!).getByRole('alert').textContent).toContain('Pai não existe mais');
   });
   it('desfeita a criação, o que não existe mais não é pedido ao servidor', async () => {
     await boot();

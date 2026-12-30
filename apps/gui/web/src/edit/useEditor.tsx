@@ -47,13 +47,17 @@ export interface EditorProps {
 
 const LABEL: Record<CardKind, string> = { edit: 'Editar', life: 'Ciclo de vida de', new: 'Novo a partir de', remove: 'Excluir' };
 const MENU: [CardKind, string][] = [['edit', 'Editar nome e descrição'], ['life', 'Ciclo de vida'], ['new', 'Novo a partir daqui'], ['remove', 'Excluir']];
+const NO_ONE: string[] = [];
 export interface Made { id: string; name: string; /** Chosen before it. */ from: string | null; /** The new version is on screen. */ here: boolean; asked?: unknown }
 
 /** What the screen can do about a node the draft takes away; null: nothing, the chat did it. */
 export function wayBack(list: PreviewChange[] | null, id: string): { label: string; id: string; field: string } | null | undefined {
   const c = list?.find((x) => x.kind === 'element' && x.id === id && x.sign === '−');
   if (!c) return undefined;
-  if (c.with) return { label: `Desfazer a exclusão de ${list!.find((x) => x.kind === 'element' && x.id === c.with)?.name ?? c.with}`, id: c.with, field: 'remove' };
+  if (c.with) {
+    const root = list!.find((x) => x.kind === 'element' && x.id === c.with);
+    return root?.undo?.includes('remove') ? { label: `Desfazer a exclusão de ${root.name}`, id: root.id, field: 'remove' } : null;
+  }
   if (c.undo?.includes('remove')) return { label: 'Desfazer a exclusão', id, field: 'remove' };
   return c.undo?.includes('status') ? { label: 'Desfazer a aposentadoria', id, field: 'status' } : null;
 }
@@ -74,7 +78,7 @@ export function useEditor(p: EditorProps) {
   useEffect(() => { if (target.current !== null && target.current !== selected) { target.current = null; close(); } }, [selected, close]);
 
   const { mark } = sel;
-  useEffect(() => mark(edit.gone), [mark, edit.gone]);
+  useEffect(() => mark(presenting ? NO_ONE : edit.gone), [mark, edit.gone, presenting]);
 
   const [palette, setPalette] = useState<Palette | null>(null);
   const creating = card?.kind === 'new', base = session?.base;
@@ -91,7 +95,7 @@ export function useEditor(p: EditorProps) {
   const [over, setOver] = useState(true);
   const open = useCallback((kind: CardKind, id: string) => {
     const { opening, sel: s, step: at, drawn: there, session: had, list: changes, leave } = now.current;
-    if (!had || opening || wayBack(changes, id) !== undefined || !leave()) return;
+    if (!had || opening || now.current.presenting || wayBack(changes, id) !== undefined || !leave()) return;
     if (s.selected !== id) s.select(id, false, true);
     target.current = id;
     const onDiagram = there && !now.current.covered && drawsIt(at, id);
@@ -113,6 +117,7 @@ export function useEditor(p: EditorProps) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: another base has another catalog
   useEffect(() => setMade(null), [base]);
 
+  const began = useRef<Catalog['elements'][number] | null>(null);
   const wait = lock && !edit.busy ? lockText(lock) : undefined;
   const cardOf = (c: OpenCard): ReactNode => {
     const { busy, error, held } = edit;
@@ -128,7 +133,9 @@ export function useEditor(p: EditorProps) {
         />
       );
     }
-    const from = catalog?.elements.find((e) => e.id === c.id);
+    // who it began from may leave the draft meanwhile (the chat, another tab): the text stays, and the server says what is wrong
+    const from = catalog?.elements.find((e) => e.id === c.id) ?? (began.current?.id === c.id ? began.current : undefined);
+    began.current = from ?? null;
     return palette && from && (
       <NewCard
         {...shared} palette={palette} from={from} notation={notation} catalog={catalog!} held={held} also={edit.also}
@@ -154,6 +161,15 @@ export function useEditor(p: EditorProps) {
 
   return {
     open, close,
+    /** Before a creation is undone from the list. False: not now — the person stays in a text, or sees first what goes along. */
+    mayUncreate: (id: string): boolean => {
+      const all = catalog?.elements ?? [], parentOf = new Map(all.map((e) => [e.id, e.parent]));
+      const within = (x?: string | null): boolean => !!x && (x === id || within(parentOf.get(x)));
+      if (all.some((e) => e.change !== '−' && (e.unit === id || within(e.parent)))) { open('remove', id); return false; }
+      if (!p.leave()) return false;
+      close();
+      return true;
+    },
     /** Of the diagram and of the lists: the chosen one. */
     onKey: (key: 'F2' | 'Delete') => { if (selected) open(key === 'F2' ? 'edit' : 'remove', selected); },
     /** Over the diagram. */
@@ -171,7 +187,7 @@ export function useEditor(p: EditorProps) {
     /** In Details, of who is not in the view. */
     inPane: card && !over ? popover(null, null) : null,
     menu: (id: string): EditItem[] => {
-      if (!session || !catalog?.elements.some((e) => e.id === id)) return [];
+      if (!session || presenting || !catalog?.elements.some((e) => e.id === id)) return [];
       const back = wayBack(list, id), off = p.opening ? lockText(p.opening) : undefined;
       if (back === null) return [];
       if (back) return [{ label: back.label, off, run: () => run(back) }];

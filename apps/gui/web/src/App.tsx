@@ -323,7 +323,7 @@ export function App({ user }: { user?: Me }) {
             details, chat: talk,
             changes: session && owner && editing && (
               <ChangesPanel key={session.base} base={session.base} session={editing} applying={owner.applying} result={read.result} error={ws.blocked ?? read.error} lock={lock}
-                mayApply={may('aplicar')} selected={selected} onPick={(id) => { if (id === selected || leave()) withDraft(() => showDetails(id)); }} onOpenView={openOfDraft} />
+                mayApply={may('aplicar')} selected={selected} onPick={(id) => { if (id === selected || leave()) withDraft(() => showDetails(id)); }} mayUncreate={editor.mayUncreate} onOpenView={openOfDraft} />
             ),
           }}
         />

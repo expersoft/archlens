@@ -421,7 +421,7 @@ diagrama C4, o título da moldura do sistema também se escolhe.
 | **Novo** | | Cria um elemento dentro do escolhido ou, quando nada cabe dentro dele, na unidade que você indicar. **Criar e adicionar outro** mantém o cartão aberto |
 | **Excluir** | `Delete` | Mostra antes o que sai junto, em vermelho no diagrama, e as visões salvas afetadas. Oferece **Aposentar no lugar** |
 
-`Enter` confirma, `Esc` fecha o cartão, e as setas andam pela barra. As mesmas ações estão no botão direito do nó e da árvore e em **Detalhes**. O nó excluído continua na tela, marcado, com
+`Enter` confirma, `Esc` fecha o cartão, e as setas andam pela barra. As mesmas ações estão no botão direito do nó e em **Detalhes**; na árvore, `F2` e `Delete` valem para a linha ativa. O nó excluído continua na tela, marcado, com
 **Desfazer a exclusão**. O que você cria pode não aparecer na visão aberta (falta uma ligação, por exemplo): a tela diz por quê e onde ele está.
 
 Os tipos que o cartão **Novo** oferece vêm do servidor: em ArchiMate, por camada; em C4, os que cabem no nível. Nada disso chama o modelo de linguagem.

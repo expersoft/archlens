@@ -384,7 +384,13 @@ test('embed off is byte-identical to before', async () => {
 
 test('hostData diz também os sistemas em volta; os dados da página, não', async () => {
   const v = await containerView();
-  assert.deepEqual(hostData(v), { ...viewData(v), boundaries: v.boundaries.map(b => b.id) });
+  const { boundaries, stands, ...page } = hostData(v);
+  assert.deepEqual(page, viewData(v));
+  assert.deepEqual(boundaries, v.boundaries.map(b => b.id));
+  // in C4 a line runs from who uses to who serves, between containers: only the ids tell which relationships it stands for
+  for (const e of v.edges.filter(e => e.relIds?.length)) assert.deepEqual(stands[e.id].rels, e.relIds);
+  assert.ok(Object.keys(stands).length > 0);
+  assert.equal('stands' in viewData(v), false);
   assert.ok(v.boundaries.length > 0);
   assert.equal('boundaries' in viewData(v), false);
 });
