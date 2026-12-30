@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Shell } from './Shell';
@@ -7,14 +7,12 @@ import { Shell } from './Shell';
 function setWidth(w: number) {
   Object.defineProperty(window, 'innerWidth', { value: w, configurable: true, writable: true });
 }
-type CardState = { pinned: boolean; selection: string | null; notice?: boolean };
-const Wrapped = (p: { presenting?: boolean; card?: CardState; canHideRight?: () => boolean; askEnabled?: boolean }) => (
-  <Shell leftContent={{ chat: <p>conversa</p>, views: <p>visões</p>, tree: <p>árvore</p> }} rightContent={<p>detalhes</p>} card={p.card ?? { pinned: false, selection: 'x' }} presenting={p.presenting} canHideRight={p.canHideRight} askEnabled={p.askEnabled}>
-    <p>centro</p>
-  </Shell>
-);
+type Props = ComponentProps<typeof Shell>;
+const sides: Props['leftContent'] = { tree: <p>árvore</p>, views: <p>visões</p>, history: <p>passos</p> };
+const Wrapped = (p: Partial<Props>) => <Shell leftContent={sides} rightContent={<p>coluna</p>} onToggleRight={() => {}} {...p}><p>centro</p></Shell>;
+const left = () => screen.queryByTestId('side-left');
 /** As abas à mostra na lateral esquerda (a da árvore fica montada, escondida). */
-const visibleTabs = () => ['conversa', 'visões', 'árvore'].filter((t) => { const el = screen.queryByText(t); return !!el && !el.closest('[hidden]'); });
+const visibleTabs = () => ['passos', 'visões', 'árvore'].filter((t) => { const el = screen.queryByText(t); return !!el && !el.closest('[hidden]'); });
 function resize(w: number) {
   act(() => { setWidth(w); window.dispatchEvent(new Event('resize')); });
 }
@@ -32,7 +30,7 @@ describe('Shell', () => {
 
   it('o status é uma região só, que fica montada e só muda de texto; digitar na busca não mexe nele', async () => {
     const ui = (p: Partial<ComponentProps<typeof Shell>>) => (
-      <Shell leftContent={{ chat: null, views: null, tree: null }} rightContent={null} card={{ pinned: false, selection: null }} onSearch={() => {}} {...p}><p>centro</p></Shell>
+      <Shell leftContent={sides} rightContent={null} onToggleRight={() => {}} onSearch={() => {}} {...p}><p>centro</p></Shell>
     );
     const { rerender } = render(ui({ status: '' }));
     const region = screen.getByRole('status');
@@ -53,7 +51,7 @@ describe('Shell', () => {
   it('os botões da faixa dizem se a aba deles está aberta', async () => {
     setWidth(1600);
     render(<Wrapped />);
-    const open = () => ['Conversa e histórico', 'Visões', 'Árvore da arquitetura'].map((name) => screen.getByRole('button', { name }).getAttribute('aria-expanded'));
+    const open = () => ['Histórico', 'Visões', 'Árvore da arquitetura'].map((name) => screen.getByRole('button', { name }).getAttribute('aria-expanded'));
     expect(open()).toEqual(['false', 'false', 'true']);
     await userEvent.click(screen.getByRole('button', { name: 'Visões' }));
     expect(open()).toEqual(['false', 'true', 'false']);
@@ -61,21 +59,80 @@ describe('Shell', () => {
     expect(open()).toEqual(['false', 'false', 'false']);
   });
 
-  it('Ctrl+B fecha e abre a esquerda; Ctrl+Alt+B a direita', async () => {
+  it('Ctrl+B a esquerda, Ctrl+Alt+B e Ctrl+Shift+B a direita, Ctrl+K a busca', () => {
     setWidth(1600);
-    const u = userEvent.setup();
+    const right = vi.fn();
+    render(<Wrapped onToggleRight={right} onSearch={() => {}} />);
+    const press = (code: string, more = {}) => fireEvent.keyDown(window, { code, ctrlKey: true, ...more });
+    press('KeyB');
+    expect(left()).toBeNull();
+    press('KeyB');
+    expect(left()).toBeTruthy();
+    expect(right).not.toHaveBeenCalled();
+    press('KeyB', { altKey: true });
+    press('KeyB', { shiftKey: true });
+    expect(right).toHaveBeenCalledTimes(2);
+    press('KeyK');
+    expect(document.activeElement).toBe(screen.getByLabelText('Buscar'));
+  });
+
+  it('não há seletor de modo; o que vem da direita e do centro é mostrado', () => {
+    setWidth(1600);
     render(<Wrapped />);
-    expect(screen.getByTestId('side-left')).toBeTruthy();
-    expect(screen.getByTestId('side-right')).toBeTruthy();
-    await u.keyboard('{Control>}b{/Control}');
-    expect(screen.queryByTestId('side-left')).toBeNull();
-    expect(screen.getByTestId('side-right')).toBeTruthy();
-    await u.keyboard('{Control>}b{/Control}');
-    expect(screen.getByTestId('side-left')).toBeTruthy();
-    await u.keyboard('{Control>}{Alt>}b{/Alt}{/Control}');
-    expect(screen.queryByTestId('side-right')).toBeNull();
-    await u.keyboard('{Control>}{Alt>}b{/Alt}{/Control}');
-    expect(screen.getByTestId('side-right')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Modo' })).toBeNull();
+    expect(screen.getByText('coluna')).toBeTruthy();
+    expect(screen.getByText('centro')).toBeTruthy();
+  });
+
+  it('clicar no ícone ativo da faixa recolhe o lado; em outro, troca', async () => {
+    setWidth(1600);
+    render(<Wrapped />);
+    await userEvent.click(screen.getByRole('button', { name: 'Árvore da arquitetura' }));
+    expect(left()).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Histórico' }));
+    expect(visibleTabs()).toEqual(['passos']);
+  });
+
+  it('janela estreita na montagem: a esquerda começa fechada, sem mudar o que ficou guardado', () => {
+    setWidth(1000);
+    render(<Wrapped />);
+    expect(left()).toBeNull();
+    resize(1600);
+    expect(visibleTabs()).toEqual(['árvore']);
+  });
+
+  it('a aba guardada chat vale como Árvore', () => {
+    setWidth(1600);
+    localStorage.setItem('archlens-left', '"chat"');
+    localStorage.setItem('archlens-left-last', '"chat"');
+    render(<Wrapped />);
+    expect(visibleTabs()).toEqual(['árvore']);
+  });
+
+  it('a preferência guardada vale, inclusive a de lateral fechada; Ctrl+B reabre a última aba', () => {
+    setWidth(1600);
+    localStorage.setItem('archlens-left', 'views');
+    const { unmount } = render(<Wrapped />);
+    expect(visibleTabs()).toEqual(['visões']);
+    fireEvent.keyDown(window, { code: 'KeyB', ctrlKey: true });
+    unmount();
+    render(<Wrapped />);
+    expect(left()).toBeNull();
+    fireEvent.keyDown(window, { code: 'KeyB', ctrlKey: true });
+    expect(visibleTabs()).toEqual(['visões']);
+  });
+
+  it('viewsRequest e treeRequest abrem a aba pedida, mesmo com a lateral fechada', () => {
+    setWidth(1600);
+    localStorage.setItem('archlens-left', 'null');
+    const { rerender } = render(<Wrapped />);
+    expect(left()).toBeNull();
+    rerender(<Wrapped treeRequest={1} />);
+    expect(visibleTabs()).toEqual(['árvore']);
+    rerender(<Wrapped treeRequest={1} viewsRequest={1} />);
+    expect(visibleTabs()).toEqual(['visões']);
+    rerender(<Wrapped treeRequest={2} viewsRequest={1} />);
+    expect(visibleTabs()).toEqual(['árvore']);
   });
 
   it('atalho re-despachado no window (vindo do iframe) alterna a lateral', () => {
@@ -83,132 +140,6 @@ describe('Shell', () => {
     render(<Wrapped />);
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB', key: '∫', ctrlKey: true })); });
     expect(screen.queryByTestId('side-left')).toBeNull();
-  });
-
-  it('com innerWidth 1000 na montagem, a esquerda começa fechada e o cartão fixado flutua', () => {
-    setWidth(1000);
-    const { rerender } = render(<Wrapped card={{ pinned: true, selection: 'x' }} />);
-    expect(screen.queryByTestId('side-left')).toBeNull();
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
-    rerender(<Wrapped card={{ pinned: true, selection: null }} />);
-    expect(screen.queryByTestId('side-right')).toBeNull();
-  });
-
-  it('flutua por padrão', () => {
-    setWidth(1600);
-    const { rerender } = render(<Wrapped card={{ pinned: false, selection: 'x' }} />);
-    const card = screen.getByTestId('side-right');
-    expect(card.dataset.mode).toBe('floating');
-    expect(card.classList.contains('float')).toBe(true);
-    rerender(<Wrapped card={{ pinned: false, selection: null }} />);
-    expect(screen.queryByTestId('side-right')).toBeNull();
-  });
-
-  it('fixado mostra coluna mesmo sem seleção', () => {
-    setWidth(1600);
-    render(<Wrapped card={{ pinned: true, selection: null }} />);
-    const card = screen.getByTestId('side-right');
-    expect(card.dataset.mode).toBe('pinned');
-    expect(card.classList.contains('float')).toBe(false);
-  });
-
-  it('atalho esconde sem depender da seleção', async () => {
-    setWidth(1600);
-    const u = userEvent.setup();
-    const { unmount } = render(<Wrapped card={{ pinned: false, selection: 'x' }} />);
-    await u.keyboard('{Control>}{Alt>}b{/Alt}{/Control}');
-    expect(screen.queryByTestId('side-right')).toBeNull();
-    await u.keyboard('{Control>}{Alt>}b{/Alt}{/Control}');
-    expect(screen.getByTestId('side-right')).toBeTruthy();
-    unmount();
-    render(<Wrapped card={{ pinned: true, selection: null }} canHideRight={() => false} />);
-    await u.keyboard('{Control>}{Alt>}b{/Alt}{/Control}');
-    expect(screen.getByTestId('side-right')).toBeTruthy();
-  });
-
-  it('nova seleção mostra de novo', async () => {
-    setWidth(1600);
-    const u = userEvent.setup();
-    const { rerender } = render(<Wrapped card={{ pinned: false, selection: 'x' }} />);
-    await u.keyboard('{Control>}{Alt>}b{/Alt}{/Control}');
-    expect(screen.queryByTestId('side-right')).toBeNull();
-    rerender(<Wrapped card={{ pinned: false, selection: 'y' }} />);
-    expect(screen.getByTestId('side-right')).toBeTruthy();
-  });
-
-  it('janela estreita', () => {
-    setWidth(1600);
-    localStorage.setItem('archlens-card-pinned', 'true');
-    const { rerender } = render(<Wrapped card={{ pinned: true, selection: 'x' }} />);
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
-    expect(screen.getByTestId('side-left')).toBeTruthy();
-    resize(1000);
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
-    expect(screen.queryByTestId('side-left')).toBeNull();
-    expect(localStorage.getItem('archlens-card-pinned')).toBe('true');
-    // fixado na escolha, mas flutuando pela largura: sem seleção nem aviso, o convite não fica sobre o diagrama
-    rerender(<Wrapped card={{ pinned: true, selection: null }} />);
-    expect(screen.queryByTestId('side-right')).toBeNull();
-    rerender(<Wrapped card={{ pinned: true, selection: null, notice: true }} />);
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
-    rerender(<Wrapped card={{ pinned: true, selection: null }} />);
-    resize(1600);
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
-    expect(screen.getByTestId('side-left')).toBeTruthy();
-    expect(localStorage.getItem('archlens-card-pinned')).toBe('true');
-  });
-
-  it('fixado só fica fixado com 760 px de diagrama ao lado; senão flutua', async () => {
-    const u = userEvent.setup();
-    // trilho 44 + lateral 300 + cartão 360 + 760 de diagrama = 1464
-    setWidth(1463);
-    render(<Wrapped card={{ pinned: true, selection: 'x' }} />);
-    expect(screen.getByTestId('side-left')).toBeTruthy();
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
-    resize(1464);
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
-    resize(1280);
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
-    // fechar a lateral esquerda devolve espaço: 1280 - 44 - 360 = 876
-    await u.click(screen.getByRole('button', { name: 'Árvore da arquitetura' }));
-    expect(screen.queryByTestId('side-left')).toBeNull();
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
-    // sem lateral, o limite é 1164
-    resize(1163);
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
-  });
-
-  it('fixado mas flutuando pela largura: o convite sozinho não aparece', () => {
-    setWidth(1280);
-    render(<Wrapped card={{ pinned: true, selection: null }} />);
-    expect(screen.getByTestId('side-left')).toBeTruthy();
-    expect(screen.queryByTestId('side-right')).toBeNull();
-  });
-
-  it('fixar, soltar e cruzar a largura não remontam o cartão (o texto digitado fica)', () => {
-    setWidth(1600);
-    const W = (q: { pinned: boolean }) => (
-      <Shell leftContent={{ chat: null, views: null, tree: null }} rightContent={<input aria-label="campo" />} card={{ pinned: q.pinned, selection: 'x' }}><p>centro</p></Shell>
-    );
-    const { rerender } = render(<W pinned={false} />);
-    const field = screen.getByLabelText('campo') as HTMLInputElement;
-    fireEvent.change(field, { target: { value: 'digitado' } });
-    rerender(<W pinned />);
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
-    expect(screen.getByLabelText('campo')).toBe(field);
-    resize(1000);
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
-    resize(1600);
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
-    rerender(<W pinned={false} />);
-    expect(screen.getByLabelText('campo')).toBe(field);
-    expect(field.value).toBe('digitado');
-  });
-
-  it('aviso sem seleção mostra o cartão', () => {
-    setWidth(1600);
-    render(<Wrapped card={{ pinned: false, selection: null, notice: true }} />);
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('floating');
   });
 
   it('janela estreita com a esquerda fechada: ao alargar continua fechada', async () => {
@@ -222,31 +153,14 @@ describe('Shell', () => {
     expect(screen.queryByTestId('side-left')).toBeNull();
   });
 
-  it('sem trilho direito', () => {
-    setWidth(1600);
-    render(<Wrapped />);
-    expect(screen.queryByRole('button', { name: 'Detalhes' })).toBeNull();
-    expect(screen.queryByRole('navigation', { name: 'Painel direito' })).toBeNull();
-  });
-
-  it('clicar no ícone ativo da faixa recolhe o lado', async () => {
-    setWidth(1600);
-    const u = userEvent.setup();
-    render(<Wrapped />);
-    await u.click(screen.getByRole('button', { name: 'Árvore da arquitetura' }));
-    expect(screen.queryByTestId('side-left')).toBeNull();
-    await u.click(screen.getByRole('button', { name: 'Conversa e histórico' }));
-    expect(within(screen.getByTestId('side-left')).getByText('conversa')).toBeTruthy();
-  });
-
-  it('a faixa tem Árvore, Visões e Conversa, cada uma com a sua aba', async () => {
+  it('a faixa tem Árvore, Visões e Histórico, cada uma com a sua aba', async () => {
     setWidth(1600);
     const u = userEvent.setup();
     render(<Wrapped />);
     const rail = screen.getByRole('navigation', { name: 'Painel esquerdo' });
-    const names = ['Árvore da arquitetura', 'Visões', 'Conversa e histórico'];
+    const names = ['Árvore da arquitetura', 'Visões', 'Histórico'];
     expect(within(rail).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(names);
-    for (const [name, text] of [[names[2], 'conversa'], [names[1], 'visões'], [names[0], 'árvore']]) {
+    for (const [name, text] of [[names[2], 'passos'], [names[1], 'visões'], [names[0], 'árvore']]) {
       await u.click(within(rail).getByRole('button', { name }));
       expect(visibleTabs()).toEqual([text]);
       expect(within(rail).getAllByRole('button').filter((b) => b.className === 'on').map((b) => b.getAttribute('aria-label'))).toEqual([name]);
@@ -264,37 +178,6 @@ describe('Shell', () => {
     expect(screen.queryByTestId('side-left')).toBeNull();
     fireEvent.keyDown(window, { code: 'KeyB', ctrlKey: true });
     expect(visibleTabs()).toEqual(['árvore']);
-  });
-
-  it('a preferência guardada vale, inclusive a de lateral fechada; Ctrl+B reabre a última aba', () => {
-    setWidth(1600);
-    localStorage.setItem('archlens-left', 'views');
-    const { unmount } = render(<Wrapped />);
-    expect(visibleTabs()).toEqual(['visões']);
-    fireEvent.keyDown(window, { code: 'KeyB', ctrlKey: true });
-    unmount();
-    render(<Wrapped />);
-    expect(screen.queryByTestId('side-left')).toBeNull();
-    fireEvent.keyDown(window, { code: 'KeyB', ctrlKey: true });
-    expect(visibleTabs()).toEqual(['visões']);
-  });
-
-  it('chatRequest, viewsRequest e treeRequest abrem a aba pedida, mesmo com a lateral fechada', () => {
-    setWidth(1600);
-    localStorage.setItem('archlens-left', 'null');
-    const W = (q: { chatRequest?: number; viewsRequest?: number; treeRequest?: number }) => (
-      <Shell leftContent={{ chat: <p>conversa</p>, views: <p>visões</p>, tree: <p>árvore</p> }} rightContent={null} card={{ pinned: false, selection: null }} {...q}><p>centro</p></Shell>
-    );
-    const { rerender } = render(<W />);
-    expect(screen.queryByTestId('side-left')).toBeNull();
-    rerender(<W treeRequest={1} />);
-    expect(visibleTabs()).toEqual(['árvore']);
-    rerender(<W treeRequest={1} viewsRequest={1} />);
-    expect(visibleTabs()).toEqual(['visões']);
-    rerender(<W treeRequest={2} viewsRequest={1} />);
-    expect(visibleTabs()).toEqual(['árvore']);
-    rerender(<W treeRequest={2} viewsRequest={1} chatRequest={1} />);
-    expect(visibleTabs()).toEqual(['conversa']);
   });
 
   it('a árvore não é remontada ao trocar de aba, fechar a lateral ou apresentar', async () => {
@@ -315,7 +198,7 @@ describe('Shell', () => {
     setWidth(1600);
     render(<Wrapped presenting />);
     expect(screen.queryByTestId('side-left')).toBeNull();
-    expect(screen.queryByTestId('side-right')).toBeNull();
+    expect(screen.queryByRole('navigation')).toBeNull();
     expect(screen.queryByTestId('topbar')).toBeNull();
     expect(screen.getByText('centro')).toBeTruthy();
   });
@@ -324,13 +207,13 @@ describe('Shell', () => {
     setWidth(1600);
     let canceled = 0;
     const { rerender } = render(
-      <Shell leftContent={{ chat: null, views: null, tree: null }} rightContent={null} card={{ pinned: false, selection: null }} status="Base · Inicial" progress={{ label: 'Contexto: Loja', onCancel: () => { canceled++; } }}><p>centro</p></Shell>,
+      <Shell leftContent={sides} rightContent={null} onToggleRight={() => {}} status="Base · Inicial" progress={{ label: 'Contexto: Loja', onCancel: () => { canceled++; } }}><p>centro</p></Shell>,
     );
     expect(screen.getByRole('progressbar', { name: 'Carregando' })).toBeTruthy();
     expect(document.querySelector('.status')!.textContent).toBe('Carregando “Contexto: Loja”…');
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(canceled).toBe(1);
-    rerender(<Shell leftContent={{ chat: null, views: null, tree: null }} rightContent={null} card={{ pinned: false, selection: null }} status="Base · Inicial" progress={null}><p>centro</p></Shell>);
+    rerender(<Shell leftContent={sides} rightContent={null} onToggleRight={() => {}} status="Base · Inicial" progress={null}><p>centro</p></Shell>);
     expect(screen.queryByRole('progressbar')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Cancelar' })).toBeNull();
     expect(document.querySelector('.status')!.textContent).toBe('Base · Inicial');
@@ -364,11 +247,11 @@ describe('Shell, Início', () => {
     setWidth(1600);
     let went = 0;
     const W = (p: { active: boolean }) => (
-      <Shell leftContent={{ chat: <p>conversa</p>, views: <p>visões</p>, tree: <p>árvore</p> }} rightContent={null} card={{ pinned: false, selection: null }} home={{ active: p.active, onHome: () => { went++; } }}><p>centro</p></Shell>
+      <Shell leftContent={sides} rightContent={null} onToggleRight={() => {}} home={{ active: p.active, onHome: () => { went++; } }}><p>centro</p></Shell>
     );
     const { rerender } = render(<W active />);
     const rail = screen.getByRole('navigation', { name: 'Painel esquerdo' });
-    expect([...rail.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Início', 'Árvore da arquitetura', 'Visões', 'Conversa e histórico']);
+    expect([...rail.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Início', 'Árvore da arquitetura', 'Visões', 'Histórico']);
     const home = screen.getByRole('button', { name: 'Início' });
     expect(home.getAttribute('aria-current')).toBe('page');
     await userEvent.click(home);
@@ -379,31 +262,7 @@ describe('Shell, Início', () => {
   });
 });
 
-describe('Shell, modo Planejar', () => {
-  const W = (p: { planEnabled?: boolean; mode?: 'browse' | 'plan' }) => (
-    <Shell leftContent={{ chat: <p>conversa</p>, views: <p>visões</p>, tree: <p>árvore</p> }} rightContent={<p>detalhes</p>} card={{ pinned: true, selection: 'x' }} planEnabled={p.planEnabled} mode={p.mode} onMode={() => {}}>
-      <p>centro</p>
-    </Shell>
-  );
-
-  it('Navegar | Planejar aparece só com o planejamento ligado', () => {
-    setWidth(1600);
-    const r = render(<W />);
-    expect(screen.queryByRole('button', { name: 'Planejar' })).toBeNull();
-    r.unmount();
-    render(<W planEnabled />);
-    expect(screen.getByRole('button', { name: 'Navegar' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Planejar' })).toBeTruthy();
-  });
-
-  it('no modo Planejar some o painel lateral e fica só o centro', () => {
-    setWidth(1600);
-    render(<W planEnabled mode="plan" />);
-    expect(screen.queryByTestId('side-left')).toBeNull();
-    expect(screen.queryByTestId('side-right')).toBeNull();
-    expect(screen.getByText('centro')).toBeTruthy();
-  });
-
+describe('Shell, marca', () => {
   it('barra do topo mostra a marca do archlens antes do nome', () => {
     setWidth(1600);
     render(<Wrapped />);
@@ -414,7 +273,7 @@ describe('Shell, modo Planejar', () => {
 
   const brand = { name: 'Acme', logo: '/api/brand/logo', logoDark: '/api/brand/logo-dark' };
   const WithBrand = (p: { theme: 'light' | 'dark'; brand?: typeof brand }) => (
-    <Shell leftContent={{ chat: <p>c</p>, views: <p>v</p>, tree: <p>t</p> }} rightContent={<p>d</p>} card={{ pinned: false, selection: null }} theme={p.theme} brand={p.brand}><p>centro</p></Shell>
+    <Shell leftContent={sides} rightContent={null} onToggleRight={() => {}} theme={p.theme} brand={p.brand}><p>centro</p></Shell>
   );
 
   it('com brand mostra o logo da empresa, o traço e archlens discreto', () => {

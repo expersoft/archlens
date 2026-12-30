@@ -499,6 +499,22 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .plan-dialog .toolbar{align-items:center}
 .plan-dialog h2{flex:1;margin:0;font-size:15px}
 .plan-dialog .preview-report{min-height:0;padding:12px 18px}
+/* o centro: o que a tela mostra (âmbar com as mudanças do rascunho), a visão e, lado a lado, a gravada */
+.shown-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:5px 10px;border-bottom:1px solid var(--line);background:var(--panel);font-size:13px}
+.shown-bar .seg button{border-radius:4px;padding:4px 10px;font-size:13px;white-space:nowrap}
+.shown-bar[data-shown]{background:var(--sel-soft);border-bottom-color:var(--sel);color:var(--sel-ink)}
+.shown-picker[aria-busy] button{color:var(--muted);transition:color 0s .3s}
+.left-out{display:flex;align-items:center;gap:8px;margin:0}
+.left-out button{border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;padding:2px}
+.left-out .x{display:inline-flex}
+.center-body{flex:1;min-height:0;display:flex;min-width:0}
+.center-body[data-shown] .center-here .diagram>.toolbar{background:var(--sel-soft);border-bottom-color:var(--sel)}
+.center-body[aria-busy] .home{opacity:.55;transition:opacity .15s}
+.center-here,.side-by{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column}
+.side-by{border-right:2px solid var(--line-strong)}
+.side-name{padding:0 4px}
+.instead{max-width:52ch;text-align:center;padding:16px;color:var(--ink)}
+.instead button{border:1px solid var(--ink);background:var(--ink);color:var(--panel);border-radius:6px;padding:6px 14px;cursor:pointer;font:inherit}
 /* página inicial: a coluna de portas se ajusta à largura do centro, que muda com a lateral e o cartão */
 .home{flex:1;min-height:0;overflow:auto;container-type:inline-size}
 .home-in{min-width:280px;max-width:1020px;margin:0 auto;padding:40px 28px 32px}

@@ -7,7 +7,7 @@ import { listOf } from './summary';
 import { useWholeView } from './wholeView';
 import type { AlertAction } from './AlertBadge';
 import { alertActions } from './alertActions';
-import { Shell } from './Shell';
+import { ShellModes as Shell } from './ShellModes';
 import { ContextMenu } from './ContextMenu';
 import { History } from './History';
 import { Home } from './Home';

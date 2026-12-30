@@ -60,6 +60,8 @@ export interface Navigation {
   /** Grows on every navigation the person makes: who waits compares it. */
   moved(): number;
   redraw(source: Source, signal?: AbortSignal): Promise<(() => void) | null>;
+  /** This step cannot be drawn from the source of `stamp`. */
+  undrawn(index: number, stamp: string, error: string): void;
   /** The question of the browse screen waits as a navigation does. */
   low: { reserve(label?: string, asking?: boolean): number; dispatch(a: HistoryAction): void; ticket(): number };
 }
@@ -307,6 +309,7 @@ export function useNavigation(p: NavigationProps): Navigation {
     hist, step, last, view, notation, notice, crossNote, say: setNotice, clearCross: () => setCrossNote(null),
     openSpec, openAction, openChart, openMain, expand, pick, openFolder, openCrossing, openCut, setNotation, nestAll, nestOne,
     goStep, goHome, cancel, reset, redraw, moved: () => moves.current,
+    undrawn: (index, stamp, error) => dispatch({ type: 'undrawn', index, stamp, error }),
     replace: (from, got) => dispatch({ type: 'replace', from, view: got, ms: totalMs(got) }),
     low: { reserve, dispatch, ticket: () => ticket.current },
   };
