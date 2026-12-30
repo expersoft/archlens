@@ -170,6 +170,17 @@ test('visão "O que muda": pedida pelo nome, nas duas notações', () => withSer
   }
 }));
 
+test('visão "O que muda": com uma unidade entre as mudanças, mostra os elementos; só a unidade, os que são dela', () => withServer(async post => {
+  const unit = (id, name) => ({ id, name, type: 'grouping' });
+  const view = async (elements, ask = {}) => { const r = await post('plan/view', { draft: draftOf(delta({ elements })), spec: { key: 'delta', ...ask } }); return r.status === 200 ? Object.keys(r.body.data.nodes).sort() : r.body.error; };
+  const made = [unit('nova', 'Nova'), sys('novo', 'Sistema Inédito', { group: 'nova' }), { id: 'vender', name: 'Vender', type: 'business-process', group: 'nova' }];
+  assert.deepEqual(await view(made), ['novo', 'vender']);
+  assert.deepEqual(await view(made, { notation: 'archimate' }), ['novo', 'vender']);
+  assert.deepEqual(await view(made.slice(0, 2)), ['novo']);
+  assert.deepEqual(await view([unit('u0', 'Vendas e trocas')]), ['s0', 's2', 's4', 's6']);
+  assert.deepEqual(await view([unit('u0', 'Vendas e trocas')], { notation: 'c4' }), ['s0', 's2', 's4', 's6']);
+}));
+
 test('visão "O que muda": agrupada quando pedida', () => withServer(async post => {
   const draft = draftOf(ONLY_ADD);
   const spec = { key: 'delta', notation: 'archimate', nesting: 'nested' };

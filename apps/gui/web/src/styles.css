@@ -461,8 +461,11 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 [data-change=add] .at-mark{color:#2a8a3e}
 [data-change=del] .at-mark{color:#c0392b}
 [data-change=del] .at-label{text-decoration:line-through}
+/* links de texto da lateral da árvore: "Outros lugares" e os de "Não criados" */
+.arch-tree .linkish{border:0;background:none;color:var(--ink);padding:0;cursor:pointer;font:inherit;text-align:left;text-decoration:underline}
+.arch-tree .held .linkish{color:inherit}
 /* criar e editar pela linha: só ao apontar, ou na ativa com o foco na árvore */
-.at-acts{position:absolute;right:0;top:0;bottom:0;display:flex;align-items:center;gap:2px;padding:0 2px 0 6px;background:var(--panel);opacity:0;pointer-events:none}
+.at-acts{position:absolute;right:2px;top:2px;bottom:2px;display:flex;align-items:center;gap:2px;padding:0 2px 0 6px;background:var(--panel);opacity:0;pointer-events:none}
 .at-row.sel .at-acts{background:var(--sel-soft)}
 .at-row:hover .at-acts,.at-tree:focus-within .at-row.active .at-acts{opacity:1;pointer-events:auto}
 .at-acts:empty{display:none}

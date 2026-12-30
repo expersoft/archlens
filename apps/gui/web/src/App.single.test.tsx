@@ -133,6 +133,22 @@ describe('a base e o rascunho', () => {
     expect(trail()).toBe('O que muda');
   });
 
+  it('só uma unidade nova e vazia não tem o que desenhar: O que muda espera o primeiro elemento', async () => {
+    const withNew = (more: api.ElementEntry[]) => ({ ...saved(), elements: [...saved().elements, { id: 'u', name: 'Varejo', type: 'grouping', layer: 'other', change: '+' as const }, ...more] });
+    m.planCatalog.mockResolvedValueOnce(withNew([]));
+    await boot();
+    await ask('crie Varejo');
+    await turns[0].say({ reply: { kind: 'text', text: 'feito' }, draft: DRAFT() });
+    await settle();
+    expect(home()).toBe(true);
+    expect(m.planView).not.toHaveBeenCalled();
+    m.planCatalog.mockResolvedValueOnce(withNew([{ id: 'erp', name: 'ERP', type: 'application-component', layer: 'application', unit: 'u', change: '+' }]));
+    await ask('crie ERP nela');
+    await turns[1].say({ reply: { kind: 'text', text: 'feito' }, draft: DRAFT(2) });
+    await settle();
+    expect(trail()).toBe('O que muda');
+  });
+
   it('uma mudança redesenha a visão aberta e diz o que ficou de fora; Ver o que muda a abre e o aviso some', async () => {
     await boot();
     await answered({ k: 'x' });

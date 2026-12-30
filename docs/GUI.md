@@ -427,6 +427,24 @@ diagrama C4, o título da moldura do sistema também se escolhe.
 Para criar sem escolher um nó, use **Novo** na barra de cima, em qualquer tela, inclusive na página inicial e com a base vazia. Dentro de um sistema em C4, o cartão já vem para criar nele; **Dentro de** e
 **Unidade** mudam o lugar.
 
+#### Criar pela árvore
+
+Aponte uma linha da árvore, ou ande até ela com as setas, para ver o `+` (criar ali) e o `⋯` (editar, ciclo de vida e excluir, também de quem não está na visão aberta).
+
+| Onde está o `+` | O que cria |
+|---|---|
+| Unidades de negócio | Uma unidade |
+| Uma unidade | Pergunta a pasta, inclusive as que ela ainda não tem, e cria nela |
+| Uma pasta, como **Sistemas** ou **Processos e funções** | Os tipos daquela pasta |
+| Um sistema | Um contêiner ou um banco de dados dentro dele |
+| Um contêiner | Um componente |
+
+A linha de criação abre no lugar. `Enter` cria e já espera o próximo nome, sem esperar o servidor; `Esc` encerra. Colar uma lista cria um elemento por linha, até 50 de uma vez.
+O nome que já existe, é o nome antigo de alguém ou se parece demais com outro vai para **Não criados**, embaixo da árvore, com o motivo; o que só se parece pode ser criado em **É outro, criar**.
+
+Pelo teclado: `Insert` ou `+` na linha ativa abre a criação, e `Shift+F10` abre o `⋯`. Com o filtro ligado, só o `⋯` aparece. **Outros lugares**, embaixo da árvore, cria em camadas que
+ainda não têm nada, como Motivação e Estratégia. Numa base vazia, a árvore já mostra as unidades e as camadas principais, para começar por elas.
+
 Os tipos que o cartão **Novo** oferece vêm do servidor: em ArchiMate, por camada; em C4, os que cabem no nível. Cada tipo aparece com o seu símbolo, sobre a cor da camada. Nada disso chama o modelo de linguagem.
 
 **Detalhes** tem ainda `Editar` nas propriedades e na documentação. Toda mudança entra no rascunho, junto do que veio da conversa, e a tela passa

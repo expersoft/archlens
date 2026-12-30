@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { DraftSession, DraftState, Done } from '../draft/session';
 import type { Palette, ScreenEdit } from '../api';
 import served from './palette.fixture.json';

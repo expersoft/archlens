@@ -1,10 +1,16 @@
 // "O que muda": the view of what the draft changes, made again for each draft.
-import type { PreviewChange, ViewData, ViewSpec } from './api';
+import type { Catalog, PreviewChange, ViewData, ViewSpec } from './api';
 import type { Step } from './history';
 
 /** What is asked for it; the server makes the rest. */
 export const CHANGE = { key: 'delta', title: 'O que muda' } satisfies ViewSpec;
 export const isChange = (spec: ViewSpec) => spec.key === CHANGE.key && spec.title === CHANGE.title;
+
+/** The draft only has new units with nothing in them: a unit is a frame, and there is nothing to draw yet. */
+export function onlyEmptyUnits({ elements }: Catalog): boolean {
+  const marked = elements.filter((e) => e.change);
+  return marked.length > 0 && marked.every((e) => e.change === '+' && e.type === 'grouping' && !elements.some((o) => o.unit === e.id));
+}
 
 /** The change view as a common one, over what exists now; null when nothing it was about is left. */
 export function settled(drawn: ViewSpec, has: (id: string) => boolean): ViewSpec | null {
