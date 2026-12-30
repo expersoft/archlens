@@ -17,6 +17,8 @@ export interface TreeEdit {
   /** The last one created is in the catalog. */
   onMade(id: string): void;
   menu(id: string): EditItem[];
+  /** What is written in the row of creation and was not asked for. */
+  onText(text: string): void;
 }
 
 export type Line = { top: number; height: number } & ({ row: Row; i: number } | { making: true; level: number } | { wait: string; id: string; level: number });
@@ -34,13 +36,17 @@ export function useRowCreate(edit: TreeEdit | undefined, catalog: Catalog, unit:
   const [note, setNote] = useState<string | null>(null);
   /** What is written in the row, which may leave the screen meanwhile. */
   const text = useRef('');
+  /** Which of the types of the place is chosen there. */
+  const kind = useRef(0);
+  const write = (t: string) => { text.current = t; edit?.onText(t); };
   const palette = edit?.palette ?? null;
 
-  const start = (offer: Offer, from: string) => { text.current = ''; setNote(null); setMaking({ offer, from }); onPlace(offer.at); edit?.onBegin(); };
+  // what was written in another place comes along
+  const start = (offer: Offer, from: string) => { kind.current = 0; setNote(null); setMaking({ offer, from }); onPlace(offer.at); edit?.onBegin(); };
   const stop = (why = '') => {
     const left = text.current.trim();
     setNote(why || left && why ? `${why}${left ? ` Ficou por criar: ${left}` : ''}` : null);
-    text.current = '';
+    write('');
     setMaking(null);
   };
   /** From a row: at once, or after choosing the folder. */
@@ -58,15 +64,17 @@ export function useRowCreate(edit: TreeEdit | undefined, catalog: Catalog, unit:
 
   // who arrived, and who is not coming
   const missed = useRef(new Map<string, number>());
+  const looked = useRef<Catalog | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each catalog is looked at once for each creation
   useEffect(() => {
-    const created = queue?.created ?? [];
+    const created = queue?.created ?? [], another = looked.current !== catalog;
+    looked.current = catalog;
     if (!edit || !created.length) return;
     const here = created.filter((x) => entryOf(catalog, x.id));
     const done = here.map((x) => x.id);
     for (const { id } of created) {
       if (done.includes(id)) continue;
-      const n = (missed.current.get(id) ?? -1) + 1;
+      const n = (missed.current.get(id) ?? 0) + (another ? 1 : 0);
       missed.current.set(id, n);
       if (n >= PATIENCE) done.push(id);
     }
@@ -87,7 +95,7 @@ export function useRowCreate(edit: TreeEdit | undefined, catalog: Catalog, unit:
 
   const at = making && !lost ? making.offer.at : null;
   return {
-    making: at === null ? null : making, text, note, menu, begin, stop, closeMenu: () => setMenu(null), openMenu: setMenu, clearNote: () => setNote(null),
+    making: at === null ? null : making, text, kind, write, note, menu, begin, stop, closeMenu: () => setMenu(null), openMenu: setMenu, clearNote: () => setNote(null),
     createAt: (row: Row): RowCreate => (palette ? createAt(row, palette, catalog, unit) : null),
     /** The rows the tree does not have, for the button under it. */
     missing: (nodes: TreeNode[]) => (palette ? missingRows(nodes, !unit) : []),

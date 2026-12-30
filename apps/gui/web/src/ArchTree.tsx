@@ -277,8 +277,8 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
     return create.making && edit && (
       <div key={`new/${create.making.offer.at}`} role="treeitem" tabIndex={-1} aria-level={l.level} aria-label="Novo" className="at-new" style={style}>
         <NewRow
-          queue={edit.queue} offer={create.making.offer} catalog={catalog} palette={edit.palette} waiting={edit.waiting} start={create.text.current}
-          onText={(t) => { create.text.current = t; }} onClose={() => { back(create.making?.from); create.stop(); }}
+          queue={edit.queue} offer={create.making.offer} catalog={catalog} palette={edit.palette} waiting={edit.waiting} start={create.text.current} startType={create.kind.current}
+          onText={create.write} onType={(n) => { create.kind.current = n; }} onClose={() => { back(create.making?.from); create.stop(); }}
         />
       </div>
     );
@@ -398,7 +398,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
           }}
         >Outros lugares</button>
       )}
-      {edit && <NotCreated queue={edit.queue} onOpen={(id) => { onSelect(id); }} />}
+      {edit && <NotCreated queue={edit.queue} catalog={catalog} onOpen={(id) => { onSelect(id); }} />}
       {create.menu && <RowMenu {...create.menu} onClose={() => { back(); create.closeMenu(); }} />}
       {!!found?.rest && <p className="at-note">Mais {numberText(found.rest)} {found.rest === 1 ? 'elemento' : 'elementos'}</p>}
     </div>

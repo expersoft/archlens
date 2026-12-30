@@ -502,7 +502,7 @@ describe('ArchTree: criar e editar', () => {
   const run = vi.fn();
   const edits = (over: Partial<TreeEdit> = {}) => {
     const f = fakeQueue();
-    const edit: TreeEdit = { palette: p, queue: f.queue, waiting: false, onBegin: vi.fn(), onMade: vi.fn(), menu: (id) => [{ label: `Editar ${id}`, run }], ...over };
+    const edit: TreeEdit = { palette: p, queue: f.queue, waiting: false, onBegin: vi.fn(), onMade: vi.fn(), onText: vi.fn(), menu: (id) => [{ label: `Editar ${id}`, run }], ...over };
     return { ...f, edit };
   };
   const add = (where: string) => screen.getByRole('button', { name: `Novo em ${where}` });
@@ -664,5 +664,33 @@ describe('ArchTree: criar e editar', () => {
     r.unmount();
     setup();
     expect(screen.queryByRole('button', { name: 'Outros lugares' })).toBeNull();
+  });
+
+  it('o catálogo demora: três criações antes dele continuam à vista, e a última é a escolhida', () => {
+    const { set, edit, again } = setupEdit();
+    const made = (...n: string[]) => n.map((x) => ({ id: x, name: x.toUpperCase(), at: 'layer/application' }));
+    set({ created: made('x') });
+    set({ created: made('x', 'y') });
+    set({ created: made('x', 'y', 'z') });
+    expect([...document.querySelectorAll('.at-wait')].map((x) => x.textContent)).toEqual(['X', 'Y', 'Z']);
+    again({ catalog: full([...elements, ...['x', 'y', 'z'].map((id) => el(id, 'application-component', id.toUpperCase()))]), edit });
+    expect(edit.onMade).toHaveBeenLastCalledWith('z');
+  });
+
+  it('o + de outra pasta leva o que estava escrito; o filtro não troca o tipo escolhido', async () => {
+    const { user, queue, edit } = setupEdit();
+    await user.click(add('Ofertas'));
+    await user.keyboard('Frete');
+    expect(edit.onText).toHaveBeenLastCalledWith('Frete');
+    await user.click(item('Sistemas'));
+    await user.click(add('ERP'));
+    expect(field().value).toBe('Frete');
+    await user.selectOptions(screen.getByLabelText('Tipo'), 'Banco de dados');
+    await user.type(filterBox(), 'erp');
+    await user.clear(filterBox());
+    expect(screen.getByLabelText<HTMLSelectElement>('Tipo').selectedOptions[0].text).toBe('Banco de dados');
+    await user.type(field(), '{Enter}');
+    expect(queue.add.mock.calls[0][2].tags).toEqual(['database']);
+    expect(edit.onText).toHaveBeenLastCalledWith('');
   });
 });

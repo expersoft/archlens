@@ -19,7 +19,7 @@ const fake = (over: Partial<QueueState> = {}) => {
 };
 const row = (over: Partial<NewRowProps> = {}) => {
   const queue = fake(), onClose = vi.fn(), onText = vi.fn();
-  render(<NewRow queue={queue} offer={offer} start="" catalog={c} palette={p} waiting={false} onClose={onClose} onText={onText} {...over} />);
+  render(<NewRow queue={queue} offer={offer} start="" catalog={c} palette={p} waiting={false} startType={0} onType={vi.fn()} onClose={onClose} onText={onText} {...over} />);
   return { queue, onClose, onText };
 };
 const name = () => screen.getByLabelText<HTMLInputElement>('Nome');
@@ -81,23 +81,24 @@ describe('não criados', () => {
   const ask = { names: ['a'], offer, type: offer.types[0] };
   it('cada um com o motivo e o que dá para fazer', async () => {
     const queue = fake({ held: [
-      { name: 'Comprador', why: 'alias', same: false, of: { id: 'c', name: 'Cliente', type: 't' }, ask }, { name: 'Redis', why: 'alike', same: true, of: { id: 'r', name: 'Redis', type: 't' }, ask },
+      { name: 'Comprador', why: 'alias', same: false, of: { id: 'c', name: 'Cliente', type: 't' }, ask, key: 1 }, { name: 'Redis', why: 'alike', same: true, of: { id: 'r', name: 'Redis', type: 't' }, ask, key: 2 },
     ] });
     const onOpen = vi.fn();
-    render(<NotCreated queue={queue} onOpen={onOpen} />);
+    render(<NotCreated catalog={c} queue={queue} onOpen={onOpen} />);
     expect(screen.getByRole('status').textContent).toBe('2 não criados');
     expect(screen.getByText('Comprador é um nome antigo de Cliente. Dê outro nome.')).toBeTruthy();
+    expect(screen.getByText('Já existe Redis.').parentElement!.textContent).toContain('Processo de negócio, na unidade Varejo');
     expect(screen.getAllByRole('button', { name: 'É outro, criar' })).toHaveLength(1);
     await userEvent.click(screen.getByRole('button', { name: 'É outro, criar' }));
-    expect(queue.insist).toHaveBeenCalledWith('Redis');
+    expect(queue.insist).toHaveBeenCalledWith(2);
     await userEvent.click(screen.getByRole('button', { name: 'Abrir Cliente' }));
     expect(onOpen).toHaveBeenCalledWith('c');
     await userEvent.click(screen.getByRole('button', { name: 'Tirar Comprador da lista' }));
-    expect(queue.dismiss).toHaveBeenCalledWith('Comprador');
+    expect(queue.dismiss).toHaveBeenCalledWith(1);
   });
   it('o erro traz os nomes, para tentar de novo ou desistir', async () => {
     const queue = fake({ error: { text: 'fora do ar', names: ['a', 'b'] } });
-    render(<NotCreated queue={queue} onOpen={vi.fn()} />);
+    render(<NotCreated catalog={c} queue={queue} onOpen={vi.fn()} />);
     expect(screen.getByRole('status').textContent).toBe('2 não criados');
     expect(screen.getByText('a, b: fora do ar')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
@@ -106,7 +107,7 @@ describe('não criados', () => {
     expect(queue.dismiss).toHaveBeenCalledWith();
   });
   it('sem nada, só a região do aviso', () => {
-    const { container } = render(<NotCreated queue={fake()} onOpen={vi.fn()} />);
+    const { container } = render(<NotCreated catalog={c} queue={fake()} onOpen={vi.fn()} />);
     expect(container.textContent).toBe('');
   });
 });

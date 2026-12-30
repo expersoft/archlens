@@ -617,4 +617,24 @@ describe('criar pela árvore', () => {
     expect(ask).toHaveBeenCalledWith('1 nome ainda não entrou no rascunho. Sair mesmo assim?');
     expect(screen.getByLabelText<HTMLSelectElement>('Base').value).toBe('b');
   });
+  it('trocar de base com um nome escrito, ou um que falhou, também pergunta; depois de trocar, não', async () => {
+    await boot(null);
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const go = () => fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'c' } });
+    plus('Sistemas');
+    await userEvent.type(within(tree()).getByLabelText('Nome'), 'Frete');
+    go();
+    expect(ask).toHaveBeenCalledTimes(1);
+    m.planEdit.mockRejectedValueOnce(new Error('fora do ar'));
+    await type('');
+    expect(screen.getByText('Frete: fora do ar')).toBeTruthy();
+    go();
+    expect(ask).toHaveBeenCalledTimes(2);
+    ask.mockReturnValue(true);
+    await act(async () => go());
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(3);
+    fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'b' } });
+    expect(ask).toHaveBeenCalledTimes(3);
+  });
 });

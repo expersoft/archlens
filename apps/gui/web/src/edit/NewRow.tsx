@@ -11,17 +11,18 @@ export interface NewRowProps {
   queue: CreateQueue; offer: Offer; catalog: Catalog; palette: Palette;
   /** The text it begins with: this row may leave the screen and come back. */
   start: string;
+  startType: number;
   /** The chat holds the draft: what is created goes in later. */
   waiting: boolean;
-  onText(text: string): void; onClose(): void;
+  onText(text: string): void; onType(n: number): void; onClose(): void;
 }
 
 /** One name after another, in the tree, where they will be: Enter creates and goes on. Three rows high, always. */
-export function NewRow({ queue, offer, catalog, palette, start, waiting, onText, onClose }: NewRowProps) {
+export function NewRow({ queue, offer, catalog, palette, start, startType, waiting, onText, onType, onClose }: NewRowProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(start);
-  const [n, setN] = useState(0);
+  const [n, setN] = useState(startType);
   const { error, also } = useStore(queue);
   const type = offer.types[n];
   const write = (t: string) => { setText(t); onText(t); };
@@ -53,7 +54,7 @@ export function NewRow({ queue, offer, catalog, palette, start, waiting, onText,
       <div className="new-row-type">
         <Symbol icon={iconAt(type, offer.place)} />
         {offer.types.length > 1
-          ? <select aria-label="Tipo" value={n} onChange={(e) => setN(Number(e.target.value))}>{offer.types.map((t, i) => <option key={typeAt(t, offer.place)} value={i}>{typeAt(t, offer.place)}</option>)}</select>
+          ? <select aria-label="Tipo" value={n} onChange={(e) => { const to = Number(e.target.value); setN(to); onType(to); }}>{offer.types.map((t, i) => <option key={typeAt(t, offer.place)} value={i}>{typeAt(t, offer.place)}</option>)}</select>
           : <span className="at-label">{typeAt(type, offer.place)}</span>}
         <button type="button" onClick={create}>Criar</button>
         <button type="button" className="x" aria-label="Encerrar a criação" title="Encerrar (Esc)" onClick={onClose}><CloseIcon size={14} /></button>

@@ -27,6 +27,7 @@ beforeEach(() => { asked = []; heard = new Set(); state = { draft: null, lock: f
 it('uma linha por nome, sem marcador, só a primeira célula', () => {
   expect(namesOf('- Troca\n\n• Devolução\tfoo\n  Estorno  ')).toEqual(['Troca', 'Devolução', 'Estorno']);
   expect(namesOf('\tsó a segunda\r\n* Item\r\nE-commerce\n-5 graus')).toEqual(['só a segunda', 'Item', 'E-commerce', '-5 graus']);
+  expect(namesOf('•\tTroca\n·\tEstorno\n  ▪ Frete\tx\n•\n-\t\n●\u00a0Folha')).toEqual(['Troca', 'Estorno', 'Frete', 'Folha']);
 });
 
 describe('fila', () => {
@@ -68,7 +69,7 @@ describe('fila', () => {
     expect(names()[1]).toEqual(['d']);
     expect(q.get().created.map((x) => x.name)).toEqual(['a', 'c']);
     expect(q.get().held).toMatchObject([{ name: 'b', of }]);
-    q.insist('b');
+    q.insist(q.get().held[0].key);
     expect(q.get().held).toEqual([]);
     await asked[1].say(made('d'));
     expect(asked[2].op).toMatchObject({ names: ['b'], type: 'business-process', distinct: true });
@@ -79,7 +80,7 @@ describe('fila', () => {
     await tick();
     await asked[0].say({ ok: true, created: ['a', 'b'], held: [{ name: 'a', why: 'alike', same: true, of: { id: 'a', name: 'a', type: 't' } }] });
     expect(q.get().created.map((x) => [x.id, x.name])).toEqual([['a', 'a'], ['b', 'b']]);
-    q.dismiss('a');
+    q.dismiss(q.get().held[0].key);
     expect(q.get().held).toEqual([]);
   });
   it('o erro guarda os nomes, os da fila também; tentar de novo os manda, na ordem', async () => {
@@ -125,5 +126,18 @@ describe('fila', () => {
     await tick();
     expect(asked).toEqual([]);
     expect(q.get().error).toEqual({ text: 'O rascunho foi descartado.', names: ['a'] });
+  });
+  it('o mesmo nome recusado em dois lugares: cada linha age sobre a sua', async () => {
+    const q = createQueue(session()), other: Offer = { ...offer, place: { group: 'atacado' } };
+    const no: Done = { ok: true, created: [], held: [{ name: 'Redis', why: 'alike', same: true, of: { id: 'x', name: 'Redis', type: 't' } }], also: [] };
+    q.add(['Redis'], offer, proc); q.add(['Redis'], other, proc);
+    await tick(); await asked[0].say(no); await asked[1].say(no);
+    const [a, b] = q.get().held;
+    q.insist(b.key);
+    await tick();
+    expect(asked[2].op).toMatchObject({ names: ['Redis'], group: 'atacado', distinct: true });
+    expect(q.get().held).toEqual([a]);
+    q.dismiss(a.key);
+    expect(q.get().held).toEqual([]);
   });
 });

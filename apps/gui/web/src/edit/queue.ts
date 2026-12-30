@@ -5,9 +5,11 @@ import type { Offer } from './places';
 
 export const PASTE_MAX = 50;
 
+/** The mark of a list, which comes apart from the name by a space or, from a word processor, a tab. */
+const MARK = /^\s*[-*•–·▪●◦](?:\s+|$)/;
 /** One name per line: no bullets, the first cell that has something, blanks out. */
 export const namesOf = (text: string): string[] =>
-  text.split(/\r?\n/).map((line) => (line.split('\t').find((cell) => cell.trim()) ?? '').trim().replace(/^[-*•–]\s+/, '').trim()).filter(Boolean);
+  text.split(/\r?\n/).map((line) => (line.replace(MARK, '').split('\t').find((cell) => cell.trim()) ?? '').trim()).filter(Boolean);
 
 export interface Waiting { names: string[]; offer: Offer; type: PaletteType; /** They are others, as the person said. */ distinct?: true }
 /** `at`: where its row goes. */
@@ -15,7 +17,8 @@ export interface Created { id: string; name: string; at: string }
 export interface QueueState {
   /** The one under way comes first. */
   waiting: Waiting[];
-  held: (Held & { ask: Waiting })[];
+  /** `key`: two may have the same name, for two places. */
+  held: (Held & { ask: Waiting; key: number })[];
   /** Those with the same name and another type, of the last answer. */
   also: OtherElement[];
   /** With names, it can be tried again. */
@@ -28,13 +31,13 @@ export interface CreateQueue {
   /** False: too many, and nothing is created. */
   add(names: string[], offer: Offer, type: PaletteType): boolean;
   /** It is another one: asks again for it, as said. */
-  insist(name: string): void;
+  insist(key: number): void;
   /** What went wrong is asked for again. */
   retry(): void;
   /** Those created that are already seen elsewhere. */
   settle(ids: string[]): void;
-  /** One of those held; without a name, the error. */
-  dismiss(name?: string): void;
+  /** One of those held; without a key, the error. */
+  dismiss(key?: number): void;
   close(): void;
 }
 
@@ -45,7 +48,7 @@ export function createQueue(session: DraftSession): CreateQueue {
   let state: QueueState = { waiting: [], held: [], also: [], error: null, created: [] };
   /** What `error` has the names of. */
   let failed: Waiting[] = [];
-  let busy = false, closed = false;
+  let busy = false, closed = false, last = 0;
   const heard = new Set<() => void>();
   const set = (p: Partial<QueueState>) => { state = { ...state, ...p }; for (const fn of [...heard]) fn(); };
   const stop = (text: string, list: Waiting[]) => { failed = [...failed, ...list]; set({ waiting: [], error: { text, names: failed.flatMap((w) => w.names) } }); };
@@ -68,7 +71,7 @@ export function createQueue(session: DraftSession): CreateQueue {
     const held = r.held ?? [], taken = [...names];
     for (const h of [...held].reverse()) { const i = taken.lastIndexOf(h.name); if (i >= 0) taken.splice(i, 1); } // of two alike in a list, the first goes in
     set({
-      waiting: later, also: r.also ?? [], held: [...state.held, ...held.map((h) => ({ ...h, ask: first }))],
+      waiting: later, also: r.also ?? [], held: [...state.held, ...held.map((h) => ({ ...h, ask: first, key: ++last }))],
       created: [...state.created, ...(r.created ?? []).map((id, i) => ({ id, name: taken[i] ?? id, at: offer.at }))],
     });
     void pump();
@@ -89,10 +92,10 @@ export function createQueue(session: DraftSession): CreateQueue {
       soon();
       return true;
     },
-    insist(name) {
-      const h = state.held.find((x) => x.name === name);
+    insist(key) {
+      const h = state.held.find((x) => x.key === key);
       if (!h || closed) return;
-      set({ held: state.held.filter((x) => x !== h), waiting: [...state.waiting, { ...h.ask, names: [name], distinct: true }] });
+      set({ held: state.held.filter((x) => x !== h), waiting: [...state.waiting, { ...h.ask, names: [h.name], distinct: true }] });
       soon();
     },
     retry() {
@@ -102,8 +105,8 @@ export function createQueue(session: DraftSession): CreateQueue {
       soon();
     },
     settle(ids) { set({ created: state.created.filter((x) => !ids.includes(x.id)) }); },
-    dismiss(name) {
-      if (name !== undefined) { const i = state.held.findIndex((h) => h.name === name); set({ held: state.held.filter((_, j) => j !== i) }); return; }
+    dismiss(key) {
+      if (key !== undefined) { set({ held: state.held.filter((h) => h.key !== key) }); return; }
       failed = [];
       set({ error: null });
     },

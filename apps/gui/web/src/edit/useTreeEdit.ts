@@ -23,12 +23,14 @@ export function useTreeEdit(p: TreeEditProps): { edit: TreeEdit | undefined; may
   const { session, catalog, waiting } = p, base = session?.base;
   const now = useRef(p);
   now.current = p;
+  /** Written in the tree and not asked for: it goes with the base. */
+  const writing = useRef('');
   const [queue, setQueue] = useState<{ of: DraftSession; q: CreateQueue } | null>(null);
   useEffect(() => {
     if (!session) return undefined;
     const q = createQueue(session);
     setQueue({ of: session, q });
-    return () => { q.close(); setQueue(null); };
+    return () => { q.close(); setQueue(null); writing.current = ''; };
   }, [session]);
 
   const [palette, setPalette] = useState<Palette | null>(null);
@@ -46,12 +48,14 @@ export function useTreeEdit(p: TreeEditProps): { edit: TreeEdit | undefined; may
     onBegin: () => { now.current.toDraft().catch((e: unknown) => { const text = e instanceof Error ? e.message : String(e); if (text) now.current.say(text); }); },
     onMade: (id: string) => now.current.onMade(id),
     menu: (id: string) => now.current.menu(id),
+    onText: (text: string) => { writing.current = text.trim(); },
   }), []);
   return {
     edit: mine && palette ? { palette, queue: mine, waiting, ...doings } : undefined,
-    /** Before the base is left: the names on their way do not get in after it. */
+    /** Before the base is left: the names on their way, those that failed and the one being written do not get in after it. */
     mayGo: () => {
-      const n = (mine?.get().waiting ?? []).reduce((k, w) => k + w.names.length, 0);
+      const at = mine?.get();
+      const n = (at?.waiting ?? []).reduce((k, w) => k + w.names.length, 0) + (at?.error?.names.length ?? 0) + (writing.current ? 1 : 0);
       return !n || window.confirm(`${n === 1 ? '1 nome ainda não entrou' : `${n} nomes ainda não entraram`} no rascunho. Sair mesmo assim?`);
     },
   };
