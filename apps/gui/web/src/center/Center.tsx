@@ -53,7 +53,12 @@ const NOT_SAVED = 'Esta visão só existe com as mudanças do rascunho.';
 function Trail({ nav: { hist, goStep }, title }: { nav: Navigation; title: Ref<HTMLElement> }) {
   const trail = hist.steps.slice(0, hist.cur + 1);
   return (
-    <nav className="trail" aria-label="Trilha">
+    <nav
+      className="trail" aria-label="Trilha"
+      // the browser does not scroll to an item that is only partly cut; keyboard only, so a click never moves its target
+      onFocus={(ev) => { if (ev.target.matches(':focus-visible')) ev.target.scrollIntoView?.({ inline: 'nearest', block: 'nearest' }); }}
+      onBlur={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget)) ev.currentTarget.scrollLeft = 0; }}
+    >
       <span className="trail-in">
         {trail.map((s, i) => (
           <span key={i}>
