@@ -16,7 +16,7 @@ feitos para apresentação em tela cheia.
 - [Manter o ARCHITECTURE.md em dia](#manter-o-architecturemd-em-dia)
 - [Problemas comuns](#problemas-comuns)
 
-Configurar e operar a GUI (servidor, LLM, Planejar): [GUI.md](GUI.md). Todos os comandos da CLI: [cli.md](cli.md).
+Configurar e operar a GUI (servidor, LLM, planejamento): [GUI.md](GUI.md). Todos os comandos da CLI: [cli.md](cli.md).
 
 ## O que o archlens faz
 
@@ -190,22 +190,21 @@ repositório dele substitui (remove o placeholder e leva as relações para o co
 
 ### Planejar pela GUI
 
-Com a GUI ligada em modo Planejar (`archlens serve architecture --llm anthropic --plan`; veja [GUI.md](GUI.md#planejar-pela-gui)) o seletor do
-topo ganha **Navegar | Planejar**. O fluxo é o da `archlens-plan` e da `archlens-apply`, sem sair do navegador:
+Com o planejamento ligado (`archlens serve architecture --llm anthropic --plan`; veja [GUI.md](GUI.md#planejar-pela-gui)), a tela que
+consulta a base também a muda. O fluxo é o da `archlens-plan` e da `archlens-apply`, sem sair do diagrama:
 
-1. **Descreva a mudança** no chat ("a API de Pedidos passa a falar com o Sistema X"; `Ctrl+Enter` ou o botão envia,
-   `Enter` quebra a linha, **Limpar** ou `/limpar` começa uma conversa nova sem perder o rascunho) ou **anexe um repositório** por URL
+1. **Descreva a mudança** na **Conversa**, à direita ("a API de Pedidos passa a falar com o Sistema X"; `Enter` ou o botão envia,
+   `Shift+Enter` quebra a linha, **Limpar** ou `/limpar` começa uma conversa nova sem perder o rascunho) ou **anexe um repositório** por URL
    git (botão "Anexar repositório"; um por rascunho). O agente consulta a base, monta o delta e o planeja.
    O servidor recusa clonar de endereços de rede interna; um Git interno precisa estar em `plan.gitHosts` (veja
    [GUI.md](GUI.md#planejar-pela-gui)).
 2. **Responda as decisões por botões.** Cada pergunta aberta do plano (conflito, possível duplicata, remoção) vem com a
    recomendação do agente e o motivo; clicar numa opção responde. Dá para responder também em texto.
-3. **Confira a prévia**: **Diagrama** (a base com o que muda desenhado por cima, ou lado a lado) e **Plano**. O painel
-   **Delta**, na lateral direita (`Ctrl+Alt+B` ou `Ctrl+Shift+B`), lista em texto o que entra, o que muda (campo por
-   campo, antes → depois), o que sai e o que falta decidir; clicar num elemento o mostra no diagrama. **ArchiMate | C4**
-   redesenha a visão do que muda na outra notação, e o botão direito e o clique duplo navegam como no Navegar, só que
-   sobre a base com o delta: dá para abrir o contexto ou as dependências de um elemento que o delta ainda vai criar.
-4. **Aplique.** O botão **Aplicar** só fica ativo com o plano final. Ele abre a confirmação (resumo `+N ~N −N` e visões
+3. **Confira no diagrama.** A tela passa a **Com mudanças**: o diagrama, a árvore, a busca e os detalhes mostram a base como vai ficar, com `+`, `~` e
+   `−`. O seletor acima do diagrama volta a **Gravado** ou põe os dois **Lado a lado**. A aba **Mudanças** lista em texto o que entra, o que muda (campo por
+   campo, antes → depois), o que sai e o que falta decidir, abre **O que muda**, o plano e as visões salvas afetadas. O menu do botão direito e o clique
+   duplo funcionam também no que o rascunho ainda vai criar.
+4. **Aplique.** O botão **Aplicar**, no alto de **Mudanças**, só fica ativo com o plano final. Ele abre a confirmação (resumo `+N ~N −N` e visões
    afetadas); o servidor refaz o plano contra a base de agora e só grava se for o plano que você confirmou, senão mostra
    o plano novo. Se o `ARCHITECTURE.md` ou os diagramas salvos ficaram para trás, a GUI diz quais e oferece
    **Atualizar arquivos salvos**. O agente rascunha as **notas de interpretação** da rodada, que você revisa antes de salvar.
@@ -216,6 +215,24 @@ própria**; pedir "aplique" no chat só leva a uma explicação de que aplicar �
 **O rascunho é seu.** Fica no navegador e volta depois de recarregar. `Salvar` e `Abrir` movem o rascunho entre
 máquinas ou o guardam como registro; o servidor valida o que abre e replaneja. Nada que o rascunho traga grava sem passar pelo
 botão.
+
+**Para onde foi cada coisa.** A tela única substituiu os dois modos, Navegar e Planejar:
+
+| Antes | Agora |
+|---|---|
+| Aba Conversa e histórico (Navegar) | **Conversa**, à direita; **Histórico**, à esquerda |
+| Lista de achados da busca | Alto da aba Árvore |
+| Chat do Planejar | **Conversa** |
+| Abrir, Salvar, Descartar e Aplicar | Alto da aba **Mudanças** |
+| Painel Delta | **Mudanças** |
+| Aba Plano | Botão **Ver o plano**, em **Mudanças** |
+| Lista de visões da prévia | **O que muda** e as salvas afetadas, em **Mudanças**; as pedidas são botões na mensagem; as que você abriu, passos do **Histórico** |
+| Base atual, Com o delta, Lado a lado | Seletor **Gravado**, **Com mudanças**, **Lado a lado**, acima do diagrama |
+| Painel Nó do Planejar e cartão do Navegar | **Detalhes** |
+| `Editar` do Navegar, que levava ao Planejar | Edita ali mesmo; a tela passa a **Com mudanças** |
+| `Ctrl+Enter` envia, `Enter` quebra a linha | `Enter` envia, `Shift+Enter` quebra a linha |
+
+O rascunho e a conversa que já estavam no navegador continuam valendo.
 
 **Passando para a skill.** O rascunho exportado é um JSON com o `delta` e o `plan` (com as respostas já dadas). Para
 continuar no Claude Code, extraia os dois e siga o fluxo de linha de comando:

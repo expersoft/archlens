@@ -7,6 +7,10 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Uma tela só para consultar e mudar.** A GUI deixa de ter os modos Navegar e Planejar. A conversa, à direita, responde perguntas e planeja mudanças; o
+  diagrama, a árvore, a busca e os detalhes mostram a base **Gravada**, **Com mudanças** ou as duas **Lado a lado**; e propriedades e documentação se editam
+  onde você está. `Enter` passa a enviar a mensagem. Rascunhos e conversas já guardados no navegador continuam valendo
+  ([para onde foi cada coisa](docs/GUIA.md#planejar-pela-gui)).
 - **Login da empresa e permissões por base na GUI.** Com os blocos `auth` e `access` no `archlens-gui.json`, cada pessoa entra pelo provedor
   da empresa (OIDC: Entra ID, Okta, Cognito, Keycloak) e, em cada base, é `leitor`, `analista` ou `editor`, conforme o grupo. As
   credenciais do servidor só clonam os repositórios que `plan.repositories` libera para a base. O guia
@@ -16,7 +20,7 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   base. Pela CLI, `archlens apply` e `merge --apply` aceitam `--author "Nome"`.
 - **Registro do servidor.** Com login, cada entrada, saída, recusa e gravação vira uma linha JSON, no arquivo de `audit.file` ou na saída do
   processo ([`docs/login.md`](docs/login.md#quem-gravou)).
-- **Limite de uso do modelo por pessoa.** Com login, `llm.dailyTokens` é o teto de tokens de cada pessoa por dia, somando perguntas e Planejar.
+- **Limite de uso do modelo por pessoa.** Com login, `llm.dailyTokens` é o teto de tokens de cada pessoa por dia, somando perguntas e planejamento.
   A tela avisa a partir de 80%. `usage.file` guarda o gasto de cada chamada e serve também só para medir, sem limitar
   ([`docs/login.md`](docs/login.md#limite-por-pessoa)).
 

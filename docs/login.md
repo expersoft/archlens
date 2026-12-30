@@ -6,7 +6,7 @@ configuração nada disso existe: o uso local, em `localhost`, continua como sem
 
 - [Ligar](#ligar) · [Papéis](#papéis) · [Provedores](#provedores): [Keycloak](#keycloak-exemplo-pronto),
   [Entra ID](#microsoft-entra-id), [Okta](#okta), [Cognito](#amazon-cognito), [só SAML](#a-empresa-só-tem-saml)
-- [Repositórios do Planejar](#repositórios-do-planejar) · [Limite por pessoa](#limite-por-pessoa) · [No servidor](#no-servidor) · [Sair](#sair-e-computador-compartilhado) ·
+- [Repositórios anexados](#repositórios-anexados) · [Limite por pessoa](#limite-por-pessoa) · [No servidor](#no-servidor) · [Sair](#sair-e-computador-compartilhado) ·
   [Quando algo dá errado](#quando-algo-dá-errado)
 
 ## Ligar
@@ -63,9 +63,9 @@ configuração nada disso existe: o uso local, em `localhost`, continua como sem
 
 | Papel | Pode |
 |---|---|
-| `leitor` | Ver visões, elementos e documentação, buscar pelo nome e exportar |
-| `analista` | O mesmo, e fazer perguntas ao modelo de linguagem |
-| `editor` | O mesmo, e planejar, gravar e atualizar os arquivos salvos |
+| `leitor` | Ver visões, elementos e documentação, buscar pelo nome e exportar. À direita, só a aba **Detalhes** |
+| `analista` | O mesmo, e fazer perguntas ao modelo de linguagem, na aba **Conversa** |
+| `editor` | O mesmo, e planejar, editar, gravar e atualizar os arquivos salvos, com a aba **Mudanças** |
 
 `access` diz, por base, o papel de cada grupo do provedor.
 
@@ -167,9 +167,9 @@ O archlens não fala SAML. Ponha no meio um agregador que receba SAML e emita OI
 [Cognito](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-saml-idp.html). O archlens só conhece o agregador.
 Entra ID e Okta falam os dois: registre o archlens neles como aplicativo OIDC, mesmo que os outros sistemas usem SAML.
 
-## Repositórios do Planejar
+## Repositórios anexados
 
-Com login, anexar um repositório no Planejar não dá acesso a tudo o que o servidor consegue clonar. As credenciais do servidor (o
+Com login, anexar um repositório na conversa não dá acesso a tudo o que o servidor consegue clonar. As credenciais do servidor (o
 token do git, as chaves ssh) só servem aos repositórios que você libera para aquela base:
 
 ```json
@@ -240,7 +240,7 @@ processo. Para um arquivo, relativo à pasta do `archlens-gui.json`:
 
 ## Limite por pessoa
 
-`llm.dailyTokens` diz quantos tokens cada pessoa pode gastar por dia, somando a pergunta em texto e o Planejar, em todas as bases:
+`llm.dailyTokens` diz quantos tokens cada pessoa pode gastar por dia, somando perguntas e planejamento, em todas as bases:
 
 ```json
 {
@@ -253,8 +253,8 @@ processo. Para um arquivo, relativo à pasta do `archlens-gui.json`:
   pouco e fica de fora. A conta é a mesma na Anthropic e nas APIs compatíveis com a da OpenAI. É a mesma do `plan.maxTokens`.
 - **Perto do limite**, a partir de 80%, a conversa mostra quanto já foi usado e a hora em que ele volta: meia-noite UTC, no
   horário de quem lê.
-- **Ao atingir**, a pergunta em texto e o chat do Planejar são recusados. O resto continua: navegar, buscar, editar na tela e aplicar um
-  plano que já está pronto. Responder a uma decisão do Planejar chama o modelo e por isso espera. Um planejamento em curso para e devolve
+- **Ao atingir**, a conversa é recusada. O resto continua: navegar, buscar, editar na tela e aplicar um
+  plano que já está pronto. Responder a uma decisão do plano chama o modelo e por isso espera. Um planejamento em curso para e devolve
   o rascunho como está.
 - **`usage.file`** (relativo à pasta do `archlens-gui.json`) guarda uma linha por chamada ao modelo. O servidor a relê ao subir e
   retoma a conta do dia. Sem ele, a conta recomeça do zero a cada reinício, e o terminal avisa.
@@ -263,7 +263,7 @@ processo. Para um arquivo, relativo à pasta do `archlens-gui.json`:
 {"at":"2026-12-29T13:02:11.000Z","org":"default","user":"8f2c…","base":"varejo","kind":"ask","input":812,"output":164,"cacheRead":5120,"cacheWrite":0}
 ```
 
-`user` é o identificador da pessoa no provedor, o mesmo `id` do [registro](#registro-do-servidor); `kind` é `ask` ou `plan` (no Planejar,
+`user` é o identificador da pessoa no provedor, o mesmo `id` do [registro](#registro-do-servidor); `kind` é `ask` ou `plan` (para quem planeja,
 uma chamada conta como `ask` até a mensagem mexer no rascunho). Nome, email, pergunta,
 resposta e conteúdo da base nunca entram. `"estimated": true` marca o que o provedor não informou.
 
@@ -286,7 +286,7 @@ por dia e escolha um valor acima do uso normal.
 pede uma confirmação e a encerra; outros podem mantê-la, e então entrar de novo não pede senha. Num computador compartilhado,
 confira se o provedor pediu a senha outra vez, ou feche a sessão dele também.
 
-O rascunho e a conversa do Planejar ficam no navegador, separados por pessoa: a tela de uma não mostra os da outra. Eles não são
+O rascunho e a conversa ficam no navegador, separados por pessoa: a tela de uma não mostra os da outra. Eles não são
 cifrados, então quem controla o navegador consegue lê-los. Use **Descartar** antes de sair de um computador que não é seu.
 
 Quando a sessão vence com a tela aberta, aparece um aviso com **Entrar de novo**. O login abre em outra aba; ao voltar, o que você

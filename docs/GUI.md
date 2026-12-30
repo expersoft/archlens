@@ -1,6 +1,6 @@
 # GUI: configurar e operar o `archlens serve`
 
-Configuração e operação da GUI web: o servidor, a busca com LLM, o Planejar e a edição pela tela. Para usar a GUI no
+Configuração e operação da GUI web: o servidor, a pergunta em texto, o planejamento e a edição pela tela. Para usar a GUI no
 dia a dia, veja o [guia](GUIA.md#planejar-pela-gui). Este arquivo é a semente do guia do administrador (plano P08).
 
 Uma interface web local para **explorar** a base: a página inicial ou o diagrama no centro, à esquerda a conversa e o
@@ -39,6 +39,7 @@ O que faz:
   suporte, impacto…), duplo clique expande, a trilha e o histórico voltam a qualquer passo. A notação alterna entre
   ArchiMate e C4; o tema da interface (botão da barra do topo) e o do diagrama (o mesmo botão ☀/☾ na barra do diagrama, ou `T`
   no diagrama) são escolhidos em separado; o painel esquerdo (`Ctrl+B`) e o direito (`Ctrl+Alt+B` ou `Ctrl+Shift+B`) seguem o seu gosto.
+- **Uma tela só** para consultar e mudar; veja [A tela](#a-tela).
 - **Cartão** do elemento: **Gráficos**, "Nesta visão" (tipo C4 e ArchiMate, papel, distância, relações como frases) e "Na base"
   (apelidos, pai, filhos, propriedades, fontes e rodadas). Em base `markdown` ou `gbrain`, o cartão Documentação do painel do nó traz o
   texto do nó; em base `json`, ele avisa que a base não guarda documentação.
@@ -52,16 +53,45 @@ O que faz:
 - **Busca em texto** (opcional, com LLM): a caixa de pergunta da conversa transforma uma pergunta em linguagem natural
   numa visão, no cartão de um elemento ou numa pergunta de esclarecimento. Veja a seção seguinte.
 
-O que não faz: **sem o modo Planejar ligado, só lê** e nunca grava a base (mudanças continuam em `archlens-plan` e
+O que não faz: **sem o planejamento ligado, só lê** e nunca grava a base (mudanças continuam em `archlens-plan` e
 `archlens-apply`); veja "Planejar pela GUI" abaixo. O teste ponta a ponta, em Chromium real, é
 `npm --prefix apps/gui run test:e2e`.
+
+## A tela
+
+O diagrama fica no centro. À esquerda, o que há na base; à direita, o elemento, a conversa e as mudanças.
+
+| Onde | O que tem |
+|---|---|
+| Topo | Seletor de base, busca (`Ctrl+K`), **ArchiMate \| C4** e o tema |
+| Faixa esquerda | **Início**, **Árvore da arquitetura**, **Visões** e **Histórico** |
+| Faixa direita | **Detalhes** do elemento, **Conversa** e **Mudanças**, com o número do que muda |
+
+Cada pessoa vê só o que pode usar. Sem modelo de linguagem, não há **Conversa**. Sem o planejamento ligado, não há **Mudanças**, e a conversa
+só responde perguntas. Com [login](login.md), quem é `leitor` vê só **Detalhes**.
+
+**A coluna direita.** Ao clicar num elemento com a coluna fechada, o cartão flutua sobre o diagrama; o alfinete o fixa ao lado. Abrir
+**Conversa** ou **Mudanças** abre a coluna, com as três abas. A borda dela muda a largura. Em janelas estreitas ela cobre o diagrama e fecha com `Esc`.
+Com a coluna aberta em outra aba, clicar num elemento só avisa quem está selecionado, com o botão **Ver detalhes**: a conversa não sai da frente.
+
+**Gravado, Com mudanças, Lado a lado.** Enquanto há um rascunho com mudanças, uma barra acima do diagrama escolhe o que a tela inteira mostra
+(o diagrama, a árvore, a busca e os detalhes):
+
+- **Gravado:** a base como está. Nada do rascunho aparece.
+- **Com mudanças:** a base como o rascunho a deixa, com `+`, `~` e `−` no que entra, muda ou sai, e a barra em âmbar. Cada mudança nova
+  passa a tela para cá.
+- **Lado a lado:** os dois desenhos da mesma visão. A árvore e os detalhes seguem o rascunho.
+
+Se a visão aberta não mostra alguma mudança, a barra diz quantas e oferece **Ver o que muda**. **O que muda** é uma visão que se refaz a cada
+mudança. Ela mostra todos os elementos que o rascunho cria, altera ou tira; quando o C4 não consegue mostrar todos, abre em ArchiMate. Uma visão que só existe por
+causa do rascunho diz isso em **Gravado**, com o botão para voltar a **Com mudanças**.
 
 ## Entender a base: página inicial, árvore e visões
 
 Há quatro caminhos para entender a arquitetura: a pergunta em texto, as visões prontas, o panorama de cima para baixo e a
 navegação pelos nós. A base abre numa **página inicial** que oferece os quatro, sem desenhar nenhum diagrama.
 
-A faixa de ícones à esquerda tem **Início**, **Árvore da arquitetura**, **Visões** e **Conversa e histórico**. Início age no
+A faixa de ícones à esquerda tem **Início**, **Árvore da arquitetura**, **Visões** e **Histórico**. Início age no
 centro; os outros três abrem ou fecham a lateral (`Ctrl+B`). Sem preferência guardada, a lateral abre na árvore.
 
 ### Página inicial
@@ -82,13 +112,18 @@ O que não existe na base não aparece. Uma base sem elementos mostra só o tít
 Uma unidade aposentada ou sem elementos entra no total e na árvore, mas não na lista: não há o que abrir.
 
 **Início** volta à página inicial de qualquer ponto. Ele limpa a seleção e guarda o histórico: **Voltar para …** reabre a
-última visão, e os passos da Conversa continuam valendo. Se um plano foi aplicado nesse meio-tempo, a última visão é pedida de
+última visão, e os passos do Histórico continuam valendo. Se um plano foi aplicado nesse meio-tempo, a última visão é pedida de
 novo antes de aparecer; os passos mais antigos continuam como foram desenhados. No Início não há visão, então o seletor **ArchiMate | C4** fica
 desabilitado.
 
 ### Aba Visões
 
 As visões salvas na base e as sugeridas (marcadas "Sugerida"), separadas em **C4** e **ArchiMate**.
+
+### Aba Histórico
+
+As visões e os elementos por onde você passou, com o que levou a cada um. Clicar volta àquele passo, no estado atual da base e do rascunho. A trilha acima do diagrama
+mostra os mesmos passos.
 
 ### Árvore da arquitetura
 
@@ -188,13 +223,13 @@ O que dá para fazer no mapa:
   sem unidade.
 - **Desenhar tudo mesmo assim:** tenta a visão completa por até 5 minutos, com o tempo decorrido e o botão **Cancelar**. Se outro desenho desses
   estiver na frente, este espera a vez, e a espera não conta nos 5 minutos. O mapa continua utilizável; abrir
-  outra visão, trocar de base ou ir para o Planejar cancela o desenho. Se não der, a barra diz se faltou tempo ou memória, ou se houve erro.
+  outra visão, trocar de base ou ir para **Com mudanças** cancela o desenho. Se não der, a barra diz se faltou tempo ou memória, ou se houve erro.
 - **Matriz de impacto:** a tabela continua no botão **Matriz** da barra do diagrama.
 
 **Quando não há unidades para mapear** (nenhuma, ou uma só), aparece no lugar a **lista de sistemas** da visão, do mais ligado para o menos, com filtro por
 nome. Clicar num sistema abre o contexto dele. Numa visão sem sistemas, a lista traz os elementos.
 
-Na prévia do Planejar o mapa também aparece quando a visão não cabe, com as unidades e a lista. **Desenhar tudo mesmo assim** só existe no Navegar.
+Em **Com mudanças** o mapa também aparece quando a visão não cabe, com as unidades e a lista. **Desenhar tudo mesmo assim** só existe em **Gravado**.
 
 Ao **Aplicar**, os diagramas salvos seguem a mesma regra, e o resultado diz quais visões entraram como mapa resumido e quais ficaram fora da página. Para gravá-los
 por inteiro, use `archlens build --full` (veja o [guia](GUIA.md#visões-grandes-demais)).
@@ -262,7 +297,7 @@ Exemplo pronto com OpenRouter: `examples/loja-online/archlens-gui.json`. Copie `
   e as relações vão no prompt e o modelo responde um objeto JSON).
 - **Tetos:** `maxRounds` (padrão 4 rodadas de modelo) e `timeoutMs` (padrão 45 s) por pergunta; ao bater o teto, a GUI
   mostra o melhor resultado obtido, com aviso.
-- **Limite por pessoa:** com login, `dailyTokens` é o teto de tokens de cada pessoa por dia, somando perguntas e Planejar
+- **Limite por pessoa:** com login, `dailyTokens` é o teto de tokens de cada pessoa por dia, somando perguntas e planejamento
   ([docs/login.md](login.md#limite-por-pessoa)).
 - **Histórico da conversa:** `maxHistory` (padrão 4, de 0 a 50) diz quantas perguntas anteriores da conversa vão junto
   com a pergunta nova, para o modelo entender continuações ("e quem usa ele?"); `0` manda cada pergunta isolada.
@@ -277,16 +312,16 @@ Exemplo pronto com OpenRouter: `examples/loja-online/archlens-gui.json`. Copie `
 gabarito (mesma seleção de nós e arestas) e grava `apps/gui/eval/results/<data>-<modelo>-<modo>.{md,json}` com acerto,
 P50/P90 e fração em uma rodada. `--config` reusa o bloco `llm` e o `.env` da GUI (endpoint, autenticação, cabeçalhos e chave), para medir o gateway que
 será usado; sem `--config` a chave vem só do ambiente do processo, e `--provider`/`--model`/`--mode` sempre prevalecem.
-`--dry` confere o encanamento sem chave. `--agent plan` faz as mesmas perguntas ao agente do Planejar, e `--compare` as faz aos dois, três
-vezes cada, e diz se o do Planejar pode ocupar o lugar do de consulta: ele não acerta menos no total, não erra sempre algo que o outro
+`--dry` confere o encanamento sem chave. `--agent plan` faz as mesmas perguntas ao agente que também planeja, e `--compare` as faz aos dois, três
+vezes cada, e diz se ele pode ocupar o lugar do de consulta: ele não acerta menos no total, não erra sempre algo que o outro
 acerta sempre e não mexe no rascunho. Tempo ou tokens acima de 1,5 vez não reprovam; aparecem para decisão. Metas: P50 ≤ 15 s e P90 ≤ 60 s (alvo ~5 s);
 o acerto vem antes da velocidade.
 
 ## Planejar pela GUI
 
-O modo **Planejar** leva o fluxo da `archlens-plan` e da `archlens-apply` para a GUI: você descreve a mudança num chat, o
-agente monta o delta e o plano, pergunta as decisões por botões, mostra a prévia (diagrama, delta e plano) e, só quando
-você clica em **Aplicar**, a base é gravada.
+O planejamento leva o fluxo da `archlens-plan` e da `archlens-apply` para a GUI, na mesma tela da consulta: você descreve a mudança na
+**Conversa**, o agente monta o delta e o plano e pergunta as decisões por botões, o diagrama mostra como fica e, só quando você clica em
+**Aplicar**, a base é gravada.
 
 É **desligado por padrão** e exige um LLM **com ferramentas** (veja "Busca em texto"; `tools: false` não serve).
 Liga-se com `--plan` na linha de comando ou com `plan` no `archlens-gui.json`; desligado, as rotas de planejamento
@@ -331,7 +366,7 @@ planejamento é recusado com mensagem clara; use a skill `archlens-plan`.
   URL com credencial embutida (`https://usuário:token@…`) é recusada.
 - **Credenciais da máquina do servidor:** URLs `https` de hosts fora de `gitTokenHosts` e URLs `ssh` são clonadas com
   as credenciais e a configuração git da máquina do servidor (credential helper, chaves e agente ssh, `~/.gitconfig`).
-  Com [login](login.md#repositórios-do-planejar), o token e essas credenciais só servem aos repositórios que `plan.repositories`
+  Com [login](login.md#repositórios-anexados), o token e essas credenciais só servem aos repositórios que `plan.repositories`
   libera para a base; fora da lista, só repositório público por `https`. Com `--no-auth`, quem alcança a porta consegue ler os
   repositórios (e os hosts internos) que o servidor alcança.
 - **`file://` e caminhos locais** são recusados, a não ser com `plan.allowFileUrls: true` (útil em testes e em
@@ -350,15 +385,18 @@ planejamento é recusado com mensagem clara; use a skill `archlens-plan`.
   Aplicar também refaz os que a opção pede. Se um deles falhar, a **base continua gravada** e a GUI avisa.
 - **Chromium no servidor:** só os diagramas salvos o usam, para as medidas e os screenshots (`npx playwright install
   chromium`, na máquina do servidor).
-- **Depois de aplicar:** se o Navegar está numa visão, ela é redesenhada com a base nova, e a página inicial, a árvore e
-  as visões passam a mostrar o que mudou.
-- **Quem pode:** com [login](login.md), só quem é `editor` da base vê o Planejar e grava. Sem login e com `--host` diferente de
+- **Depois de aplicar:** as marcas somem e a visão aberta é redesenhada com a base nova, assim como a página inicial, a árvore e as visões.
+  **O que muda** vira uma visão comum do que a rodada tocou e continua no Histórico.
+- **Quem pode:** com [login](login.md), só quem é `editor` da base vê **Mudanças**, edita e grava. Sem login e com `--host` diferente de
   `localhost`/`127.0.0.1` (`--no-auth`), o terminal avisa que qualquer um que alcance a porta pode aplicar.
 
-**O chat também responde.** Pergunte sobre a base ou sobre o rascunho ("o que depende da loja?", "como fica com essa mudança?"): a
-resposta vem como visão, elemento ou texto, e **uma pergunta não muda o rascunho**. A visão entra na lista da prévia; quando a pergunta
-pede uma lista ou uma análise, ou o rascunho ainda não muda nada, a mensagem traz **Ver a resposta**, com a tabela. A tabela não é guardada
-no navegador: ao recarregar, ou ao editar pelo Navegar, fica só o texto. Uma pergunta aqui usa os tetos do `plan`, não os do `llm`.
+**A mesma conversa responde perguntas.** Pergunte sobre a base ou sobre o rascunho ("o que depende da loja?", "como fica com essa mudança?"): a
+resposta vem como visão, elemento ou texto, e **uma pergunta não muda o rascunho**. A visão abre no centro; se você já foi para outro lugar quando ela
+chega, fica só o botão **Abrir visão** na mensagem. Quando a pergunta pede uma lista ou uma análise, ou o rascunho ainda não muda nada, a mensagem
+traz também a tabela e **Copiar markdown**. A tabela não é guardada no navegador: ao recarregar, fica só o texto. Uma pergunta aqui usa os tetos do
+`plan`, não os do `llm`; sem o planejamento, valem os do `llm`.
+
+`Enter` envia e `Shift+Enter` quebra a linha. Uma mensagem nova cancela a resposta em andamento.
 
 **O chat só trata da arquitetura desta base.** A barreira não é o prompt, é o que o servidor deixa o agente fazer: ele não tem
 ferramenta de gravar, de rodar comando nem de acessar a rede; lê só a base, `references/` e o clone anexado; tudo o
@@ -370,11 +408,10 @@ avaliação desses limites roda sem chave no `gui:test` e, com um LLM real:
 node apps/gui/eval/run.mjs --plan-limits [--config archlens-gui.json] [--provider P] [--model M] [--dry]
 ```
 
-## Editar o nó pela tela (Planejar)
+## Editar o nó pela tela
 
-No Planejar, a lateral direita tem duas abas, **Delta** e **Nó** (botões no trilho; clicar num nó da prévia ou no nome
-de um item do Delta abre o Nó). O painel mostra o nó **como ficará** (base + rascunho), em cartões recolhíveis, com o
-cabeçalho na cor da camada; o Navegar usa o mesmo painel, só leitura.
+Com o planejamento ligado, **Detalhes** tem `Editar` nas propriedades e na documentação. A mudança entra no rascunho, junto do que veio da conversa, e a tela passa
+a **Com mudanças**, sem trocar de visão. Editar a partir de **Gravado** começa sempre do nó como o rascunho o deixa.
 
 - **Propriedades:** `Editar` no cartão abre uma linha por propriedade, onde você altera valores, adiciona outras e
   remove. O tipo original (número, booleano, lista) é preservado; uma lista se edita como texto separado por vírgula.
@@ -383,10 +420,9 @@ cabeçalho na cor da camada; o Navegar usa o mesmo painel, só leitura.
   markdown redimensionável, com `Tela cheia`, que abre o **editor ampliado**: sumário dos títulos (clicar leva à seção e
   a destaca), **Lado a lado** (texto e prévia) como padrão, ou só Escrever ou só Prévia, barra de formatação que insere
   markdown (título, negrito, itálico, listas, citação, código, link, tabela), `Esc` fecha devolvendo o texto à caixa,
-  `Ctrl+Enter` confirma, **Cancelar** pergunta antes de descartar e o foco fica preso na janela. Na leitura (Navegar sem
-  Planejar, ou o cartão sem edição) a mesma janela abre só para ler. Trocar o texto pela tela não abre a pergunta com a
+  `Ctrl+Enter` confirma, **Cancelar** pergunta antes de descartar e o foco fica preso na janela. Sem a edição, a mesma janela abre só para ler. Trocar o texto pela tela não abre a pergunta com a
   diferença do chat.
-- **Origem no Delta:** cada mudança leva o selo **chat** ou **tela**; nas da tela há **desfazer**, que apaga as edições
+- **Origem, em Mudanças:** cada mudança leva o selo **chat** ou **tela**; nas da tela há **desfazer**, que apaga as edições
   da tela daquele nó e deixa o nó como o chat o deixa (ou como está na base).
 - **O que não se perde:** as edições da tela ficam numa camada própria do rascunho, que sobrevive a recarregar a
   página, a `Salvar`/`Abrir` e a um `set_delta` do agente que não cita o nó.
@@ -395,14 +431,11 @@ cabeçalho na cor da camada; o Navegar usa o mesmo painel, só leitura.
 - **Enquanto o chat roda**, as edições da tela ficam travadas.
 - Editar a estrutura (nós e relações) pela tela fica para uma fase seguinte.
 
-**Editar no Navegar.** Com o Planejar ligado, o painel do nó do Navegar também tem `Editar` (propriedades e
-documentação). `Confirmar` leva ao Planejar, na aba **Nó** daquele nó, com a mudança no Delta (selo **tela**); se já
-existe rascunho, a edição se soma a ele. Com o Planejar desligado o Navegar segue só de leitura. Durante uma rodada do
-chat ou uma gravação o `Editar` fica desabilitado (`Aguarde o chat terminar para editar`, `Aguarde a gravação
-terminar`), e um rascunho salvo ilegível não é sobrescrito: o erro aparece e o modo não muda. O nó que o rascunho remove
-mostra "removido pelo rascunho" e não oferece `Editar`; nós que só existem no rascunho se editam no Planejar.
+Durante uma rodada do chat ou uma gravação o `Editar` fica desabilitado (`Aguarde o chat terminar para editar`, `Aguarde a gravação terminar`), e
+um rascunho salvo ilegível não é sobrescrito: o erro aparece. O nó que o rascunho remove diz isso e não oferece `Editar`. Trocar de aba não perde o texto em
+edição; trocar de elemento, de base ou do que a tela mostra pergunta antes.
 
 **Avisos da visão.** Uma visão grande demais para a tela, ou com nota de layout, mostra um selo **⚠ n** ao lado das
-ferramentas do diagrama (no Navegar e na prévia do Planejar) em vez de uma faixa sobre o diagrama. O painel do selo
+ferramentas do diagrama em vez de uma faixa sobre o diagrama. O painel do selo
 explica cada aviso e oferece só as ações que se aplicam: agrupar, focar no selecionado, mostrar só uma camada e
 apresentar com zoom. A CLI e o `embed` continuam imprimindo os mesmos textos de `alerts`.
