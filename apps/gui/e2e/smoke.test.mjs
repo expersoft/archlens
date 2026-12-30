@@ -242,7 +242,7 @@ test('GUI ponta a ponta', async (t) => {
             const b = el.getBoundingClientRect();
             const name = el.getAttribute('aria-label') ?? el.textContent.trim();
             if (b.width < 1 || b.left < tb.left || b.right > tb.right || b.top < tb.top || b.bottom > tb.bottom) bad.push(`${name} fora da barra`);
-            if (b.height > 34) bad.push(`${name} quebrou a linha (${b.height}px)`);
+            if (b.height > 44) bad.push(`${name} quebrou a linha (${b.height}px)`);
           }
           const nav = bar.querySelector('nav[aria-label="Trilha"]').getBoundingClientRect();
           const cur = bar.querySelector('nav[aria-label="Trilha"] b').getBoundingClientRect();

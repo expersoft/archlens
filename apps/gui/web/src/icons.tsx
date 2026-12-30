@@ -42,6 +42,15 @@ export const OpenIcon = make('open', <path d="M3 19V5h6l2 3h8v3M3 19l3.5-8H22l-3
 export const DownloadIcon = make('download', <><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5" /><path d="M4 16v4h16v-4" /></>);
 export const SendIcon = make('send', <><path d="M3 4l18 8-18 8 2.4-8z" /><path d="M5.4 12H13" /></>);
 
+// a barra do diagrama
+export const FlowIcon = make('flow', <><circle cx="5" cy="18" r="2.5" /><circle cx="19" cy="6" r="2.5" /><path d="M7.5 18H12a3 3 0 0 0 3-3V9a3 3 0 0 1 1.5-2.6" strokeDasharray="3 2.6" /></>);
+export const LabelIcon = make('label', <><path d="M3 12V4h8l10 10-7.5 7.5z" /><circle cx="7.5" cy="8.5" r="1.2" fill="currentColor" /></>);
+export const LegendIcon = make('legend', <><rect x="3.5" y="4" width="4" height="4" /><rect x="3.5" y="10" width="4" height="4" /><rect x="3.5" y="16" width="4" height="4" /><path d="M11 6h9.5M11 12h9.5M11 18h9.5" /></>);
+export const MatrixIcon = make('matrix', <><rect x="3" y="3" width="18" height="18" rx="1" /><path d="M9 3v18M15 3v18M3 9h18M3 15h18" /><path d="M9 9h6v6H9z" fill="currentColor" /></>);
+export const GroupIcon = make('group', <><rect x="3" y="4" width="18" height="16" rx="1.5" strokeDasharray="3 2.4" /><rect x="6.5" y="9" width="4.5" height="6" /><rect x="13" y="9" width="4.5" height="6" /></>);
+export const ExportIcon = make('export', <><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5" /><path d="M4 15v5h16v-5" /></>);
+export const PresentIcon = make('present', <><rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M12 16v4M8 20.5h8" /><path d="M10.3 7.6l4 2.4-4 2.4z" fill="currentColor" /></>);
+
 // Anel com um ponto âmbar: a lente (anel) sobre o elemento escolhido (ponto, cor de seleção).
 export function ArchlensMark({ size = 22 }: IconProps) {
   return (

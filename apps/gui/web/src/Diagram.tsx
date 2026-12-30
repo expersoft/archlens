@@ -3,7 +3,7 @@ import { parseMessage, send, withTheme, type Act, type BridgeEvent } from './bri
 import type { ViewResult } from './api';
 import { AlertBadge, type AlertAction } from './AlertBadge';
 import type { Theme } from './theme';
-import { ChevronDownIcon, MoonIcon, PlayIcon, SunIcon } from './icons';
+import { ExportIcon, FlowIcon, GroupIcon, LabelIcon, LegendIcon, MatrixIcon, MoonIcon, PlayIcon, PresentIcon, SunIcon } from './icons';
 
 export interface DiagramProps {
   view: { html: string } & { alertInfo?: ViewResult['alertInfo'] };
@@ -27,11 +27,11 @@ export interface DiagramProps {
 type Flags = { flowing: boolean; labels: boolean; legend: boolean; matrix: boolean };
 const OFF: Flags = { flowing: false, labels: false, legend: false, matrix: false };
 
-const TOGGLES: { act: Act; label: string; flag: keyof Flags }[] = [
-  { act: 'flow', label: 'Fluxo', flag: 'flowing' },
-  { act: 'labels', label: 'Rótulos', flag: 'labels' },
-  { act: 'legend', label: 'Legenda', flag: 'legend' },
-  { act: 'matrix', label: 'Matriz', flag: 'matrix' },
+const TOGGLES: { act: Act; label: string; flag: keyof Flags; Icon: typeof FlowIcon }[] = [
+  { act: 'flow', label: 'Fluxo', flag: 'flowing', Icon: FlowIcon },
+  { act: 'labels', label: 'Rótulos', flag: 'labels', Icon: LabelIcon },
+  { act: 'legend', label: 'Legenda', flag: 'legend', Icon: LegendIcon },
+  { act: 'matrix', label: 'Matriz', flag: 'matrix', Icon: MatrixIcon },
 ];
 
 /** Menu Exportar: fecha com Esc, clique fora e blur da janela (mesmo padrão de AlertBadge). */
@@ -51,7 +51,7 @@ function ExportMenu({ onAct }: { onAct: (a: Act) => void }) {
   const pick = (a: Act) => { setOpen(false); onAct(a); };
   return (
     <span className="export-menu" ref={box}>
-      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>Exportar <ChevronDownIcon size={14} /></button>
+      <button type="button" className="tool" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}><ExportIcon size={16} /><span className="cap">Exportar</span></button>
       {open && (
         <div className="menu-pop" role="menu" aria-label="Exportar">
           <button type="button" role="menuitem" onClick={() => pick('svg')}>Exportar SVG</button>
@@ -130,14 +130,14 @@ export const Diagram = forwardRef<HTMLIFrameElement, DiagramProps>(function Diag
         <div className="bar-trail" ref={trailBox}>{trail}</div>
         <div className="seg" role="group" aria-label="Mostrar no diagrama">
           {TOGGLES.map((b) => (
-            <button key={b.act} type="button" aria-pressed={flags[b.flag]} className={flags[b.flag] ? 'on' : ''} onClick={() => act(b.act)}>{b.label}</button>
+            <button key={b.act} type="button" aria-pressed={flags[b.flag]} className={flags[b.flag] ? 'tool on' : 'tool'} onClick={() => act(b.act)}><b.Icon size={16} /><span className="cap">{b.label}</span></button>
           ))}
         </div>
-        <button type="button" className="play" title="Animar" onClick={() => act('play')}><PlayIcon size={14} /><span className="lbl"> Animar</span></button>
-        {nest && <button type="button" className="nest" disabled={nest.disabled} title={nest.disabled ? nest.hint : undefined} onClick={nest.onToggle}>{nest.label}</button>}
+        <button type="button" className="tool" onClick={() => act('play')}><PlayIcon size={16} /><span className="cap">Animar</span></button>
+        {nest && <button type="button" className="tool" disabled={nest.disabled} title={nest.disabled ? nest.hint : undefined} onClick={nest.onToggle}><GroupIcon size={16} /><span className="cap">{nest.label}</span></button>}
         <AlertBadge alerts={view.alertInfo ?? []} actions={[...alertActions, { id: 'present', label: 'Apresentar com zoom', run: () => act('present') }]} />
         <ExportMenu onAct={act} />
-        <button type="button" className="primary" onClick={() => act('present')}>Apresentar</button>
+        <button type="button" className="tool primary" onClick={() => act('present')}><PresentIcon size={16} /><span className="cap">Apresentar</span></button>
       </div>
       <div className="corner" role="toolbar" aria-label="Controles do diagrama">
         <button type="button" onClick={() => act('fit')}>Ajustar</button>

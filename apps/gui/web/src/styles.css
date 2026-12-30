@@ -1,6 +1,6 @@
 :root{--bg:#F3F4F2;--panel:#FFFFFF;--line:#DDE0E3;--muted:#5F6670;--ink:#22262B;--sel:#E8A33D;--sel-soft:#FBF1DF;--sel-ink:#5C3D06;--seg:#E9EBEC;--line-strong:#80878F;--sel-line:#B26F00;--accent:var(--sel);--warn-bg:var(--sel-soft);--warn:var(--sel-ink);color-scheme:light}
 :root[data-theme="dark"]{--bg:#16191D;--panel:#1E2227;--line:#353B42;--muted:#9AA1AB;--ink:#E8EAED;--sel:#E8A33D;--sel-soft:#33270F;--sel-ink:#F2D49A;--seg:#2A2F35;--line-strong:#737A83;--sel-line:#E8A33D;--accent:var(--sel);--warn-bg:var(--sel-soft);--warn:var(--sel-ink);color-scheme:dark}
-:root{--bar-h:48px}
+:root{--bar-h:62px}
 /* cores de camada: iguais às de scripts/lib/render/styles.ts (layer-colors.test.ts confere) */
 :root{--biz:#fff5a8;--biz-s:#a89a2c;--app:#b6eef6;--app-s:#338fa0;--tech:#cbe8b9;--tech-s:#558f42;--mot:#dcd6ff;--mot-s:#6f62c9;--str:#f6dcaa;--str-s:#ae8330;--impl:#ffdfe3;--impl-s:#b85f6c;--oth:#ffffff;--oth-s:#8f8f8f}
 :root[data-theme="dark"]{--biz:#5a5220;--biz-s:#d7c44e;--app:#17454e;--app-s:#56c3d6;--tech:#28481f;--tech-s:#86c96c;--mot:#353061;--mot-s:#a79cf0;--str:#5a4520;--str-s:#e0b25a;--impl:#5a2a31;--impl-s:#ee97a3;--oth:#232b36;--oth-s:#8f98a6}
@@ -46,21 +46,21 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
    no fim, fica à vista. O rtl só põe o corte à esquerda (linha longa demais se alinha pelo começo, que no rtl é a
    direita); o conteúdo, num bloco em linha ltr, fica na ordem de leitura. */
 .diagram>.toolbar>.bar-trail{flex:1 1 0;min-width:160px}
-.bar-trail .trail{border:0;background:transparent;padding:4px;direction:rtl;text-align:left;text-overflow:clip;scroll-padding:0 6px}
+.bar-trail .trail{border:0;background:transparent;padding:4px 6px;direction:rtl;text-align:left;text-overflow:clip;scroll-padding:0 6px}
 .bar-trail .trail-in{display:inline-block;width:max-content;direction:ltr}
 .toolbar .seg button{border:0;background:transparent;border-radius:4px;padding:4px 10px;font-size:13px}
 .toolbar .seg button.on{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-strong)}
 .toolbar .primary{background:var(--ink);border-color:var(--ink);color:var(--panel)}
 .toolbar button svg{vertical-align:-2px}
+/* o ícone com o nome embaixo */
+.toolbar .tool,.toolbar .seg .tool{display:inline-flex;flex-direction:column;align-items:center;gap:1px;padding:4px 8px;font-size:12px;line-height:1.25}
 /* diagrama estreito (cartão fixado, lateral aberta, janela pequena): a barra compacta para tudo caber numa linha */
 .diagram{container-type:inline-size}
 @container (max-width:900px){
   .diagram>.toolbar>.bar-trail{min-width:96px}
-  .toolbar .seg button{padding:4px 7px}
-  .toolbar .play .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 }
 /* mais estreito (a coluna direita aberta, lado a lado): a trilha numa linha e os botões em outra, sem corte */
-@container (max-width:640px){
+@container (max-width:760px){
   .diagram>.toolbar{height:auto;flex-wrap:wrap;padding:4px 10px}
   .diagram>.toolbar>.bar-trail{flex-basis:100%}
 }
@@ -435,6 +435,8 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .side.right{position:relative}
 .side.right.overlay{position:absolute;z-index:4;top:0;bottom:0;right:44px;max-width:calc(100% - 44px);box-shadow:-12px 0 32px rgba(34,38,43,.14)}
 .side.right.floating{position:absolute;z-index:2;top:calc(var(--bar-h) + 16px);right:60px;flex-basis:360px;width:360px;max-width:calc(100% - 76px);max-height:calc(100% - var(--bar-h) - 32px);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(34,38,43,.14)}
+/* a janela da documentação, aberta do cartão solto, cobre também a barra do diagrama */
+.side.right.floating:has(.doc-win-veil){z-index:50}
 .right-grip{position:absolute;z-index:1;left:0;top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none}
 .right-grip:hover,.right-grip:focus-visible{background:var(--sel-line)}
 .resizing{cursor:col-resize;user-select:none}
@@ -472,6 +474,13 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .left-out .x{display:inline-flex}
 .center-body{flex:1;min-height:0;display:flex;min-width:0}
 .center-body[data-shown] .center-here .diagram>.toolbar{background:var(--sel-soft);border-bottom-color:var(--sel-line)}
+/* lado a lado: só o ícone; o nome aparece embaixo ao apontar ou focar */
+.tool .n{display:none}
+.center-body[data-side] .tool{position:relative;flex-direction:row;gap:4px;padding:6px 7px}
+.center-body[data-side] .tool .n{display:inline}
+.center-body[data-side] .tool .cap{position:absolute;z-index:20;top:calc(100% + 6px);left:50%;transform:translateX(-50%);padding:2px 8px;border-radius:4px;background:var(--ink);color:var(--panel);font-weight:400;opacity:0;pointer-events:none}
+.center-body[data-side] .tool:is(:hover,:focus-visible):not([aria-expanded="true"]) .cap{opacity:1}
+.center-body[data-side] .toolbar>.tool.primary .cap{left:auto;right:0;transform:none}
 .center-body[aria-busy] .home{opacity:.55;transition:opacity .15s}
 .center-here,.side-by{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column}
 .side-by{border-right:2px solid var(--line-strong)}

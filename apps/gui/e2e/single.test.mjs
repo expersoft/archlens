@@ -115,6 +115,22 @@ test('consultar, mudar, comparar e aplicar, sem sair do diagrama', async (t) => 
     await pick('Lado a lado').click();
     await page.getByRole('region', { name: 'Gravado' }).waitFor();
     assert.equal(await page.locator('iframe[title="Diagrama"]').count(), 2);
+    // só ícones; o nome aparece ao apontar ou focar, inteiro dentro do diagrama
+    const bars = page.getByRole('toolbar', { name: 'Ferramentas do diagrama' });
+    const names = () => page.locator('.diagram>.toolbar .cap').evaluateAll((all) => all.filter((c) => getComputedStyle(c).opacity === '1').map((c) => c.textContent));
+    await page.mouse.move(5, 5);
+    assert.deepEqual(await names(), []);
+    for (const n of [0, 1]) {
+      for (const name of ['Fluxo', 'Exportar', 'Apresentar']) {
+        const b = bars.nth(n).getByRole('button', { name, exact: true });
+        await b.hover();
+        assert.deepEqual(await names(), [name]);
+        assert.ok(await b.locator('.cap').evaluate((c) => { const r = c.getBoundingClientRect(), d = c.closest('.diagram').getBoundingClientRect(); return r.width > 20 && r.left >= d.left && r.right <= d.right; }), `${name} inteiro`);
+      }
+    }
+    await page.keyboard.press('Tab');
+    await bars.first().getByRole('button', { name: 'Rótulos' }).focus();
+    assert.ok((await names()).includes('Rótulos'));
     await linha.waitFor();
     await pick('Com mudanças').click();
   });
