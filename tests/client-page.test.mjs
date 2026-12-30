@@ -354,6 +354,23 @@ test('cartão: aparece ao passar o mouse, com a frase da relação, e fica quand
   assert.equal(card.hidden, true);
 });
 
+test('na GUI, o nó escolhido não abre o cartão por cima da barra de edição; os outros, sim', async t => {
+  const p = await placed(t, chain(), LANDSCAPE), card = p.$('.hovercard');
+  const over = id => p.node(id).dispatchEvent(new p.window.MouseEvent('pointerover', { bubbles: true, clientX: 5, clientY: 5 }));
+  over('b');
+  p.click(p.node('b')); // before the card had the time to open
+  await wait(140);
+  assert.equal(card.hidden, true);
+  p.node('b').dispatchEvent(new p.window.FocusEvent('focusin', { bubbles: true }));
+  assert.equal(card.hidden, true);
+  over('c');
+  await wait(140);
+  assert.match(card.textContent, /Sistema c/);
+  over('b');
+  await wait(140);
+  assert.equal(card.hidden, true, 'nem fica o do vizinho');
+});
+
 test('sem localStorage, como no iframe da GUI: abre, e fica com o tema que o host marcou', async t => {
   const html = text => text.replace(/<html\b/, '<html data-theme="light"'); // the system asks for the dark one
   const p = await page(t, chain(), [LANDSCAPE], { embed: true, storage: false, html });

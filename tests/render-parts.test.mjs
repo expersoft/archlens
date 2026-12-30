@@ -13,7 +13,7 @@ test('render.ts só reexporta, e exporta os mesmos nomes de sempre', async () =>
   const lines = read('../render.ts').split('\n').filter(l => l && !l.startsWith('//'));
   assert.deepEqual(lines.filter(l => !/^export (type )?\{(?![^}]*\btype\b)[^}]+\} from '\.\/render\/[\w-]+\.ts';$/.test(l)), []);
   const types = lines.filter(l => l.startsWith('export type')).flatMap(l => l.match(/\{([^}]+)\}/)[1].split(',').map(n => n.trim()));
-  assert.deepEqual(types.sort(), ['PageSource', 'ViewData', 'ViewDataEdge', 'ViewDataNode']);
+  assert.deepEqual(types.sort(), ['HostData', 'PageSource', 'ViewData', 'ViewDataEdge', 'ViewDataNode']);
 });
 
 test('as partes não importam a entrada', () => {

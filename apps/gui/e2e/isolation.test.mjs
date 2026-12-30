@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -268,4 +268,40 @@ test('diagrama isolado: a janela de documentação abre, edita, pede confirmaç�
   await win.getByRole('button', { name: 'Confirmar' }).click();
   await win.waitFor({ state: 'detached' });
   await p.getByText('Texto editado na janela P07.').first().waitFor();
+});
+
+test('diagrama hostil, com a edição ligada: lixo em box, teclas e mark não excluem nada nem mostram texto da página', async (t) => {
+  if (skip) return t.skip(skip);
+  const dir = join(mkdtempSync(join(tmpdir(), 'archlens-e2e-hostil-')), 'architecture');
+  cpSync(resolve(ROOT, 'examples/loja-online/architecture'), dir, { recursive: true });
+  const own = await startServer({ config: { port: 0, host: '127.0.0.1', bases: [{ id: 'loja', path: dir }], plan: { maxRounds: 8, timeoutMs: 30000, maxTokens: 100000 } }, staticDir: DIST_DIR });
+  const p = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  t.after(async () => { await p.close(); await own.close(); });
+  const problems = [], edits = [];
+  p.on('pageerror', (e) => problems.push(String(e)));
+  p.on('request', (r) => { if (/\/plan\/(edit|apply)$/.test(r.url())) edits.push(r.url()); });
+  await abrirPanorama(p, own.url);
+  await p.frameLocator('iframe[title="Diagrama"]').locator('.node[data-node="erp"]').click();
+  const bar = p.getByRole('toolbar', { name: 'Editar ERP', exact: true });
+  await bar.waitFor();
+  const diagram = p.frames().find((f) => f !== p.mainFrame());
+  const says = (messages) => diagram.evaluate((list) => { for (const m of list) window.parent.postMessage({ source: 'archlens', ...m }, '*'); }, messages);
+  const at = { x: 300, y: 300, w: 100, h: 60, visible: true };
+
+  await says([
+    { type: 'box', id: 'erp', ...at, x: '1; background:url(//mal.example)' }, { type: 'box', id: 'erp', ...at, w: -5 }, { type: 'box', id: 'erp', ...at, y: null }, { type: 'box', id: { a: 1 }, ...at },
+    { type: 'box', id: '<img src=x onerror=alert(1)>TEXTO-DA-PAGINA', ...at }, { type: 'box', id: 'TEXTO-DA-PAGINA', name: 'TEXTO-DA-PAGINA', ...at },
+    { type: 'mark', ids: ['TEXTO-DA-PAGINA', 'crm'] }, { type: 'box', id: 'erp', ...at, x: 1e9, y: -1e9 },
+  ]);
+  await p.waitForTimeout(300);
+  assert.equal(await p.getByText('TEXTO-DA-PAGINA').count(), 0);
+  assert.equal(await p.locator('.edit-layer img').count(), 0);
+
+  // Delete only asks: what removes is a button of the GUI, that the page cannot reach
+  await says([{ type: 'box', id: 'erp', ...at }, { type: 'key', key: 'Delete', code: 'Delete' }, { type: 'key', key: 'Enter', code: 'Enter' }, { type: 'key', key: 'Delete', code: 'Delete' }, { type: 'key', key: 'Enter', code: 'Enter' }]);
+  await p.getByRole('dialog').getByRole('button', { name: 'Excluir', exact: true }).waitFor();
+  await p.waitForTimeout(300);
+  assert.deepEqual(edits, []);
+  assert.equal(await p.getByText('TEXTO-DA-PAGINA').count(), 0);
+  assert.deepEqual(problems, []);
 });

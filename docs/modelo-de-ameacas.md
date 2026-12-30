@@ -34,6 +34,7 @@ Vale para a linha v1 (o login não existe na 0.x). Cada barreira cita o teste qu
 | O documento do diagrama declara uma CSP: só o script do cliente roda (pelo hash) e a página não faz requisição por script nem carrega recurso de fora, com exceção de imagens `https` (a documentação de um nó pode mostrá-las). A fonte vem embutida na página (`font-src data:`, também na CSP do host, que o iframe herda) | `tests/render-csp.test.mjs`, `apps/gui/e2e/standalone.test.mjs` |
 | Na GUI, o diagrama roda num iframe sem origem (`sandbox="allow-scripts allow-downloads"`): não lê a página, o armazenamento nem a API do host | `apps/gui/e2e/isolation.test.mjs` |
 | A ponte entre a GUI e o diagrama só aceita mensagens do iframe dela, de origem `null`, com forma e tamanho conferidos | `apps/gui/web/src/bridge.test.ts` |
+| O diagrama só diz onde está o nó escolhido (`box`: um id e números) e que `F2` ou `Delete` foi apertado; a GUI só lhe manda ids para pintar (`mark`). O nome que a barra mostra vem da base, não da página, e `Delete` só abre o cartão: quem exclui é um botão da GUI, que a página não alcança | `apps/gui/e2e/isolation.test.mjs` |
 
 O teste de cargas reprova quando a CSP precisa agir: uma violação significa que o escape falhou e só a segunda
 barreira segurou.

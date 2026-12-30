@@ -90,6 +90,10 @@ export const CLIENT = `(() => {
   }
   function showCard(kind, id, x, y) {
     if (state.pinned) return;
+    if (embedded() && state.selected === id) {
+      card.hidden = true;
+      return;
+    }
     card.classList.remove("pinned");
     card.innerHTML = cardHtml(view(), kind, id);
     placeCard(x, y);

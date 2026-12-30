@@ -11,9 +11,9 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   diagrama, a árvore, a busca e os detalhes mostram a base **Gravada**, **Com mudanças** ou as duas **Lado a lado**; e propriedades e documentação se editam
   onde você está. `Enter` passa a enviar a mensagem. Rascunhos e conversas já guardados no navegador continuam valendo
   ([para onde foi cada coisa](docs/GUIA.md#planejar-pela-gui)).
-- **Mudar a base sem modelo de linguagem.** Com `plan` ligado e sem `llm`, a GUI deixa editar pela tela, ver a prévia e aplicar; só a Conversa
-  fica sem quem responda. O servidor passa a aceitar também criar, renomear, mudar o ciclo de vida e excluir elementos, com o impacto calculado antes;
-  os botões para isso na tela vêm em seguida ([GUI](docs/GUI.md#editar-o-nó-pela-tela)).
+- **Editar no próprio diagrama, sem gastar tokens.** Clicar num nó, em ArchiMate ou C4, põe junto dele uma barra para mudar nome e descrição, o ciclo de vida, criar um
+  elemento e excluir, com o impacto mostrado antes, em vermelho no diagrama. **Mudanças** passa a desfazer campo a campo e a responder às perguntas do plano. Funciona com
+  `plan` ligado e sem `llm`; só a Conversa fica sem quem responda ([GUI](docs/GUI.md#editar-o-nó-pela-tela)).
 - **Login da empresa e permissões por base na GUI.** Com os blocos `auth` e `access` no `archlens-gui.json`, cada pessoa entra pelo provedor
   da empresa (OIDC: Entra ID, Okta, Cognito, Keycloak) e, em cada base, é `leitor`, `analista` ou `editor`, conforme o grupo. As
   credenciais do servidor só clonam os repositórios que `plan.repositories` libera para a base. O guia

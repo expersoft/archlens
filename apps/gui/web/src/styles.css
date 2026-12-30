@@ -257,6 +257,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .delta-panel .chg-undo .undo{margin-left:0}
 .delta-panel .chg-fields dt{display:flex;align-items:baseline;gap:6px}
 .delta-panel .chg-along{margin:4px 0 0 1.4em;font-size:12.5px}
+.delta-panel .chg-along .linkish{border:0;background:none;color:var(--ink);padding:0;cursor:pointer;font:inherit;text-align:left;text-decoration:underline}
 .delta-panel .chg-along ul{margin:4px 0 0;padding-left:1.2em}
 .delta-questions .meta{display:block;margin-top:2px}
 .delta-questions .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}

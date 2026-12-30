@@ -1,6 +1,6 @@
 // The card that explains a node or a line in plain language, on hover, focus or click, and the preview of what a node is directly linked to.
 import { $, $$, around, edgeIn, escH, nodeIn } from './dom.ts';
-import { state, svg, svgOf, view } from './state.ts';
+import { embedded, state, svg, svgOf, view } from './state.ts';
 import type { ViewData } from '../view-data.ts';
 
 type Kind = 'node' | 'edge';
@@ -58,7 +58,11 @@ export function preview(kind: Kind, id: string): void {
   }
 }
 
-function showCard(kind: Kind, id: string, x: number, y: number): void { if (state.pinned) return; card.classList.remove('pinned'); card.innerHTML = cardHtml(view(), kind, id); placeCard(x, y); }
+function showCard(kind: Kind, id: string, x: number, y: number): void {
+  if (state.pinned) return;
+  if (embedded() && state.selected === id) { card.hidden = true; return; } // the GUI has its own things by the chosen one
+  card.classList.remove('pinned'); card.innerHTML = cardHtml(view(), kind, id); placeCard(x, y);
+}
 export function hideCard(): void { if (!state.pinned) card.hidden = true; }
 /** The card of a line, which stays until something else is clicked. */
 export function pinCard(id: string, x: number, y: number): void {

@@ -411,7 +411,22 @@ node apps/gui/eval/run.mjs --plan-limits [--config archlens-gui.json] [--provide
 
 ## Editar o nó pela tela
 
-Com o planejamento ligado, com ou sem modelo de linguagem, **Detalhes** tem `Editar` nas propriedades e na documentação. A mudança entra no rascunho, junto do que veio da conversa, e a tela passa
+Com o planejamento ligado, com ou sem modelo de linguagem, clicar num nó do diagrama põe uma **barra** junto dele, em ArchiMate e em C4. A barra acompanha o zoom e o arrasto. Num
+diagrama C4, o título da moldura do sistema também se escolhe.
+
+| Botão | Tecla | O que faz |
+|---|---|---|
+| **Editar nome e descrição** | `F2` | Abre o cartão com os dois campos. Se já houver outro elemento com o nome, ou um parecido, o cartão diz qual e deixa seguir se for outro |
+| **Ciclo de vida** | | Em discussão, Planejado, Ativo, Obsoleto ou Aposentado. Aposentar pede confirmação e mostra o que muda |
+| **Novo** | | Cria um elemento dentro do escolhido ou, quando nada cabe dentro dele, ao lado, na mesma unidade. **Criar e adicionar outro** mantém o cartão aberto |
+| **Excluir** | `Delete` | Mostra antes o que sai junto, em vermelho no diagrama, e as visões salvas afetadas. Oferece **Aposentar no lugar** |
+
+`Enter` confirma, `Esc` fecha o cartão, e as setas andam pela barra. As mesmas ações estão no botão direito do nó e da árvore e em **Detalhes**. O nó excluído continua na tela, marcado, com
+**Desfazer a exclusão**. O que você cria pode não aparecer na visão aberta (falta uma ligação, por exemplo): a tela diz por quê e onde ele está.
+
+Os tipos que o cartão **Novo** oferece vêm do servidor: em ArchiMate, por camada; em C4, os que cabem no nível. Nada disso chama o modelo de linguagem.
+
+**Detalhes** tem ainda `Editar` nas propriedades e na documentação. Toda mudança entra no rascunho, junto do que veio da conversa, e a tela passa
 a **Com mudanças**, sem trocar de visão. Editar a partir de **Gravado** começa sempre do nó como o rascunho o deixa.
 
 - **Propriedades:** `Editar` no cartão abre uma linha por propriedade, onde você altera valores, adiciona outras e
@@ -423,14 +438,15 @@ a **Com mudanças**, sem trocar de visão. Editar a partir de **Gravado** começ
   markdown (título, negrito, itálico, listas, citação, código, link, tabela), `Esc` fecha devolvendo o texto à caixa,
   `Ctrl+Enter` confirma, **Cancelar** pergunta antes de descartar e o foco fica preso na janela. Sem a edição, a mesma janela abre só para ler. Trocar o texto pela tela não abre a pergunta com a
   diferença do chat.
-- **Origem, em Mudanças:** cada mudança leva o selo **chat** ou **tela**; nas da tela há **desfazer**, que apaga as edições
-  da tela daquele nó e deixa o nó como o chat o deixa (ou como está na base).
+- **Origem, em Mudanças:** cada mudança leva o selo **chat** ou **tela**. O que você fez pela tela se desfaz **campo a campo** (nome, ciclo de vida, uma propriedade,
+  a documentação), e volta ao que o chat deixou ou ao que está na base. O que sai junto de uma exclusão aparece dentro dela e volta com ela.
+- **Perguntas abertas:** as do plano que têm resposta pronta (manter o da base, é o mesmo, confirmar…) se respondem em **Mudanças**, sem a conversa.
 - **O que não se perde:** as edições da tela ficam numa camada própria do rascunho, que sobrevive a recarregar a
   página, a `Salvar`/`Abrir` e a um `set_delta` do agente que não cita o nó.
-- **Conflito com o chat:** se o chat quiser mudar uma propriedade ou documentação que você editou, abre um aviso:
-  **Manter o seu** ou **Usar o do chat**; o **Aplicar** fica bloqueado até a resposta.
+- **Conflito com o chat:** se o chat quiser mudar o que você editou, mexer dentro do que você excluiu ou excluir o que você mudou, abre um aviso que diz o que cada escolha deixa:
+  **Manter o seu** ou **Usar o do chat**. Se o nome que você deu já foi tomado na base, o aviso pede outro nome ou desfaz a criação; o **Aplicar** fica bloqueado até a resposta.
 - **Enquanto o chat roda**, as edições da tela ficam travadas.
-- Editar a estrutura (nós e relações) pela tela fica para uma fase seguinte.
+- Criar e excluir relações, e mover um elemento de lugar, ainda são só pela conversa ou pela CLI.
 
 Durante uma rodada do chat ou uma gravação o `Editar` fica desabilitado (`Aguarde o chat terminar para editar`, `Aguarde a gravação terminar`), e
 um rascunho salvo ilegível não é sobrescrito: o erro aparece. O nó que o rascunho remove diz isso e não oferece `Editar`. Trocar de aba não perde o texto em
