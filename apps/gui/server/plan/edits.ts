@@ -1,4 +1,4 @@
-// What the user edits on screen in Planejar: a layer of the draft apart from the agent's delta (a set_delta never
+// What the user edits on screen: a layer of the draft apart from the agent's delta (a set_delta never
 // erases it). The plan is made from the agent's delta with these edits on top; an edit answers its own question.
 //
 // Edits = { [id]: { properties?: { [k]: string | number | boolean | string[] | null }, doc?: string } }

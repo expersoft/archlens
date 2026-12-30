@@ -74,7 +74,7 @@ function DocChange({ c, selected, onPick, onUndo, locked }: { c: PreviewChange; 
   );
 }
 
-/** The right panel of Planejar: what the draft changes, as text, and the questions still open. */
+/** What the draft changes, as text, and the questions still open. */
 export function DeltaPanel({ result, selected, onPick, onUndo, locked }: { result: PlanPreviewResult | null; selected?: string | null; onPick?: (id: string) => void; onUndo?: (id: string) => void; locked?: Lock }) {
   if (!result) return <p className="meta delta-empty">Nada planejado ainda.</p>;
   const elements = result.changes.filter((c) => c.kind === 'element');

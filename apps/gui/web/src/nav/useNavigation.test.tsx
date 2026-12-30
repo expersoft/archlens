@@ -9,8 +9,8 @@ const source = (stamp: string): Source => ({ base: 'b', stamp, showing: 'base', 
 const catalog: Catalog = { id: 'b', name: 'B', views: [], elements: [{ id: 'a', name: 'A', type: 't', layer: 'l' }] };
 
 it('moved() cresce quando a pessoa navega, e só então', async () => {
-  const src = source('1');
-  const { result } = renderHook(() => useNavigation({ source: src, catalog, selected: null, select: () => {}, leave: () => true, onStart: () => {} }));
+  let src = source('1');
+  const { result, rerender } = renderHook(() => useNavigation({ source: src, catalog, selected: null, select: () => {}, leave: () => true}));
   const nav = () => result.current;
   const start = nav().moved();
   act(() => nav().openSpec({ k: 'v1' }, 'v1'));
@@ -18,7 +18,9 @@ it('moved() cresce quando a pessoa navega, e só então', async () => {
   const opened = nav().moved();
   expect(opened).toBeGreaterThan(start);
 
-  await act(async () => { (await nav().redraw(source('2'), new AbortController().signal))?.(); });
+  src = source('2'); // the screen went to another source: drawn again in its place
+  rerender();
+  await waitFor(() => expect(nav().step?.stamp).toBe('2'));
   expect(nav().step?.stamp).toBe('2');
   act(() => { nav().pick('a'); }); // drawn here: only selects
   expect(nav().moved()).toBe(opened);

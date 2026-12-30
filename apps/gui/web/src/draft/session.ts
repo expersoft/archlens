@@ -6,7 +6,7 @@ import { lockText } from '../plan/lock';
 /** Another tab changed the saved draft: what was asked did not go over it. */
 export const CHANGED = 'O rascunho mudou enquanto a edição era gravada; tente de novo';
 /** The saved draft cannot be read: no edit writes over it. */
-export const UNREADABLE = 'O rascunho salvo está ilegível; abra o Planejar para resolver';
+export const UNREADABLE = 'O rascunho salvo está ilegível; descarte-o em Mudanças para começar outro';
 export const KEPT = 'sua sessão venceu; o rascunho continua guardado neste navegador e abre quando você entrar de novo';
 const BROKEN = 'o rascunho salvo não abre; descarte-o ("Descartar rascunho") ou suba outro';
 const NOT_A_DRAFT = 'o arquivo não é um rascunho do archlens';

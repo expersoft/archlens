@@ -250,10 +250,11 @@ const until = (drawing: DrawView, signal?: AbortSignal): DrawView => job => {
   return raceAbort(drawing(job), signal);
 };
 
-/** One view of the preview; `{ key: 'delta', notation? }` is the change view, made for the draft as it is. */
+/** One view of the preview; `{ key: 'delta', notation?, nesting? }` is the change view, made for the draft as it is. */
 export async function drawView(previewed: Previewed, asked: SpecInput, { draw: drawing, signal }: Pick<PreviewOptions, 'draw' | 'signal'>): Promise<ResolvedDrawing & { spec: SpecInput; title: string }> {
   const { p, model, nav } = navOf(previewed);
-  const spec = asked.key === CHANGE_KEY ? changeSpec(model, p, asked.notation) : asked;
+  const { nesting } = asked;
+  const spec = asked.key === CHANGE_KEY ? { ...changeSpec(model, p, asked.notation), ...(nesting === undefined ? {} : { nesting }) } : asked;
   const { view: _, ...drawn } = await draw(model, p, spec, until(drawing, signal));
   return { ...drawn, spec, title: spec.title ?? titleFor(nav, spec) };
 }

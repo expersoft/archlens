@@ -5,7 +5,7 @@ import { Markdown } from './plan/Markdown';
 
 type Loaded = { id: string; text: string | null; error?: undefined } | { id: string; error: string };
 
-// Só aparece sem o Planejar: com ele ligado, o painel oferece "Escrever" no lugar.
+// Só aparece a quem não pode planejar: aos outros, o cartão oferece "Escrever" no lugar.
 const EMPTY = 'Este nó ainda não tem documentação. Use a skill archlens-plan ou escreva no markdown, depois do bloco do archlens.';
 
 export interface DocTabProps {

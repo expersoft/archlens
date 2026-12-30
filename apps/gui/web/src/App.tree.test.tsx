@@ -92,7 +92,7 @@ async function boot() {
   return { ...r, post };
 }
 const historyRows = async () => {
-  await userEvent.click(screen.getByRole('button', { name: 'Conversa e histórico' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Histórico' }));
   return within(screen.getByRole('list', { name: 'Histórico' })).getAllByRole('listitem').map((li) => [li.querySelector('.k')!.textContent, li.querySelector('.l')!.textContent]);
 };
 
@@ -206,14 +206,14 @@ describe('árvore: um clique', () => {
     await waitFor(() => expect(getActions).toHaveBeenLastCalledWith('b', 'B', { k: 'am B' }));
   });
 
-  it('volta a mostrar o cartão escondido pelo atalho, mesmo no nó já escolhido', async () => {
+  it('o atalho leva o cartão para a coluna e de volta', async () => {
     await boot();
     await userEvent.click(item('Elem B'));
-    expect(card()).toBeTruthy();
+    expect(card()!.dataset.mode).toBe('floating');
     fireEvent.keyDown(window, { code: 'KeyB', ctrlKey: true, altKey: true });
-    expect(card()).toBeNull();
-    await userEvent.click(item('Elem B'));
-    expect(card()).toBeTruthy();
+    expect(card()!.dataset.mode).toBe('column');
+    fireEvent.keyDown(window, { code: 'KeyB', ctrlKey: true, altKey: true });
+    expect(card()!.dataset.mode).toBe('floating');
   });
 
   it('o que estava aberto na árvore continua ao trocar de aba e ao fechar a lateral', async () => {
@@ -372,7 +372,7 @@ describe('árvore: com o editor do cartão sujo', () => {
     await boot();
     await userEvent.click(item('Elem A'));
     fireEvent.click(await screen.findByRole('button', { name: 'Editar propriedades' }));
-    fireEvent.change(screen.getByLabelText('Valor de dono'), { target: { value: 'novo' } });
+    fireEvent.change(await screen.findByLabelText('Valor de dono'), { target: { value: 'novo' } });
     getActions.mockClear();
   }
   const value = () => (screen.getByLabelText('Valor de dono') as HTMLInputElement).value;

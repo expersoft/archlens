@@ -4,8 +4,21 @@ import {
   planActions, planCatalog, planCrossing, planElement, planFind, planFlip, planFolder, planView,
   type Action, type Card, type Catalog, type Crossing, type Draft, type FindHit, type FolderAsk, type FolderView, type Notation, type ViewResult, type ViewSpec,
 } from './api';
+import { CHANGE, isChange } from './changeView';
 
 /** `doc`, `docRaw`: only from the draft; in the base the documentation is asked for apart. */
+/** The change view is known by its key: a view that came from it is asked for without the key, or the server would draw that one. */
+const own = (spec: ViewSpec): ViewSpec => {
+  if (spec.key !== CHANGE.key || isChange(spec)) return spec;
+  const { key: _, ...rest } = spec;
+  return rest;
+};
+/** Asks once; a failure is not kept. */
+const once = <T>(read: () => Promise<T>) => {
+  let asked: Promise<T> | null = null;
+  return () => (asked ??= read().catch((e: unknown) => { asked = null; throw e; }));
+};
+
 export interface SourceElement { card: Card | null; docs: boolean; removed: boolean; doc?: string | null; docRaw?: string | null }
 export interface Source {
   readonly base: string;
@@ -28,7 +41,7 @@ export interface Source {
 export function savedSource(base: string, baseRev: number): Source {
   return {
     base, showing: 'base', stamp: `${base}\u0000${baseRev}`,
-    catalog: () => getCatalog(base),
+    catalog: once(() => getCatalog(base)),
     view: (...ask) => getView(base, ...ask),
     actions: (id, current) => getActions(base, id, current),
     flip: (spec) => flip(base, spec),
@@ -43,10 +56,10 @@ export function savedSource(base: string, baseRev: number): Source {
 export function draftSource(base: string, draft: Draft, baseRev: number, draftRev: number): Source {
   return {
     base, showing: 'draft', stamp: `${base}\u0000${baseRev}\u0000${draftRev}`,
-    catalog: () => planCatalog(base, draft),
-    view: (spec, opts) => planView(base, draft, spec, opts),
+    catalog: once(() => planCatalog(base, draft)),
+    view: (spec, opts) => planView(base, draft, own(spec), opts),
     actions: (id, current) => planActions(base, draft, id, current),
-    flip: (spec) => planFlip(base, draft, spec),
+    flip: (spec) => planFlip(base, draft, own(spec)),
     folder: (folder) => planFolder(base, draft, folder),
     crossing: (units) => planCrossing(base, draft, units),
     find: (q) => planFind(base, draft, q),

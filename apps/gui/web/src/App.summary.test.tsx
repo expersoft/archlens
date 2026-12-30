@@ -1,9 +1,9 @@
-// O mapa resumido no Navegar: respostas atrasadas, troca de base e de visão, histórico e pedidos abortados.
+// O mapa resumido: respostas atrasadas, troca de base e de visão, histórico e pedidos abortados.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), getBases: vi.fn(), getCatalog: vi.fn(), getInfo: vi.fn(), getView: vi.fn(), getElement: vi.fn(), getActions: vi.fn(), flip: vi.fn(), find: vi.fn(), ask: vi.fn(), planPreview: vi.fn(), planOpen: vi.fn() }));
+vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), getBases: vi.fn(), getCatalog: vi.fn(), getInfo: vi.fn(), getView: vi.fn(), getElement: vi.fn(), getActions: vi.fn(), flip: vi.fn(), find: vi.fn(), ask: vi.fn(), planPreview: vi.fn(), planOpen: vi.fn(), planCatalog: vi.fn(), planView: vi.fn(), planActions: vi.fn() }));
 vi.mock('./bridge', async (orig) => ({ ...(await orig<typeof import('./bridge')>()), send: vi.fn() }));
 
 import * as api from './api';
@@ -77,7 +77,9 @@ const trail = () => screen.getByRole('navigation', { name: 'Trilha' }).textConte
 const shown = () => document.querySelector('iframe')?.getAttribute('srcdoc') ?? null;
 const back = () => userEvent.click(within(screen.getByRole('navigation', { name: 'Trilha' })).getByRole('button', { name: 'Panorama' }));
 const answer = (c: Call, v: api.ViewResult) => act(async () => { c.resolve(v); });
-const steps = () => within(screen.getByRole('list', { name: 'Histórico' })).getAllByRole('listitem').length;
+const askBox = async () => { fireEvent.click(await screen.findByRole('button', { name: 'Conversa' })); return screen.findByLabelText('Mensagem'); };
+const openHistory = () => { if (!screen.queryByRole('list', { name: 'Histórico' })) fireEvent.click(screen.getByRole('button', { name: 'Histórico' })); };
+const steps = () => { openHistory(); return within(screen.getByRole('list', { name: 'Histórico' })).getAllByRole('listitem').length; };
 const check = (name: RegExp) => userEvent.click(screen.getByRole('checkbox', { name }));
 const drawAll = () => userEvent.click(screen.getByRole('button', { name: 'Desenhar tudo mesmo assim' }));
 
@@ -267,7 +269,7 @@ describe('mapa resumido: a completa que vem sozinha', () => {
   it('a pergunta ao assistente não aborta o cálculo, que entra enquanto ela pensa', async () => {
     vi.mocked(api.ask).mockReturnValue(new Promise(() => {}));
     await boot();
-    await userEvent.type(screen.getByLabelText('Pergunta'), 'o que mudou?{Enter}');
+    await userEvent.type(await askBox(), 'o que mudou?{Enter}');
     expect(calls[0].signal.aborted).toBe(false);
     await answer(calls[0], DONE);
     expect(shown()).toContain('<p>Panorama</p>');
@@ -321,9 +323,10 @@ describe('mapa resumido: a completa que vem sozinha', () => {
 
   it('resposta de uma pergunta com pending também é trocada pela completa', async () => {
     auto = (_b, spec) => whole('Inicial', spec);
-    vi.mocked(api.ask).mockImplementation(async (_b, _q, on) => { on({ type: 'result', result: { kind: 'view', spec: PANORAMA }, view: map({ pending: true }) }); });
+    vi.mocked(api.ask).mockImplementation(async (_b, _q, on) => { on({ type: 'result', result: { kind: 'view', spec: PANORAMA } }); });
     await boot();
-    await userEvent.type(screen.getByLabelText('Pergunta'), 'mostre tudo{Enter}');
+    auto = () => map({ pending: true });
+    await userEvent.type(await askBox(), 'mostre tudo{Enter}');
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0].mode).toBe('full');
     await answer(calls[0], DONE);
@@ -333,9 +336,10 @@ describe('mapa resumido: a completa que vem sozinha', () => {
 
   it('pergunta respondida com uma lista (html null) não derruba a página', async () => {
     auto = (_b, spec) => whole('Inicial', spec);
-    vi.mocked(api.ask).mockImplementation(async (_b, _q, on) => { on({ type: 'result', result: { kind: 'view', spec: PANORAMA }, view: list() }); });
+    vi.mocked(api.ask).mockImplementation(async (_b, _q, on) => { on({ type: 'result', result: { kind: 'view', spec: PANORAMA } }); });
     await boot();
-    await userEvent.type(screen.getByLabelText('Pergunta'), 'mostre tudo{Enter}');
+    auto = () => list();
+    await userEvent.type(await askBox(), 'mostre tudo{Enter}');
     expect(await screen.findByLabelText('Filtrar pelo nome')).toBeTruthy();
   });
 });
@@ -463,7 +467,7 @@ describe('mapa resumido: fim do desenho pedido', () => {
     vi.mocked(api.ask).mockReturnValue(new Promise(() => {}));
     await boot();
     await drawAll();
-    await userEvent.type(screen.getByLabelText('Pergunta'), 'o que mudou?{Enter}');
+    await userEvent.type(await askBox(), 'o que mudou?{Enter}');
     expect(calls[0].signal.aborted).toBe(false);
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
@@ -510,6 +514,7 @@ describe('mapa resumido: pedidos que ninguém mais espera', () => {
     await open();
     expect(first.aborted).toBe(true);
     const second = last();
+    openHistory();
     await userEvent.click(within(screen.getByRole('list', { name: 'Histórico' })).getByRole('button'));
     expect(second.aborted).toBe(true);
     await open();
@@ -535,35 +540,35 @@ it('voltar pela trilha vence um clique duplo cujas ações ainda não chegaram',
   expect(trail()).toBe('Panorama');
 });
 
-describe('mapa resumido: com o Planejar aberto', () => {
-  const mode = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+describe('mapa resumido: com mudanças', () => {
   beforeEach(() => {
     const draft = { 'archlens-draft': 1, base: { id: 'b', version: 'v' }, delta: { x: 1 }, plan: {} };
     localStorage.setItem('archlens-gui-draft:b', JSON.stringify(draft));
     vi.mocked(api.getInfo).mockResolvedValue({ ask: { enabled: false }, plan: { enabled: true, maxRounds: 8, timeoutMs: 1000 } });
     vi.mocked(api.planOpen).mockResolvedValue({ draft });
-    // a prévia de verdade, também com um mapa: as mesmas barra e lista, na mesma página
-    vi.mocked(api.planPreview).mockResolvedValue({
-      views: [{ key: 'delta', title: 'O que muda', html: '<p>prévia</p>', kind: 'change', spec: { ...PANORAMA, key: 'delta' }, summary: map().summary }],
-      skipped: [], summary: '+1', changes: [], questions: [], report: null,
-    });
+    vi.mocked(api.planPreview).mockResolvedValue({ views: [], skipped: [], affected: [], summary: '+1', changes: [], questions: [], report: null });
+    vi.mocked(api.planCatalog).mockImplementation(() => vi.mocked(api.getCatalog)('b'));
+    vi.mocked(api.planView).mockImplementation(async () => map({ pending: true }));
+    vi.mocked(api.planActions).mockResolvedValue({ actions: [] });
   });
-  const previewBox = () => waitFor(() => {
-    const box = document.querySelector<HTMLInputElement>('.plan-host .summary-units input');
-    expect(box).toBeTruthy();
-    return box!;
+  const show = async (name: string) => { await userEvent.click(screen.getByRole('button', { name })); await settle(); };
+
+  it('o mapa e a lista, sem "Desenhar tudo" nem pedido da completa', async () => {
+    await boot();
+    expect(screen.getByRole('checkbox', { name: /Vendas/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Desenhar tudo mesmo assim' })).toBeNull();
+    expect(calls).toEqual([]);
   });
 
-  it('ir para Planejar aborta "Desenhar tudo", que não recomeça ao voltar; nada é anunciado lá', async () => {
+  it('ir para Com mudanças aborta "Desenhar tudo", que não recomeça ao voltar', async () => {
     await boot();
+    await show('Gravado');
     await drawAll();
-    await mode('Planejar');
+    await show('Com mudanças');
     expect(calls[0].signal.aborted).toBe(true);
-    (await previewBox()).focus();
     await answer(calls[0], DONE);
     expect(document.body.textContent).not.toContain('Visão completa desenhada');
-    await mode('Navegar');
-    expect(shown()).toBeTruthy();
+    await show('Gravado');
     expect(calls).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Desenhar tudo mesmo assim' })).toBeTruthy();
   });
@@ -571,33 +576,10 @@ describe('mapa resumido: com o Planejar aberto', () => {
   it('a completa que vinha sozinha é abortada e pedida de novo ao voltar', async () => {
     auto = () => map({ pending: true });
     await boot();
-    await mode('Planejar');
+    await show('Gravado');
+    await show('Com mudanças');
     expect(calls.map((c) => c.signal.aborted)).toEqual([true]);
-    await mode('Navegar');
+    await show('Gravado');
     expect(calls.map((c) => c.signal.aborted)).toEqual([true, false]);
-  });
-
-  it('o foco numa barra da prévia não segura a barra do Navegar', async () => {
-    auto = () => map({ pending: true });
-    await boot();
-    await mode('Planejar');
-    const box = await previewBox();
-    await mode('Navegar');
-    box.focus();
-    expect(document.activeElement).toBe(box);
-    await answer(calls.at(-1)!, DONE);
-    const own = [...document.querySelectorAll('.summary-bar')].filter((b) => !b.closest('.plan-host'));
-    expect(own).toEqual([]);
-  });
-
-  it('o que já foi anunciado não é anunciado de novo ao voltar do Planejar', async () => {
-    auto = () => map({ pending: true });
-    await boot();
-    await answer(calls[0], DONE);
-    expect(document.body.textContent).toContain('Visão completa desenhada');
-    await mode('Planejar');
-    expect(document.body.textContent).not.toContain('Visão completa desenhada');
-    await mode('Navegar');
-    expect(document.body.textContent).not.toContain('Visão completa desenhada');
   });
 });

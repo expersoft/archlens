@@ -1,4 +1,4 @@
-// A página inicial ligada à GUI: abrir sem pedir diagrama, voltar ao Início, respostas atrasadas e o Planejar.
+// A página inicial ligada à GUI: abrir sem pedir diagrama, voltar ao Início, respostas atrasadas e o plano aplicado.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -9,7 +9,7 @@ vi.mock('./api', async (orig) => ({
   find: vi.fn(), flip: vi.fn(), getCrossing: vi.fn(), ask: vi.fn(), getDoc: vi.fn(), planElement: vi.fn(),
 }));
 vi.mock('./bridge', async (orig) => ({ ...(await orig<typeof import('./bridge')>()), send: vi.fn() }));
-// só o que interessa aqui: o Planejar avisa que aplicou o plano, às vezes depois de sair da tela
+// só o que interessa aqui: o plano foi aplicado, às vezes depois de sair da base
 const applied = vi.hoisted(() => ({ last: {} as Record<string, () => void> }));
 vi.mock('./draft/apply', async (orig) => {
   const { createApplying, ...rest } = await orig<typeof import('./draft/apply')>();
@@ -18,11 +18,6 @@ vi.mock('./draft/apply', async (orig) => {
     return createApplying(session, conversation, on);
   } };
 });
-vi.mock('./plan/PlanView', () => ({
-  PlanView: ({ owner }: { owner: { session: { base: string } } }) => (
-    <button type="button" onClick={() => applied.last[owner.session.base]()}>aplicar o plano</button>
-  ),
-}));
 
 import * as api from './api';
 import * as bridge from './bridge';
@@ -139,7 +134,7 @@ describe('Início: abrir', () => {
 
 describe('Início: as portas', () => {
   it('uma pasta abre a aba Árvore nela, de novo a cada clique', async () => {
-    localStorage.setItem('archlens-left', 'chat');
+    localStorage.setItem('archlens-left', '"history"');
     await boot();
     await click('Sistemas 2');
     expect(item('Elem A')).toBeTruthy();
@@ -271,7 +266,7 @@ describe('Início: voltar', () => {
   });
 
   it('guarda a trilha: "Voltar para" e o histórico voltam ao passo, e uma visão nova continua dele', async () => {
-    localStorage.setItem('archlens-left', 'chat');
+    localStorage.setItem('archlens-left', '"history"');
     await boot();
     await openPanorama();
     await goHome();
@@ -364,15 +359,6 @@ describe('Início: sem diagrama', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('o cartão fixado só ocupa a coluna quando há um nó escolhido', async () => {
-    localStorage.setItem('archlens-card-pinned', 'true');
-    await boot();
-    expect(screen.queryByTestId('side-right')).toBeNull();
-    await click('Sistemas 2');
-    await userEvent.click(item('Elem A')!);
-    expect(screen.getByTestId('side-right').dataset.mode).toBe('pinned');
-  });
-
   it('o erro ao abrir uma visão aparece no status, e o Início continua', async () => {
     await boot();
     getView.mockRejectedValueOnce(new Error('não deu'));
@@ -391,15 +377,15 @@ describe('Início: perguntar', () => {
     vi.mocked(api.ask).mockImplementation((_b, _req, on) => { emit = on; return new Promise<void>(() => {}); });
     await boot();
     await userEvent.type(await screen.findByRole('textbox', { name: 'Pergunte sobre a arquitetura' }), 'o que sustenta o Pix?{Enter}');
-    expect(within(screen.getByRole('list', { name: 'Turnos' })).getByText('o que sustenta o Pix?')).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Mensagens' })).getByText('o que sustenta o Pix?')).toBeTruthy();
     expect(atHome()).toBe(true);
     act(() => emit({ type: 'stage', stage: 'procurando' }));
     expect(atHome()).toBe(true);
-    act(() => emit({ type: 'result', result: { kind: 'view', spec: {} }, view: mkView('Suporte') }));
-    expect(trail()).toBe('Suporte');
+    act(() => emit({ type: 'result', result: { kind: 'view', spec: { k: 'Suporte' } } }));
+    await waitFor(() => expect(trail()).toBe('Suporte'));
   });
 
-  it('leva o nó escolhido na árvore; a resposta sem visão fica no Início, e Início cancela a pergunta', async () => {
+  it('leva o nó escolhido na árvore; a resposta sem visão fica no Início, e a visão de quem voltou ao Início espera no botão', async () => {
     vi.mocked(api.getInfo).mockResolvedValue(askOn);
     const runs: { req: api.AskRequest; on: (e: api.AskEvent) => void; signal: AbortSignal }[] = [];
     vi.mocked(api.ask).mockImplementation((_b, req, on, signal) => { runs.push({ req, on, signal }); return new Promise<void>(() => {}); });
@@ -413,25 +399,26 @@ describe('Início: perguntar', () => {
     expect(atHome()).toBe(true);
     await userEvent.type(box, 'e agora?{Enter}');
     await goHome();
-    expect(runs[1].signal.aborted).toBe(true);
-    act(() => runs[1].on({ type: 'result', result: { kind: 'view', spec: {} }, view: mkView('Tarde') }));
+    expect(runs[1].signal.aborted).toBe(false);
+    act(() => runs[1].on({ type: 'result', result: { kind: 'view', spec: { k: 'Tarde' } } }));
     expect(atHome()).toBe(true);
+    await click('Abrir visão');
+    await waitFor(() => expect(trail()).toBe('Tarde'));
   });
 });
 
-describe('Início e Planejar', () => {
+describe('Início e o plano aplicado', () => {
   beforeEach(() => { vi.mocked(api.getInfo).mockResolvedValue(planOn); });
-  const toPlan = async () => userEvent.click(await screen.findByRole('button', { name: 'Planejar' }));
+  const ready = () => screen.findByRole('button', { name: 'Mudanças' });
+  const apply = (at = applied.last.b) => act(async () => { at(); });
   const grown = () => getCatalog.mockImplementation(async (id) => catalogOf(id, { elements: [system('A'), system('B'), system('C')] }));
 
-  it('ida e volta fica no Início; aplicar um plano atualiza os totais', async () => {
+  it('fica no Início, com os totais novos', async () => {
     await boot();
     expect(screen.getByText('1 unidade e 2 sistemas')).toBeTruthy();
-    await toPlan();
-    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    await ready();
     grown();
-    await click('aplicar o plano');
-    await click('Navegar');
+    await apply();
     expect(await screen.findByText('3 sistemas')).toBeTruthy();
     expect(atHome()).toBe(true);
     expect(getView).not.toHaveBeenCalled();
@@ -440,25 +427,26 @@ describe('Início e Planejar', () => {
   it('numa visão, aplicar um plano a redesenha no lugar, sem passo novo', async () => {
     await boot();
     await openPanorama();
-    await toPlan();
+    await ready();
     grown();
     getView.mockImplementation(async (_b, spec) => mkView('Inicial', spec, 'com o plano'));
-    await click('aplicar o plano');
+    await apply();
     await waitFor(() => expect(getView).toHaveBeenCalledTimes(2));
-    expect(getView).toHaveBeenLastCalledWith('b', START);
-    await click('Navegar');
+    expect(getView).toHaveBeenLastCalledWith('b', START, { signal: expect.any(AbortSignal) });
     expect(trail()).toBe('Inicial');
     expect(document.querySelector('iframe')!.getAttribute('srcdoc')).toContain('com o plano');
   });
 
-  it('se a visão não existe mais depois do plano, fica a de antes e o status diz', async () => {
+  it('se o pedido da visão falha depois do plano, a de antes sai, com o motivo e o botão de tentar de novo', async () => {
     await boot();
     await openPanorama();
-    await toPlan();
-    getView.mockRejectedValue(new Error('elemento não existe'));
-    await click('aplicar o plano');
-    await waitFor(() => expect(status()).toBe('A visão aberta não foi atualizada: elemento não existe'));
-    await click('Navegar');
+    await ready();
+    getView.mockRejectedValueOnce(new Error('sem rede'));
+    await apply();
+    expect(await screen.findByText('sem rede')).toBeTruthy();
+    expect(document.querySelector('iframe')).toBeNull();
+    await click('Tentar de novo');
+    await waitFor(() => expect(document.querySelector('iframe')).toBeTruthy());
     expect(trail()).toBe('Inicial');
   });
 
@@ -466,10 +454,9 @@ describe('Início e Planejar', () => {
     await boot();
     await openPanorama();
     await goHome();
-    await toPlan();
+    await ready();
     grown();
-    await click('aplicar o plano');
-    await click('Navegar');
+    await apply();
     expect(await screen.findByText('3 sistemas')).toBeTruthy();
     expect(getView).toHaveBeenCalledTimes(1); // no Início nada é pedido
     const late = deferred<api.ViewResult>();
@@ -493,63 +480,30 @@ describe('Início e Planejar', () => {
     for (const n of ['Atacado', 'Varejo']) await userEvent.click(item(n)!.querySelector('input')!);
     await click('Ver o que cruza (2 unidades)');
     expect(await screen.findByText('Nada cruza entre Atacado e Varejo')).toBeTruthy();
-    await toPlan();
-    await click('aplicar o plano');
-    await click('Navegar');
+    await ready();
+    await apply();
     expect(screen.queryByText(/^Nada cruza/)).toBeNull();
   });
 
-  it('se a visão não existe mais, "Voltar para" diz o erro e fica no Início', async () => {
+  it('se a visão não existe mais, "Voltar para" mostra o passo com o motivo', async () => {
     await boot();
     await openPanorama();
     await goHome();
-    await toPlan();
-    await click('aplicar o plano');
-    await click('Navegar');
-    getView.mockRejectedValue(new Error('elemento não existe'));
+    await ready();
+    await apply();
+    getView.mockRejectedValue(new api.ApiError('elemento não existe', 'E', 400));
     await click('Voltar para Inicial');
-    await waitFor(() => expect(status()).toBe('elemento não existe'));
-    expect(atHome()).toBe(true);
-  });
-
-  it('ir ao Planejar com uma visão carregando a cancela: na volta nada ficou esperando', async () => {
-    await boot();
-    const late = deferred<api.ViewResult>();
-    getView.mockReturnValueOnce(late.promise);
-    await click('Panorama da empresa');
-    await waitFor(() => expect(status()).toBe('Carregando “Inicial”…'));
-    await toPlan();
-    expect(getView.mock.calls[0][2]?.signal?.aborted).toBe(true);
-    await click('Navegar');
-    await act(async () => { late.resolve(mkView('Tarde')); await new Promise((r) => setTimeout(r, 350)); });
-    expect(status()).toBe('');
-    expect(atHome()).toBe(true);
-    await openPanorama();
+    expect(await screen.findByText('elemento não existe')).toBeTruthy();
     expect(trail()).toBe('Inicial');
-  });
-
-  it('ir ao Planejar com uma pergunta em andamento a cancela', async () => {
-    vi.mocked(api.getInfo).mockResolvedValue({ ...planOn, ...askOn });
-    let signal!: AbortSignal;
-    vi.mocked(api.ask).mockImplementation((_b, _req, _on, s) => { signal = s!; return new Promise<void>(() => {}); });
-    await boot();
-    await userEvent.type(await screen.findByRole('textbox', { name: 'Pergunte sobre a arquitetura' }), 'quem usa?{Enter}');
-    await waitFor(() => expect(status()).toBe('Carregando “quem usa?”…'));
-    await toPlan();
-    expect(signal.aborted).toBe(true);
-    await click('Navegar');
-    await act(async () => { await new Promise((r) => setTimeout(r, 350)); });
-    expect(status()).toBe('');
-    expect(screen.getByText('cancelada')).toBeTruthy();
+    expect(document.querySelector('iframe')).toBeNull();
   });
 
   it('trocar de base antes de o catálogo voltar não traz a base anterior', async () => {
     await boot();
-    await toPlan();
+    await ready();
     const late = deferred<api.Catalog>();
     getCatalog.mockImplementation((id) => (id === 'b' ? late.promise : Promise.resolve(catalogOf(id))));
-    await click('aplicar o plano');
-    await click('Navegar');
+    await apply();
     await userEvent.selectOptions(screen.getByLabelText('Base'), 'c');
     await homeOf('c');
     await act(async () => { late.resolve(catalogOf('b')); });
@@ -559,9 +513,8 @@ describe('Início e Planejar', () => {
 
   it('o plano que termina de ser aplicado depois da troca de base não mexe na base nova', async () => {
     await boot();
-    await toPlan();
+    await ready();
     const late = applied.last.b;
-    await click('Navegar');
     await userEvent.selectOptions(screen.getByLabelText('Base'), 'c');
     await homeOf('c');
     getCatalog.mockClear();
@@ -581,9 +534,8 @@ describe('Início e Planejar', () => {
 
   it('quem foi a outra base e voltou vê o plano que terminou de ser aplicado', async () => {
     await boot();
-    await toPlan();
+    await ready();
     const late = applied.last.b;
-    await click('Navegar');
     await userEvent.selectOptions(screen.getByLabelText('Base'), 'c');
     await homeOf('c');
     await userEvent.selectOptions(screen.getByLabelText('Base'), 'b');

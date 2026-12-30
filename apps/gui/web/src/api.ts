@@ -249,7 +249,7 @@ export type Draft = Record<string, unknown>;
 /** Valor de uma propriedade de nó. */
 export type PropValue = string | number | boolean | string[];
 /**
- * Uma edição feita na tela, no Planejar: as propriedades do nó (todas as editadas; `null` remove a chave da base), a
+ * Uma edição feita na tela: as propriedades do nó (todas as editadas; `null` remove a chave da base), a
  * documentação, desfazer as edições do nó, ou responder um aviso de conflito com o chat.
  */
 export type ScreenEdit =
@@ -302,7 +302,7 @@ export const planOpen = (base: string, draft: Draft) =>
   call<{ draft: Draft; warning?: string; opsHash?: string | null; screenConflicts?: ScreenConflict[] }>(`${b(base)}/plan/open`, { draft });
 /**
  * Põe uma edição da tela no rascunho e o replaneja; 400 com a mensagem do servidor quando a edição é recusada. Sem
- * rascunho (null), o servidor começa um novo (o Navegar antes de qualquer planejamento).
+ * rascunho (null), o servidor começa um novo (a primeira edição).
  */
 export const planEdit = (base: string, draft: Draft | null, edit: ScreenEdit) =>
   call<{ draft: Draft; warning?: string; opsHash: string | null; screenConflicts: ScreenConflict[] }>(`${b(base)}/plan/edit`, { draft, edit });
@@ -392,8 +392,6 @@ export interface PlanApplyResult {
   /** The commit made, in a gbrain base in git mode. */
   commit?: string;
 }
-/** Writes the confirmed plan; `confirm` is the opsHash the user was shown. */
-export const planApply = (base: string, draft: Draft, confirm: string) => call<PlanApplyResult>(`${b(base)}/plan/apply`, { draft, confirm });
 /** A step of the apply: checking the plan, writing the base and, when the base keeps them, the document and the saved views. */
 export type ApplyStepId = 'check' | 'write' | 'doc' | 'views';
 /**
@@ -405,7 +403,7 @@ export type ApplyEvent =
   | { type: 'check'; done: number; total: number; key: string; viewport?: string }
   | ({ type: 'result' } & PlanApplyResult)
   | { type: 'error'; error: string; code?: string; written: boolean };
-/** Writes the confirmed plan telling its steps; a refusal before the stream (409, 400) is thrown as by `planApply`. */
+/** Writes the confirmed plan telling its steps; a refusal before the stream (409, 400) is thrown. */
 export const planApplyStream = (base: string, draft: Draft, confirm: string, onEvent: (e: ApplyEvent) => void, signal: AbortSignal) =>
   stream<ApplyEvent>(`${b(base)}/plan/apply`, { draft, confirm, stream: true }, onEvent, signal);
 /** Writes the approved interpretation notes. */

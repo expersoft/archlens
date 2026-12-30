@@ -25,7 +25,7 @@ let nav!: Navigation;
 type Over = Partial<Omit<CenterProps, 'nav' | 'source' | 'big'>> & { showing?: Source['showing'] };
 function Host({ showing = 'base', ...p }: Over) {
   const source = useMemo(() => src(showing), [showing]);
-  nav = useNavigation({ source, catalog: CATALOG, selected: null, select: vi.fn(), leave: () => true, onStart: vi.fn() });
+  nav = useNavigation({ source, catalog: CATALOG, selected: null, select: vi.fn(), leave: () => true });
   const big = useBigView({ nav, source });
   return (
     <Center nav={nav} source={source} big={big} catalog={CATALOG} shown={showing === 'draft' ? 'draft' : 'saved'} changes={showing === 'draft'} busy={false} blocked={null} onShown={vi.fn()}
@@ -128,10 +128,10 @@ describe('avisos', () => {
     const onShown = vi.fn();
     const { rerender } = render(<Host showing="draft" />);
     await open('x');
-    act(() => nav.undrawn(0, 'base', 'o elemento "novo" não existe'));
-    expect(frames()).toEqual(['<p>x</p>']);
+    view.mockRejectedValue(new api.ApiError('o elemento "novo" não existe', 'E', 400));
     rerender(<Host changes onShown={onShown} />);
-    expect(screen.getByText('Esta visão só existe com as mudanças do rascunho.')).toBeTruthy();
+    expect(frames()).toEqual([]);
+    expect(await screen.findByText('Esta visão só existe com as mudanças do rascunho.')).toBeTruthy();
     expect(frames()).toEqual([]);
     expect(screen.getByRole('navigation', { name: 'Trilha' })).toBeTruthy();
     fireEvent.click(btn('Ver com mudanças')!);
@@ -142,9 +142,9 @@ describe('avisos', () => {
     const onShown = vi.fn();
     const { rerender } = render(<Host />);
     await open('x');
-    act(() => nav.undrawn(0, 'draft', 'a âncora foi removida'));
+    view.mockRejectedValue(new api.ApiError('a âncora foi removida', 'E', 400));
     rerender(<Host showing="draft" onShown={onShown} />);
-    expect(screen.getByText('a âncora foi removida')).toBeTruthy();
+    expect(await screen.findByText('a âncora foi removida')).toBeTruthy();
     fireEvent.click(btn('Ver o gravado')!);
     expect(onShown).toHaveBeenCalledWith('saved');
   });

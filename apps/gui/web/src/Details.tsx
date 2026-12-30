@@ -12,7 +12,7 @@ export interface DetailsProps {
   viewNode: ViewNode | null;
   /**
    * O elemento está na visão aberta: com false, o cartão diz "Não aparece nesta visão" no lugar das seções da visão.
-   * Sem ele (o painel do nó no Planejar, que não tem visão aberta), nem as seções da visão nem o aviso.
+   * Sem ele (na página inicial, sem visão aberta), nem as seções da visão nem o aviso.
    */
   inView?: boolean;
   /** Botões no cabeçalho colorido (o App põe o alfinete e o ×). */
@@ -30,9 +30,9 @@ export interface DetailsProps {
   docsEnabled?: boolean;
   /** Camada ArchiMate do nó, para a cor do cabeçalho; sem ela vem do nó na visão ou do cartão. */
   layer?: string;
-  /** O Planejar troca o conteúdo dos cartões Propriedades e Documentação pelos editores. */
+  /** Quem pode editar troca o conteúdo dos cartões Propriedades e Documentação pelos editores. */
   slots?: { properties?: ReactNode; doc?: ReactNode };
-  /** Botões na barra de título dos cartões editáveis (o Planejar põe "Editar"). */
+  /** Botões na barra de título dos cartões editáveis ("Editar"). */
   actions?: { properties?: ReactNode; doc?: ReactNode };
   /** O cartão com um editor aberto: fica aberto e não recolhe (o texto não confirmado não some). */
   editing?: 'properties' | 'doc' | null;

@@ -170,6 +170,14 @@ test('visão "O que muda": pedida pelo nome, nas duas notações', () => withSer
   }
 }));
 
+test('visão "O que muda": agrupada quando pedida', () => withServer(async post => {
+  const draft = draftOf(ONLY_ADD);
+  const spec = { key: 'delta', notation: 'archimate', nesting: 'nested' };
+  const v = (await post('plan/view', { draft, spec })).body;
+  assert.deepEqual([v.spec.key, v.spec.nesting], ['delta', 'nested']);
+  assert.equal('nesting' in (await post('plan/view', { draft, spec: { key: 'delta', notation: 'archimate' } })).body.spec, false);
+}));
+
 test('visão com a tabela, na base e no rascunho, só quando pedida', () => withServer(async post => {
   const draft = draftOf(ONLY_ADD);
   const spec = { notation: 'c4', level: 'landscape', focus: ['s5'], depth: 1 };

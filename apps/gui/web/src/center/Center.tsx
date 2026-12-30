@@ -88,10 +88,10 @@ export function Center(p: CenterProps) {
   };
 
   /** A view that is not there, under its trail. */
-  const instead = (text: string, action?: { label: string; to: Shown }) => (
+  const instead = (text: string, action?: { label: string; run(): void }) => (
     <div className="diagram" aria-busy={busy || undefined}>
       <div className="toolbar"><div className="bar-trail">{trail}</div></div>
-      <div className="empty"><div className="instead"><p role="status">{text}</p>{action && <button type="button" className="primary" onClick={() => p.onShown(action.to)}>{action.label}</button>}</div></div>
+      <div className="empty"><div className="instead"><p role="status">{text}</p>{action && <button type="button" className="primary" onClick={action.run}>{action.label}</button>}</div></div>
     </div>
   );
 
@@ -105,8 +105,10 @@ export function Center(p: CenterProps) {
       </div></div>
     );
   } else if (step && source && step.failed?.stamp === source.stamp) {
-    body = draft ? instead(step.failed.error, { label: 'Ver o gravado', to: 'saved' })
-      : p.changes ? instead(NOT_SAVED, { label: 'Ver com mudanças', to: 'draft' }) : instead(step.failed.error);
+    const { gone, error } = step.failed;
+    body = !gone ? instead(error, { label: 'Tentar de novo', run: () => nav.goStep(hist.cur) })
+      : draft ? instead(error, { label: 'Ver o gravado', run: () => p.onShown('saved') })
+        : p.changes ? instead(NOT_SAVED, { label: 'Ver com mudanças', run: () => p.onShown('draft') }) : instead(error);
   } else if (step && source && step.stamp !== source.stamp) body = instead(p.status);
   else if (view) {
     const nest = view.summary ? null : view.nest ?? null; // o mapa não tem o que agrupar

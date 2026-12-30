@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { looksLikeQuestion } from './question';
+import { looksLikeQuestion } from './search';
 
 describe('looksLikeQuestion', () => {
   it('nome de elemento não é pergunta', () => {

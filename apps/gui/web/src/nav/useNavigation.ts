@@ -1,8 +1,8 @@
 // Where the person is and how they got there: the steps, the wait, and everything that opens a view.
 import { useCallback, useEffect, useReducer, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import type { Action, Catalog, Notation, ViewData, ViewResult, ViewSpec, ViewSummary } from '../api';
-import { CHANGE, isChange } from '../changeView';
-import { initialHistory, reducer, type HistoryAction, type HistoryState, type Pair, type Step } from '../history';
+import { ApiError, type Action, type Catalog, type Notation, type ViewData, type ViewResult, type ViewSpec, type ViewSummary } from '../api';
+import { CHANGE, isChange, lastThatOpens } from '../changeView';
+import { initialHistory, reducer, withoutChange, type HistoryState, type Pair, type Step } from '../history';
 import { mainChart } from '../mainChart';
 import { allLabel, oneLabel, toggleAll, toggleOne } from '../nesting';
 import type { Source } from '../source';
@@ -10,8 +10,11 @@ import { cutOf } from '../summary';
 import { folderContents } from '../tree';
 
 const listNames = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
-export const totalMs = (v: ViewResult) => v.ms.resolve + v.ms.layout + v.ms.render;
+const totalMs = (v: ViewResult) => v.ms.resolve + v.ms.layout + v.ms.render;
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** The server refused what was asked: asking the same again gives the same. */
+const refused = (e: unknown) => e instanceof ApiError && [400, 404, 409, 422].includes(e.status);
+const NOT_SAVED = 'só existe com as mudanças do rascunho';
 
 /** A pasta "Unidades de negócio": os sistemas nas molduras das unidades, nas duas notações. */
 const UNITS_TITLE = 'Unidades de negócio';
@@ -26,7 +29,7 @@ const notationOf = (current?: ViewSpec | Notation) => {
   return n === 'archimate' || n === 'c4' ? n : undefined;
 };
 /** O que decide os gráficos de um nó: a visão na tela; na página inicial, só a notação da última visão. */
-export const currentFor = (step?: Step, last?: Step) => step?.view.spec ?? notationOf(last?.view.spec);
+export const currentFor = (step?: Step, last?: Step) => (step && !step.failed ? step.view.spec : notationOf((step ?? last)?.view.spec));
 
 export interface Navigation {
   hist: HistoryState;
@@ -57,13 +60,13 @@ export interface Navigation {
   goStep(index: number): void; goHome(): void; cancel(): void; reset(): void;
   /** The whole view takes the place of the summary it came from. */
   replace(from: ViewResult, view: ViewResult): void;
+  nameOf(id: string): string;
   /** Grows on every navigation the person makes: who waits compares it. */
   moved(): number;
-  redraw(source: Source, signal?: AbortSignal): Promise<(() => void) | null>;
-  /** This step cannot be drawn from the source of `stamp`. */
-  undrawn(index: number, stamp: string, error: string): void;
-  /** The question of the browse screen waits as a navigation does. */
-  low: { reserve(label?: string, asking?: boolean): number; dispatch(a: HistoryAction): void; ticket(): number };
+  /** The open view drawn from `source`: what it returns puts it on screen, or says why it cannot be. */
+  redraw(source: Source, signal: AbortSignal): Promise<(() => void) | null>;
+  /** The draft is gone. `settle`: what its change view becomes, null when nothing; the last view that opens in `source` is shown. */
+  ended(source: Source, signal: AbortSignal, settle: (change: Step) => ViewSpec | null): Promise<() => void>;
 }
 
 export interface NavigationProps {
@@ -72,8 +75,6 @@ export interface NavigationProps {
   select(id: string | null, focus?: boolean): void;
   /** Asks about an open edit; false: the person stays. */
   leave(): boolean;
-  /** A navigation starts, or the wait is given up. */
-  onStart(): void;
 }
 
 export function useNavigation(p: NavigationProps): Navigation {
@@ -104,27 +105,43 @@ export function useNavigation(p: NavigationProps): Navigation {
   const current = () => currentFor(now.current.step, now.current.last);
 
   /** Nobody waits for what is loading any longer. */
-  const drop = () => { ticket.current++; loading.current?.abort(); now.current.onStart(); };
+  const drop = () => { ticket.current++; loading.current?.abort(); };
   /** Reserva o ticket de forma síncrona, antes de qualquer espera; `label` é o que o status mostra enquanto carrega. */
-  const reserve = useCallback((label?: string, asking?: boolean) => {
+  const reserve = useCallback((label?: string) => {
     loading.current?.abort();
-    now.current.onStart();
     moves.current++;
     const t = ++ticket.current;
-    dispatch({ type: 'request', ticket: t, label, asking });
+    dispatch({ type: 'request', ticket: t, label });
     setNotice(null);
     setCrossNote(null);
     return t;
   }, []);
   const fail = (t: number, e: unknown) => dispatch({ type: 'failed', ticket: t, error: errMsg(e) });
 
+  /** Goes to a step that this source does not have: the screen says why. */
+  const notHere = (index: number, { stamp }: Source, error: string) => {
+    dispatch({ type: 'undrawn', index, stamp, error, gone: true });
+    dispatch({ type: 'go', index });
+  };
+  /** The change view is only the draft's. */
+  const draftOnly = (spec: ViewSpec, src: Source) => src.showing === 'base' && isChange(spec);
+
   async function run(t: number, src: Source, spec: ViewSpec, kind: Step['kind'], label: string, { matrix, pair, at }: { matrix?: boolean; pair?: Pair; at?: number } = {}): Promise<void> {
     const ctl = new AbortController();
     loading.current = ctl;
     try {
-      const r = await src.view(spec, { signal: ctl.signal });
-      dispatch({ type: 'loaded', ticket: t, step: { kind, label, asked: spec, stamp: src.stamp, view: r, ms: totalMs(r), matrix, pair }, at });
-    } catch (e) { fail(t, e); }
+      for (let from = src; ;) {
+        const r = await from.view(spec, { signal: ctl.signal });
+        if (ctl.signal.aborted) return;
+        const { source } = now.current;
+        if (source && source.stamp !== from.stamp) { from = source; continue; } // the screen moved to another source meanwhile
+        dispatch({ type: 'loaded', ticket: t, step: { kind, label, asked: spec, stamp: from.stamp, view: r, ms: totalMs(r), matrix, pair }, at });
+        return;
+      }
+    } catch (e) {
+      if (at !== undefined && refused(e) && t === ticket.current) notHere(at, now.current.source ?? src, errMsg(e));
+      else fail(t, e);
+    }
   }
 
   /** The main chart ready to open; "action: name" is also the title of the view. */
@@ -256,7 +273,9 @@ export function useNavigation(p: NavigationProps): Navigation {
 
   // agrupar é a mesma visão: o par das notações continua, com o agrupamento escolhido
   const nested = (spec: ViewSpec, label: string) => {
-    const pair = now.current.step?.pair;
+    const cur = now.current.step;
+    const pair = cur?.pair;
+    if (cur && isChange(cur.asked)) spec = { ...CHANGE, notation: spec.notation, ...(spec.nesting === undefined ? {} : { nesting: spec.nesting }) };
     openSpec(spec, label, { matrix: false, pair: pair && { ...pair, archimate: spec } });
   };
   const nestAll = () => {
@@ -273,7 +292,9 @@ export function useNavigation(p: NavigationProps): Navigation {
     const { source, hist: { steps } } = now.current;
     const to = steps[index];
     if (source && to && to.stamp !== source.stamp) { // drawn from what is not on screen any more: only shown drawn again, in its place
-      void run(reserve(to.view.title), source, to.asked, to.kind, to.label, { matrix: to.matrix, pair: to.pair, at: index });
+      const t = reserve(to.view.title);
+      if (draftOnly(to.asked, source)) { notHere(index, source, NOT_SAVED); return; }
+      void run(t, source, to.asked, to.kind, to.label, { matrix: to.matrix, pair: to.pair, at: index });
       return;
     }
     moves.current++;
@@ -301,16 +322,50 @@ export function useNavigation(p: NavigationProps): Navigation {
   const redraw: Navigation['redraw'] = async (source, signal) => {
     const { step: at, hist: { cur } } = now.current;
     if (!at) return null;
-    const got = await (signal ? source.view(at.asked, { signal }) : source.view(at.asked));
-    return () => { if (now.current.hist.steps[cur]?.view === at.view) dispatch({ type: 'redrawn', index: cur, view: got, ms: totalMs(got), stamp: source.stamp }); };
+    const { stamp } = source;
+    const put = (a: () => void) => () => { if (now.current.hist.steps[cur]?.view === at.view) a(); };
+    if (draftOnly(at.asked, source)) return put(() => dispatch({ type: 'undrawn', index: cur, stamp, error: NOT_SAVED, gone: true }));
+    try {
+      const got = await source.view(at.asked, { signal });
+      return put(() => dispatch({ type: 'redrawn', index: cur, view: got, ms: totalMs(got), stamp }));
+    } catch (e) {
+      if (signal.aborted) return null;
+      return put(() => dispatch({ type: 'undrawn', index: cur, stamp, error: errMsg(e), gone: refused(e) }));
+    }
+  };
+  const ended: Navigation['ended'] = async (source, signal, settle) => {
+    const { step: at, hist: { steps, cur } } = now.current;
+    const change = steps.find((s) => isChange(s.asked));
+    const asked = change ? settle(change) : null;
+    if (!at) return () => dispatch({ type: 'ended', asked });
+    const next = withoutChange(steps, cur, asked);
+    let view: ViewResult | undefined, error: string | undefined;
+    const index = await lastThatOpens(next.steps, next.cur, async (s) => {
+      try { view = await source.view(s.asked, { signal }); return true; } catch (e) { error = errMsg(e); return !refused(e); }
+    });
+    const open = index < 0 ? null : { index, stamp: source.stamp, ms: view ? totalMs(view) : 0, ...(view ? { view } : { error }) };
+    return () => dispatch({ type: 'ended', asked, ...(now.current.step?.view === at.view ? { open } : {}) });
   };
 
+  // what crosses was said of another version of the base
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `stamp` says when
+  useEffect(() => { setCrossNote(null); }, [p.source?.stamp]);
+
+  // what was drawn while the screen moved to another source is drawn again in its place
+  const stale = !!p.source && !!step && hist.pending === null && step.stamp !== p.source.stamp && step.failed?.stamp !== p.source.stamp;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `stale` says when; the rest is read then
+  useEffect(() => {
+    const { source } = now.current;
+    if (!stale || !source) return undefined;
+    const ctl = new AbortController();
+    void redraw(source, ctl.signal).then((put) => { if (!ctl.signal.aborted) put?.(); });
+    return () => ctl.abort();
+  }, [stale, p.source?.stamp, step]);
+
   return {
-    hist, step, last, view, notation, notice, crossNote, say: setNotice, clearCross: () => setCrossNote(null),
+    nameOf, hist, step, last, view, notation, notice, crossNote, say: setNotice, clearCross: () => setCrossNote(null),
     openSpec, openAction, openChart, openMain, expand, pick, openFolder, openCrossing, openCut, setNotation, nestAll, nestOne,
-    goStep, goHome, cancel, reset, redraw, moved: () => moves.current,
-    undrawn: (index, stamp, error) => dispatch({ type: 'undrawn', index, stamp, error }),
+    goStep, goHome, cancel, reset, redraw, ended, moved: () => moves.current,
     replace: (from, got) => dispatch({ type: 'replace', from, view: got, ms: totalMs(got) }),
-    low: { reserve, dispatch, ticket: () => ticket.current },
   };
 }
