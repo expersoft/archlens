@@ -37,7 +37,7 @@ export { docsUnsupported } from './store/errors.ts';
 // model
 export { c4KindOf, normalizeModel } from './model.ts';
 export { C4_LABELS, ELEMENT_TYPES, LAYER_LABELS, supportDirection } from './registry.ts';
-export { aliasKey, similarity } from './match.ts';
+export { aliasKey, findCandidates, similarity } from './match.ts';
 export { inferKind } from './canonical.ts';
 
 // query
@@ -63,7 +63,7 @@ export { authorName } from './author.ts';
 export { applyAndDocument, refreshDocument, writeNotes } from './apply-flow.ts';
 export { objectVersionsOf } from './store/versions.ts';
 export { behindAfter, readOutputs, savedFiles } from './outputs.ts';
-export { openQuestions, relationshipIds, resolutionKind, validResolution } from './merge.ts';
+export { describe, openQuestions, relationshipIds, resolutionKind, validResolution } from './merge.ts';
 export { describeItem } from './merge-report.ts';
 export { annotateView, previewSummary } from './preview.ts';
 
