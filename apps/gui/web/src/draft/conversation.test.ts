@@ -4,7 +4,7 @@ vi.mock('../api', async (orig) => ({ ...(await orig<typeof import('../api')>()),
 
 import * as api from '../api';
 import { load, save, type ChatMsg } from '../plan/draftStore';
-import { createConversation, type Conversation } from './conversation';
+import { createConversation, questionOf, type Conversation } from './conversation';
 import { createDraftSession, type DraftSession } from './session';
 
 const planTurn = vi.mocked(api.planTurn);
@@ -66,6 +66,41 @@ describe('rodada do chat', () => {
     expect(rounds[0].signal.aborted).toBe(true);
     rounds[0].on(result({ kind: 'text', text: 'tarde' }));
     expect(JSON.stringify(load('b'))).toBe(before);
+  });
+
+  it('a visão, o elemento, as opções e as visões sugeridas ficam na mensagem, e a tabela só em memória', async () => {
+    const spec = { notation: 'c4' }, options = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], answer = { title: 'V', spec, sections: [], edges: [], notes: [] };
+    const saved = () => load('b')!.chat.at(-1)!;
+    const ask = async (reply: api.PlanReply, more: object = {}) => { respond({ ...(result(reply) as object), ...more } as api.PlanEvent, done); conversation.send({ message: 'oi' }, 'oi'); await settle(); };
+    await ask({ kind: 'view', spec, title: 'V', text: 'veja', answer: true }, { answer, markdown: '# V', previews: [{ k: 1, title: 'S1' }, { key: 'k2' }] });
+    expect(chat().at(-1)).toMatchObject({ view: { spec, title: 'V' }, suggested: [{ spec: { k: 1, title: 'S1' }, title: 'S1' }, { spec: { key: 'k2' }, title: 'k2' }], answer, markdown: '# V' });
+    expect(saved()).toMatchObject({ text: 'veja\nVisão: V', view: { spec, title: 'V' } });
+    expect([saved().answer, saved().markdown]).toEqual([undefined, undefined]);
+    await ask({ kind: 'element', id: 'a', name: 'A' });
+    expect(saved().element).toEqual({ id: 'a', name: 'A' });
+    await ask({ kind: 'clarify', question: 'Qual deles?', options });
+    expect(saved().options).toEqual(options);
+  });
+
+  it('escolher uma opção refaz a pergunta de antes com ela; recusada, volta a ficar em aberto', async () => {
+    respond(result({ kind: 'clarify', question: 'Qual deles?', options: [{ id: 'a', name: 'A' }] }), done);
+    conversation.send({ message: 'o que sustenta A?' }, 'o que sustenta A?');
+    await settle();
+    planTurn.mockRejectedValue(new api.ApiError('limite de hoje', 'E_GUI_QUOTA', 429));
+    const msg = chat().at(-1)!;
+    conversation.choose(msg, { id: 'a', name: 'A' }, { showing: 'draft' });
+    expect(planTurn.mock.calls[1][1]).toMatchObject({ message: 'o que sustenta A?', chosen: 'a', screen: { showing: 'draft' } });
+    expect(chat().find((m) => m.id === msg.id)?.chosen).toBe('a');
+    expect(chat().at(-2)).toMatchObject({ role: 'user', text: 'A' });
+    await settle();
+    expect(chat().find((m) => m.id === msg.id)?.chosen).toBeUndefined();
+  });
+
+  it('uma escolha depois de outra ainda refaz a pergunta do começo', () => {
+    const options = [{ id: 'a', name: 'A' }];
+    const say = (id: number, text: string): ChatMsg => ({ id, role: 'user', text });
+    const chat: ChatMsg[] = [say(1, 'e A?'), { id: 2, role: 'assistant', text: 'Qual?', options, chosen: 'a' }, say(3, 'A'), { id: 4, role: 'assistant', text: 'Qual?', options }];
+    expect([questionOf(chat, 2), questionOf(chat, 4)]).toEqual(['e A?', 'e A?']);
   });
 
   it('durante uma gravação da tela nada é enviado', () => {
