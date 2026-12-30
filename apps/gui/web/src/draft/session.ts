@@ -24,7 +24,7 @@ export interface DraftState {
   unreadable: boolean;
 }
 /** `trimmed`: the oldest saved messages were cut for the draft to fit. `created`, `held`, `also`: as the server answered the edit. An empty `error`: the person gave up. */
-export type Done = { ok: true; trimmed?: true; created?: string[]; held?: Held[]; also?: OtherElement[] } | { ok: false; error: string };
+export type Done = { ok: true; trimmed?: true; created?: string[]; held?: Held[]; also?: OtherElement[]; /** The relationship made again is the one the draft had excluded. */ restored?: true } | { ok: false; error: string };
 export interface DraftSession {
   readonly base: string;
   get(): DraftState;
@@ -193,8 +193,8 @@ export function createDraftSession(base: string): DraftSession {
         commit(asked, state.chat); // nobody holds it in memory: what was saved goes back
         return { ok: false, error: TOO_BIG };
       }
-      const { created, held, also } = r;
-      return { ok: true, ...(state.stored === 'chat-trimmed' ? { trimmed: true } : {}), ...(created ? { created } : {}), ...(held ? { held } : {}), ...(also ? { also } : {}) };
+      const { created, held, also, restored } = r;
+      return { ok: true, ...(state.stored === 'chat-trimmed' ? { trimmed: true } : {}), ...(created ? { created } : {}), ...(held ? { held } : {}), ...(also ? { also } : {}), ...(restored ? { restored } : {}) };
     } catch (e) { return { ok: false, error: errMsg(e) }; } finally { letGo(); }
   }
 

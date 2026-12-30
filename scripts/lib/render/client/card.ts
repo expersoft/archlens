@@ -80,7 +80,7 @@ export function initCard(): void {
     const target = (e: Event): { t: SVGElement; kind: Kind; id: string } | null => { const t = around(e, '.node, .edge'); return t ? { t, kind: t.classList.contains('node') ? 'node' : 'edge', id: (t.dataset.node || t.dataset.edge)! } : null; };
     s.addEventListener('pointerover', e => {
       if (e.pointerType === 'touch' || state.dragging) return;
-      const h = target(e); if (!h) return;
+      const h = target(e); if (!h || state.picking) return;
       clearTimeout(state.hoverTimer);
       if (state.previewing && state.previewing.kind === h.kind && state.previewing.id === h.id) return;
       const x = e.clientX, y = e.clientY;
@@ -93,7 +93,7 @@ export function initCard(): void {
     });
     s.addEventListener('pointermove', e => { if (state.previewing && !state.pinned && !card.hidden) placeCard(e.clientX, e.clientY); });
     s.addEventListener('focusin', e => {
-      const t = around(e, '.node'); if (!t) return;
+      const t = around(e, '.node'); if (!t || state.picking) return;
       const r = t.getBoundingClientRect();
       preview('node', t.dataset.node!); showCard('node', t.dataset.node!, r.right, r.top);
     });

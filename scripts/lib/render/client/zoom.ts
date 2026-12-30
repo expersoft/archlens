@@ -4,6 +4,7 @@ import { clearPreview, hideCard, pinCard, unpin } from './card.ts';
 import { $, around, tb } from './dom.ts';
 import { openFrame } from './drawer.ts';
 import { post } from './bridge.ts';
+import { pickAt } from './pick.ts';
 import { stop } from './play.ts';
 import { embedded, state, svg, svgOf, view, type Rect } from './state.ts';
 import { clearTrace, trace } from './trace.ts';
@@ -106,27 +107,29 @@ export function initZoom(): void {
       if (Math.abs(dx) + Math.abs(dy) > 2) { if (!drag.moved) { clearTimeout(state.hoverTimer); clearPreview(); hideCard(); } drag.moved = true; state.dragging = true; fitted[i] = false; }
       setVB(i, { ...drag.r, x: drag.r.x - dx, y: drag.r.y - dy });
     });
-    const end = (e: Event) => { if (!drag) return; const { moved } = drag; drag = null; state.dragging = false; postBox(); s.classList.remove('panning'); if (!moved && !around(e, held())) { clearTrace(); unpin(); } };
+    const end = (e: Event) => { if (!drag) return; const { moved } = drag; drag = null; state.dragging = false; postBox(); s.classList.remove('panning'); if (!moved && !state.picking && !around(e, held())) { clearTrace(); unpin(); } };
     s.addEventListener('pointerup', end); s.addEventListener('pointercancel', end);
     const choose = (label: SVGElement) => { const id = frameOf(label); if (embedded()) { stop(); unpin(); selectFrame(id); } else openFrame(id); };
     s.addEventListener('click', e => {
+      if (pickAt(e)) return;
       const label = around(e, FRAME_LABEL);
       if (label) { choose(label); return; }
       const g = around(e, '.node'); if (g) { stop(); unpin(); trace(g.dataset.node!); return; }
       const ed = around(e, '.edge'); if (ed) pinCard(ed.dataset.edge!, e.clientX, e.clientY);
     });
     s.addEventListener('dblclick', e => {
-      const g = around(e, '.node'); if (!g) return;
+      const g = around(e, '.node'); if (!g || state.picking) return;
       const id = g.dataset.node!;
       const target = data.views.findIndex(v => v.key !== view().key && (v.scope === id || v.anchor === id) && (v.notation !== 'c4' || v.level === 'container' || v.level === 'component'));
       if (embedded()) { post({ type: 'expand', id }); return; }
       if (target >= 0) show(target);
     });
     if (embedded()) s.addEventListener('contextmenu', e => {
-      const g = around(e, `.node, ${FRAME_LABEL}`); if (!g) return;
+      const g = around(e, `.node, ${FRAME_LABEL}`); if (!g || state.picking) return;
       e.preventDefault(); post({ type: 'context', id: g.dataset.node ?? frameOf(g), x: e.clientX, y: e.clientY });
     });
     s.addEventListener('keydown', e => {
+      if (state.picking && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); pickAt(e); return; }
       const label = around(e, FRAME_LABEL);
       if (label && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choose(label); return; }
       const g = around(e, '.node');

@@ -8,13 +8,13 @@ import type { Source } from '../source';
 import { useBridge, useSelection } from './useBridge';
 
 const step = (html: string, over: object = {}) => ({ view: { html, data: { nodes: { a: { name: 'A' }, b: { name: 'B' } }, edges: [], frames: { u: { name: 'U' } }, boundaries: ['s'] }, ...over } }) as unknown as Step;
-const onKey = vi.fn();
+const onKey = vi.fn(), onPicked = vi.fn();
 function hook(first: Step) {
   const nav = (s: Step) => ({ step: s, say: vi.fn(), nameOf: (id: string) => id, expand: vi.fn() }) as unknown as Navigation;
   const r = renderHook(({ at }: { at: Step }) => {
     const sel = useSelection();
     sel.now.current.step = at;
-    return { sel, ...useBridge({ sel, nav: nav(at), source: { stamp: 's' } as Source, busy: false, leave: () => true, onKey }) };
+    return { sel, ...useBridge({ sel, nav: nav(at), source: { stamp: 's' } as Source, busy: false, leave: () => true, onKey, onPicked }) };
   }, { initialProps: { at: first } });
   const sent = vi.fn();
   (r.result.current.sel.frame as { current: unknown }).current = { contentWindow: { postMessage: sent } };

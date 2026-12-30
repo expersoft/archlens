@@ -2,8 +2,8 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Action, Card, RelRef, ViewEdge, ViewNode } from './api';
 import { DocTab } from './DocTab';
 import { lifeLabel } from './edit/life';
-import type { CardKind } from './edit/NodeBar';
-import { ChevronDownIcon, ChevronRightIcon, EditIcon, TrashIcon } from './icons';
+import type { NodeAct } from './edit/NodeBar';
+import { ChevronDownIcon, ChevronRightIcon, EditIcon, LinkIcon, TrashIcon } from './icons';
 import { LAYER_VAR, layerLabel, typeLine } from './labels';
 import { mainChart } from './mainChart';
 import { NodeCard } from './NodeCard';
@@ -39,7 +39,7 @@ export interface DetailsProps {
   /** O cartão com um editor aberto: fica aberto e não recolhe (o texto não confirmado não some). */
   editing?: 'properties' | 'doc' | null;
   /** O que edita o próprio elemento: o lápis junto do nome, o ciclo de vida e a exclusão. */
-  edits?: { wait?: string; onOpen: (kind: CardKind) => void };
+  edits?: { wait?: string; /** Uma unidade não se liga. */ unit?: boolean; onOpen: (kind: NodeAct) => void };
   /** O cartão de edição aberto aqui, quando a visão não mostra o elemento. */
   editCard?: ReactNode;
   /** Gráficos do elemento (as ações do menu do nó); mostra a seção "Gráficos". */
@@ -162,6 +162,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
         {edits && (
           <div className="np-edits">
             <button type="button" aria-label={`Ciclo de vida: ${lifeLabel(status)}`} title={edits.wait ?? 'Mudar o ciclo de vida'} disabled={!!edits.wait} onClick={() => edits.onOpen('life')}><span className={`dot ${status}`} aria-hidden="true" />{lifeLabel(status)}</button>
+            {!edits.unit && <button type="button" title={edits.wait ?? 'Ligar a outro elemento (C)'} disabled={!!edits.wait} onClick={() => edits.onOpen('link')}><LinkIcon size={14} /> Ligar</button>}
             <button type="button" title={edits.wait ?? 'Excluir (Delete)'} disabled={!!edits.wait} onClick={() => edits.onOpen('remove')}><TrashIcon size={14} /> Excluir</button>
           </div>
         )}

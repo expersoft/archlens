@@ -13,19 +13,19 @@ const bar = (p: Partial<NodeBarProps> = {}) => {
 const buttons = () => screen.getAllByRole('button');
 
 describe('a barra', () => {
-  it('é uma barra de ferramentas do elemento, com os quatro ícones na ordem', () => {
+  it('é uma barra de ferramentas do elemento, com os cinco ícones na ordem', () => {
     const { onOpen } = bar();
     expect(screen.getByRole('toolbar', { name: 'Editar Loja' })).toBeTruthy();
-    expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual(['Editar nome e descrição', 'Ciclo de vida', 'Novo', 'Excluir']);
+    expect(buttons().map((b) => b.getAttribute('aria-label'))).toEqual(['Editar nome e descrição', 'Ciclo de vida', 'Novo', 'Ligar', 'Excluir']);
     for (const b of buttons()) fireEvent.click(b);
-    expect(onOpen.mock.calls.flat()).toEqual(['edit', 'life', 'new', 'remove']);
+    expect(onOpen.mock.calls.flat()).toEqual(['edit', 'life', 'new', 'link', 'remove']);
   });
 
   it('um só no Tab; setas, Home e End andam entre os ícones', async () => {
     bar();
     await userEvent.tab();
     expect(document.activeElement).toBe(buttons()[0]);
-    const order: [string, number][] = [['{ArrowRight}', 1], ['{ArrowLeft}', 0], ['{ArrowLeft}', 3], ['{ArrowRight}', 0], ['{End}', 3], ['{Home}', 0]];
+    const order: [string, number][] = [['{ArrowRight}', 1], ['{ArrowLeft}', 0], ['{ArrowLeft}', 4], ['{ArrowRight}', 0], ['{End}', 4], ['{Home}', 0]];
     for (const [k, i] of order) {
       await userEvent.keyboard(k);
       expect(document.activeElement).toBe(buttons()[i]);
@@ -33,6 +33,21 @@ describe('a barra', () => {
     }
     await userEvent.tab();
     expect(buttons()).not.toContain(document.activeElement);
+  });
+
+  it('uma unidade não se liga', () => {
+    const { onOpen } = bar({ unit: true });
+    expect(buttons().map((b) => b.getAttribute('aria-label'))).not.toContain('Ligar');
+    fireEvent.keyDown(buttons()[0], { key: 'c' });
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('C liga; Ctrl+C, não', () => {
+    const { onOpen } = bar();
+    fireEvent.keyDown(buttons()[0], { key: 'c', ctrlKey: true });
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.keyDown(buttons()[0], { key: 'C' });
+    expect(onOpen).toHaveBeenCalledWith('link');
   });
 
   it('F2 e Delete com o foco nela abrem os cartões', () => {
@@ -60,7 +75,7 @@ describe('a barra', () => {
 
   it('o cartão aberto fica marcado no ícone', () => {
     bar({ open: 'life' });
-    expect(buttons().map((b) => b.getAttribute('aria-expanded'))).toEqual(['false', 'true', 'false', 'false']);
+    expect(buttons().map((b) => b.getAttribute('aria-expanded'))).toEqual(['false', 'true', 'false', null, 'false']);
   });
 
   it('o que o rascunho exclui: só Desfazer, com o texto dado', () => {

@@ -365,7 +365,7 @@ describe('menu do nó e Detalhes', () => {
     await post({ type: 'context', id: 'b', x: 5, y: 5 });
     await settle();
     const items = screen.getAllByRole('menuitem').map((x) => x.textContent);
-    expect(items).toEqual(['Ver contexto', 'Editar nome e descrição', 'Ciclo de vida', 'Novo a partir daqui', 'Excluir']);
+    expect(items).toEqual(['Ver contexto', 'Editar nome e descrição', 'Ciclo de vida', 'Novo a partir daqui', 'Ligar a…', 'Excluir']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Excluir' }));
     await settle();
     expect(dialog('Excluir Banco')).toBeTruthy();
@@ -467,26 +467,24 @@ describe('criar', () => {
     expect(about).toEqual([]);
     expect(screen.queryByRole('heading', { name: 'Busca' })).toBeNull();
   });
-  it('fora dela, diz onde está, e a Conversa recebe o pedido escrito, sem enviar', async () => {
+  it('fora dela, diz onde está, e oferece Ligar', async () => {
     hides = ['busca'];
     await boot();
     await create('Busca');
     const note = screen.getByTestId('made-note');
     expect(note.textContent).toContain('Busca não aparece nesta visão: ainda não tem ligação com o que ela mostra. Está na árvore e em O que muda.');
     expect(screen.queryByText('1 mudança não aparece nesta visão.')).toBeNull();
-    fireEvent.click(within(note).getByRole('button', { name: 'Pedir a ligação na Conversa' }));
+    fireEvent.click(within(note).getByRole('button', { name: 'Ligar' }));
     await settle();
-    const msg = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Mensagem' });
-    expect(msg.value).toBe('Ligue Busca a ');
-    expect(document.activeElement).toBe(msg);
-    expect(m.planTurn).not.toHaveBeenCalled();
+    expect(screen.getByRole('region', { name: 'Ligar' }).textContent).toContain('Escolha a quem Busca se liga');
+    expect(screen.queryByTestId('made-note')).toBeNull();
   });
-  it('sem modelo não oferece a Conversa', async () => {
+  it('sem modelo também', async () => {
     hides = ['busca'];
     m.getInfo.mockResolvedValue({ ask: { enabled: false }, plan: { enabled: true, chat: false, maxRounds: 9, timeoutMs: 9 } } as unknown as api.Info);
     await boot();
     await create('Busca');
-    expect(within(screen.getByTestId('made-note')).queryByRole('button', { name: /Conversa/ })).toBeNull();
+    expect(within(screen.getByTestId('made-note')).getByRole('button', { name: 'Ligar' })).toBeTruthy();
     expect(within(screen.getByTestId('made-note')).getByRole('button', { name: 'Ver em O que muda' })).toBeTruthy();
   });
 });

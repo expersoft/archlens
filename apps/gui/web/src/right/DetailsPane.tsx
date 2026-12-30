@@ -3,11 +3,12 @@ import { planElement, type Draft, type Mark, type PropValue, type ScreenEdit } f
 import { Details, type DetailsProps } from '../Details';
 import { DocTab } from '../DocTab';
 import type { DraftSession } from '../draft/session';
-import type { CardKind } from '../edit/NodeBar';
+import type { NodeAct } from '../edit/NodeBar';
 import { EditIcon } from '../icons';
 import { DocEditor } from '../plan/DocEditor';
 import { lockText, type Lock } from '../plan/lock';
 import { PropsEditor } from '../plan/PropsEditor';
+import { actOf, isNodeKey } from '../shortcuts';
 import type { Source, SourceElement } from '../source';
 
 export interface DetailsPaneProps {
@@ -23,7 +24,7 @@ export interface DetailsPaneProps {
   /** There is text not confirmed: who takes the person elsewhere asks first. */
   onDirty(dirty: boolean): void;
   /** Opens what edits the element itself, by the node in the view or here. */
-  onOpen?(kind: CardKind, id: string): void;
+  onOpen?(kind: NodeAct, id: string): void;
   /** The card open here. */
   card?: ReactNode;
   /** What Details shows of the view and the navigation, as today. */
@@ -132,11 +133,11 @@ export function DetailsPane({ source, id, session, lock, change, toDraft, onDirt
       <DocEditor {...docWin} text={mine.docRaw} busy={wait} error={editError} onDirty={setDirty} onCancel={close} onConfirm={(text) => void save({ op: 'doc', id: mine.id, text })} />
     ) : el && id ? <DocTab key={`${source.stamp}`} {...docWin} base={source.base} id={id} max empty={write} {...(drafted ? { text: el.doc ?? null } : {})} /> : undefined,
   };
-  const canOpen = editable && onOpen && id ? (kind: CardKind) => onOpen(kind, id) : undefined;
+  const canOpen = editable && onOpen && id ? (kind: NodeAct) => onOpen(kind, id) : undefined;
   const onKey = (e: KeyboardEvent) => {
-    if (!canOpen || (e.key !== 'F2' && e.key !== 'Delete') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || (e.target as Element).closest('input,textarea,select,[role=dialog]')) return;
+    if (!canOpen || !isNodeKey(e) || e.shiftKey || (e.target as Element).closest('input,textarea,select,[role=dialog]')) return;
     e.preventDefault();
-    canOpen(e.key === 'F2' ? 'edit' : 'remove');
+    canOpen(actOf(e.key));
   };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys are of what has the focus in it
@@ -149,7 +150,7 @@ export function DetailsPane({ source, id, session, lock, change, toDraft, onDirt
         {...details}
         card={card}
         nodeId={id}
-        edits={canOpen && { wait: why, onOpen: canOpen }}
+        edits={canOpen && { wait: why, unit: element?.type === 'grouping', onOpen: canOpen }}
         editCard={editCard}
         base={source.base}
         docsEnabled={mine?.kind === 'doc' || el?.docs}

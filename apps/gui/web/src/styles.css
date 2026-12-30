@@ -92,6 +92,19 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .new-free[hidden]{display:none}
 .new-free .node-card.in-pane{width:340px;max-height:100%;margin:0;pointer-events:auto;box-shadow:0 12px 32px rgba(34,38,43,.2)}
 .edit-layer>*{pointer-events:auto}
+.link-strip{position:absolute;z-index:5;top:calc(var(--bar-h) + 12px);left:12px;width:min(460px,calc(100% - 24px));padding:10px 12px;border:1px solid var(--line-strong);border-left:4px solid var(--sel-ink);border-radius:8px;background:var(--panel);color:var(--ink);box-shadow:0 12px 32px rgba(34,38,43,.2);font-size:13px}
+.link-strip[hidden],.link-list[hidden]{display:none}
+.link-strip p{margin:0 0 8px;overflow-wrap:anywhere}
+.link-strip p.card-err,.link-strip p.card-note{margin:8px 0 0}
+.link-find{display:flex;gap:8px}
+.link-find input{flex:1;min-width:0;padding:6px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit}
+.link-find button{padding:4px 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer;font:inherit}
+.link-list{margin:8px 0 0;max-height:min(260px,40vh);overflow:auto}
+.link-list>div{padding:5px 8px;border-radius:6px;cursor:pointer;overflow-wrap:anywhere}
+.link-list small{color:var(--muted);font-size:12px}
+.link-list>div:hover{background:var(--seg)}
+.link-list>div[aria-selected="true"]{background:var(--sel-soft);color:var(--sel-ink)}
+.link-list>div[aria-selected="true"] small{color:inherit}
 .node-bar{position:absolute;z-index:1;display:flex;gap:2px;padding:3px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);box-shadow:0 4px 14px rgba(34,38,43,.18)}
 .node-bar button{position:relative;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--ink);cursor:pointer;font:inherit;font-size:13px}
 .node-bar button:hover,.node-bar button[aria-expanded="true"]{background:var(--seg)}

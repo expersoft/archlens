@@ -6,15 +6,18 @@ import type { EditItem } from '../ContextMenu';
 import type { DraftSession } from '../draft/session';
 import type { Step } from '../history';
 import { lockText, type Lock } from '../plan/lock';
+import { actOf } from '../shortcuts';
+import type { Source } from '../source';
 import { EditCard } from './EditCard';
 import { EditLayer } from './EditLayer';
 import { LifeCard } from './LifeCard';
 import { NewCard } from './NewCard';
-import { NodeBar, type CardKind } from './NodeBar';
+import { NodeBar, type CardKind, type NodeAct } from './NodeBar';
 import { loadPalette, typeName } from './palette';
 import type { Rect } from './place';
 import { Popover } from './Popover';
 import { RemoveCard } from './RemoveCard';
+import { useLinking } from './useLinking';
 import { useNodeEdit, type OpenCard } from './useNodeEdit';
 import { useTreeEdit } from './useTreeEdit';
 
@@ -23,6 +26,7 @@ export interface EditorProps {
   /** Null: nothing is edited here. */
   session: DraftSession | null;
   toDraft(): Promise<void>;
+  source: Source | null;
   catalog: Catalog | null;
   /** What the draft changes, as last read. */
   list: PreviewChange[] | null;
@@ -48,10 +52,12 @@ export interface EditorProps {
   onElement(id: string): void;
   /** Details comes into sight: the card is in it. */
   onDetails(): void;
+  /** The column that covers the diagram closes. */
+  onUncover(): void;
 }
 
 const LABEL: Record<CardKind, string> = { edit: 'Editar', life: 'Ciclo de vida de', new: 'Novo a partir de', remove: 'Excluir' };
-const MENU: [CardKind, string][] = [['edit', 'Editar nome e descrição'], ['life', 'Ciclo de vida'], ['new', 'Novo a partir daqui'], ['remove', 'Excluir']];
+const MENU: [NodeAct, string][] = [['edit', 'Editar nome e descrição'], ['life', 'Ciclo de vida'], ['new', 'Novo a partir daqui'], ['link', 'Ligar a…'], ['remove', 'Excluir']];
 const NO_ONE: string[] = [];
 export interface Made { id: string; name: string; /** Chosen before it. */ from: string | null; /** The new version is on screen. */ here: boolean; asked?: unknown }
 
@@ -77,6 +83,10 @@ export function useEditor(p: EditorProps) {
     isNew: (id) => !!list?.some((c) => c.kind === 'element' && c.id === id && c.sign === '+'),
   });
   const { card, close } = edit;
+  const linking = useLinking(p);
+  const { begin: link, end: endLink } = linking;
+  const toLink = useRef(link);
+  toLink.current = link;
 
   // a card is of the chosen node: another one, or none, closes it
   const target = useRef<string | null>(null);
@@ -98,23 +108,26 @@ export function useEditor(p: EditorProps) {
 
   /** Whether the open card is over the diagram, or in Details. Decided as it opens: going from one to the other would lose its text. */
   const [over, setOver] = useState(true);
-  const open = useCallback((kind: CardKind, id: string) => {
+  const open = useCallback((kind: NodeAct, id: string, search = false) => {
     const { opening, sel: s, step: at, drawn: there, session: had, list: changes, leave } = now.current;
     if (!had || opening || now.current.presenting || wayBack(changes, id) !== undefined || !leave()) return;
+    endLink();
+    if (kind === 'link') { close(); toLink.current(id, search); return; }
     if (s.selected !== id) s.select(id, false, true);
     target.current = id;
     const onDiagram = there && !now.current.covered && drawsIt(at, id);
     setOver(onDiagram);
     if (!onDiagram) now.current.onDetails();
     void edit.open(kind, id);
-  }, [edit.open]);
+  }, [edit.open, close, endLink]);
 
   const start = useCallback(() => {
     const { session: had, opening, presenting: showing, leave } = now.current;
     if (!had || opening || showing || !leave()) return;
+    endLink();
     target.current = null;
     void edit.begin();
-  }, [edit.begin]);
+  }, [edit.begin, endLink]);
   /** What the open view is of: a system, a container, an element or a unit. */
   const spec = p.home ? undefined : (step?.view.spec as { scope?: string; anchor?: string; groups?: { only?: string[] } } | undefined);
   const subject = spec?.scope ?? spec?.anchor ?? (spec?.groups?.only?.length === 1 ? spec.groups.only[0] : undefined);
@@ -173,6 +186,7 @@ export function useEditor(p: EditorProps) {
 
   const undone = selected ? wayBack(list, selected) : undefined;
   const nameOf = (id: string) => catalog?.elements.find((e) => e.id === id)?.name ?? id;
+  const isUnit = (id: string) => catalog?.elements.find((e) => e.id === id)?.type === 'grouping';
   const run = (w: { id: string; field: string }) => { if (now.current.leave()) void edit.undo(w.id, w.field); };
 
   const menu = (id: string, node = true): EditItem[] => {
@@ -180,16 +194,19 @@ export function useEditor(p: EditorProps) {
     const back = wayBack(list, id), off = p.opening ? lockText(p.opening) : undefined;
     if (back === null) return [];
     if (back) return [{ label: back.label, off, run: () => run(back) }];
-    return MENU.filter(([kind]) => node || kind !== 'new').map(([kind, label]) => ({ label, off, run: () => open(kind, id) }));
+    const unit = isUnit(id);
+    return MENU.filter(([kind]) => (node || kind !== 'new') && (!unit || kind !== 'link')).map(([kind, label]) => ({ label, off, run: () => open(kind, id, !node) }));
   };
   const tree = useTreeEdit({
     session, toDraft: p.toDraft, waiting: lock === 'chat', say: p.say, catalog, menu: (id) => menu(id, false),
     // who is in the middle of another text stays with it
-    onMade: (id) => { if (!p.dirty.current && !card) sel.select(id, false, true); },
+    onMade: (id) => { if (!p.dirty.current && !card && !linking.at) sel.select(id, false, true); },
   });
 
   return {
-    open, close,
+    open, close: () => { close(); endLink(); },
+    /** By the tree and by its search: true when it was the other end of a relationship that was chosen. */
+    pick: linking.pick,
     /** By the rows of the tree. */
     tree: tree.edit, mayGo: tree.mayGo,
     /** The button of the bar on top: from any screen. */
@@ -204,25 +221,31 @@ export function useEditor(p: EditorProps) {
       return true;
     },
     /** Of the diagram and of the lists: the chosen one. */
-    onKey: (key: 'F2' | 'Delete') => { if (selected) open(key === 'F2' ? 'edit' : 'remove', selected); },
+    onKey: (key: string, id = selected) => { if (id) open(actOf(key), id); },
     /** Over the diagram. */
     layer: session && (<>
       <EditLayer
-        frame={sel.frame} box={sel.box} hidden={presenting} over={() => document.querySelector('[data-mode="floating"]')} card={card?.id && over ? card.id : null} cardAt={popover}
-        bar={(at, stage) => (!drawn || presenting || undone === null || !catalog?.elements.some((e) => e.id === at.id) ? null : (
+        frame={sel.frame} box={sel.box} hidden={presenting} over={() => document.querySelector('[data-mode="floating"]')} {...(linking.at ? { card: linking.at.to && linking.over ? linking.place ?? '' : null, cardAt: linking.card } : { card: card?.id && over ? card.id : null, cardAt: popover })}
+        bar={(at, stage) => (!drawn || presenting || linking.at || undone === null || !catalog?.elements.some((e) => e.id === at.id) ? null : (
           <NodeBar
-            key={at.id} box={at} stage={stage} name={nameOf(at.id)} open={card?.id === at.id ? card.kind : null} lock={p.opening}
+            key={at.id} box={at} stage={stage} name={nameOf(at.id)} unit={isUnit(at.id)} open={card?.id === at.id ? card.kind : null} lock={p.opening}
             undo={undone && { label: undone.label, run: () => run(undone) }} onOpen={(k) => open(k, at.id)}
           />
         ))}
       />
+      {linking.strip}
+      {linking.at?.to && !linking.over && <div className="new-free" hidden={presenting}>{linking.card(null, null)}</div>}
       {card && !card.id && <div className="new-free" hidden={presenting}>{popover(null, null)}</div>}
     </>),
     /** In Details, of who is not in the view. */
     inPane: card?.id && !over ? popover(null, null) : null,
     menu: (id: string) => menu(id),
-    made: note, forgetMade: () => setMade(null),
+    /** What was made just now, when the open view does not show it. */
+    note: linking.note ?? (note && !linking.at ? {
+      text: <><b>{note.name}</b> não aparece nesta visão: ainda não tem ligação com o que ela mostra. Está na árvore e em O que muda.</>,
+      see: true, onLink: () => open('link', note.id), onClose: () => setMade(null),
+    } : null),
     /** Made just now, or on its way to the screen: it has its own notice. */
-    making: !!note || (!!made && !made.here),
+    making: linking.making || !!note || (!!made && !made.here),
   };
 }

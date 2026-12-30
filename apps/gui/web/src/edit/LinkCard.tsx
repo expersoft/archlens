@@ -10,6 +10,8 @@ export interface LinkCardProps {
   onCancel(): void; onDirty(d: boolean): void;
 }
 
+/** The options may be read again: the choice is by what it is. */
+const twin = (a: LinkChoice, b: LinkChoice | null) => !!b && a.type === b.type && a.accessType === b.accessType && a.from === b.from;
 const same = (a: { type: string; from: string; to: string }, b: { type: string; from: string; to: string }) => a.type === b.type && a.from === b.from && a.to === b.to;
 
 /** How the two are linked: phrases first, then every type; it always says what will be written. */
@@ -45,7 +47,7 @@ export function LinkCard({ options, busy, wait, error, onLink, onCancel, onDirty
   const { from, to, phrases, more, now, inside } = options;
   const way = (back: boolean) => more.filter((c) => (c.from !== from.id) === back);
   const shown = all ? way(turned) : phrases;
-  const choice: LinkChoice | undefined = shown.find((c) => c === picked) ?? shown[0];
+  const choice: LinkChoice | undefined = shown.find((c) => twin(c, picked)) ?? shown[0];
   const show = (next: LinkChoice[]) => setPicked(next.find((c) => c.type === choice?.type && c.accessType === choice.accessType) ?? next[0] ?? null);
   const there = choice && now.find((n) => same(n, choice));
   const contrary = choice && !there && now.find((n) => same(n, { type: choice.type, from: choice.to, to: choice.from }));

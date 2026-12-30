@@ -1,5 +1,5 @@
 import type { DiagramEvent, HostAct, HostMessage } from '../../../../scripts/lib/browser.ts';
-import { isGuiShortcut } from './shortcuts';
+import { isGuiShortcut, isNodeKey } from './shortcuts';
 
 // A definição é do núcleo, a mesma que o script do diagrama usa.
 export type { DiagramEvent as BridgeEvent, HostAct as Act, HostMessage };
@@ -26,17 +26,16 @@ export function parseMessage(ev: MessageEvent, frame: HTMLIFrameElement | null |
       const id = idOf(d.id);
       return id === null ? null : { type: 'context', id, x: finite(d.x), y: finite(d.y) };
     }
-    case 'expand': {
+    case 'expand': case 'picked': {
       const id = idOf(d.id);
-      return id === null ? null : { type: 'expand', id };
+      return id === null ? null : { type: d.type, id };
     }
     case 'theme':
       return d.theme === 'light' || d.theme === 'dark' ? { type: 'theme', theme: d.theme } : null;
     case 'key': {
       const k = { key: String(d.key ?? ''), code: String(d.code ?? ''), ctrlKey: !!d.ctrlKey, metaKey: !!d.metaKey, altKey: !!d.altKey, shiftKey: !!d.shiftKey };
-      const edit = (k.key === 'F2' || k.key === 'Delete') && !k.ctrlKey && !k.metaKey && !k.altKey;
       // Só o que a GUI trata: o diagrama não vira um canal para qualquer tecla.
-      return k.key === 'Escape' || edit || isGuiShortcut(k) ? { type: 'key', ...k } : null;
+      return k.key === 'Escape' || isNodeKey(k) || isGuiShortcut(k) ? { type: 'key', ...k } : null;
     }
     case 'box': {
       const { id, x, y, w, h } = d;

@@ -32,8 +32,8 @@ export interface CenterProps {
   /** How many of the last changes the open view does not draw. */
   leftOut: number;
   onSeeChange(): void; onCloseLeftOut(): void;
-  /** Created just now, and the open view does not draw it. */
-  made?: { name: string; onAsk?(): void; onClose(): void } | null;
+  /** What was made just now, when the open view does not draw it. `see`: it is in "O que muda". */
+  made?: { text: ReactNode; see: boolean; onLink?(): void; onClose(): void } | null;
   /** What edits the chosen node, over the diagram; never over the saved one beside it. */
   overlay?: ReactNode;
   /** What is said when there is nothing to show yet. */
@@ -163,9 +163,9 @@ export function Center(p: CenterProps) {
           <ShownPicker shown={shown} busy={p.busy} onPick={p.onShown} />
           {p.made ? (
             <p className="left-out" role="status" data-testid="made-note">
-              <span><b>{p.made.name}</b> não aparece nesta visão: ainda não tem ligação com o que ela mostra. Está na árvore e em O que muda.</span>
-              <button type="button" onClick={p.onSeeChange}>Ver em O que muda</button>
-              {p.made.onAsk && <button type="button" onClick={p.made.onAsk}>Pedir a ligação na Conversa</button>}
+              <span>{p.made.text}</span>
+              {p.made.onLink && <button type="button" onClick={p.made.onLink}>Ligar</button>}
+              {p.made.see && <button type="button" onClick={p.onSeeChange}>Ver em O que muda</button>}
               <button type="button" className="x" aria-label="Fechar o aviso" onClick={p.made.onClose}><CloseIcon size={14} /></button>
             </p>
           ) : p.leftOut > 0 && step && (

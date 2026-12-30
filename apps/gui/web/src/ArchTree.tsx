@@ -22,7 +22,7 @@ export interface ArchTreeProps {
   /** Dois cliques ou Enter numa pasta: o diagrama do que há nela. `unit`: a unidade escolhida na árvore. */
   onOpenFolder: (key: string, unit: string | null) => void;
   /** F2 or Delete on an element. */
-  onEdit?: (id: string, key: 'F2' | 'Delete') => void;
+  onEdit?: (id: string, key: string) => void;
   /** Creates and edits by the rows; without it the tree only shows. */
   edit?: TreeEdit;
   onCross: (units: string[]) => void;
@@ -257,6 +257,8 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
         return; // it scrolls by itself
       case 'F2':
       case 'Delete':
+      case 'c':
+      case 'C':
         if (!row.id || !onEdit) return;
         onEdit(row.id, ev.key);
         break;

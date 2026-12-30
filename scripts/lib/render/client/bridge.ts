@@ -2,6 +2,7 @@
 import { frameIn, markGone, selectFrame } from './box.ts';
 import { $ } from './dom.ts';
 import { actions } from './keys.ts';
+import { setPick } from './pick.ts';
 import { embedded, sec, state, svg, view } from './state.ts';
 import { clearTrace, trace } from './trace.ts';
 import { focusNode } from './zoom.ts';
@@ -28,12 +29,13 @@ export function initBridge(): void {
     else if (m.type === 'theme' && (m.theme === 'light' || m.theme === 'dark')) document.documentElement.dataset.theme = m.theme;
     else if (m.type === 'select') { if (m.id && view().nodes[m.id]) { trace(m.id); if (m.focus) focusNode(m.id); } else if (m.id && frameIn(svg(), String(m.id))) selectFrame(String(m.id)); else clearTrace(); }
     else if (m.type === 'mark' && Array.isArray(m.ids)) markGone(m.ids.filter((id: unknown) => typeof id === 'string'));
+    else if (m.type === 'pick' && (m.from === null || typeof m.from === 'string') && Array.isArray(m.not)) setPick(m.from, m.not.filter((id: unknown) => typeof id === 'string'), typeof m.at === 'string' ? m.at : undefined);
   });
   // The host cannot listen inside a sandboxed iframe: its shortcuts (Ctrl/Meta+B, Ctrl/Meta+K), Escape and,
-  // with something chosen, F2 and Delete go over the bridge.
+  // with something chosen, F2, Delete and C go over the bridge.
   addEventListener('keydown', e => {
     const gui = (e.ctrlKey || e.metaKey) && (e.code === 'KeyB' || e.code === 'KeyK');
-    const edit = state.selected !== null && (e.key === 'F2' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey;
+    const edit = state.selected !== null && ['F2', 'Delete', 'c', 'C'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey;
     if (!gui && !edit && e.key !== 'Escape') return;
     if (gui || edit) e.preventDefault();
     post({ type: 'key', key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey });

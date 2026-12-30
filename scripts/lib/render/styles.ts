@@ -294,4 +294,10 @@ export const EMBED_CSS = `:root {--bar-h:0px}
 .node.gone .shape,.gframe.gone .f-box,.boundary.gone rect{stroke:var(--removed);stroke-width:4;stroke-dasharray:none}
 .edge.gone .line,.edge.gone .sk-edge,.node.gone .sk-line{stroke:var(--removed)}
 .dimming .node.gone .shape,.dimming .node.gone text,.dimming .node.gone .icon,.dimming .edge.gone.gone.gone{opacity:1}
+.picking .node,.picking .f-chip,.picking .b-title[role]{cursor:pointer}
+.picking .edge{cursor:default}
+.picking .node:not(.no-pick),.picking .gframe:not(.no-pick) .f-chip,.picking .boundary:not(.no-pick) .b-title{outline:2px dashed var(--focus);outline-offset:6px}
+.picking .node:not(.no-pick):is(:hover,:focus-visible),.picking .gframe:not(.no-pick) .f-chip:hover,.picking .boundary:not(.no-pick) .b-title:hover{outline:4px solid var(--focus)}
+.picking.dimming .node:not(.lit) .shape,.picking.dimming .node:not(.lit) text,.picking.dimming .node:not(.lit) .icon,.picking.dimming .node:not(.lit) .sk-fill,.picking.dimming .node:not(.lit) .sk-line{opacity:1}
+.picking .node.no-pick{opacity:.35;cursor:default}
 `;

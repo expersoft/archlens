@@ -79,7 +79,7 @@ export function initKeys(): void {
       case 'e': case 'E': actions.export(); break;
       case '?': actions.help(); break;
       case 'g': case 'G': actions.glossary(); break;
-      case 'Escape': stop(); clearTrace(); unpin(); $('.help').hidden = true; $('.export-menu').hidden = true; $('.sheet').hidden = true; if (!state.fitted[state.current]) fit(); break;
+      case 'Escape': if (state.picking) break; stop(); clearTrace(); unpin(); $('.help').hidden = true; $('.export-menu').hidden = true; $('.sheet').hidden = true; if (!state.fitted[state.current]) fit(); break;
       default: return;
     }
     if (embedded()) postState();
