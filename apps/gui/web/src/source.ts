@@ -29,7 +29,7 @@ export function savedSource(base: string, baseRev: number): Source {
   return {
     base, showing: 'base', stamp: `${base}\u0000${baseRev}`,
     catalog: () => getCatalog(base),
-    view: (spec, opts) => getView(base, spec, opts),
+    view: (...ask) => getView(base, ...ask),
     actions: (id, current) => getActions(base, id, current),
     flip: (spec) => flip(base, spec),
     folder: (folder) => getFolder(base, folder),
