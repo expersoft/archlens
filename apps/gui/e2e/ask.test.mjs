@@ -47,14 +47,14 @@ test('busca em texto ponta a ponta', async (t) => {
   if (skip) return t.skip(skip);
   await abrirPanorama(page, srv.url);
   await frame().locator('[data-node]').first().waitFor();
-  await page.getByRole('button', { name: 'Conversa e histórico' }).click();
-  const box = page.getByRole('textbox', { name: 'Pergunta' });
-  await page.waitForFunction(() => !document.querySelector('textarea[aria-label="Pergunta"]')?.disabled);
-
+  await page.getByRole('button', { name: 'Conversa' }).click();
+  const box = page.getByRole('textbox', { name: 'Mensagem' });
+  
   await t.test('1. pergunta vira passo "Pergunta" e abre a visão do resultado', async () => {
     await box.fill('o que suporta o checkout?');
     await box.press('Enter');
     await frame().locator('[data-node="bp-checkout"]').waitFor();
+    await page.getByRole('button', { name: 'Histórico' }).click();
     await page.locator('ol[aria-label="Histórico"] .k', { hasText: 'Pergunta' }).waitFor();
     assert.match(await trail(), /›/);
   });

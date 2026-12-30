@@ -238,6 +238,17 @@ test('plan/preview: delta só ArchiMate (nó de tecnologia) ainda traz a visão 
   assert.equal(views[0].viewData.nodes['no-novo'].change, 'added');
 }));
 
+test('plan/preview: "O que muda" traz tudo o que muda; em C4, o nível que mostra mais', () => withPlan(async url => {
+  const draft = await draftWith(url, delta({
+    elements: [{ id: 'bp-devolucao', name: 'Devolução de Compra', type: 'business-process' }, { id: 'loja.devolucoes', parent: 'loja', name: 'API de Devoluções', type: 'application-component', c4: { kind: 'container' } }],
+    relationships: [{ from: 'loja.devolucoes', to: 'bp-devolucao', type: 'serving' }],
+  }));
+  const change = async more => (await (await post(url, 'plan/preview', { draft, ...more })).json()).views[0].viewData.nodes;
+  const all = await change({});
+  assert.deepEqual(['bp-devolucao', 'loja.devolucoes'].map(id => all[id]?.change), ['added', 'added']);
+  assert.equal((await change({ notation: 'c4' }))['loja.devolucoes']?.change, 'added');
+}));
+
 test('plan/preview: remoção continua visível na visão do que muda', () => withPlan(async url => {
   const draft = await draftWith(url, { ...delta({}), ops: [{ op: 'remove', id: 'loja.cache' }] });
   const { views } = await (await post(url, 'plan/preview', { draft })).json();

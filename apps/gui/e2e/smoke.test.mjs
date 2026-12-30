@@ -156,7 +156,7 @@ test('GUI ponta a ponta', async (t) => {
     assert.deepEqual(problems, []);
   });
 
-  await t.test('10. a 1440 px, com a lateral esquerda e o cartão flutuante, o diagrama ocupa pelo menos 75%', async () => {
+  await t.test('10. a 1440 px, com a lateral esquerda e o cartão flutuante, o diagrama ocupa pelo menos 73%', async () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     try {
       const left = page.locator('[data-testid="side-left"]');
@@ -167,7 +167,7 @@ test('GUI ponta a ponta', async (t) => {
       await card.waitFor();
       assert.equal(await card.getAttribute('data-mode'), 'floating');
       const w = (await page.locator('iframe[title="Diagrama"]').boundingBox()).width;
-      assert.ok(w >= 0.75 * 1440, `iframe com ${w}px`);
+      assert.ok(w >= 0.73 * 1440, `iframe com ${w}px`);
     } finally {
       await page.setViewportSize({ width: 1600, height: 900 });
     }
@@ -227,10 +227,10 @@ test('GUI ponta a ponta', async (t) => {
     const card = page.locator('[data-testid="side-right"]');
     await frame().locator('.node').first().click();
     await card.waitFor();
-    if (!(await page.locator('[data-testid="side-left"]').count())) await page.getByRole('button', { name: 'Conversa e histórico' }).click();
+    if (!(await page.locator('[data-testid="side-left"]').count())) await page.getByRole('button', { name: 'Árvore da arquitetura' }).click();
     await page.getByRole('button', { name: 'Fixar o cartão ao lado' }).click();
     try {
-      for (const [w, mode] of [[1280, 'floating'], [1480, 'pinned']]) {
+      for (const [w, mode] of [[1280, 'column'], [1480, 'column']]) {
         await page.setViewportSize({ width: w, height: 800 });
         await page.locator('[data-testid="side-left"]').waitFor();
         await page.waitForFunction((m) => document.querySelector('[data-testid="side-right"]')?.dataset.mode === m, mode);

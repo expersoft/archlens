@@ -59,6 +59,7 @@ after(async () => {
 
 const enterLink = (p = page) => p.getByRole('link', { name: 'Entrar com o login da empresa' });
 const button = (name) => page.getByRole('button', { name, exact: true });
+const tab = (name) => page.getByRole('navigation', { name: 'Painel direito' }).getByRole('button', { name, exact: true });
 const enter = async (claims) => { s.idp.claims = claims; await enterLink().click(); await button('Sair').waitFor(); };
 const leave = async () => { await button('Sair').click(); await enterLink().waitFor(); };
 const bases = () => page.getByRole('combobox', { name: 'Base' }).locator('option').allTextContents();
@@ -67,7 +68,7 @@ const noCsp = async () => assert.deepEqual(await page.evaluate(() => window.__cs
 test('login ponta a ponta', async (t) => {
   if (skip) return t.skip(skip);
 
-  await t.test('1. sem sessão, só a página de entrada; o leitor entra e não vê o Planejar nem a outra base', async () => {
+  await t.test('1. sem sessão, só a página de entrada; o leitor entra e só vê Detalhes, e não a outra base', async () => {
     await page.goto(s.url);
     await enterLink().waitFor();
     assert.equal(await page.getByTestId('topbar').count(), 0);
@@ -76,8 +77,9 @@ test('login ponta a ponta', async (t) => {
     assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, '/');
     await page.getByRole('heading', { level: 1, name: /Por onde você quer entender/ }).waitFor();
     assert.equal((await bases()).length, 1);
-    assert.equal(await button('Planejar').count(), 0);
+    assert.equal(await tab('Mudanças').count(), 0);
     assert.equal(await button('Perguntar').count(), 0);
+    assert.equal(await tab('Conversa').count(), 0);
   });
 
   await t.test('2. sair volta à página de entrada, e recarregar não entra', async () => {
@@ -89,12 +91,12 @@ test('login ponta a ponta', async (t) => {
 
   await t.test('3. a editora vê as duas bases e planeja só na que pode', async () => {
     await enter(ANA);
-    await button('Planejar').waitFor();
+    await tab('Mudanças').waitFor();
     assert.equal((await bases()).length, 2);
     await page.getByRole('combobox', { name: 'Base' }).selectOption('tele');
-    await button('Planejar').waitFor({ state: 'detached' });
+    await tab('Mudanças').waitFor({ state: 'detached' });
     await page.getByRole('combobox', { name: 'Base' }).selectOption('loja');
-    await button('Planejar').click();
+    await tab('Conversa').click();
     await page.getByRole('textbox', { name: 'Mensagem' }).fill('Mensagem da Ana');
     await page.keyboard.press('Control+Enter');
     await page.getByText('Resposta da conversa da Ana.').waitFor();
@@ -122,33 +124,32 @@ test('login ponta a ponta', async (t) => {
     });
     await page.reload();
     await button('Sair').waitFor();
-    await button('Planejar').waitFor();
-    await context.clearCookies();
-    await button('Planejar').click();
+    await tab('Mudanças').waitFor();
+    // the page opens with the session and loses it when the draft is read
+    await page.route('**/plan/open', async (r) => { await context.clearCookies(); await r.fulfill({ status: 401, json: { error: 'entre de novo', code: 'E_GUI_LOGIN' } }); }, { times: 1 });
+    await page.reload();
     await page.getByText(/o rascunho continua guardado/).waitFor();
     assert.equal(await page.getByText(/descarte-o/).count(), 0);
-    const [tab] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: 'Entrar de novo' }).click()]);
-    await tab.getByRole('button', { name: 'Sair' }).waitFor();
+    const [other] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: 'Entrar de novo' }).click()]);
+    await other.getByRole('button', { name: 'Sair' }).waitFor();
     await page.getByText(/o rascunho continua guardado/).waitFor({ state: 'detached' });
     await page.getByText('Sua sessão venceu.').waitFor({ state: 'detached' });
 
     // sair numa aba tira a outra do que ela mostrava
-    await tab.getByRole('button', { name: 'Sair' }).click();
-    await enterLink(tab).waitFor();
+    await other.getByRole('button', { name: 'Sair' }).click();
+    await enterLink(other).waitFor();
     await enterLink().waitFor();
-    await tab.close();
+    await other.close();
     await enter(ANA);
   });
 
   await t.test('5. outra pessoa no mesmo navegador não vê a conversa; a dona a reencontra', async () => {
     await leave();
     await enter(BIA);
-    await button('Planejar').click();
     await page.getByRole('textbox', { name: 'Mensagem' }).waitFor();
     assert.equal(await page.getByText('Resposta da conversa da Ana.').count(), 0);
     await leave();
     await enter(ANA);
-    await button('Planejar').click();
     await page.getByText('Resposta da conversa da Ana.').waitFor();
   });
 
@@ -159,9 +160,10 @@ test('login ponta a ponta', async (t) => {
       return (await post('apply', { draft, confirm: opsHash })).status;
     });
     assert.equal(status, 200);
-    await page.goto(s.url); // fora do Planejar, com a base como ficou
+    await page.goto(s.url); // com a base como ficou
     await abrirPanorama(page);
     await page.frameLocator('iframe[title="Diagrama"]').locator('[data-node="loja"]').click();
+    await page.getByRole('button', { name: 'Ver detalhes' }).click();
     await page.getByRole('button', { name: /Fontes e rodadas/ }).click();
     await page.getByText('por Ana Lima', { exact: true }).waitFor();
   });
@@ -188,21 +190,21 @@ test('limite do dia: quem o atinge vê o aviso e a recusa; outra pessoa pergunta
     await enterLink(p).click();
     await p.getByRole('button', { name: 'Sair', exact: true }).waitFor();
     await abrirPanorama(p);
-    await p.getByRole('button', { name: 'Conversa e histórico' }).click();
-    const box = p.getByRole('textbox', { name: 'Pergunta' });
+    await p.getByRole('button', { name: 'Conversa' }).click();
+    const box = p.getByRole('textbox', { name: 'Mensagem' });
     return { p, ask: async (q) => { await box.fill(q); await box.press('Enter'); }, reached: p.getByRole('status').filter({ hasText: 'Você atingiu o limite de hoje.' }) };
   };
   try {
     const ana = await open(ANA);
     assert.equal(await ana.reached.count(), 0);
     await ana.ask('mostre a API');
-    await ana.p.getByRole('button', { name: /API de Pedidos ·/ }).waitFor();
+    await ana.p.getByRole('button', { name: /^API de Pedidos/ }).waitFor();
     await ana.reached.waitFor();
     await ana.ask('e quem usa?');
-    await ana.p.locator('.turns').getByText(/você atingiu o limite de uso de hoje \(1000 tokens\)/).waitFor();
+    await ana.p.getByRole('list', { name: 'Mensagens' }).getByText(/você atingiu o limite de uso de hoje \(1000 tokens\)/).waitFor();
     const bia = await open(BIA);
     assert.equal(await bia.reached.count(), 0);
     await bia.ask('mostre a API');
-    await bia.p.getByRole('button', { name: /API de Pedidos ·/ }).waitFor();
+    await bia.p.getByRole('button', { name: /^API de Pedidos/ }).waitFor();
   } finally { await srv.close(); }
 });

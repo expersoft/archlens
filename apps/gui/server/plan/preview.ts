@@ -63,8 +63,7 @@ export function previewModel(previewed: Previewed): Model {
 }
 const open = (previewed: Previewed) => ({ p: previewed.preview, warning: previewed.warning, model: previewModel(previewed) });
 
-/** `isFocus`: only C4 has it. */
-const nodesOf = (model: Model, p: PlanPreview, spec: SpecInput): (View['nodes'][number] & { isFocus?: boolean })[] => {
+const nodesOf = (model: Model, p: PlanPreview, spec: SpecInput): View['nodes'] => {
   try { return resolveView(model, spec, { keep: p.keep }).nodes; } catch { return []; }
 };
 
@@ -79,24 +78,28 @@ function touchedIds(model: Model, p: PlanPreview): string[] {
 }
 
 /**
- * The change view. Without `notation`, the first that shows a touched element: containers of the one system the change
- * is in, the landscape, then ArchiMate around the touched elements (C4 ignores the purely ArchiMate ones). With it, the
- * first of that notation.
+ * The change view. Without `notation`, the first that shows every element the draft changes (or, when only relationships
+ * change, their ends): containers of the one system the change is in, the landscape, then ArchiMate around them, which
+ * always does (C4 leaves the purely ArchiMate ones out). In C4, the level that shows the most of them.
  */
 function changeSpec(model: Model, p: PlanPreview, notation?: Notation): SpecInput {
   const touched = touchedIds(model, p);
+  const changed = touched.filter(id => TOUCHED.has(p.changes.get(id)?.kind as ChangeKind));
+  const wanted = changed.length ? changed : touched;
   const { systemOf } = navHelpers(model);
-  const systems = new Set(touched.map(systemOf));
+  const systems = new Set(touched.map(systemOf).filter(s => s !== null));
   const change = { key: CHANGE_KEY, title: 'O que muda' };
-  const c4 = { ...change, focus: touched, depth: 1 };
-  const candidates: SpecInput[] = [];
-  if (systems.size === 1 && !systems.has(null)) candidates.push({ ...c4, notation: 'c4', level: 'container', scope: [...systems][0]! });
-  candidates.push({ ...c4, notation: 'c4', level: 'landscape' });
   const archimate: SpecInput = { ...change, notation: 'archimate', viewpoint: 'layered', anchor: touched[0], traverse: { mode: 'both', maxDepth: 1 }, include: touched };
-  const shows = (s: SpecInput) => nodesOf(model, p, s).some(n => (touched.length ? n.isFocus || touched.includes(n.id) : true));
   if (notation === 'archimate' && touched.length) return archimate;
-  if (notation === 'c4') return candidates.find(shows) ?? candidates.at(-1)!;
-  return touched.length ? [...candidates, archimate].find(shows) ?? archimate : candidates.at(-1)!;
+  const c4 = { ...change, notation: 'c4' as const, focus: touched, depth: 1 };
+  const landscape: SpecInput = { ...c4, level: 'landscape' };
+  const container: SpecInput | null = systems.size === 1 ? { ...c4, level: 'container', scope: [...systems][0]! } : null;
+  const missing = (s: SpecInput) => { const shown = new Set(nodesOf(model, p, s).map(n => n.id)); return wanted.filter(id => !shown.has(id)).length; };
+  if (container) {
+    const left = missing(container);
+    if (!left || (notation === 'c4' && left < missing(landscape))) return container;
+  }
+  return notation === 'c4' || !missing(landscape) ? landscape : archimate;
 }
 
 function specsOf(model: Model, p: PlanPreview, notation?: Notation): [SpecInput, ...SpecInput[]] {

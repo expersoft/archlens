@@ -49,9 +49,8 @@ test('agrupar e desagrupar ponta a ponta', async (t) => {
   if (skip) return t.skip(skip);
   await abrirPanorama(page, srv.url);
   await frame().locator('[data-node]').first().waitFor();
-  await page.getByRole('button', { name: 'Conversa e histórico' }).click();
-  await page.waitForFunction(() => !document.querySelector('textarea[aria-label="Pergunta"]')?.disabled);
-  const box = page.getByRole('textbox', { name: 'Pergunta' });
+  await page.getByRole('button', { name: 'Conversa' }).click();
+  const box = page.getByRole('textbox', { name: 'Mensagem' });
   await box.fill('mostre a loja na camada de aplicação');
   await box.press('Enter');
   await page.getByRole('button', { name: 'Agrupar tudo' }).waitFor();
