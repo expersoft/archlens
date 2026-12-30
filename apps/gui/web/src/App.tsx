@@ -112,13 +112,15 @@ export function App({ user }: { user?: Me }) {
   const known = useRef(catalog);
   /** Chosen still, only for the text in its editor. */
   const gone = useRef<string | null>(null);
+  const has = (c: typeof catalog) => !!c?.elements.some((e) => e.id === selected);
+  const lost = !!selected && !has(catalog) && known.current?.id === catalog?.id && has(known.current);
+  /** Who is on their way out is not asked about any more. */
+  const present = lost && !dirty.current ? null : selected;
   // biome-ignore lint/correctness/useExhaustiveDependencies: only another catalog decides it
   useEffect(() => {
-    const had = known.current;
     known.current = catalog;
-    const has = (c: typeof catalog) => !!c?.elements.some((e) => e.id === selected);
     if (has(catalog)) gone.current = null;
-    else if (selected && had?.id === catalog?.id && has(had)) { if (dirty.current) gone.current = selected; else sel.choose(null); }
+    else if (lost) { if (dirty.current) gone.current = selected; else sel.choose(null); }
   }, [catalog]);
   const onDirty = (who: 'pane' | 'card') => (d: boolean) => {
     edit.hold(who, d);
@@ -207,7 +209,7 @@ export function App({ user }: { user?: Me }) {
     logout().then((r) => { tellTabs({ user: null }); go(r.url); }, (e: unknown) => say(`Não consegui sair: ${errMsg(e)}`));
   };
 
-  const charts = useCharts(source, selected, currentFor(step, last));
+  const charts = useCharts(source, present, currentFor(step, last));
   // the notice of the wait only shows after ~300 ms; what it locks is locked at once
   const waiting = useDelayed(loading || moving);
   const progress = !waiting ? null : loading ? { label: hist.pendingLabel ?? 'visão', onCancel: nav.cancel } : { label: view?.title ?? catalog?.name ?? 'base' };
@@ -249,7 +251,7 @@ export function App({ user }: { user?: Me }) {
   const details = source && (
     <DetailsPane
       key={`${source.base}:${edit.epoch}`}
-      source={source} id={selected} session={editing} lock={editLock} toDraft={ws.toDraft}
+      source={source} id={present} session={editing} lock={editLock} toDraft={ws.toDraft}
       change={read.list?.find((c) => c.kind === 'element' && c.id === selected)?.sign ?? (read.list?.some((c) => c.kind === 'doc' && c.id === selected) ? '~' : undefined)}
       onDirty={onDirty('pane')} onOpen={editor.open} card={editor.inPane}
       details={{

@@ -359,6 +359,19 @@ describe('criar', () => {
     expect(bar()!.getAttribute('aria-label')).toBe('Editar Busca');
     expect(screen.queryByText(/Não aparece nesta visão:/)).toBeNull();
   });
+  it('desfeita a criação, o que não existe mais não é pedido ao servidor', async () => {
+    await boot();
+    await create('Busca');
+    m.planElement.mockClear();
+    m.planActions.mockClear();
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Painel direito' })).getByRole('button', { name: /Mudanças/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Desfazer/ }));
+    await settle();
+    expect(m.planEdit).toHaveBeenLastCalledWith('b', expect.anything(), expect.objectContaining({ op: 'undo', id: 'busca' }));
+    const about = [...m.planElement.mock.calls, ...m.planActions.mock.calls].filter(([, d, id]) => id === 'busca' && !logOf(d as api.Draft).length);
+    expect(about).toEqual([]);
+    expect(screen.queryByRole('heading', { name: 'Busca' })).toBeNull();
+  });
   it('fora dela, diz onde está, e a Conversa recebe o pedido escrito, sem enviar', async () => {
     hides = ['busca'];
     await boot();

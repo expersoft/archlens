@@ -316,7 +316,7 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
     return {
       // the base is written: a document that failed is reported, not thrown
       entry: round.entry, doc: round.docError ? { error: DOC_FAILED_AFTER_WRITE } : round.doc && docName(store, round.doc), build,
-      behind: behindOf(store, freshOf(round.doc, build)), preserved: round.preserved, notesDraftNeeded: true,
+      behind: behindOf(store, freshOf(round.doc, build)), preserved: round.preserved, notesDraftNeeded: !!provider && !chatOff,
       ...(round.commit ? { commit: round.commit } : {}),
     };
   }

@@ -43,7 +43,8 @@ test('sem modelo: criar, prévia, impacto, responder e aplicar; a conversa diz p
   assert.deepEqual((await ok('impact', { draft: r.draft, id: 'fidelidade', action: 'remove' })).elements.map(e => e.name), ['Site de pontos', 'Motor de pontos']);
   const talk = await post('', { message: 'oi', draft: r.draft });
   assert.deepEqual([talk.status, (await talk.json()).code], [409, 'E_GUI_LLM']);
-  await ok('apply', { draft: r.draft, confirm: r.opsHash });
+  const applied = await ok('apply', { draft: r.draft, confirm: r.opsHash });
+  assert.equal(applied.notesDraftNeeded, false, 'ninguém para propor as notas');
   const [round] = JSON.parse(readFileSync(join(dir, 'changelog.json'), 'utf8')).slice(-1);
   assert.equal(round.summary ?? round.source?.ref, 'Edições feitas na tela');
   assert.equal(round.added.length, 5);
