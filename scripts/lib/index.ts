@@ -37,7 +37,8 @@ export { docsUnsupported } from './store/errors.ts';
 // model
 export { c4KindOf, normalizeModel } from './model.ts';
 export { C4_LABELS, ELEMENT_TYPES, LAYER_LABELS, supportDirection } from './registry.ts';
-export { similarity } from './match.ts';
+export { aliasKey, similarity } from './match.ts';
+export { inferKind } from './canonical.ts';
 
 // query
 export { filterByStatus, resolveView } from './query.ts';

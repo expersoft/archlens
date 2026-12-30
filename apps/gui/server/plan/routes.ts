@@ -4,8 +4,7 @@
 // plan, then what the base keeps up to date), /plan/notes (the interpretation notes) and /plan/outputs (the saved
 // document and diagrams, brought up to date).
 import { dirname, relative, sep } from 'node:path';
-import { conflictsOf } from './jobs.ts';
-import { draftOpsHash, DRAFT_MAX_BYTES } from './draft.ts';
+import { conflictsOf, draftOpsHash, DRAFT_MAX_BYTES } from './draft.ts';
 import { createOpenedDrafts } from './opened.ts';
 import { runPlan } from './agent.ts';
 import { hideMachinePaths } from '../redact.ts';

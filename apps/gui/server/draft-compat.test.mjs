@@ -31,7 +31,7 @@ const CASES = {
   'o chat e a tela, com conflito': () => plan({ ...newDraft(ctx), delta: chat([{ id: 'loja', properties: { criticidade: 'baixa' } }]), edits: { loja: { properties: { criticidade: 'média' } }, sumiu: { properties: { a: '1' } } } }),
 };
 /** What does not depend on the day or on the version of the program. */
-const seen = d => JSON.parse(JSON.stringify({ hash: draftOpsHash(d), items: d.plan.items, delta: d.plan.delta, errors: d.plan.errors, state: d.plan.state, extra: Object.keys(d.plan).sort(),
+const seen = d => JSON.parse(JSON.stringify({ hash: draftOpsHash(d), items: d.plan.items, delta: d.plan.delta, errors: d.plan.errors, state: d.plan.state, extra: Object.keys(d.plan).filter(k => k !== 'conflicts').sort(),
   ops: d.plan.ops?.map(o => (o.op === 'appendHistory' ? { ...o, entry: { ...o.entry, id: null, date: null } } : o)) }));
 
 const now = Object.fromEntries(Object.entries(CASES).map(([name, make]) => [name, seen(make())]));

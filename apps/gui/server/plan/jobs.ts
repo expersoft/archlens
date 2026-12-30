@@ -1,8 +1,8 @@
 // The jobs of planning in the worker of a base (see ../base-jobs.ts). Those of planJobs are functions over the base as last
 // read, which they never change; those of writeJobs write it, and read it again before and after.
 import { applyAndDocument, checkDocText, describeItem, docsUnsupported, openQuestions, planOn, previewOn, readOutputs, refreshDocument, showOn, writeNotes } from '../../../../scripts/lib/index.ts';
-import { checkDraft, draftBytes, draftOpsHash, newDraft, replanDraft, DRAFT_MAX_BYTES, TOO_BIG } from './draft.ts';
-import { applyEdit, findDeltaElement, screenConflicts } from './edits.ts';
+import { checkDraft, conflictsOf, draftBytes, draftOpsHash, newDraft, replanDraft, DRAFT_MAX_BYTES, TOO_BIG } from './draft.ts';
+import { applyEdit, findDeltaElement } from './edits.ts';
 import type { ApplyStep, Author, CodedError, Delta, Documented, Notes, Plan, PlanPreview } from '../../../../scripts/lib/index.ts';
 import type { BaseAccess, BaseView } from '../base-jobs.ts';
 import type { Draft } from './draft.ts';
@@ -106,8 +106,6 @@ export const planJobs: { [J in keyof PlanJobs]: (base: BaseView, input: PlanJobs
   notes: base => base.snapshot.notes ?? {},
 };
 
-/** The chat × screen conflicts of a draft still waiting for the user's answer. */
-export const conflictsOf = (draft: Draft): ScreenConflict[] => screenConflicts(draft.delta, draft.edits ?? {}, draft.kept ?? []);
 const questionsOf = (plan: Plan | null) => (plan ? openQuestions(plan).map(i => ({ key: i.key, class: i.class as string, question: describeItem(i).split('  → ')[0] })) : []);
 const plainDocError = (e: unknown): PlainDocError => (e ? { docError: { code: (e as CodedError).code, message: (e as CodedError).message } } : {});
 

@@ -10,10 +10,12 @@
 // Only the fields used here, and no type of the core: a test of the interface imports this file, and the core would come
 // along into the type check of the interface.
 interface ElementShape { id?: string; properties?: Fields }
+interface OpShape { op: string; id: string; name?: string; status?: string }
 /** What is read of a delta. */
-interface DeltaShape { model?: { elements?: ElementShape[] }; docs?: { id: string; text: string }[] }
+interface DeltaShape { model?: { elements?: ElementShape[]; relationships?: { from: string; to: string }[] }; docs?: { id: string; text: string }[]; ops?: OpShape[]; views?: object[] }
 /** What is read of a plan. */
-interface PlanShape { items: { key: string; resolution?: string | null }[] }
+interface ItemShape { key: string; class?: string; target?: string; op?: string; status?: string; field?: string; candidate?: string; resolution?: string | null }
+interface PlanShape { items: ItemShape[] }
 
 /** `null` removes the property from the base node. */
 export type EditValue = string | number | boolean | string[] | null;
@@ -30,8 +32,20 @@ export type Edits = Record<string, NodeEdits>;
 export interface Kept { id: string; field: string; value?: unknown }
 /** One edit as the browser sends it: applyEdit checks every field. `op`: `properties`, `doc`, `undo` or `resolve`. */
 export interface Edit { id?: unknown; op?: unknown; properties?: unknown; text?: unknown; field?: unknown; choice?: unknown }
-/** A field where the user (`mine`) and the chat (`theirs`) want different values. */
-export interface ScreenConflict { id: string; field: string; mine: EditValue; theirs: unknown }
+/** An element the chat or the screen touches; of a relationship, `id` is the end outside and `name` both. */
+export interface Touch { id: string; name: string; what: 'create' | 'change' | 'link' }
+/** What keeps the draft from being applied until the person decides. */
+export type ScreenConflict =
+  /** A field where the user (`mine`) and the chat (`theirs`) want different values. */
+  | { kind?: undefined; id: string; field: string; mine: EditValue; theirs: unknown }
+  /** The person removed it; the chat proposes something in it. */
+  | { kind: 'removed-here'; id: string; field: 'remove'; touches: Touch[] }
+  /** The chat removes it; the person changed something in it. */
+  | { kind: 'removed-there'; id: string; field: 'remove-chat'; touches: Touch[] }
+  /** The name of a new element, or its id, now belongs to another. */
+  | { kind: 'taken'; id: string; field: 'create'; name: string; by: { id: string; name: string }; sameId: boolean }
+  /** A new element whose place is gone. */
+  | { kind: 'orphan'; id: string; field: 'create'; name: string; missing: string };
 /** What applyEdit reads and changes of a draft. */
 interface EditableDraft { delta?: DeltaShape | null; plan?: PlanShape | null; edits?: Edits; kept?: Kept[] }
 type Fields = Record<string, unknown>;
@@ -111,6 +125,22 @@ export function checkEdits(edits: unknown, kept: unknown): { edits: Edits; kept:
   return { edits: e, kept: k } as { edits: Edits; kept: Kept[] };
 }
 
+/** Every element of a delta, the nested ones included, with the id of the one that holds it; what has no id is left out. */
+export function deltaElements(delta: DeltaShape | null | undefined): { el: ElementShape; parent?: string }[] {
+  const out: { el: ElementShape; parent?: string }[] = [];
+  const walk = (list: unknown, over?: string): void => {
+    if (!Array.isArray(list)) return;
+    for (const el of list) {
+      if (!isObject(el) || typeof el.id !== 'string') continue;
+      const parent = typeof el.parent === 'string' ? el.parent : over;
+      out.push({ el, ...(parent === undefined ? {} : { parent }) });
+      walk(el.children, el.id);
+    }
+  };
+  walk(delta?.model?.elements);
+  return out;
+}
+
 /** The element `id` of a delta, at the top of `model.elements` or nested in `children` (the delta allows both). */
 export function findDeltaElement(delta: DeltaShape | null | undefined, id: string): ElementShape | undefined {
   const walk = (list: unknown): ElementShape | undefined => {
@@ -125,19 +155,90 @@ export function findDeltaElement(delta: DeltaShape | null | undefined, id: strin
   return walk(delta?.model?.elements);
 }
 
-/** The agent's delta with the screen edits on top; edits for `removedIds` are dropped. No edits → `delta` itself. */
-export function composeDelta<D extends DeltaShape>(delta: D | null, edits: Edits | null | undefined, removedIds: Set<string> = new Set()): D | null {
-  const live = Object.entries(edits ?? {}).filter(([id]) => !removedIds.has(id));
-  if (!live.length) return delta;
-  const out = (delta ? structuredClone(delta)
-    : { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'gui' }, summary: 'Edições feitas na tela' }) as D;
+/** What composeDelta has to know of the base; made by reach(), which has it. */
+export interface Composition {
+  inBase(id: string): boolean;
+  /** The id an id or an old name stands for. */
+  ref(id: string): string;
+  known(id: string): boolean;
+  parent(id: string): string | undefined;
+  /** What the screen removes, and all that goes with it. */
+  removed: { root: string; ids: ReadonlySet<string> }[];
+  /** New elements left out: nothing of the chat may point at them. */
+  strip: ReadonlySet<string>;
+  /** Screen edits left out. */
+  skip: ReadonlySet<string>;
+  /** Removals of the chat that do not hold. */
+  overruled: ReadonlySet<string>;
+}
+const NONE: ReadonlySet<string> = new Set();
+const ALONE: Composition = { inBase: () => true, ref: id => id, known: () => true, parent: () => undefined, removed: [], strip: NONE, skip: NONE, overruled: NONE };
+const SCREEN = { kind: 'prompt', ref: 'gui' };
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v : [v]).filter((x): x is string => typeof x === 'string');
+/** The elements a view names. */
+const citedBy = (v: Fields): string[] => [
+  ...['scope', 'anchor', 'focus', 'expand', 'include'].flatMap(f => strings(v[f])), ...strings(isObject(v.nesting) ? v.nesting.except : []), ...strings(isObject(v.groups) ? v.groups.only : []),
+  ...(Array.isArray(v.steps) ? v.steps.filter(isObject).flatMap(s => strings([s.from, s.to])) : []),
+];
+
+/**
+ * The agent's delta with the screen edits on top. No edits → `delta` itself. What the screen removes takes with it all the
+ * chat proposed there: the merge would refuse part of it, and record as added what was never there. Only a new element
+ * that a view of the chat names stays, to be removed by an op that also takes care of the view.
+ */
+export function composeDelta<D extends DeltaShape>(delta: D | null, edits: Edits | null | undefined, c: Partial<Composition> = {}): D | null {
+  const { inBase, ref, known, parent, removed, strip, skip, overruled } = { ...ALONE, ...c };
+  const leaving = new Set(removed.flatMap(r => [...r.ids])), gone = new Set([...leaving, ...strip]);
+  const stay = new Set<string>();
+  for (const v of (delta?.views ?? []).filter(isObject)) {
+    for (const first of citedBy(v).map(ref)) for (let id: string | undefined = first; id !== undefined && leaving.has(id) && !inBase(id) && !stay.has(id); id = parent(id)) stay.add(id);
+  }
+  const live = Object.entries(edits ?? {}).filter(([id, e]) => (gone.has(id) ? stay.has(id) && !!e.create : !skip.has(id)));
+  if (!live.length && !removed.length && !strip.size && !overruled.size) return delta;
+  const out = (delta ? structuredClone(delta) : { 'archlens-delta': '1.0', source: { ...SCREEN }, summary: 'Edições feitas na tela' }) as D;
+
+  if (gone.size && out.model?.elements) {
+    const top: Fields[] = [];
+    const sift = (list: unknown[]): Fields[] => list.filter((el): el is Fields => {
+      if (!isObject(el)) return true; // the merge says what is wrong with it
+      const id = ref(String(el.id)), leaves = gone.has(id) && !stay.has(id);
+      if (Array.isArray(el.children)) el.children = sift(el.children);
+      if (leaves && Array.isArray(el.children)) top.push(...el.children as Fields[]); // those that stay were only in its frame
+      if (typeof el.group === 'string' && gone.has(ref(el.group))) delete el.group;
+      return !leaves;
+    });
+    out.model.elements = [...sift(out.model.elements), ...top];
+  }
+  if (gone.size && out.model?.relationships) out.model.relationships = out.model.relationships.filter(r => !gone.has(ref(r?.from)) && !gone.has(ref(r?.to)));
+  if (gone.size && out.docs) out.docs = out.docs.filter(d => !gone.has(ref(d?.id)));
+
+  const ops: OpShape[] = [];
+  const elements = () => { out.model ??= {}; out.model.elements ??= []; return out.model.elements; };
+  const entryOf = (id: string): Fields => {
+    let el = (findDeltaElement(out, id) ?? deltaElements(out).find(x => ref(x.el.id as string) === id)?.el) as Fields | undefined;
+    if (!el) { el = { id }; elements().push(el); }
+    return el;
+  };
+  const mine = { rename: new Set<string>(), status: new Set<string>() };
   for (const [id, e] of live) {
-    if (e.properties && Object.keys(e.properties).length) {
-      out.model ??= {};
-      out.model.elements ??= [];
-      const el = findDeltaElement(out, id);
-      if (el) el.properties = { ...(el.properties ?? {}), ...e.properties };
-      else out.model.elements.push({ id, properties: { ...e.properties } });
+    const news = !inBase(id);
+    if (e.create) {
+      const { parent: into, group, tags, type } = e.create;
+      const el = entryOf(id);
+      Object.assign(el, { name: e.name, type, ...(tags ? { tags: [...tags] } : {}), ...(into ? { parent: into } : {}), ...(group && known(group) && !gone.has(group) ? { group } : {}), sources: [{ ...SCREEN }] });
+    }
+    if (stay.has(id)) continue; // it only passes by, for a view
+    if (e.properties && Object.keys(e.properties).length) { const el = entryOf(id); el.properties = { ...(el.properties as Fields ?? {}), ...e.properties }; }
+    if (e.description !== undefined) entryOf(id).description = e.description;
+    for (const [field, op] of [['name', 'rename'], ['status', 'status']] as const) {
+      const value = e[field];
+      if (value === undefined) continue;
+      mine[op].add(id);
+      if (news) { entryOf(id)[field] = value; continue; }
+      const el = findDeltaElement(out, id) as Fields | undefined;
+      if (el) delete el[field];
+      ops.push(op === 'rename' ? { op, id, name: value } : { op, id, status: value });
     }
     if (typeof e.doc === 'string') {
       out.docs ??= [];
@@ -145,6 +246,14 @@ export function composeDelta<D extends DeltaShape>(delta: D | null, edits: Edits
       if (d) d.text = e.doc; else out.docs.push({ id, text: e.doc });
     }
   }
+  if (out.ops) {
+    out.ops = out.ops.filter(o => {
+      const id = ref(o?.id);
+      return !gone.has(id) && !(o?.op === 'remove' && overruled.has(id)) && !(o?.op === 'rename' && mine.rename.has(id)) && !(o?.op === 'status' && mine.status.has(id));
+    });
+  }
+  for (const { root } of removed) if (inBase(root) || stay.has(root)) ops.push({ op: 'remove', id: root });
+  if (ops.length) out.ops = [...(out.ops ?? []), ...ops];
   return out;
 }
 
@@ -152,12 +261,32 @@ const agentElement = findDeltaElement;
 const agentDoc = (delta: DeltaShape | null | undefined, id: string) => delta?.docs?.find(x => x?.id === id);
 const isKept = (kept: Kept[], id: string, field: string, value: unknown) => kept.some(k => k.id === id && k.field === field && same(k.value, value));
 
+type FieldConflict = Extract<ScreenConflict, { kind?: undefined }>;
+/** How to read a delta over its base: which element a reference is, and whether a value says something the base does not. */
+export interface Reading { ref(id: string): string; says(id: string, field: 'name' | 'description' | 'status', value: unknown): boolean }
+const AS_WRITTEN: Reading = { ref: id => id, says: () => true };
+
+/** What the chat wants for the name, the description or the status of a node; undefined when it does not say. */
+export function chatValue(delta: DeltaShape | null | undefined, id: string, field: 'name' | 'description' | 'status', { ref, says }: Reading = AS_WRITTEN): unknown {
+  // an op runs after the elements, and the last one is what stays
+  const op = field === 'description' ? undefined : delta?.ops?.filter(o => o && ref(o.id) === id && o.op === (field === 'name' ? 'rename' : 'status')).at(-1);
+  const el = agentElement(delta, id) as Fields | undefined;
+  const value = op ? op[field as 'name' | 'status'] : el?.[field] ?? undefined;
+  return value !== undefined && says(id, field, value) ? value : undefined;
+}
+
 /** Where the agent proposes, for an edited node and field, a value other than the edited one and not kept yet. */
-export function screenConflicts(delta: DeltaShape | null | undefined, edits: Edits | null | undefined, kept: Kept[] = []): ScreenConflict[] {
-  const out: ScreenConflict[] = [];
+export function screenConflicts(delta: DeltaShape | null | undefined, edits: Edits | null | undefined, kept: Kept[] = [], reading?: Reading): FieldConflict[] {
+  const out: FieldConflict[] = [];
   if (!delta) return out;
   for (const [id, e] of Object.entries(edits ?? {})) {
     const el = agentElement(delta, id);
+    for (const field of ['name', 'description', 'status'] as const) {
+      const mine = e[field];
+      if (mine === undefined) continue;
+      const theirs = chatValue(delta, id, field, reading);
+      if (theirs !== undefined && theirs !== mine && !isKept(kept, id, field, theirs)) out.push({ id, field, mine, theirs });
+    }
     for (const [k, mine] of Object.entries(e.properties ?? {})) {
       if (!hasOwn(el?.properties, k)) continue;
       const theirs = el!.properties![k];
@@ -172,30 +301,37 @@ export function screenConflicts(delta: DeltaShape | null | undefined, edits: Edi
   return out;
 }
 
-const answersField = (key: string, id: string, field: string) => (field === 'doc' ? key.startsWith(`doc:${id}:`) : key === `el:${id}:${field}`);
+/** Whether a question of the plan is about `field` of `id`. */
+function asks(it: ItemShape, id: string, field: string): boolean {
+  if (it.class === 'op') return it.target === id && ((field === 'remove' && it.op === 'remove') || (field === 'status' && it.op === 'status'));
+  if (it.class === 'possible-duplicate') return it.target === id && (field === 'name' || field === 'create');
+  return field === 'doc' ? it.key.startsWith(`doc:${id}:`) : it.key === `el:${id}:${field}` || (it.key.startsWith('el:') && it.target === id && it.field === field);
+}
 
 /**
- * key → 'take' for the plan's questions an edit already answers (the edit is the user's own decision). Answered ones
- * count too: an edit made after an answer overrides it.
+ * key → the answer to the plan's questions an edit already answers (the edit is the user's own decision). Answered ones
+ * count too: an edit made after an answer overrides it. `roots`: what the screen removes in this plan, and `leaving`, all
+ * that goes with it, which is no duplicate of anything new.
  */
-export function screenAnswers(plan: PlanShape | null | undefined, edits: Edits | null | undefined): Record<string, 'take'> {
-  const out: Record<string, 'take'> = {};
+export function screenAnswers(plan: PlanShape | null | undefined, edits: Edits | null | undefined, roots: ReadonlySet<string> = NONE, leaving: ReadonlySet<string> = NONE): Record<string, 'take' | 'yes' | 'different'> {
+  const out: Record<string, 'take' | 'yes' | 'different'> = {};
   if (!plan?.items) return out;
-  const fields = Object.entries(edits ?? {}).flatMap(([id, e]): [string, string][] => [
-    ...Object.keys(e.properties ?? {}).map((k): [string, string] => [id, PROP + k]),
-    ...(typeof e.doc === 'string' ? [[id, 'doc'] as [string, string]] : []),
-  ]);
+  const fields = Object.entries(edits ?? {}).flatMap(([id, e]) => fieldsOf(e).filter(f => f !== 'remove' && f !== 'create').map((f): [string, string] => [id, f]));
   for (const it of plan.items) {
     if (!('resolution' in it)) continue;
-    if (fields.some(([id, field]) => answersField(it.key, id, field))) out[it.key] = 'take';
+    if (it.class === 'possible-duplicate') {
+      const others = hasOwn(edits, it.target!) ? edits![it.target!].distinct : undefined;
+      if (others?.includes(it.candidate!) || leaving.has(it.candidate!)) out[it.key] = 'different';
+    } else if (it.class === 'op' ? it.op === 'remove' && roots.has(it.target!) : false) out[it.key] = 'yes';
+    else if (fields.some(([id, field]) => asks(it, id, field))) out[it.key] = it.class === 'op' ? 'yes' : 'take';
   }
   return out;
 }
 
 /** The plan with the answers of fields that left the screen layer cleared: they are the chat's question again. */
-function reopen<P extends PlanShape>(plan: P | null | undefined, id: string, fields: string[]): P | null | undefined {
+export function reopen<P extends PlanShape>(plan: P | null | undefined, id: string, fields: string[]): P | null | undefined {
   if (!plan?.items || !fields.length) return plan;
-  return { ...plan, items: plan.items.map(it => ('resolution' in it && fields.some(f => answersField(it.key, id, f)) ? { ...it, resolution: null } : it)) };
+  return { ...plan, items: plan.items.map(it => ('resolution' in it && fields.some(f => asks(it, id, f)) ? { ...it, resolution: null } : it)) };
 }
 
 const ONE_BY_ONE = ['create', 'name', 'description', 'status', 'remove'] as const;
@@ -203,7 +339,7 @@ const ONE_BY_ONE = ['create', 'name', 'description', 'status', 'remove'] as cons
 export const fieldsOf = (entry: NodeEdits | undefined): string[] => [...ONE_BY_ONE.filter(f => entry?.[f] !== undefined), ...Object.keys(entry?.properties ?? {}).map(k => PROP + k), ...(typeof entry?.doc === 'string' ? ['doc'] : [])];
 
 /** `edits` with `edits[id]` replaced by `entry` (an empty entry leaves the layer). */
-function withEntry(edits: Edits, id: string, entry: NodeEdits): Edits {
+export function withEntry(edits: Edits, id: string, entry: NodeEdits): Edits {
   const out = { ...edits };
   const clean = { ...entry };
   if (clean.properties && !Object.keys(clean.properties).length) delete clean.properties;
@@ -259,7 +395,7 @@ export function applyEdit<D extends EditableDraft>(draft: D, edit: Edit, basePro
       if (edit.choice === 'mine') next = { edits, left: [], kept: [...kept, { id, field: c.field, value: c.theirs }] };
       else if (edit.choice === 'theirs') {
         const rest = { ...entry, properties: { ...entry.properties } };
-        if (c.field === 'doc') delete rest.doc; else delete rest.properties[c.field.slice(PROP.length)];
+        if (c.field.startsWith(PROP)) delete rest.properties[c.field.slice(PROP.length)]; else delete rest[c.field as 'doc' | 'name' | 'description' | 'status'];
         next = { edits: withEntry(edits, id, rest), left: [c.field] };
       } else throw editError(`resposta de conflito desconhecida: ${edit.choice}`);
       break;
@@ -279,6 +415,5 @@ export function originOf(edits: Edits | null | undefined, id: string, field?: st
   const entry = edits?.[id];
   if (!entry) return 'chat';
   if (field === undefined) return fieldsOf(entry).length ? 'tela' : 'chat';
-  if (field === 'doc') return typeof entry.doc === 'string' ? 'tela' : 'chat';
-  return field.startsWith(PROP) && hasOwn(entry.properties, field.slice(PROP.length)) ? 'tela' : 'chat';
+  return fieldsOf(entry).includes(field) ? 'tela' : 'chat';
 }
