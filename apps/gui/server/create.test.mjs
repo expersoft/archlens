@@ -137,3 +137,8 @@ test('a paleta: todo tipo existe, e o papel é o que o plano dá', () => {
   const kinds = Object.fromEntries(out.plan.ops.filter(o => o.op === 'upsertElement').map(o => [o.element.type, o.element.c4?.kind ?? null]));
   for (const t of p.types) assert.equal(kinds[t.type], t.kind, t.type);
 });
+
+test('a paleta que os testes da tela usam é a que o servidor manda', async () => {
+  const kept = JSON.parse(await readFile(new URL('../web/src/edit/palette.fixture.json', import.meta.url), 'utf8'));
+  assert.deepEqual(kept, JSON.parse(JSON.stringify(palette())), 'atualize apps/gui/web/src/edit/palette.fixture.json');
+});

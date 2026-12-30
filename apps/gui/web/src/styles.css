@@ -570,3 +570,12 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .dot.planned{border-style:dashed}
 .dot.deprecated{background:linear-gradient(90deg,currentColor 50%,transparent 50%)}
 .dot.retired{opacity:.5}
+.card-types{margin:8px 0 0;padding:0;border:0;min-width:0}
+.card-types legend{padding:0;margin-bottom:3px;color:var(--muted);font-size:12px}
+.card-types>div{display:flex;flex-wrap:wrap;gap:4px;max-height:168px;overflow:auto;padding:2px}
+.node-card .card-types label{display:inline-flex;align-items:center;gap:6px;min-height:32px;margin:0;padding:4px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg);color:var(--ink);font-size:13px;cursor:pointer}
+.card-types label::before{content:"";flex:none;width:10px;height:10px;border:1px solid var(--cs);border-radius:2px;background:var(--c)}
+.node-card .card-types label:has(:checked){border-color:var(--sel-line);background:var(--sel-soft);color:var(--sel-ink);font-weight:700}
+.card-types label:has(:focus-visible){outline:2px solid var(--sel-line);outline-offset:1px}
+.node-card .card-types input{position:absolute;width:1px;height:1px;opacity:0}
+.card-types .linkish{margin-top:6px}
