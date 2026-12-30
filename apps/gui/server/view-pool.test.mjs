@@ -6,7 +6,7 @@ import { createViewPool } from './view-pool.ts';
 import { normalizeModel } from '../../../scripts/lib/model.ts';
 import { resolveView } from '../../../scripts/lib/query.ts';
 import { layoutView } from '../../../scripts/lib/layout.ts';
-import { renderHtml, viewData } from '../../../scripts/lib/render.ts';
+import { hostData, renderHtml } from '../../../scripts/lib/render.ts';
 import { buildView, viewAlertInfo } from '../../../scripts/lib/view-build.ts';
 import { asBase } from '../../../tests/helpers.mjs';
 import { chainLinks } from './test-bases.ts';
@@ -523,7 +523,7 @@ test('draw e layout devolvem o mesmo que o cálculo direto', async t => {
   const laid = await layoutView(view), titles = { title: 'Base', subtitle: 'archlens · prévia' };
   assert.deepEqual(await pool.layout(view), laid);
   assert.deepEqual(await pool.draw({ view, ...titles }), {
-    html: renderHtml({ ...titles, views: [laid], embed: true }), data: viewData(laid), alertInfo: viewAlertInfo(view, laid),
+    html: renderHtml({ ...titles, views: [laid], embed: true }), data: hostData(laid), alertInfo: viewAlertInfo(view, laid),
   });
 });
 

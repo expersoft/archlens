@@ -96,7 +96,7 @@ export interface ViewEdge {
   id: string; from: string; to: string; type: string; label?: string | null; technology?: string | null; derived?: boolean;
   help?: { sentence?: string };
 }
-export interface ViewData { nodes: Record<string, ViewNode>; edges: ViewEdge[]; /** As unidades emolduradas na visão. */ frames?: Record<string, { name?: string }> }
+export interface ViewData { nodes: Record<string, ViewNode>; edges: ViewEdge[]; /** As unidades emolduradas na visão. */ frames?: Record<string, { name?: string }>; /** Os sistemas C4 desenhados em volta dos que estão dentro deles. */ boundaries?: string[] }
 export interface Ref { id: string; name: string; type?: string }
 export interface RelRef extends Ref { label?: string | null; technology?: string | null; sentence?: string }
 export interface Card {

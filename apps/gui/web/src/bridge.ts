@@ -34,8 +34,15 @@ export function parseMessage(ev: MessageEvent, frame: HTMLIFrameElement | null |
       return d.theme === 'light' || d.theme === 'dark' ? { type: 'theme', theme: d.theme } : null;
     case 'key': {
       const k = { key: String(d.key ?? ''), code: String(d.code ?? ''), ctrlKey: !!d.ctrlKey, metaKey: !!d.metaKey, altKey: !!d.altKey, shiftKey: !!d.shiftKey };
+      const edit = (k.key === 'F2' || k.key === 'Delete') && !k.ctrlKey && !k.metaKey && !k.altKey;
       // Só o que a GUI trata: o diagrama não vira um canal para qualquer tecla.
-      return k.key === 'Escape' || isGuiShortcut(k) ? { type: 'key', ...k } : null;
+      return k.key === 'Escape' || edit || isGuiShortcut(k) ? { type: 'key', ...k } : null;
+    }
+    case 'box': {
+      const { id, x, y, w, h } = d;
+      const n = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+      if ((id !== null && idOf(id) === null) || !n(x) || !n(y) || !n(w) || !n(h) || w < 0 || h < 0) return null;
+      return { type: 'box', id: id as string | null, x, y, w, h, visible: d.visible === true };
     }
     case 'state':
       return { type: 'state', flowing: !!d.flowing, labels: !!d.labels, legend: !!d.legend, matrix: !!d.matrix };

@@ -34,6 +34,10 @@ export interface ViewData {
   summary?: MapView['summary'];
 }
 
+/** What the GUI is told besides: the C4 systems drawn around others, by id. The page itself does not carry it. */
+export type HostData = ViewData & { boundaries: string[] };
+export const hostData = (v: LaidView): HostData => ({ ...viewData(v), boundaries: (v.boundaries ?? []).map(b => b.id) });
+
 export function viewData(v: LaidView): ViewData {
   // layer of the outermost nesting box: a nested child is shown with that box's band
   const byId = new Map(v.nodes.map(n => [n.id, n]));

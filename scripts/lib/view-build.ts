@@ -1,14 +1,14 @@
 import { resolveView } from './query.ts';
 import { emptyViewMessage } from './query-where.ts';
 import { layoutView, legibility } from './layout.ts';
-import { renderHtml, viewData } from './render.ts';
+import { hostData, renderHtml } from './render.ts';
 import { fitsView } from './view-size.ts';
 import { summarizeView } from './view-summary.ts';
 import type { Drawable, LaidView } from './layout.ts';
 import type { Model } from './model.ts';
 import type { View } from './query.ts';
 import type { SpecInput } from './view-ir.ts';
-import type { ViewData } from './render.ts';
+import type { HostData } from './render.ts';
 import type { Limits } from './view-size.ts';
 import type { ViewSummary } from './view-summary.ts';
 
@@ -19,7 +19,7 @@ export interface DrawOptions { embed?: boolean; title?: string; subtitle?: strin
 export type DrawnSummary = Omit<ViewSummary, 'view'>;
 export interface BuiltView {
   /** null only when `summary.kind` is 'list': there is nothing to draw. */
-  html: string | null; data: ViewData | null; alerts: string[]; alertInfo: ViewAlert[];
+  html: string | null; data: HostData | null; alerts: string[]; alertInfo: ViewAlert[];
   nodes: string[]; layoutStyle: string | null; ms: { resolve?: number; layout: number; render: number }; summary?: DrawnSummary;
 }
 type Drawn = Awaited<ReturnType<typeof draw>>;
@@ -63,7 +63,7 @@ async function draw(model: Model, view: Drawable, { embed = true, title, subtitl
 }
 
 const drawn = ({ html, laid, ms }: Drawn, view: Drawable, alertInfo: ViewAlert[]): BuiltView => ({
-  html, data: viewData(laid), alerts: alertInfo.map(a => a.text), alertInfo, nodes: view.nodes.map(n => n.id), layoutStyle: laid.layoutStyle ?? null, ms,
+  html, data: hostData(laid), alerts: alertInfo.map(a => a.text), alertInfo, nodes: view.nodes.map(n => n.id), layoutStyle: laid.layoutStyle ?? null, ms,
 });
 
 /** The whole resolved view drawn, whatever its size: the result of buildView, without `ms.resolve`. */

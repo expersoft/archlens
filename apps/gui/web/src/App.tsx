@@ -101,7 +101,7 @@ export function App({ user }: { user?: Me }) {
   sel.now.current.step = step;
   const big = useBigView({ nav, source });
   const loading = hist.pending !== null;
-  const { menu, closeMenu, onEvent } = useBridge({ sel, nav, source, busy: loading || moving, leave });
+  const { menu, closeMenu, onEvent } = useBridge({ sel, nav, source, busy: loading || moving, leave, onKey: () => {} });
 
   const narrow = useNarrow();
   const tabs: RightTab[] = ['details', ...(mayAsk ? ['chat' as const] : []), ...(session ? ['changes' as const] : [])];
@@ -228,7 +228,7 @@ export function App({ user }: { user?: Me }) {
   const viewData = (step && !step.failed ? view?.data ?? null : null) as ViewData | null;
   const viewNode = selected ? viewData?.nodes?.[selected] ?? null : null;
   // a unit of the view: the box of the map or the frame
-  const asUnit = !!selected && !!((view?.summary && viewNode) || viewData?.frames?.[selected]);
+  const asUnit = !!selected && !!((view?.summary && viewNode) || viewData?.frames?.[selected] || viewData?.boundaries?.includes(selected));
   const nest = view?.summary ? null : view?.nest ?? null;
   const noPair = !!step?.pair && !step.pair[notation === 'c4' ? 'archimate' : 'c4'];
   const alerts: AlertAction[] = source && view ? alertActions({

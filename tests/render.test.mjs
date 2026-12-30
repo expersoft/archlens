@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { normalizeModel } from '../scripts/lib/model.ts';
 import { resolveView } from '../scripts/lib/query.ts';
 import { layoutView, legibility, layoutQuality, AM_STYLES } from '../scripts/lib/layout.ts';
-import { renderHtml, viewData } from '../scripts/lib/render.ts';
+import { hostData, renderHtml, viewData } from '../scripts/lib/render.ts';
 import { previewModel, annotateView } from '../scripts/lib/preview.ts';
 import { asBase } from './helpers.mjs';
 import { openPage } from './page.mjs';
@@ -380,6 +380,13 @@ test('embed off is byte-identical to before', async () => {
   const before = readFileSync(new URL('./fixtures/render-page.html', import.meta.url), 'utf8');
   assert.equal(noJs(html), noJs(before));
   assert.ok(!html.includes('"embed"'), 'no embed key in the data when off');
+});
+
+test('hostData diz também os sistemas em volta; os dados da página, não', async () => {
+  const v = await containerView();
+  assert.deepEqual(hostData(v), { ...viewData(v), boundaries: v.boundaries.map(b => b.id) });
+  assert.ok(v.boundaries.length > 0);
+  assert.equal('boundaries' in viewData(v), false);
 });
 
 test('viewData is exported', async () => {

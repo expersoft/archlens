@@ -9,7 +9,7 @@ const GENERATED = 'client.gen.ts';
 const files = readdirSync(DIR, { recursive: true }).filter(f => f.endsWith('.ts') && f !== GENERATED);
 
 test('render.ts só reexporta, e exporta os mesmos nomes de sempre', async () => {
-  assert.deepEqual(Object.keys(await import('../scripts/lib/render.ts')).sort(), ['CLIENT_SCRIPT_HASH', 'DIAGRAM_CSP', 'renderHtml', 'viewData']);
+  assert.deepEqual(Object.keys(await import('../scripts/lib/render.ts')).sort(), ['CLIENT_SCRIPT_HASH', 'DIAGRAM_CSP', 'hostData', 'renderHtml', 'viewData']);
   const lines = read('../render.ts').split('\n').filter(l => l && !l.startsWith('//'));
   assert.deepEqual(lines.filter(l => !/^export (type )?\{(?![^}]*\btype\b)[^}]+\} from '\.\/render\/[\w-]+\.ts';$/.test(l)), []);
   const types = lines.filter(l => l.startsWith('export type')).flatMap(l => l.match(/\{([^}]+)\}/)[1].split(',').map(n => n.trim()));

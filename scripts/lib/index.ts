@@ -51,7 +51,7 @@ export { explainEdge } from './explain.ts';
 
 // views and drawing
 export { layoutView } from './layout.ts';
-export { CLIENT_SCRIPT_HASH, renderHtml, viewData } from './render.ts';
+export { CLIENT_SCRIPT_HASH, hostData, renderHtml } from './render.ts';
 export { buildView, drawSummary, drawWhole, resolveFilled, sizeAlerts, viewAlertInfo } from './view-build.ts';
 export { fitsView, isHeavy } from './view-size.ts';
 export { summarizeView, tooLargeNote } from './view-summary.ts';

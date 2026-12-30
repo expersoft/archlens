@@ -5,7 +5,7 @@
 // or when the map failed, with the error).
 import { parentPort } from 'node:worker_threads';
 import {
-  normalizeModel, layoutView, renderHtml, viewData, drawSummary, drawWhole, resolveFilled, viewAlertInfo, fitsView,
+  normalizeModel, layoutView, renderHtml, hostData, drawSummary, drawWhole, resolveFilled, viewAlertInfo, fitsView,
   isHeavy, tooLargeNote,
 } from '../../../scripts/lib/index.ts';
 import { ranOut } from './view-pool.ts';
@@ -51,7 +51,7 @@ const RUN = {
   },
   async draw({ view, title, subtitle }: DrawRequest): Promise<DrawnView> {
     const laid = await layoutView(view);
-    return { html: renderHtml({ title, subtitle, views: [laid], embed: true }), data: viewData(laid), alertInfo: viewAlertInfo(view, laid) };
+    return { html: renderHtml({ title, subtitle, views: [laid], embed: true }), data: hostData(laid), alertInfo: viewAlertInfo(view, laid) };
   },
   layout: ({ view }: LayoutRequest) => layoutView(view),
 };
