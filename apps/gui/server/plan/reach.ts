@@ -38,6 +38,8 @@ export function shapeOf(model: Model): BaseShape {
 /** The elements there are with the draft: the base's, the ones the chat proposes and the ones created on screen. */
 export interface Scene {
   base: BaseShape;
+  /** The id a reference of the draft stands for. The id of an element created on screen is always that one, whoever has it in the base now. */
+  ref(id: string): string;
   known(id: string): boolean;
   name(id: string): string;
   type(id: string): string | undefined;
@@ -51,6 +53,8 @@ export interface Scene {
   alias(key: string): string | undefined;
   /** `root` and all inside it. A grouping takes only itself. */
   subtree(root: string): Set<string>;
+  /** `root`, created on screen, and what the draft makes inside it. */
+  own(root: string): Set<string>;
 }
 
 const plainType = (type: unknown) => (typeof type === 'string' ? type.replace(/^archimate:/, '') : undefined);
@@ -58,32 +62,33 @@ const list = <T>(v: T[] | null | undefined): T[] => (Array.isArray(v) ? v.filter
 
 export function sceneOf(base: BaseShape, delta: Delta | null, edits: Edits): Scene {
   const chat = new Map<string, DeltaElement>(), places = new Map<string, string>(), aliases = new Map<string, string>();
+  const ref = (id: string) => (Object.hasOwn(edits, id) && edits[id].create ? id : base.ref(id));
   for (const { el, parent } of deltaElements(delta)) {
-    const id = base.ref(el.id as string);
+    const id = ref(el.id as string);
     if (!chat.has(id)) chat.set(id, el as DeltaElement);
-    if (parent) places.set(id, base.ref(parent));
+    if (parent) places.set(id, ref(parent));
     for (const a of Array.isArray((el as DeltaElement).aliases) ? (el as DeltaElement).aliases! : []) aliases.set(aliasKey(a), id);
   }
   const made = (id: string) => (Object.hasOwn(edits, id) && !base.has(id) ? edits[id].create : undefined);
   const inside = new Map<string, string[]>();
   for (const id of Object.keys(edits)) { const p = made(id)?.parent; if (p) places.set(id, p); }
   for (const [id, p] of places) inside.set(p, [...(inside.get(p) ?? []), id]);
+  const kindOf = (id: string, seen: ReadonlySet<string>): C4Kind | null => {
+    const known = base.model.elements.get(id)?.c4?.kind ?? chat.get(id)?.c4?.kind;
+    if (known) return known;
+    const type = scene.type(id), up = scene.parent(id);
+    if (base.has(id) || !type) return null;
+    if (type.startsWith('c4:')) return type.slice(3) as C4Kind;
+    const above = new Set([...seen, id]); // a draft may have a cycle of parents
+    return inferKind(type as ElementType, up ? { type: scene.type(up) as ElementType, kind: above.has(up) ? null : kindOf(up, above) } : null);
+  };
   const scene: Scene = {
-    base, chat,
+    base, chat, ref, kind: id => kindOf(id, new Set()),
     known: id => base.has(id) || chat.has(id) || !!made(id),
     name: id => (Object.hasOwn(edits, id) ? edits[id].name : undefined) ?? base.model.elements.get(id)?.name ?? chat.get(id)?.name ?? id,
     type: id => made(id)?.type ?? base.model.elements.get(id)?.type ?? plainType(chat.get(id)?.type),
     parent: id => places.get(id) ?? base.model.elements.get(id)?.parent ?? undefined,
     group: id => made(id)?.group ?? chat.get(id)?.group ?? base.model.elements.get(id)?.group ?? undefined,
-    kind(id) {
-      const el = chat.get(id), known = base.model.elements.get(id)?.c4?.kind ?? el?.c4?.kind;
-      if (known) return known;
-      const type = scene.type(id), up = scene.parent(id);
-      if (base.has(id) || !type) return null;
-      if (type.startsWith('c4:')) return type.slice(3) as C4Kind;
-      const kind = up && up !== id ? scene.kind(up) : null; // a system holds containers, which hold components: no deeper
-      return inferKind(type as ElementType, up ? { type: scene.type(up) as ElementType, kind } : null);
-    },
     alias: key => base.alias(key) ?? aliases.get(key),
     subtree(root) {
       const out = new Set([root]);
@@ -92,6 +97,11 @@ export function sceneOf(base: BaseShape, delta: Delta | null, edits: Edits): Sce
         for (const c of base.inside(id)) if (scene.parent(c) === id) out.add(c);
         for (const c of inside.get(id) ?? []) out.add(c);
       }
+      return out;
+    },
+    own(root) {
+      const out = new Set([root]);
+      for (const id of out) for (const c of inside.get(id) ?? []) if (!base.has(c)) out.add(c);
       return out;
     },
   };
@@ -105,10 +115,10 @@ const digestOf = (v: unknown): string => createHash('sha1').update(JSON.stringif
 /** What the chat proposes in `ids` (the ends of its relationships included), each proposal with the digest that tells it from another. */
 export function proposed(scene: Scene, delta: Delta | null, ids: ReadonlySet<string>): { touches: Touch[]; digests: string[] } {
   const touches: Touch[] = [], digests: string[] = [];
-  const { base } = scene;
+  const { base, ref } = scene;
   const add = (id: string, what: Touch['what'], proposal: unknown, name = scene.name(id)) => { touches.push({ id, name, what }); digests.push(digestOf([id, what, proposal])); };
   for (const { el, parent } of deltaElements(delta)) {
-    const id = base.ref(el.id as string);
+    const id = ref(el.id as string);
     if (!ids.has(id)) continue;
     const { id: _, children: __, parent: ___, source: ____, sources: _____, ...said } = el as DeltaElement & { source?: unknown };
     const now = base.model.elements.get(id);
@@ -117,13 +127,13 @@ export function proposed(scene: Scene, delta: Delta | null, ids: ReadonlySet<str
     if (!now) { add(id, 'create', { ...said, parent }); continue; }
     // what repeats the base proposes nothing
     const news = Object.entries(said).filter(([k, v]) => digestOf(k === 'type' ? plainType(v) : v) !== digestOf((now as unknown as Record<string, unknown>)[k]));
-    if (parent && base.ref(parent) !== now.parent) news.push(['parent', parent]);
+    if (parent && ref(parent) !== now.parent) news.push(['parent', parent]);
     if (news.length) add(id, 'change', Object.fromEntries(news));
   }
-  for (const d of list(delta?.docs)) if (ids.has(base.ref(d.id))) add(base.ref(d.id), 'change', d);
-  for (const op of list(delta?.ops)) if (op.op !== 'remove' && ids.has(base.ref(op.id))) add(base.ref(op.id), 'change', op);
+  for (const d of list(delta?.docs)) if (ids.has(ref(d.id))) add(ref(d.id), 'change', d);
+  for (const op of list(delta?.ops)) if (op.op !== 'remove' && ids.has(ref(op.id))) add(ref(op.id), 'change', op);
   for (const r of list(delta?.model?.relationships)) {
-    const from = base.ref(r.from), to = base.ref(r.to);
+    const from = ref(r.from), to = ref(r.to);
     if (ids.has(from) || ids.has(to)) add(ids.has(from) ? to : from, 'link', r, `${scene.name(from)} → ${scene.name(to)}`);
   }
   return { touches, digests };
@@ -141,6 +151,11 @@ export function takenBy(scene: Scene, id: string, name: string, leaving: Readonl
   return undefined;
 }
 
+/** Who has the id or the name of `id`, created on screen: it can no longer be made as it is. */
+function ownerOf(scene: Scene, edits: Edits, id: string, leaving: ReadonlySet<string>): string | undefined {
+  return scene.base.has(id) ? id : takenBy(scene, id, edits[id].name ?? id, leaving);
+}
+
 export interface Reached {
   scene: Scene; composition: Composition; conflicts: ScreenConflict[];
   /** What the chat removes and the draft does not hold back: root → it and all inside it. */
@@ -148,9 +163,9 @@ export interface Reached {
 }
 
 /** What the chat's values are compared with. */
-export function readingOf(base: BaseShape): Reading {
+export function readingOf({ base, ref }: Scene): Reading {
   return {
-    ref: base.ref,
+    ref,
     says(id, field, value) {
       const now = base.model.elements.get(id);
       if (!now) return true;
@@ -170,7 +185,7 @@ export function reach(base: BaseShape, delta: Delta | null, edits: Edits, kept: 
   const isKept = (id: string, field: string) => kept.find(k => k.id === id && k.field === field);
 
   for (const op of list(delta?.ops)) {
-    const root = base.ref(op.id);
+    const root = scene.ref(op.id);
     if (op.op !== 'remove' || !scene.known(root) || refused.has(root) || leaving.has(root) || (Object.hasOwn(edits, root) && edits[root].remove)) continue;
     const all = scene.subtree(root);
     const mine = ids.filter(id => all.has(id) && fieldsOf(edits[id]).some(f => f !== 'remove'));
@@ -184,6 +199,7 @@ export function reach(base: BaseShape, delta: Delta | null, edits: Edits, kept: 
   let removed: Composition['removed'] = [];
   for (const root of ids) {
     if (!edits[root].remove || !scene.known(root) || skip.has(root)) continue;
+    if (edits[root].create && ownerOf(scene, edits, root, leaving) !== undefined) continue; // the removal would be of the other one
     const gone = scene.subtree(root);
     if (removed.some(r => r.ids.has(root))) continue;
     removed = [...removed.filter(r => !gone.has(r.root)), { root, ids: gone }];
@@ -199,12 +215,12 @@ export function reach(base: BaseShape, delta: Delta | null, edits: Edits, kept: 
   }
 
   /** Left out of the delta, with what was created in it and what the chat puts there. */
-  const leaveOut = (id: string) => { for (const x of base.has(id) ? [id] : scene.subtree(id)) { skip.add(x); if (!base.has(x)) strip.add(x); } };
+  const leaveOut = (id: string) => { for (const x of scene.own(id)) { skip.add(x); strip.add(x); } };
   for (const id of ids) {
     const { create, name = id } = edits[id];
     if (skip.has(id) || gone.has(id)) continue;
     if (!create) { if (!scene.known(id)) skip.add(id); continue; }
-    const by = base.has(id) ? id : takenBy(scene, id, name, leaving);
+    const by = ownerOf(scene, edits, id, leaving);
     if (by !== undefined) {
       conflicts.push({ kind: 'taken', id, field: 'create', name, by: { id: by, name: base.model.elements.get(by)?.name ?? scene.name(by) }, sameId: by === id });
       leaveOut(id);
@@ -215,6 +231,6 @@ export function reach(base: BaseShape, delta: Delta | null, edits: Edits, kept: 
   }
 
   const live = Object.fromEntries(Object.entries(edits).filter(([id]) => !skip.has(id) && !gone.has(id)));
-  conflicts.push(...screenConflicts(delta, live, kept, readingOf(base)));
-  return { scene, conflicts, leaves, composition: { inBase: base.has, ref: base.ref, known: scene.known, parent: scene.parent, removed, strip, skip, overruled } };
+  conflicts.push(...screenConflicts(delta, live, kept, readingOf(scene)));
+  return { scene, conflicts, leaves, composition: { inBase: base.has, ref: scene.ref, known: scene.known, parent: scene.parent, removed, strip, skip, overruled } };
 }

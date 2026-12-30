@@ -148,7 +148,7 @@ export const planJobs: { [J in keyof PlanJobs]: (base: BaseView, input: PlanJobs
     const relationships: Impact['relationships'] = base.model.relationships.filter(r => all.has(r.from) || all.has(r.to))
       .map(({ id: r, type, from, to }) => ({ id: r, type, from, to, fromName: name(from), toName: name(to) }));
     (now.delta?.model?.relationships ?? []).forEach((r, i) => {
-      const from = scene.base.ref(r.from), to = scene.base.ref(r.to);
+      const from = scene.ref(r.from), to = scene.ref(r.to);
       const there = relationships.some(x => x.id === r.id || (x.from === from && x.to === to && x.type === r.type));
       if ((all.has(from) || all.has(to)) && !there) relationships.push({ id: r.id ?? `rel:${i}`, type: r.type ?? '', from, to, fromName: name(from), toName: name(to) });
     });

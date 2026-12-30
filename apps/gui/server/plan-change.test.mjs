@@ -31,7 +31,9 @@ const snapshot = freeze({ raw: JSON.parse(JSON.stringify(raw)), notes: {}, versi
 const base = { id: 't', version: 'v', model: freeze(modelOf(snapshot.raw)), snapshot, store };
 const chat = (elements = [], extra = {}) => ({ 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'chat' }, model: { elements, relationships: [] }, ...extra });
 const start = delta => planJobs.replan(base, { draft: { ...newDraft(base), ...(delta ? { delta } : {}) } }).draft;
-const run = (draft, ...edits) => edits.reduce((out, edit) => planJobs.edit(base, { draft: out.draft, edit }), { draft });
+/** Every draft an edit gives back has to open again, or the person loses it. */
+const put = (over, draft, edit) => { const out = planJobs.edit(over, { draft, edit }); planJobs.open(over, { draft: JSON.parse(JSON.stringify(out.draft)) }); return out; };
+const run = (draft, ...edits) => edits.reduce((out, edit) => put(base, out.draft, edit), { draft });
 const refuses = (fn, re, code = 'E_GUI_DRAFT') => assert.throws(fn, e => e.code === code && e.status === 400 && re.test(e.message));
 const clean = d => { assert.deepEqual([d.plan.errors, openQuestions(d.plan), conflictsOf(d)], [[], [], []]); assert.ok(draftOpsHash(d)); };
 const makeIt = { op: 'create', names: ['Fila'], type: 'application-component', parent: 'loja' };
@@ -234,4 +236,69 @@ test('impact: unidade, aposentar, criado na tela e recusas; o rascunho recebido 
   const all = planJobs.impact(base, { draft, id: 'loja', action: 'remove' });
   assert.deepEqual(all.elements.map(e => e.name).sort(), ['Fila', 'Leitor', 'Serviços', 'Site']);
   assert.equal(all.relationships.length, 3);
+});
+
+const withChat = (draft, delta, over = base) => planJobs.replan(over, { draft: { ...draft, delta } }).draft;
+const FILA = { op: 'create', names: ['Fila'], type: 'application-component' };
+const baseWith = fn => { const now = structuredClone(raw); fn(now.model.elements); return { ...base, version: 'w', model: modelOf(now), snapshot: { raw: now, notes: {}, version: 'w' } }; };
+const touched = (d, id) => d.plan.ops.some(o => JSON.stringify(o).includes(`"${id}"`) && o.op !== 'appendHistory' && o.op !== 'putView');
+
+test('usar o nome do chat num criado na tela fica com o nome dele, e o rascunho continua abrindo', () => {
+  const d = withChat(run(start(), FILA).draft, chat([], { ops: [{ op: 'rename', id: 'fila', name: 'Fila de Pedidos' }] }));
+  const { draft } = run(d, { op: 'resolve', id: 'fila', field: 'name', choice: 'theirs' });
+  assert.equal(draft.edits.fila.name, 'Fila de Pedidos');
+  clean(draft);
+  clean(run(draft, { op: 'status', id: 'crm', status: 'active' }).draft);
+});
+
+test('desfazer a criação do que o chat citou não deixa referência solta', () => {
+  const linked = chat([el('novo', 'Novo Zeta', undefined, { parent: 'fila' })]);
+  linked.model.relationships = [{ from: 'crm', to: 'fila', type: 'flow' }];
+  const cases = [linked, chat([], { ops: [{ op: 'status', id: 'fila', status: 'planned' }] }), chat([{ id: 'fila', description: 'x' }]),
+    chat([], { views: [{ key: 'z', title: 'Z', notation: 'c4', level: 'container', scope: 'fila' }] })];
+  for (const delta of cases) {
+    for (const field of [undefined, 'create']) {
+      const made = withChat(run(start(), FILA).draft, delta);
+      const { draft } = run(made, { op: 'undo', id: 'fila', ...(field ? { field } : {}) });
+      assert.deepEqual([draft.plan.errors, conflictsOf(draft)], [[], []], JSON.stringify(delta));
+      assert.ok(!draft.plan.entry?.added.length, JSON.stringify(draft.plan.entry));
+      assert.deepEqual(run(draft, { op: 'undo', id: 'fila' }).draft.plan.errors, []);
+    }
+  }
+  const unit = withChat(run(start(), { op: 'create', names: ['Logística'], type: 'grouping' }).draft, chat([el('tms', 'TMS', undefined, { group: 'logistica' })]));
+  const { draft } = run(unit, { op: 'undo', id: 'logistica' });
+  assert.deepEqual([draft.plan.errors, draft.plan.entry.added], [[], ['tms']]);
+});
+
+test('o nome ou o identificador passou a ser de outro: nada do que o chat propôs para o novo vai para o outro', () => {
+  const delta = chat([{ id: 'fila', description: 'da fila', properties: { x: '1' } }], { ops: [{ op: 'status', id: 'fila', status: 'planned' }], views: [{ key: 'z', title: 'Z', notation: 'c4', level: 'context', scope: 'fila' }] });
+  delta.model.relationships = [{ from: 'loja', to: 'fila', type: 'flow' }];
+  const made = withChat(run(start(), FILA).draft, delta);
+  const alias = baseWith(els => { els.find(e => e.id === 'crm').aliases = ['Fila']; });
+  const same = baseWith(els => els.push(el('fila', 'Outra Fila')));
+  for (const [over, other] of [[alias, 'crm'], [same, 'fila']]) {
+    const taken = withChat(made, delta, over);
+    assert.deepEqual(conflictsOf(taken).map(c => c.kind), ['taken']);
+    assert.ok(!touched(taken, other), `pendente: ${other}`);
+    for (const e of [{ op: 'undo', id: 'fila' }, { op: 'remove', id: 'fila' }, { op: 'resolve', id: 'fila', field: 'create', choice: 'theirs' }]) {
+      const { draft } = put(over, taken, e);
+      assert.deepEqual([draft.plan.errors, conflictsOf(draft)], [[], []], e.op);
+      assert.ok(!touched(draft, other), `${e.op}: ${other}`);
+    }
+  }
+  const { draft } = put(alias, withChat(made, delta, alias), { op: 'rename', id: 'fila', name: 'Outra coisa' });
+  clean(draft);
+  assert.ok(!touched(draft, 'crm'));
+  const novo = draft.plan.ops.find(o => o.op === 'upsertElement' && o.element.id === 'outra-coisa').element;
+  assert.deepEqual([novo.description, novo.properties, novo.status], ['da fila', { x: '1' }, 'planned']);
+  assert.ok(draft.plan.ops.some(o => o.op === 'upsertRelationship' && o.relationship.to === 'outra-coisa'));
+  refuses(() => put(same, withChat(made, delta, same), { op: 'rename', id: 'fila', name: 'Outra coisa' }), /desfaça a criação/);
+});
+
+test('um ciclo de pais no rascunho é recusado, não derruba o cálculo', () => {
+  const into = (name, parent) => ({ name, create: { type: 'application-component', parent } });
+  const nova = { op: 'create', names: ['Nova'], type: 'application-component', parent: 'pa' };
+  const safe = draft => { try { planJobs.edit(base, { draft, edit: nova }); } catch (e) { assert.match(String(e.code), /^E_/, e.message); } };
+  safe({ ...newDraft(base), edits: { pa: into('PA', 'pb'), pb: into('PB', 'pa') } });
+  safe({ ...newDraft(base), delta: chat([el('pa', 'PA', undefined, { parent: 'pb' }), el('pb', 'PB', undefined, { parent: 'pa' })]) });
 });

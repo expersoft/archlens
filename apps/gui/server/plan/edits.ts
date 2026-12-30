@@ -177,10 +177,37 @@ const SCREEN = { kind: 'prompt', ref: 'gui' };
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v : [v]).filter((x): x is string => typeof x === 'string');
 /** The elements a view names. */
-const citedBy = (v: Fields): string[] => [
+export const citedBy = (v: Fields): string[] => [
   ...['scope', 'anchor', 'focus', 'expand', 'include'].flatMap(f => strings(v[f])), ...strings(isObject(v.nesting) ? v.nesting.except : []), ...strings(isObject(v.groups) ? v.groups.only : []),
   ...(Array.isArray(v.steps) ? v.steps.filter(isObject).flatMap(s => strings([s.from, s.to])) : []),
 ];
+
+/** A view without the elements of `out`; null when it is about one of them, or nothing would be left of a list of its own. */
+function viewWithout(view: Fields, has: (id: string) => boolean): Fields | null {
+  if (!citedBy(view).some(has)) return view;
+  const v = structuredClone(view), left = (list: unknown) => (Array.isArray(list) ? list.filter(x => typeof x !== 'string' || !has(x)) : list);
+  for (const f of ['expand', 'include']) if (Array.isArray(v[f])) v[f] = left(v[f]);
+  if (isObject(v.nesting)) v.nesting.except = left(v.nesting.except);
+  if (isObject(v.groups) && Array.isArray(v.groups.only)) { v.groups.only = left(v.groups.only); if (!(v.groups.only as unknown[]).length) return null; }
+  return citedBy(v).some(has) ? null : v;
+}
+
+/** `delta` with the element `from` written as `to` everywhere. */
+export function withId<D extends DeltaShape>(delta: D | null, from: string, to: string): D | null {
+  if (!delta) return delta;
+  const out = structuredClone(delta), id = (v: unknown) => (v === from ? to : v);
+  const put = (o: unknown, ...fields: string[]) => { if (isObject(o)) for (const f of fields) if (hasOwn(o, f)) o[f] = Array.isArray(o[f]) ? (o[f] as unknown[]).map(id) : id(o[f]); };
+  for (const { el } of deltaElements(out)) put(el, 'id', 'parent', 'group');
+  for (const r of out.model?.relationships ?? []) put(r, 'from', 'to');
+  for (const o of [...(out.docs ?? []), ...(out.ops ?? [])]) put(o, 'id');
+  for (const v of (out.views ?? []) as unknown[]) {
+    put(v, 'scope', 'anchor', 'focus', 'expand', 'include');
+    if (!isObject(v)) continue;
+    put(v.nesting, 'except'); put(v.groups, 'only');
+    if (Array.isArray(v.steps)) for (const s of v.steps) put(s, 'from', 'to');
+  }
+  return out;
+}
 
 /**
  * The agent's delta with the screen edits on top. No edits → `delta` itself. What the screen removes takes with it all the
@@ -206,12 +233,15 @@ export function composeDelta<D extends DeltaShape>(delta: D | null, edits: Edits
       if (Array.isArray(el.children)) el.children = sift(el.children);
       if (leaves && Array.isArray(el.children)) top.push(...el.children as Fields[]); // those that stay were only in its frame
       if (typeof el.group === 'string' && gone.has(ref(el.group))) delete el.group;
+      if (typeof el.parent === 'string' && strip.has(ref(el.parent))) delete el.parent;
       return !leaves;
     });
     out.model.elements = [...sift(out.model.elements), ...top];
   }
   if (gone.size && out.model?.relationships) out.model.relationships = out.model.relationships.filter(r => !gone.has(ref(r?.from)) && !gone.has(ref(r?.to)));
   if (gone.size && out.docs) out.docs = out.docs.filter(d => !gone.has(ref(d?.id)));
+
+  if (strip.size && out.views) out.views = out.views.map(v => (isObject(v) ? viewWithout(v, id => strip.has(ref(id))) : v)).filter((v): v is object => v !== null);
 
   const ops: OpShape[] = [];
   const elements = () => { out.model ??= {}; out.model.elements ??= []; return out.model.elements; };
