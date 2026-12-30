@@ -62,6 +62,17 @@ describe('escrever', () => {
       expect(parseFloat(box().style.height)).toBe(start);
     } finally { delete (proto as unknown as Record<string, unknown>).scrollHeight; }
   });
+  it('montada com a aba escondida, onde tudo mede zero, a caixa se mede quando a aba aparece', () => {
+    const proto = HTMLTextAreaElement.prototype;
+    let tall = 0;
+    Object.defineProperty(proto, 'scrollHeight', { configurable: true, get: () => tall });
+    try {
+      const { rerender } = show({ visible: false });
+      tall = 80;
+      rerender(<Chat {...props({ visible: true })} />);
+      expect(box().style.height).toBe('80px');
+    } finally { delete (proto as unknown as Record<string, unknown>).scrollHeight; }
+  });
 });
 
 describe('o que cada pessoa pode', () => {

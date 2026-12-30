@@ -150,20 +150,20 @@ function Message({ m, p, running, saving }: { m: ChatMsg; p: ChatProps; running:
   );
 }
 
-function Composer({ chat, conversation, screen, canPlan, repo, locked, onClear }: ChatProps & { onClear(): void }) {
+function Composer({ chat, conversation, screen, canPlan, repo, locked, visible, onClear }: ChatProps & { onClear(): void }) {
   const saving = locked === 'save';
   const [text, setText] = useState('');
   const [form, setForm] = useState<{ url: string; ref: string; error?: string } | null>(null);
   const [attach, setAttach] = useState<RepoAttach | null>(null);
   // It grows with its text (the CSS caps it at half the screen, then it scrolls).
   const box = useRef<HTMLTextAreaElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the height is measured again when the text changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the height is measured again when the text changes, or the tab comes into sight: hidden, all measures zero
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
-  }, [text]);
+  }, [text, visible]);
 
   const submit = () => {
     const t = text.trim();

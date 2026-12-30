@@ -6,6 +6,7 @@ import type { Applying } from '../draft/apply';
 import { behindNow } from '../draft/conversation';
 import type { DraftSession } from '../draft/session';
 import { useStore } from '../draft/useStore';
+import { ChangesIcon, CheckIcon, DownloadIcon, ListIcon, OpenIcon, TrashIcon } from '../icons';
 import { ApplyDialog } from '../plan/ApplyDialog';
 import { DeltaPanel } from '../plan/DeltaPanel';
 import { hasChanges } from '../plan/draftStore';
@@ -91,16 +92,16 @@ export function ChangesPanel({ base, session, applying, result, error, lock, may
     <div className="changes">
       <div className="toolbar">
         <label className="filebtn" title="Abrir um rascunho salvo (.json)">
-          Abrir
+          <OpenIcon size={16} />Abrir
           <input type="file" accept="application/json,.json" aria-label="Abrir rascunho" disabled={writing} onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = '';
             if (f) void upload(f);
           }} />
         </label>
-        <button type="button" aria-label="Salvar rascunho" title="Salvar o rascunho num arquivo .json" disabled={!draft} onClick={() => draft && download(base, draft)}>Salvar</button>
-        <button type="button" aria-label="Descartar rascunho" disabled={(!draft && !unreadable) || writing} title={writing ? WRITING : undefined} onClick={() => { if (window.confirm(DISCARD)) session.discard(); }}>Descartar</button>
-        {mayApply && <button type="button" className="primary" disabled={!!reason} title={reason} onClick={applying.start}>Aplicar</button>}
+        <button type="button" aria-label="Salvar rascunho" title="Salvar o rascunho num arquivo .json" disabled={!draft} onClick={() => draft && download(base, draft)}><DownloadIcon size={16} />Salvar</button>
+        <button type="button" aria-label="Descartar rascunho" disabled={(!draft && !unreadable) || writing} title={writing ? WRITING : undefined} onClick={() => { if (window.confirm(DISCARD)) session.discard(); }}><TrashIcon size={16} />Descartar</button>
+        {mayApply && <button type="button" className="primary" disabled={!!reason} title={reason} onClick={applying.start}><CheckIcon size={16} />Aplicar</button>}
       </div>
       {unreadable && <p className="warn plan-notice" role="alert">{UNREADABLE}</p>}
       {stored === 'too-big' && <p className="warn plan-notice" role="alert">{TOO_BIG}</p>}
@@ -114,8 +115,8 @@ export function ChangesPanel({ base, session, applying, result, error, lock, may
       {!changed ? !unreadable && <p className="meta delta-empty">{NOTHING}</p> : (
         <div className="changes-body">
           <div className="acts">
-            <button type="button" onClick={() => onOpenView(CHANGE, CHANGE.title)}>{CHANGE.title}</button>
-            {listed?.report && <button type="button" onClick={() => setPlan(true)}>Ver o plano</button>}
+            <button type="button" onClick={() => onOpenView(CHANGE, CHANGE.title)}><ChangesIcon size={16} />{CHANGE.title}</button>
+            {listed?.report && <button type="button" onClick={() => setPlan(true)}><ListIcon size={16} />Ver o plano</button>}
           </div>
           {listed ? <DeltaPanel result={listed} selected={selected} onPick={onPick} onUndo={(id) => void edit({ op: 'undo', id })} locked={lock} />
             : !error && <p className="meta delta-empty">Calculando o que muda…</p>}

@@ -448,6 +448,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .rail button{position:relative}
 .rail-n{position:absolute;top:1px;right:1px;min-width:14px;padding:0 3px;border-radius:7px;background:var(--sel);color:#22262B;font-size:9.5px;line-height:14px;font-weight:700}
 .changes .toolbar{flex:none}
+.changes .toolbar>*,.changes-body>.acts button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .changes .warn,.node-panel>.warn{margin:8px 12px 0;padding:6px 10px;border-radius:4px;background:var(--warn-bg);color:var(--warn);font-size:12.5px;overflow-wrap:anywhere}
 .changes-body{display:flex;flex-direction:column;gap:10px;padding:10px 0 12px;font-size:13px}
 .changes-body>.acts{display:flex;gap:6px;padding:0 12px}

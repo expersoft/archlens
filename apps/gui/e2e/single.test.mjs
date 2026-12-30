@@ -85,6 +85,8 @@ test('consultar, mudar, comparar e aplicar, sem sair do diagrama', async (t) => 
 
   await t.test('1. a pergunta abre a visão; sem mudanças, não há seletor', async () => {
     await rail.getByRole('button', { name: 'Conversa' }).click();
+    const tall = (await box.boundingBox()).height;
+    assert.ok(tall >= 60, `a caixa abre com lugar para três linhas, não com ${tall}px`);
     await box.fill('o que sustenta o checkout?');
     await box.press('Enter');
     await here().locator('[data-node="bp-checkout"]').waitFor();

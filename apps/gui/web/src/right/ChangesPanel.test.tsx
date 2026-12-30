@@ -41,6 +41,12 @@ describe('Mudanças', () => {
     expect(screen.queryByRole('button', { name: 'O que muda' })).toBeNull();
   });
 
+  it('cada botão tem ícone e texto', () => {
+    const { container } = show();
+    const icons = [...container.querySelectorAll('.toolbar>*, .changes-body>.acts>*')].map((b) => [b.textContent, b.querySelector('svg')?.dataset.icon]);
+    expect(icons).toEqual([['Abrir', 'open'], ['Salvar', 'download'], ['Descartar', 'trash'], ['Aplicar', 'check'], ['O que muda', 'changes'], ['Ver o plano', 'list']]);
+  });
+
   it('Aplicar espera, com o motivo de hoje', () => {
     const o = owner();
     const { rerender } = show(o);
