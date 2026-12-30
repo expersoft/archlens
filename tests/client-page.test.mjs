@@ -361,6 +361,12 @@ test('na GUI, a linha clicada é dita, sem o cartão da página; clicar noutra c
   const NONE = { id: null, x: 0, y: 0 };
   click(edge);
   assert.deepEqual([lines(), card.hidden], [[{ id: edge.dataset.edge, x: 7, y: 9 }], true]);
+  // the balloon on its way does not come under the card of the GUI
+  const over = el => el.dispatchEvent(new p.window.MouseEvent('pointerover', { bubbles: true, clientX: 7, clientY: 9 }));
+  over(edge); click(edge); over(edge);
+  await wait(140);
+  assert.equal(card.hidden, true);
+  p.posts.length = 0;
   p.click(p.node('a')); assert.deepEqual(lines(), [NONE]);
   p.click(p.node('b')); assert.deepEqual(lines(), [], 'uma vez só');
   click(edge); lines(); p.key('Escape'); assert.deepEqual(lines(), [NONE]);

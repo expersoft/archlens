@@ -12,6 +12,7 @@
 > abaixo, ficam para o P15-2 os que tratam de relações: criar uma relação e só oferecer os tipos válidos para o par.
 > Desenho do P15-1: [edição no diagrama e na árvore](../specs/2026-12-30-edicao-no-diagrama-design.md), aprovado.
 > **P15-2, desenho aprovado:** [ligações pela tela](../specs/2026-12-30-ligacoes-pela-tela-design.md). Planos: [ligar por clique e excluir](../plans/2026-12-30-ligacoes-pela-tela-1.md) e [arrastar](../plans/2026-12-30-ligacoes-pela-tela-2.md).
+> **Entrega 1 feita:** ligar por clique, tecla ou busca, só com os tipos que valem para o par, e excluir pela linha. Falta a entrega 2, arrastar.
 
 ## Objetivo
 

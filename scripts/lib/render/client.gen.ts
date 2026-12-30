@@ -113,6 +113,8 @@ export const CLIENT = `(() => {
       return;
     }
     unpin();
+    clearTimeout(state.hoverTimer);
+    preview("edge", id);
     state.lined = true;
     post({ type: "line", id, x, y });
   }

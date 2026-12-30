@@ -513,6 +513,8 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .side.right.floating{position:absolute;z-index:2;top:calc(var(--bar-h) + 16px);right:60px;flex-basis:360px;width:360px;max-width:calc(100% - 76px);max-height:calc(100% - var(--bar-h) - 32px);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(34,38,43,.14)}
 .main:has(.shown-bar)>.side.right.floating{top:calc(var(--bar-h) + 60px);max-height:calc(100% - var(--bar-h) - 76px)}
 /* a janela da documentação, aberta do cartão solto, cobre também a barra do diagrama */
+/* choosing whom to link: the card of the element would be over some of them */
+.main:has(.link-strip:not([hidden]))>.side.right.floating{visibility:hidden}
 .side.right.floating:has(.doc-win-veil){z-index:50}
 .right-grip{position:absolute;z-index:1;left:0;top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none}
 .right-grip:hover,.right-grip:focus-visible{background:var(--sel-line)}
@@ -642,7 +644,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .card-rels .card-rel>:not(label){margin-left:22px}
 .card-rel small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 .card-rel small.card-err{color:var(--danger)}
-.card-line .card-acts .linkish{margin-right:auto;border:0;background:none;padding:0}
+.card-line .card-acts .linkish{flex:1 0 100%;border:0;background:none;padding:0}
 .np-line{display:inline-flex;align-items:center;justify-content:center;width:24px;height:22px;margin-left:4px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);vertical-align:top;cursor:pointer}
 .np-line:hover{background:var(--seg);color:var(--ink)}
 .card-links{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 2px}

@@ -76,6 +76,8 @@ export function pinCard(id: string, x: number, y: number): void {
 export function openLine(id: string, x: number, y: number): void {
   if (!embedded() || document.body.classList.contains('presenting')) { pinCard(id, x, y); return; }
   unpin();
+  clearTimeout(state.hoverTimer);
+  preview('edge', id); // the balloon of what the pointer is over does not come again under the card
   state.lined = true;
   post({ type: 'line', id, x, y });
 }

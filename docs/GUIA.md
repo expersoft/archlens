@@ -209,7 +209,7 @@ consulta a base também a muda. O fluxo é o da `archlens-plan` e da `archlens-a
    o plano novo. Se o `ARCHITECTURE.md` ou os diagramas salvos ficaram para trás, a GUI diz quais e oferece
    **Atualizar arquivos salvos**. O agente rascunha as **notas de interpretação** da rodada, que você revisa antes de salvar.
 
-**Mudanças simples não precisam da conversa.** Clique num nó do diagrama: a barra junto dele renomeia (`F2`), muda o ciclo de vida, cria um elemento e exclui (`Delete`),
+**Mudanças simples não precisam da conversa.** Clique num nó do diagrama: a barra junto dele renomeia (`F2`), muda o ciclo de vida, cria um elemento, liga a outro (`C`) e exclui (`Delete`),
 mostrando antes o que sai junto. Tudo entra no mesmo rascunho, sem gastar tokens ([detalhes](GUI.md#editar-o-nó-pela-tela)).
 
 **Criar pela árvore.** Aponte uma linha da árvore e clique no `+`: escreva um nome, `Enter`, e o próximo; ou cole uma lista. O elemento nasce no lugar em que você está: uma unidade, uma
