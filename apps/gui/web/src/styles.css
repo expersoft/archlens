@@ -536,3 +536,37 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .session-lost.low{top:auto;bottom:16px;width:max-content;max-width:min(640px,calc(100vw - 48px));box-sizing:border-box}
 .session-lost button{flex:none;border:0;background:none;color:inherit;cursor:pointer}
 .session-lost a{color:inherit;font-weight:700}
+/* os cartões da edição no nó */
+.node-card h3{margin:0 0 8px;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.node-card :is(input,textarea,select){width:100%;padding:6px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+.node-card textarea{resize:vertical;min-height:60px}
+.node-card input[aria-invalid]{border-color:var(--danger)}
+.node-card label{display:block;margin:8px 0 3px;color:var(--muted);font-size:12px}
+.node-card label:first-child{margin-top:0}
+.node-card .linkish{border:0;background:none;color:var(--ink);padding:0;cursor:pointer;font:inherit;text-align:left;text-decoration:underline}
+.node-card .linkish:disabled{color:var(--muted);cursor:default}
+.card-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:12px}
+.card-acts button{min-height:32px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg);color:var(--ink);cursor:pointer;font:inherit}
+.card-acts button.primary{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+.card-acts button.danger{background:var(--danger);border-color:var(--danger);color:var(--panel);font-weight:700}
+.card-acts button:disabled{opacity:.55;cursor:default}
+.card-err{margin:8px 0 0;color:var(--danger);overflow-wrap:anywhere}
+.card-note{margin:8px 0 0;color:var(--muted)}
+.card-impact p{margin:0 0 6px;overflow-wrap:anywhere}
+.card-impact ul{max-height:140px;overflow:auto;margin:4px 0 0;padding:6px 8px 6px 22px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.held{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.held li{padding:6px 8px;border-left:3px solid var(--sel-line);background:var(--warn-bg);color:var(--warn);overflow-wrap:anywhere}
+.held .linkish{color:inherit}
+.held-acts{display:flex;gap:12px;margin-top:2px}
+.card-life{display:flex;flex-direction:column;gap:2px;margin:0 -6px}
+.card-life button{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 8px;border:0;border-radius:6px;background:transparent;color:var(--ink);cursor:pointer;font:inherit;text-align:left}
+.card-life button:hover{background:var(--seg)}
+.card-life button[aria-checked="true"]{font-weight:700}
+.card-life button[aria-disabled]{color:var(--muted);cursor:default}
+.card-life svg{margin-left:auto}
+.dot{flex:none;width:9px;height:9px;border:1.5px solid currentColor;border-radius:50%}
+.dot.active{background:currentColor}
+.dot.draft{border-style:dotted}
+.dot.planned{border-style:dashed}
+.dot.deprecated{background:linear-gradient(90deg,currentColor 50%,transparent 50%)}
+.dot.retired{opacity:.5}

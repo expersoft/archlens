@@ -53,6 +53,12 @@ describe('editar pela tela', () => {
     expect(load('b')).toEqual({ draft: edited, chat: [{ id: 1, role: 'user', text: 'oi' }] });
   });
 
+  it('o que foi criado e os nomes que ficaram de fora chegam a quem pediu', async () => {
+    const more = { created: ['n'], held: [{ name: 'X', why: 'alike' as const, same: true, of: { id: 'x', name: 'X', type: 't' } }], also: [] };
+    planEdit.mockResolvedValue({ ...answer(), ...more });
+    expect(await session().edit(edit)).toEqual({ ok: true, ...more });
+  });
+
   it('conversa cortada para caber: grava e avisa', async () => {
     save('b', draft, [{ id: 1, role: 'user', text: 'oi' }]);
     planEdit.mockResolvedValue(answer());
