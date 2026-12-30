@@ -159,4 +159,13 @@ describe('DeltaPanel', () => {
     await userEvent.setup().click(more);
     expect([...screen.getByRole('list', { name: 'Sai junto com LOJA' }).children].map((x) => x.textContent)).toEqual(['WEB', 'API', 'X → LOJA']);
   });
+
+  it('uma ligação da tela se desfaz pelo nome que veio do servidor; a do chat e a que sai junto, não', () => {
+    const onUnlink = vi.fn(), made = { from: 'a', to: 'b', type: 'flow' }, cut = { id: 'r2', from: 'b', to: 'a', type: 'serving' };
+    const rel = (id: string, sign: '+' | '−', more: Partial<PreviewChange>): PreviewChange => ({ sign, kind: 'relationship', id, name: id.toUpperCase(), type: 'flow', origin: 'tela', fields: [], ends: ['a', 'b'], ...more });
+    render(<DeltaPanel onUndo={vi.fn()} onUnlink={onUnlink} result={withOrigin([rel('r1', '+', { link: made }), rel('r2', '−', { link: cut }), rel('r3', '+', { origin: 'chat' })])} />);
+    expect(buttons()).toEqual(['Desfazer a ligação', 'Desfazer a exclusão']);
+    for (const b of screen.getAllByRole('button', { name: /^Desfazer/ })) b.click();
+    expect(onUnlink.mock.calls).toEqual([[made], [cut]]);
+  });
 });

@@ -114,6 +114,14 @@ describe('Mudanças', () => {
     expect(btn(/^Desfazer/).disabled).toBe(true);
   });
 
+  it('desfazer uma ligação manda a que veio do servidor', async () => {
+    const link = { id: 'r1', from: 'a', to: 'b', type: 'serving' };
+    planEdit.mockResolvedValue({ draft: DRAFT, opsHash: 'h', screenConflicts: [] });
+    show({ result: { ...RESULT, changes: [{ sign: '−', kind: 'relationship', id: 'r1', name: 'A → B', origin: 'tela', fields: [], ends: ['a', 'b'], link }] } });
+    fireEvent.click(btn('Desfazer a exclusão'));
+    await waitFor(() => expect(planEdit).toHaveBeenCalledWith('b', DRAFT, { op: 'undo-link', rel: link }));
+  });
+
   it('responder uma pergunta vai para o rascunho, sem a Conversa; depois da última, Aplicar fica livre', async () => {
     const o = owner();
     const ask: api.PreviewQuestion[] = [{ key: 'q1', question: 'Cashback é o mesmo que Fidelidade?', options: ['same', 'different'], assumed: null }];

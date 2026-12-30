@@ -262,7 +262,24 @@ export type ScreenEdit =
   /** Sem `field`, tudo o que a tela mudou do elemento; com, só ele (ver PreviewChange.undo). */
   | { op: 'undo'; id: string; field?: string }
   | { op: 'answer'; key: string; resolution: string }
+  | { op: 'link'; from: string; to: string; type: string; accessType?: AccessType; description?: string; technology?: string }
+  | { op: 'unlink'; rels: LinkRef[] }
+  | { op: 'undo-link'; rel: LinkRef }
   | { op: 'resolve'; id: string; field: string; choice: 'mine' | 'theirs' };
+export type AccessType = 'read' | 'write' | 'readwrite';
+/** A relationship as the server names it; `id` only when it is in the base. It goes back as it came. */
+export interface LinkRef { id?: string; from: string; to: string; type: string; description?: string; technology?: string }
+/** `rare`: accepted, with a reservation. */
+export interface LinkChoice { type: string; accessType?: AccessType; from: string; to: string; phrase: string; sentence: string; impact: string; rare?: true }
+/** What may link two elements, over the draft. `now`: what already does; `inside`: the one that is inside the other. */
+export interface LinkOptions {
+  from: OtherElement; to: OtherElement; phrases: LinkChoice[]; more: LinkChoice[];
+  now: { sentence: string; type: string; from: string; to: string }[]; inside: 'from' | 'to' | null; refused?: string;
+}
+/** `leaving`: it is on its way out already; `locked`: why it cannot be excluded. */
+export interface LineRel { ref: LinkRef; sentence: string; origin: 'base' | ChangeOrigin | 'ambos'; leaving?: true; locked?: string }
+/** `links`: how many relationships each end has, with the draft. */
+export interface LineRels { rels: LineRel[]; links: Record<string, { name: string; n: number }> }
 export type EditStatus = 'draft' | 'planned' | 'active' | 'deprecated' | 'retired';
 /** O que o chat ou a tela toca; de uma relação, `id` é a ponta de fora e `name` as duas. */
 export interface Touch { id: string; name: string; what: 'create' | 'change' | 'link' }
@@ -274,13 +291,17 @@ export type ScreenConflict =
   /** O nome (ou o identificador) de um elemento criado passou a ser de outro. */
   | { kind: 'taken'; id: string; field: string; name: string; by: { id: string; name: string }; sameId: boolean }
   /** O lugar de um elemento criado sumiu. */
-  | { kind: 'orphan'; id: string; field: string; name: string; missing: string };
+  | { kind: 'orphan'; id: string; field: string; name: string; missing: string }
+  /** De uma ligação da tela (`name`: as duas pontas): o chat propõe a excluída; os dois a criaram com outro texto; ela não cabe mais na base. */
+  | { kind: 'link-removed'; id: string; field: string; name: string }
+  | { kind: 'link-differs'; id: string; field: string; name: string; part: 'description' | 'technology' | 'accessType'; mine: string; theirs: string }
+  | { kind: 'link-refused'; id: string; field: string; name: string; why: string };
 export interface OtherElement { id: string; name: string; type: string }
 /** Um nome que não foi aceito. `alias`: é um nome antigo de `of`; `alike`: igual (`same`) ou parecido, a pessoa decide. */
 export interface Held { name: string; why: 'alias' | 'alike'; same: boolean; of: OtherElement }
 export interface EditResult {
   draft: Draft; warning?: string; opsHash: string | null; screenConflicts: ScreenConflict[];
-  created?: string[]; held?: Held[]; /** Mesmo nome, outro tipo: só para informar. */ also?: OtherElement[];
+  created?: string[]; held?: Held[]; /** Ligar de novo o que se tinha excluído: a de antes voltou. */ restored?: true; /** Mesmo nome, outro tipo: só para informar. */ also?: OtherElement[];
 }
 /** O que excluir ou aposentar um elemento leva junto. */
 export interface Impact {
@@ -344,6 +365,9 @@ export const planOpen = (base: string, draft: Draft) =>
 export const planEdit = (base: string, draft: Draft | null, edit: ScreenEdit) =>
   call<EditResult>(`${b(base)}/plan/edit`, { draft, edit });
 export const planImpact = (base: string, draft: Draft | null, id: string, action: 'remove' | 'retired') => call<Impact>(`${b(base)}/plan/impact`, { draft, id, action });
+export const planLink = (base: string, draft: Draft | null, from: string, to: string) => call<LinkOptions>(`${b(base)}/plan/link`, { draft, from, to });
+/** The relationships behind a line of a view, and those along `path`, the elements a derived one goes through. */
+export const planLine = (base: string, draft: Draft | null, rels: string[], path?: string[]) => call<LineRels>(`${b(base)}/plan/line`, { draft, rels, path });
 export const getPalette = (base: string) => call<Palette>(`${b(base)}/plan/palette`);
 /** Um nó como o rascunho o deixa: o cartão sobre a prévia e a documentação (a do rascunho, senão a da base). */
 export interface PlanElement {
@@ -373,6 +397,8 @@ export interface PreviewChange {
   with?: string;
   /** A relationship's ends (ids). */
   ends?: string[];
+  /** The relationship, when the screen can take the change back (`undo-link`). */
+  link?: LinkRef;
   /** A doc's line diff, whole: ' ' is a line kept. */
   diff?: { sign: ' ' | '-' | '+'; line: string }[];
   /** A doc's lines added and removed. */

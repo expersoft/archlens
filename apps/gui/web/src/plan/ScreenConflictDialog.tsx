@@ -37,13 +37,27 @@ function wants(touches: Touched): string {
   return [elements, link && `criar ${plural(link, 'relação', 'relações')}`].filter(Boolean).join(' e ');
 }
 
+const ACCESS: Record<string, string> = { read: 'lê', write: 'grava', readwrite: 'lê e grava' };
+const PART = { description: 'descrição', technology: 'tecnologia', accessType: 'acesso' } as const;
+/** What the person did in what the chat removes. */
+function did(touches: Touched): string {
+  const links = touches.filter((t) => t.what === 'link').length, rest = touches.length - links;
+  return [rest && `mudou ${plural(rest, 'coisa', 'coisas')}`, links && `criou ${plural(links, 'relação', 'relações')}`].filter(Boolean).join(' e ');
+}
+
 /** What happened, and what each answer leaves, in a line; without `mine` there is only one way out. */
 function told(c: ScreenConflict, node: string): { title: string; about?: string; mine?: string; theirs: string } {
   switch (c.kind) {
     case 'removed-here': return { title: `Você excluiu ${node}; o chat quer ${wants(c.touches)} nele`, mine: 'Exclui, sem o que o chat propõe', theirs: 'Desfaz a sua exclusão' };
-    case 'removed-there': return { title: `O chat quer excluir ${node}, e você mudou ${plural(c.touches.length, 'coisa', 'coisas')} nele`, mine: 'Não exclui; ficam as suas mudanças', theirs: 'Exclui, e as suas mudanças ali saem' };
+    case 'removed-there': return { title: `O chat quer excluir ${node}, e você ${did(c.touches)} nele`, mine: 'Não exclui; ficam as suas mudanças', theirs: 'Exclui, e as suas mudanças ali saem' };
     case 'taken': return { title: `O nome ${c.name} já é de ${c.by.name} na base`, theirs: '' };
     case 'orphan': return { title: `${c.name} ficou sem lugar: ${c.missing} não existe mais na base`, theirs: '' };
+    case 'link-removed': return { title: `Você excluiu a ligação ${c.name}; o chat quer mantê-la`, mine: 'Exclui a ligação', theirs: 'Desfaz a sua exclusão' };
+    case 'link-differs': {
+      const value = (v: string) => (c.part === 'accessType' ? ACCESS[v] ?? v : brief(v));
+      return { title: `Você e o chat criaram a ligação ${c.name}, com ${PART[c.part]} diferente`, mine: value(c.mine), theirs: value(c.theirs) };
+    }
+    case 'link-refused': return { title: `${c.name}: ${c.why}`, theirs: '' };
     default: return { title: 'O chat quer mudar algo que você editou', about: fieldLabel(c.field), mine: fieldValue(c.field, brief(c.mine)), theirs: fieldValue(c.field, brief(c.theirs as PropValue | null)) };
   }
 }
@@ -82,7 +96,7 @@ export function ScreenConflictDialog({ conflict, nodeName, onChoose, onRename, o
           {renames && <label>Outro nome <input value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>}
           {children}
           <div className="acts">
-            <button type="button" {...wait} onClick={() => onChoose('theirs')}>Desfazer a criação</button>
+            <button type="button" {...wait} onClick={() => onChoose('theirs')}>{conflict.kind === 'link-refused' ? 'Desfazer' : 'Desfazer a criação'}</button>
             {renames && <button type="submit" className="on" {...wait} disabled={!!locked || same}>Renomear</button>}
           </div>
         </form>

@@ -613,6 +613,15 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .card-note{margin:8px 0 0;color:var(--muted)}
 .card-impact p{margin:0 0 6px;overflow-wrap:anywhere}
 .card-impact ul{max-height:140px;overflow:auto;margin:4px 0 0;padding:6px 8px 6px 22px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.card-phrases{margin:0;padding:0;border:0;min-width:0;max-height:220px;overflow:auto}
+.node-card .card-phrases label{display:flex;align-items:baseline;gap:8px;margin:0;padding:5px 6px;border-radius:6px;color:var(--ink);font-size:13px;cursor:pointer}
+.node-card .card-phrases label:has(:checked){background:var(--sel-soft);color:var(--sel-ink)}
+.card-phrases label>span{min-width:0;overflow-wrap:anywhere}
+.card-phrases small{color:var(--muted);font-size:12px}
+.card-phrases label:has(:checked) small{color:inherit}
+.node-card :is(.card-phrases,.card-rels) input{flex:none;width:auto;margin:0;align-self:center}
+.card-links{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 2px}
+.card-write{margin:10px 0 0;padding-top:8px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .held{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
 .held li{padding:6px 8px;border-left:3px solid var(--sel-line);background:var(--warn-bg);color:var(--warn);overflow-wrap:anywhere}
 .held .linkish{color:inherit}

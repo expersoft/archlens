@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import type { ScreenConflict } from '../api';
 import { ScreenConflictDialog } from './ScreenConflictDialog';
 
 const conflict = { id: 'a', field: 'properties.dono', mine: 'time', theirs: 'squad' };
@@ -105,5 +106,33 @@ describe('conflitos com exclusão e com o nome', () => {
   it('mais de um: diz qual é', () => {
     render(<ScreenConflictDialog conflict={conflict} nodeName="N" onChoose={vi.fn()} of={3} />);
     expect(screen.getByText('1 de 3')).toBeTruthy();
+  });
+
+  describe('ligações', () => {
+    const at = { id: 'chk', field: 'link:x', name: 'Checkout → Pagamentos' };
+    const show = (c: ScreenConflict) => { const onChoose = vi.fn(); render(<ScreenConflictDialog conflict={c} nodeName="Checkout" onChoose={onChoose} />); return onChoose; };
+    it('excluída aqui e proposta lá', () => {
+      const onChoose = show({ kind: 'link-removed', ...at });
+      expect(screen.getByRole('heading').textContent).toBe('Você excluiu a ligação Checkout → Pagamentos; o chat quer mantê-la');
+      expect(screen.getByLabelText<HTMLInputElement>('Manter o seu').checked).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+      expect(onChoose).toHaveBeenCalledWith('mine');
+    });
+    it('criada pelos dois com outro texto: os dois valores', () => {
+      show({ kind: 'link-differs', ...at, part: 'accessType', mine: 'read', theirs: 'readwrite' });
+      expect(screen.getByRole('heading').textContent).toBe('Você e o chat criaram a ligação Checkout → Pagamentos, com acesso diferente');
+      expect([...document.querySelectorAll('.val')].map((x) => x.textContent)).toEqual(['lê', 'lê e grava']);
+    });
+    it('a que não cabe mais: o motivo, e só Desfazer', () => {
+      const onChoose = show({ kind: 'link-refused', ...at, why: 'a visão "Compra" usa essa ligação como passo' });
+      expect(screen.getByRole('heading').textContent).toBe('Checkout → Pagamentos: a visão "Compra" usa essa ligação como passo');
+      expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Desfazer']);
+      fireEvent.click(screen.getByRole('button'));
+      expect(onChoose).toHaveBeenCalledWith('theirs');
+    });
+    it('o chat exclui o que a tela só ligou: diz que foram relações', () => {
+      show({ kind: 'removed-there', id: 'crm', field: 'remove-chat', touches: [{ id: 'chk', name: 'CRM → Checkout', what: 'link' }] });
+      expect(screen.getByRole('heading').textContent).toBe('O chat quer excluir Checkout, e você criou 1 relação nele');
+    });
   });
 });
