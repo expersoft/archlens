@@ -1,6 +1,7 @@
 // The base as a draft leaves it, in the shape the query tools read: what the agent answers questions about the draft from.
 import { annotateView, formatViewAnswer, normalizeModel, relationshipIds, resolveView, viewAnswer } from '../../../../scripts/lib/index.ts';
 import { navHelpers } from '../bases.ts';
+import { isTouched } from './draft.ts';
 import { docOfDraft } from './preview.ts';
 import type { PlanPreview, RawElement, RawModel, SpecInput, View, ViewAnswer } from '../../../../scripts/lib/index.ts';
 import type { BaseContext } from '../bases.ts';
@@ -28,10 +29,10 @@ function withoutRemoved({ raw, changes, relChanges }: PlanPreview): RawModel {
 
 /** Null when the draft changes nothing. Throws what the preview refuses, as a blocked plan. */
 export async function afterDraft(ctx: BaseContext, draft: Draft): Promise<AfterDraft | null> {
-  if (!draft.delta && !Object.keys(draft.edits ?? {}).length) return null;
+  if (!isTouched(draft)) return null;
   // the screen edits only reach the preview through a plan
   const planned = draft.plan ? draft : (await ctx.run('replan', { draft })).draft;
-  const { preview } = await ctx.run('preview', { draft: { delta: planned.delta, plan: planned.plan, edits: planned.edits } });
+  const { preview } = await ctx.run('preview', { draft: { delta: planned.delta, plan: planned.plan, edits: planned.edits, links: planned.links } });
   return afterOf(ctx, planned, preview);
 }
 

@@ -5,6 +5,7 @@ import { combine, raceAbort } from '../ask/abort.ts';
 import { addUsage, billed, NO_USAGE } from '../ask/providers.ts';
 import { loadPlanPrompt } from './prompt.ts';
 import { answerOf } from './after.ts';
+import { isTouched } from './draft.ts';
 import { PLAN_TOOLS, contextFor, external, onDraft, runPlanTool } from './tools.ts';
 import type { CodedError, Delta, SpecInput } from '../../../../scripts/lib/index.ts';
 import type { AgentEvent, AgentMetrics } from '../ask/agent.ts';
@@ -119,11 +120,10 @@ function draftState(draft: Draft): string {
   return lines.join('\n');
 }
 
-const hasChanges = (draft: Draft) => !!draft.delta || Object.keys(draft.edits ?? {}).length > 0;
 
 /** What the screen shows; nothing to say when it does not tell and the draft changes nothing. */
 function screenText(screen: PlanScreen | undefined, draft: Draft): string {
-  const changes = hasChanges(draft) && screen?.showing !== 'base';
+  const changes = isTouched(draft) && screen?.showing !== 'base';
   if (!screen && !changes) return '';
   return [`A tela mostra: ${changes ? 'a base com as mudanças do rascunho' : 'a base gravada'}`, ...screenLines(screen ?? {})].join('\n');
 }

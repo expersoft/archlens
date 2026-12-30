@@ -62,7 +62,7 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const lastId = (chat: ChatMsg[]) => chat.reduce((n, m) => Math.max(n, m.id), 0);
 /** What of a draft changes the base. */
-const changes = (d: Draft | null) => (d ? [d.delta, d.plan, d.edits] : null);
+const changes = (d: Draft | null) => (d ? [d.delta, d.plan, d.edits, d.links] : null);
 
 let revs = 0;
 /** The open session of each base: a closed one whose write lands late tells it. */

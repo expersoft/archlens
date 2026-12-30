@@ -26,8 +26,8 @@ export function createOpenedDrafts(registry: Pick<Registry, 'context' | 'run'>, 
       ctx, draft, ...(warning ? { warning } : {}), changed: !!(draft.plan || draft.delta),
       preview() {
         if (!previewed) {
-          const { delta, plan, edits } = draft;
-          previewed = registry.run(base, 'preview', { draft: { delta, plan, edits }, report: true }).then(r => r.out);
+          const { delta, plan, edits, links } = draft;
+          previewed = registry.run(base, 'preview', { draft: { delta, plan, edits, links }, report: true }).then(r => r.out);
           previewed.catch(() => { previewed = undefined; });
         }
         return previewed;

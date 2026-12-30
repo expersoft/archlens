@@ -4,9 +4,11 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { planOn, answersOf, isFinal, objectVersionsOf } from '../../../../scripts/lib/index.ts';
 import { checkEdits, composeDelta, screenAnswers } from './edits.ts';
+import { checkLinks, hasLinks } from './links.ts';
 import { reach, shapeOf } from './reach.ts';
 import type { Delta, FinalPlan, Model, Plan, StoredSnapshot, StoreInfo } from '../../../../scripts/lib/index.ts';
 import type { Edits, Kept, ScreenConflict } from './edits.ts';
+import type { Links } from './links.ts';
 
 export interface DraftRepo { url: string; ref?: string; commit: string }
 /**
@@ -16,6 +18,8 @@ export interface DraftRepo { url: string; ref?: string; commit: string }
 export interface Draft {
   'archlens-draft': string; base: { id: string; version: string | null }; archlens: string; delta: Delta | null; plan: Plan | null;
   note: string; repo: DraftRepo | null; usage?: { tokens: number }; edits?: Edits; kept?: Kept[];
+  /** Relationships made and removed on screen; absent when there is none. */
+  links?: Links;
 }
 /** What is known of the base a draft is planned over, besides its snapshot. */
 export interface DraftContext { id: string; version: string | null; model: Model; store: StoreInfo }
@@ -23,7 +27,7 @@ export interface DraftContext { id: string; version: string | null; model: Model
 export const DRAFT_VERSION = '1.0';
 export const DRAFT_MAX_BYTES = 2_000_000;
 
-const FIELDS = ['archlens-draft', 'base', 'archlens', 'delta', 'plan', 'note', 'repo', 'usage', 'edits', 'kept'];
+const FIELDS = ['archlens-draft', 'base', 'archlens', 'delta', 'plan', 'note', 'repo', 'usage', 'edits', 'kept', 'links'];
 const archlensVersion: string = JSON.parse(readFileSync(new URL('../../../../package.json', import.meta.url), 'utf8')).version;
 
 /** The draft's size as the cap measures it: without the plan, which the server always plans again. */
@@ -36,6 +40,9 @@ const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typ
 export function newDraft(ctx: Pick<DraftContext, 'id' | 'version'>): Draft {
   return { 'archlens-draft': DRAFT_VERSION, base: { id: ctx.id, version: ctx.version }, archlens: archlensVersion, delta: null, plan: null, note: '', repo: null, usage: { tokens: 0 }, edits: {}, kept: [] };
 }
+
+/** The screen or the chat proposes something. */
+export const isTouched = ({ delta, edits, links }: Pick<Draft, 'delta' | 'edits' | 'links'>): boolean => !!delta || Object.keys(edits ?? {}).length > 0 || hasLinks(links);
 
 /** The URL itself when it carries no credential (`https://user:pass@h`, `https://token@h`). */
 export function cleanRepoUrl(url: unknown): string {
@@ -65,8 +72,10 @@ export function checkDraft(obj: unknown, ctx: DraftContext, base: StoredSnapshot
     try { planOn(ctx.store, base, obj.delta as unknown as Delta); } catch (e) { throw draftError(`o delta do rascunho é inválido: ${(e as Error).message}`); }
   }
   const { edits, kept } = checkEdits(obj.edits, obj.kept);
+  const { links: given, ...rest } = obj;
+  const links = checkLinks(given);
   if (obj.plan !== null) {
-    if (obj.delta === null && !Object.keys(edits).length) throw draftError('o rascunho tem plano sem delta');
+    if (!isTouched({ delta: obj.delta as Delta | null, edits, links })) throw draftError('o rascunho tem plano sem delta');
     if (!isObject(obj.plan)) throw draftError('o plano do rascunho é inválido');
     try { answersOf(obj.plan as unknown as Plan, obj.delta as unknown as Delta); } catch (e) { throw draftError(`o plano do rascunho é inválido: ${(e as Error).message}`); }
   }
@@ -80,7 +89,7 @@ export function checkDraft(obj: unknown, ctx: DraftContext, base: StoredSnapshot
     }
     repo = { url: cleanRepoUrl(obj.repo.url), ...(obj.repo.ref === undefined ? {} : { ref: obj.repo.ref }), commit: obj.repo.commit };
   }
-  return { ...obj, repo, edits, kept } as Draft & { edits: Edits; kept: Kept[] };
+  return { ...rest, repo, edits, kept, ...(hasLinks(links) ? { links } : {}) } as unknown as Draft & { edits: Edits; kept: Kept[] };
 }
 
 type Item = Plan['items'][number];

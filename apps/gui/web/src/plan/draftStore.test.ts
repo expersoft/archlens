@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clear, load, save, setDraftOwner, unreadable, type ChatMsg } from './draftStore';
+import { clear, load, save, setDraftOwner, unreadable, type ChatMsg, hasChanges } from './draftStore';
 
 const draft = { 'archlens-draft': 1, base: { id: 'b', version: 'v' }, delta: null, plan: null };
 const chat: ChatMsg[] = [{ id: 1, role: 'user', text: 'oi' }];
@@ -117,5 +117,10 @@ describe('draftStore', () => {
     save('c', draft, chat);
     setDraftOwner('ana');
     expect(load('b:c')).toBeNull();
+  });
+
+  it('uma ligação feita na tela já é uma mudança', () => {
+    expect(hasChanges({ delta: null, edits: {} } as never)).toBe(false);
+    expect(hasChanges({ delta: null, edits: {}, links: { add: [{}], remove: [] } } as never)).toBe(true);
   });
 });

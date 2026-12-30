@@ -120,4 +120,4 @@ export function clear(base: string) {
 
 /** The draft changes something: a delta from the conversation or edits made on screen. */
 export const hasChanges = (d: Draft | null): boolean =>
-  !!d && (!!d.delta || Object.keys((d.edits as object | undefined) ?? {}).length > 0);
+  !!d && (!!d.delta || Object.keys((d.edits as object | undefined) ?? {}).length > 0 || !!d.links);

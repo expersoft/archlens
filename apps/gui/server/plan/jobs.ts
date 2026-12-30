@@ -26,7 +26,7 @@ export interface Impact {
   refused?: string;
 }
 /** What the preview reads of a draft. */
-export type PreviewDraft = Pick<Draft, 'delta' | 'plan' | 'edits'>;
+export type PreviewDraft = Pick<Draft, 'delta' | 'plan' | 'edits' | 'links'>;
 /** The base as a draft would leave it; `report`: the plan told as text, when asked for. */
 export interface Previewed { preview: PlanPreview; warning?: string; report: string | null }
 
