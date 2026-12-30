@@ -47,10 +47,16 @@ function touchedIds(model, p) {
 /**
  * The change view. Without `notation`, the first that shows a touched element: containers of the one system the change
  * is in, the landscape, then ArchiMate around the touched elements (C4 ignores the purely ArchiMate ones). With it, the
- * first of that notation.
+ * first of that notation. A grouping is a frame, never a node: it counts only when nothing else changes, and then the
+ * view is of what is in it.
  */
 function changeSpec(model, p, notation) {
-  const touched = touchedIds(model, p);
+  const all = touchedIds(model, p), isUnit = id => model.elements.get(id).type === 'grouping';
+  const touched = all.filter(id => !isUnit(id)), units = all.filter(isUnit);
+  if (units.length && !touched.length) {
+    const inside = { key: 'delta', title: 'O que muda', groups: { only: units } };
+    return notation === 'c4' ? { ...inside, notation, level: 'landscape' } : { ...inside, notation: 'archimate', viewpoint: 'layered' };
+  }
   const { systemOf } = navHelpers(model);
   const systems = new Set(touched.map(systemOf));
   const change = { key: 'delta', title: 'O que muda' };
