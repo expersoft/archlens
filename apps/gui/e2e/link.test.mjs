@@ -301,8 +301,10 @@ test('soltar no vazio, na origem ou fora da janela, e Esc no meio: nada muda', a
   const top = await page.locator('.diagram>.toolbar').first().boundingBox();
   for (const to of [[top.x + top.width / 2, top.y + 5], await s.at(s.node('loja.app'))]) {
     await s.pull(from, to);
+    // the notice of the time before may still be there: the end is the line gone, once the diagram answers
+    await page.locator('.link-thread').waitFor({ state: 'detached', timeout: 1000 });
     await page.getByText(MISS).waitFor();
-    assert.equal(await page.locator('.link-thread').count(), 0);
+    assert.equal(await card.count(), 0);
   }
   await s.pull(from, [1700, -50]);
   await page.waitForTimeout(350);
