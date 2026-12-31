@@ -434,7 +434,13 @@ Os tipos que o cartão **Novo** oferece vêm do servidor: em ArchiMate, por cama
 
 **Ligar.** Comece pela barra, pela tecla `C`, por **Ligar a…** no botão direito ou no `⋯` da árvore, ou por **Detalhes**. Escolha então o destino: clique nele no diagrama ou
 na árvore, ou procure pelo nome, que acha também quem não está na visão (com nomes iguais, escreva também onde ele está: "api loja"). `Esc` desiste. O cartão oferece só frases que valem para o par ("usa", "envia dados para",
-"realiza"…), da mais comum à menos:
+"realiza"…), da mais comum à menos.
+
+**Ou arraste.** Puxe um dos pontos nos lados do nó escolhido, ou o próprio botão **Ligar**, e solte sobre o destino, no diagrama ou na árvore. Com o mouse, uma linha da árvore também se puxa, até
+outra linha ou até um nó. O destino acende antes de você soltar, e o cartão é o mesmo: nada entra no rascunho até você confirmar. Soltar no vazio ou apertar `Esc` desiste. Os pontos
+não aparecem num nó pequeno demais na tela: aproxime o desenho ou use o botão. Arrastar o corpo do nó continua movendo o desenho.
+
+No cartão:
 
 - **Mais tipos** mostra todas as relações aceitas entre os dois, e **Inverter** troca o sentido; **Detalhes** guarda a descrição e a tecnologia, opcionais.
 - **Vai gravar** diz, por extenso, a relação que entra no rascunho e o que ela muda na análise de impacto.

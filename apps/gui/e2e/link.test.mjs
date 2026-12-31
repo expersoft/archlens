@@ -1,4 +1,4 @@
-// Ligar e excluir ligações no Chromium real, sem modelo de linguagem: em C4 com o mouse, em ArchiMate só pelo teclado, com o destino
+// Ligar e excluir ligações no Chromium real, sem modelo de linguagem: em C4 com o mouse, arrastando, em ArchiMate só pelo teclado, com o destino
 // fora da visão, pela linha que soma várias relações, pela que uma visão salva usa como passo, e para quem só consulta.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,14 +8,18 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer, DIST_DIR } from '../server/index.ts';
+import { abrirPanorama } from './panorama.mjs';
+import { gravarBase } from '../../../bench/base.mjs';
+import { gerarModelo } from '../../../bench/gerar.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 let browser, skip;
 const servers = [];
 
-async function open({ view = 'Containers — Plataforma de E-commerce', plan = true, step = null } = {}) {
-  const arch = join(mkdtempSync(join(tmpdir(), 'archlens-e2e-link-')), 'architecture');
-  cpSync(resolve(ROOT, 'examples/loja-online/architecture'), arch, { recursive: true });
+async function open({ view = 'Containers — Plataforma de E-commerce', plan = true, step = null, media = false, device = {} } = {}) {
+  let arch = join(mkdtempSync(join(tmpdir(), 'archlens-e2e-link-')), 'architecture');
+  if (media) arch = await gravarBase(arch, gerarModelo('media'), { conector: 'json', nome: 'media' });
+  else cpSync(resolve(ROOT, 'examples/loja-online/architecture'), arch, { recursive: true });
   if (step) { // the first step by the id of the relationship, not by its two ends
     const file = join(arch, 'views.json'), views = JSON.parse(readFileSync(file, 'utf8')), [first] = views.find((v) => v.steps).steps;
     first.rel = step;
@@ -23,7 +27,7 @@ async function open({ view = 'Containers — Plataforma de E-commerce', plan = t
   }
   const srv = await startServer({ config: { port: 0, host: '127.0.0.1', bases: [{ id: 'loja', path: arch }], ...(plan ? { plan: { maxRounds: 8, timeoutMs: 30000, maxTokens: 100000 } } : {}) }, staticDir: DIST_DIR });
   servers.push(srv);
-  const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1600, height: 900 }, ...device });
   context.setDefaultTimeout(15000);
   await context.addInitScript(() => { window.__csp = []; addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`)); });
   const page = await context.newPage(), problems = [];
@@ -32,9 +36,12 @@ async function open({ view = 'Containers — Plataforma de E-commerce', plan = t
   page.on('response', (r) => { if (r.status() >= 400) problems.push(`${r.status()} ${r.url()}`); });
   await page.goto(srv.url);
   const here = () => page.frameLocator('.center-here iframe[title="Diagrama"]'), card = page.getByRole('dialog');
-  await page.getByRole('tab', { name: 'Visões' }).or(page.getByRole('button', { name: 'Visões', exact: true })).first().click();
-  await page.getByRole('button', { name: new RegExp(`^${view}`) }).first().click();
-  await here().locator('.node').first().waitFor();
+  if (!media) await openView();
+  async function openView() {
+    await page.getByRole('tab', { name: 'Visões' }).or(page.getByRole('button', { name: 'Visões', exact: true })).first().click();
+    await page.getByRole('button', { name: new RegExp(`^${view}`) }).first().click();
+    await here().locator('.node').first().waitFor();
+  }
   const settled = () => page.locator('[data-testid="center-body"]:not([aria-busy])').waitFor();
   return {
     page, here, card, settled,
@@ -59,6 +66,24 @@ async function open({ view = 'Containers — Plataforma de E-commerce', plan = t
       await page.mouse.click(page0.x + at.x, page0.y + at.y);
       await page.getByRole('dialog', { name: 'Ligação' }).waitFor();
     },
+    /** Where to press: the middle of what is on the screen, or the point of a side of the chosen node. */
+    async at(locator) { const b = await locator.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; },
+    /** Settled: the points follow the node, which moves while the view opens. */
+    async point(id, side = 1) {
+      const p = page.locator('.link-point').nth(side);
+      await p.waitFor();
+      await page.waitForFunction((n) => { const b = document.querySelectorAll('.link-point')[n]?.getBoundingClientRect(), k = `${b?.x},${b?.y}`, same = window.__at === k; window.__at = k; return same; }, side, { polling: 120 });
+      return p;
+    },
+    async pull(from, to, end = true) {
+      const [x, y] = await this.at(from), [x2, y2] = Array.isArray(to) ? to : await this.at(to);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move((x + x2) / 2, (y + y2) / 2, { steps: 4 });
+      await page.mouse.move(x2, y2, { steps: 4 });
+      if (end) await page.mouse.up();
+    },
+    linking: (from, to) => page.getByRole('dialog', { name: `Ligar ${from} a ${to}`, exact: true }),
     async closed() { await card.waitFor({ state: 'detached' }); await settled(); },
     async apply() {
       await page.getByRole('navigation', { name: 'Painel direito' }).getByRole('button', { name: /Mudanças/ }).click();
@@ -199,5 +224,153 @@ test('quem só consulta: a explicação no ponto clicado, sem Excluir nem Ligar'
   await page.keyboard.press('Escape');
   await s.node('loja.app').click();
   assert.equal(await page.getByRole('button', { name: 'Ligar' }).count(), 0);
+  await s.clean();
+});
+
+/** Nothing got into the draft: there is no change to show. */
+const untouched = async (page) => assert.equal(await page.getByTestId('shown-bar').count(), 0, 'o rascunho não mudou');
+const MISS = 'Solte sobre um elemento para ligar.';
+
+test('arrastando em C4, com zoom: do ponto, do botão, e o corpo do nó continua movendo o desenho', async (t) => {
+  if (skip) return t.skip(skip);
+  const s = await open(), { page, card, bar } = s;
+  await s.node('loja.app').click();
+  await bar('App Mobile').waitFor();
+  await page.mouse.move(...await s.at(s.node('loja.app')));
+  await page.mouse.wheel(0, -200);
+  const from = await s.point('loja.app');
+  await s.pull(from, s.node('loja.busca'), false);
+  await s.here().locator('.node.pick-over[data-node="loja.busca"]').waitFor();
+  assert.equal(await page.locator('.link-thread line').count(), 1);
+  await page.mouse.up();
+  await s.linking('App Mobile', 'Índice de Busca').getByRole('radio').first().waitFor();
+  assert.equal(await page.locator('.link-thread').count(), 0);
+  await untouched(page);
+  await card.getByRole('button', { name: 'Cancelar' }).click();
+  await s.closed();
+
+  await s.pull(bar('App Mobile').getByRole('button', { name: 'Ligar' }), s.node('loja.busca'));
+  await s.linking('App Mobile', 'Índice de Busca').getByRole('radio').first().waitFor();
+  await card.getByRole('button', { name: 'Ligar', exact: true }).click();
+  await s.closed();
+  await s.edge('loja.app', 'loja.busca').waitFor();
+
+  // the background moves the drawing, and the body of a node links nothing
+  const before = await s.node('loja.app').boundingBox(), stage = await page.locator('.center-here iframe[title="Diagrama"]').boundingBox();
+const free = await s.here().locator('body').evaluate(() => { const out = [], other = '.node,.edge,.f-chip,.b-title,.legend'; for (let y = innerHeight - 20; y > 0; y -= 25) for (let x = 20; x < innerWidth; x += 25) { const el = document.elementFromPoint(x, y); if (el?.closest('svg') && !el.closest(other)) out.push([x, y]); } return out; });
+  // what floats over the page covers some of them
+  const empty = await page.evaluate(([list, x, y]) => list.map(([a, b]) => ({ x: a, y: b })).find((p) => document.elementFromPoint(p.x + x, p.y + y)?.tagName === 'IFRAME'), [free, stage.x, stage.y]);
+  await page.mouse.move(stage.x + empty.x, stage.y + empty.y); await page.mouse.down(); await page.mouse.move(stage.x + empty.x + 60, stage.y + empty.y - 30, { steps: 5 }); await page.mouse.up();
+  const after = await s.node('loja.app').boundingBox();
+  assert.ok(Math.abs(after.x - before.x - 60) < 3, `${before.x} → ${after.x}`);
+  await s.pull(s.node('loja.app'), s.node('loja.busca'));
+  assert.equal(await card.count(), 0);
+  assert.ok(has(await s.apply(), 'loja.busca', 'serving', 'loja.app'));
+  await s.clean();
+});
+
+test('arrastando da árvore: ao diagrama, a outra linha, e do nó à árvore', async (t) => {
+  if (skip) return t.skip(skip);
+  const s = await open(), { page, card } = s;
+  await page.getByRole('button', { name: 'Árvore da arquitetura', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Filtrar a árvore' }).fill('a');
+  const row = (id) => page.locator(`.at-row[data-link-id="${id}"]`);
+  await row('loja.app').waitFor();
+  const check = async (from, to) => { await s.linking(from, to).getByRole('radio').first().waitFor(); await card.getByRole('button', { name: 'Cancelar' }).click(); await s.closed(); };
+  await s.pull(row('loja.app'), s.node('loja.busca')); await check('App Mobile', 'Índice de Busca');
+  await row('loja.busca').scrollIntoViewIfNeeded();
+  const other = page.locator('.at-row[data-link-id]:not([data-link-id="loja.app"]):not([data-change])').nth(1), name = await other.locator('.at-label').innerText();
+  await row('loja.app').scrollIntoViewIfNeeded();
+  await s.pull(row('loja.app'), other); await check('App Mobile', name);
+  assert.equal(await page.locator('.at-row.sel').count(), 0, 'nenhuma linha foi selecionada');
+  await s.node('loja.bff').click();
+  await s.pull(await s.point('loja.bff', 3), row('loja.app')); await check('BFF', 'App Mobile');
+  // a trembling click is a click
+  const [x, y] = await s.at(row('loja.app'));
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 3, y + 2); await page.mouse.up();
+  await page.locator('.at-row.sel[data-link-id="loja.app"]').waitFor();
+  await untouched(page);
+  await s.clean();
+});
+
+test('soltar no vazio, na origem ou fora da janela, e Esc no meio: nada muda', async (t) => {
+  if (skip) return t.skip(skip);
+  const s = await open(), { page, card, bar } = s;
+  await s.node('loja.app').click();
+  const from = await s.point('loja.app');
+  const top = await page.locator('.diagram>.toolbar').first().boundingBox();
+  for (const to of [[top.x + top.width / 2, top.y + 5], await s.at(s.node('loja.app'))]) {
+    await s.pull(from, to);
+    await page.getByText(MISS).waitFor();
+    assert.equal(await page.locator('.link-thread').count(), 0);
+  }
+  await s.pull(from, [1700, -50]);
+  await page.waitForTimeout(350);
+  await s.pull(from, s.node('loja.busca'), false);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.link-thread').count(), 0);
+  await page.mouse.up();
+  await page.waitForTimeout(350);
+  assert.equal(await card.count(), 0);
+  assert.equal(await s.here().locator('.picking,.pick-over').count(), 0);
+  await bar('App Mobile').waitFor();
+  await untouched(page);
+  await s.clean();
+});
+
+test('arrastando em ArchiMate, no tema escuro, a 1000 px e ao toque', async (t) => {
+  if (skip) return t.skip(skip);
+  const s = await open({ view: 'Camada de Negócio', device: { viewport: { width: 1000, height: 800 }, colorScheme: 'dark', hasTouch: true } }), { page } = s;
+  const from = 'bp-checkout';
+  await s.node(from).waitFor();
+  await page.mouse.move(...await s.at(s.node(from)));
+  await page.mouse.wheel(0, -350); // at this width the nodes are too small for the points
+  await s.node(from).tap();
+  const point = await s.point(from, 0);
+  const target = s.here().locator('.node[data-node]:not([data-node="bp-checkout"])');
+  const seen = [];
+  for (const el of await target.all()) { const b = await el.boundingBox(); if (b && b.x > 330 && b.x + b.width < 940 && b.y > 120 && b.y + b.height < 780) seen.push(el); }
+  assert.ok(seen.length, 'há outro nó à vista');
+  const id = await seen[0].getAttribute('data-node'), [x, y] = await s.at(point), [x2, y2] = await s.at(seen[0]);
+  const cdp = await page.context().newCDPSession(page), touch = (type, ...at) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at.length ? [{ x: at[0], y: at[1] }] : [] });
+  await touch('touchStart', x, y);
+  for (let i = 1; i <= 6; i++) await touch('touchMove', x + (x2 - x) * i / 6, y + (y2 - y) * i / 6);
+  await s.here().locator(`.node.pick-over[data-node="${id}"]`).waitFor();
+  await touch('touchEnd');
+  await page.getByRole('dialog', { name: /^Ligar .*Checkout a / }).getByRole('radio').first().waitFor();
+  await untouched(page);
+  await s.clean();
+});
+
+test('na base média, o destino acende em até 100 ms', async (t) => {
+  if (skip) return t.skip(skip);
+  const s = await open({ media: true }), { page } = s;
+  await abrirPanorama(page, page.url());
+  await s.node('bu-1').click();
+  await s.node('sis-0').waitFor();
+  await s.settled();
+  const boxes = [];
+  for (const el of await s.here().locator('.node').all()) { const b = await el.boundingBox(); if (b && b.x > 320 && b.x + b.width < 1200 && b.y > 130 && b.y + b.height < 860) boxes.push([await el.getAttribute('data-node'), b.x + b.width / 2, b.y + b.height / 2]); }
+  assert.ok(boxes.length > 6, `${boxes.length} nós à vista`);
+  const [first, ...rest] = boxes;
+  const search = page.getByRole('searchbox', { name: 'Filtrar a árvore' });
+  if (!(await search.isVisible())) await page.getByRole('button', { name: 'Árvore da arquitetura', exact: true }).click();
+  await search.fill('Faturamento');
+  const row = page.locator('.at-row[data-link-id]').first();
+  await row.waitFor();
+  const own = await row.getAttribute('data-link-id');
+  await s.pull(row, first.slice(1), false);
+  const times = [];
+  for (const [id, x, y] of rest.filter(([n]) => n !== own).slice(0, 6)) {
+    const lit = s.here().locator(`.node.pick-over[data-node="${id}"]`).waitFor({ state: 'attached' }), t0 = performance.now();
+    await page.mouse.move(x, y);
+    await lit;
+    times.push(performance.now() - t0);
+  }
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  times.sort((a, b) => a - b);
+  t.diagnostic(`acende em ${times.map((n) => Math.round(n)).join(', ')} ms`);
+  assert.ok(times[times.length >> 1] <= 100, `mediana de ${times[times.length >> 1]} ms`);
   await s.clean();
 });

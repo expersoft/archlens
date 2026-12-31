@@ -525,7 +525,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .main:has(.shown-bar)>.side.right.floating{top:calc(var(--bar-h) + 60px);max-height:calc(100% - var(--bar-h) - 76px)}
 /* a janela da documentação, aberta do cartão solto, cobre também a barra do diagrama */
 /* choosing whom to link: the card of the element would be over some of them */
-.main:has(.link-strip:not([hidden]))>.side.right.floating{visibility:hidden}
+.main:has(.link-strip:not([hidden]))>.side.right.floating,.pulling .side.right.floating{visibility:hidden}
 .side.right.floating:has(.doc-win-veil){z-index:50}
 .right-grip{position:absolute;z-index:1;left:0;top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none}
 .right-grip:hover,.right-grip:focus-visible{background:var(--sel-line)}
