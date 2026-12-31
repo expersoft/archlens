@@ -1,5 +1,5 @@
 // The edition by the tree: its queue of creations, and what the screen does as they arrive.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { Palette } from '../api';
 import type { EditItem } from '../ContextMenu';
 import type { DraftSession } from '../draft/session';
@@ -17,6 +17,7 @@ export interface TreeEditProps {
   catalog: unknown;
   onMade(id: string): void;
   menu(id: string): EditItem[];
+  onPull(id: string, e: PointerEvent): void;
 }
 
 export function useTreeEdit(p: TreeEditProps): { edit: TreeEdit | undefined; mayGo(): boolean } {
@@ -48,6 +49,7 @@ export function useTreeEdit(p: TreeEditProps): { edit: TreeEdit | undefined; may
     onBegin: () => { now.current.toDraft().catch((e: unknown) => { const text = e instanceof Error ? e.message : String(e); if (text) now.current.say(text); }); },
     onMade: (id: string) => now.current.onMade(id),
     menu: (id: string) => now.current.menu(id),
+    onPull: (id: string, e: PointerEvent) => now.current.onPull(id, e),
     onText: (text: string) => { writing.current = text.trim(); },
   }), []);
   return {

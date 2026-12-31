@@ -378,4 +378,24 @@ describe('arrastando', () => {
     expect(dialog()).toBeNull();
     expect((screen.getByRole('textbox', { name: 'Nome' }) as HTMLInputElement).value).toBe('Outro');
   });
+
+  it('da árvore a outra linha: liga, e não seleciona nem abre', async () => {
+    await boot(null);
+    await openFolder(/^Sistemas/);
+    await pull(row('Loja'), row('Banco'));
+    expect(row('Banco').hasAttribute('data-over')).toBe(true);
+    await drop();
+    fireEvent.click(document.body);
+    expect(dialog()!.getAttribute('aria-label')).toBe('Ligar Loja a Banco');
+    expect(screen.queryByRole('heading', { name: 'Loja' })).toBeNull();
+    expect(m.getView).toHaveBeenCalledTimes(1);
+  });
+
+  it('com a faixa aberta, puxar uma linha não começa outra', async () => {
+    await boot();
+    await openFolder(/^Sistemas/);
+    await begin();
+    await pull(row('Banco'), row('Loja')); await drop();
+    expect(strip()!.textContent).toContain('Escolha a quem Loja se liga');
+  });
 });

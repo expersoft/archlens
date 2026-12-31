@@ -219,7 +219,7 @@ export function useEditor(p: EditorProps) {
     return MENU.filter(([kind]) => (node || kind !== 'new') && (!unit || kind !== 'link')).map(([kind, label]) => ({ label, off, run: () => open(kind, id, !node) }));
   };
   const tree = useTreeEdit({
-    session, toDraft: p.toDraft, waiting: lock === 'chat', say: p.say, catalog, menu: (id) => menu(id, false),
+    session, toDraft: p.toDraft, waiting: lock === 'chat', say: p.say, catalog, menu: (id) => menu(id, false), onPull: (id, e) => drag.start(id, e),
     // who is in the middle of another text stays with it
     onMade: (id) => { if (!p.dirty.current && !card && !linking.at) sel.select(id, false, true); },
   });

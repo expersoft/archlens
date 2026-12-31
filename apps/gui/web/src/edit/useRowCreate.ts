@@ -1,5 +1,5 @@
 // Creating in the tree: where the row of creation is, what is on its way, and the menus the rows open.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { Catalog, Palette } from '../api';
 import type { EditItem } from '../ContextMenu';
 import { useStore } from '../draft/useStore';
@@ -17,6 +17,8 @@ export interface TreeEdit {
   /** The last one created is in the catalog. */
   onMade(id: string): void;
   menu(id: string): EditItem[];
+  /** The row of an element is pressed: it may be pulled to whoever it links to. */
+  onPull?(id: string, e: PointerEvent): void;
   /** What is written in the row of creation and was not asked for. */
   onText(text: string): void;
 }

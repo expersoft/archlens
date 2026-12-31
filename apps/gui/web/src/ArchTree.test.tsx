@@ -693,4 +693,20 @@ describe('ArchTree: criar e editar', () => {
     expect(queue.add.mock.calls[0][2].tags).toEqual(['database']);
     expect(edit.onText).toHaveBeenLastCalledWith('');
   });
+
+  it('puxar: só a linha de um elemento, só com o mouse, e não pelos botões dela', () => {
+    const onPull = vi.fn();
+    setupEdit({ onPull });
+    const press = (el: Element, pointerType = 'mouse') => fireEvent.pointerDown(el, { pointerType, isPrimary: true, button: 0 });
+    fireEvent.click(item('Sistemas'));
+    const row = items().find((r) => r.dataset.linkId)!;
+    press(row);
+    expect(onPull.mock.calls.map(([x]) => x)).toEqual([row.dataset.linkId]);
+    press(row, 'touch'); press(row.querySelector('button')!); press(item('Atacado')); press(item('Sistemas'));
+    expect(onPull).toHaveBeenCalledTimes(1);
+    expect([item('Atacado'), item('Sistemas')].map((r) => r.dataset.linkId)).toEqual([undefined, undefined]);
+    fireEvent.click(add('Ofertas'));
+    press(row);
+    expect(onPull).toHaveBeenCalledTimes(1); // a name is being written
+  });
 });
