@@ -257,7 +257,7 @@ test('arrastando em C4, com zoom: do ponto, do botão, e o corpo do nó continua
 
   // the background moves the drawing, and the body of a node links nothing
   const before = await s.node('loja.app').boundingBox(), stage = await page.locator('.center-here iframe[title="Diagrama"]').boundingBox();
-const free = await s.here().locator('body').evaluate(() => { const out = [], other = '.node,.edge,.f-chip,.b-title,.legend'; for (let y = innerHeight - 20; y > 0; y -= 25) for (let x = 20; x < innerWidth; x += 25) { const el = document.elementFromPoint(x, y); if (el?.closest('svg') && !el.closest(other)) out.push([x, y]); } return out; });
+  const free = await s.here().locator('body').evaluate(() => { const out = [], other = '.node,.edge,.f-chip,.b-title,.legend'; for (let y = innerHeight - 20; y > 0; y -= 25) for (let x = 20; x < innerWidth; x += 25) { const el = document.elementFromPoint(x, y); if (el?.closest('svg') && !el.closest(other)) out.push([x, y]); } return out; });
   // what floats over the page covers some of them
   const empty = await page.evaluate(([list, x, y]) => list.map(([a, b]) => ({ x: a, y: b })).find((p) => document.elementFromPoint(p.x + x, p.y + y)?.tagName === 'IFRAME'), [free, stage.x, stage.y]);
   await page.mouse.move(stage.x + empty.x, stage.y + empty.y); await page.mouse.down(); await page.mouse.move(stage.x + empty.x + 60, stage.y + empty.y - 30, { steps: 5 }); await page.mouse.up();
@@ -372,5 +372,31 @@ test('na base média, o destino acende em até 100 ms', async (t) => {
   times.sort((a, b) => a - b);
   t.diagnostic(`acende em ${times.map((n) => Math.round(n)).join(', ')} ms`);
   assert.ok(times[times.length >> 1] <= 100, `mediana de ${times[times.length >> 1]} ms`);
+  await s.clean();
+});
+
+test('tocar em Ligar ou num ponto, por cima de outro nó: só abre a escolha, e não clica no que está embaixo', async (t) => {
+  if (skip) return t.skip(skip);
+  const s = await open({ device: { hasTouch: true } }), { page, card, bar } = s;
+  const strip = page.locator('.link-strip');
+  const chosen = async () => { await s.here().locator('.node').first().waitFor(); await s.node('loja.app').tap(); await bar('App Mobile').waitFor(); return s.point('loja.app', 0); };
+  const chose = async () => {
+    await strip.waitFor();
+    await page.waitForTimeout(400); // the click of a finger comes after the finger is gone
+    assert.ok(await strip.isVisible());
+    assert.equal(await card.count(), 0, 'nenhum destino foi escolhido');
+    await strip.getByRole('button', { name: 'Cancelar' }).tap();
+    await strip.waitFor({ state: 'hidden' });
+    await page.getByRole('heading', { name: 'App Mobile' }).waitFor(); // still the one chosen
+  };
+  await chosen();
+  const button = bar('App Mobile').getByRole('button', { name: 'Ligar' });
+  const [x, y] = await s.at(button), web = await s.node('loja.web').boundingBox();
+  assert.ok(x > web.x && x < web.x + web.width && y > web.y && y < web.y + web.height, 'o botão está por cima de outro nó');
+  await button.tap();
+  await chose();
+  await (await chosen()).tap();
+  await chose();
+  await untouched(page);
   await s.clean();
 });

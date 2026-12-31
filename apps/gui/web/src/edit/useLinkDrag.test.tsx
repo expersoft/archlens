@@ -28,6 +28,8 @@ const at = (x: number, y: number, more = {}) => ({ clientX: x, clientY: y, point
 const down = (el: Element, more = {}) => fireEvent.pointerDown(el, at(100, 100, more));
 const move = (x: number, y: number, el: Element | null, more = {}) => { under = () => el; fireEvent.pointerMove(document.body, at(x, y, more)); };
 const up = (x: number, y: number, el: Element | null) => { under = () => el; fireEvent.pointerUp(document.body, at(x, y, { buttons: 0 })); };
+/** Of the mouse or of a finger: the one of the keyboard has no `detail`. */
+const tap = (el: Element) => fireEvent.click(el, { detail: 1 });
 const tick = () => act(() => { vi.advanceTimersByTime(17); });
 type Over = Extract<HostMessage, { type: 'over' }>;
 const overs = () => vi.mocked(send).mock.calls.map(([, m]) => m).filter((m): m is Over => m.type === 'over');
@@ -52,16 +54,34 @@ afterEach(() => { unmount(); vi.useRealTimers(); });
 describe('o começo', () => {
   it('menos de 5 px é o clique, uma vez só; o do navegador não vale', () => {
     down(point()); move(103, 103, page()); up(103, 103, page());
-    fireEvent.click(row('b'));
+    expect(click).not.toHaveBeenCalled(); // what it opens takes the point away, and the click of a finger, still to come, would go to who is under it
+    tap(row('b'));
     expect(click).toHaveBeenCalledTimes(1);
     expect([pick.mock.calls, overs(), chosen.mock.calls]).toEqual([[], [], []]);
-    tick(); fireEvent.click(row('b'));
+    tick(); tap(row('b'));
     expect(chosen).toHaveBeenCalledWith('b');
+  });
+
+  it('sem o clique do navegador (um toque demorado), vale mesmo assim, uma vez', () => {
+    down(point()); up(100, 100, page());
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(click).toHaveBeenCalledTimes(1);
+    tap(row('b'));
+    expect([click.mock.calls.length, chosen.mock.calls]).toEqual([1, [['b']]]);
+  });
+
+  it('depois de cancelar, o clique do teclado vale; o do botão que ainda se solta, não', () => {
+    pulled();
+    act(() => drag.stop());
+    tap(row('b'));
+    expect(chosen).not.toHaveBeenCalled();
+    fireEvent.click(row('b'));
+    expect(chosen).toHaveBeenCalledTimes(1);
   });
 
   it('numa linha, menos de 5 px deixa o clique do navegador e não captura', () => {
     down(row('b')); move(103, 100, row('b')); up(103, 100, row('b'));
-    fireEvent.click(row('b'));
+    tap(row('b'));
     expect(chosen).toHaveBeenCalledWith('b');
     expect(capture).not.toHaveBeenCalled();
   });
@@ -135,7 +155,7 @@ describe('sobre a árvore', () => {
     expect(drag.get()!.over).toBe('b');
     move(50, 210, row('c')); tick();
     expect(document.querySelectorAll('[data-over]')).toHaveLength(0);
-    up(50, 200, row('b')); fireEvent.click(row('b'));
+    up(50, 200, row('b')); tap(row('b'));
     expect(onDrop.mock.calls).toEqual([['a', 'b']]);
     expect(chosen).not.toHaveBeenCalled();
     expect(document.querySelectorAll('[data-over]')).toHaveLength(0);
@@ -183,7 +203,7 @@ describe('o que cancela', () => {
       expect(pick).toHaveBeenLastCalledWith(null);
       expect(overs().at(-1)).toMatchObject({ x: null, y: null });
       if (text) expect(say.mock.calls).toEqual([[text]]); else expect(say).not.toHaveBeenCalled();
-      up(300, 300, row('b')); fireEvent.click(row('b')); // the button was still down
+      up(300, 300, row('b')); tap(row('b')); // the button was still down
       if (!waiting) expect(chosen).not.toHaveBeenCalled();
       act(() => { vi.advanceTimersByTime(ANSWER_MS); });
       expect([onDrop.mock.calls, click.mock.calls]).toEqual([[], []]);

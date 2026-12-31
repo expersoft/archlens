@@ -13,6 +13,8 @@ export const THRESHOLD = 5;
 export const ANSWER_MS = 300;
 /** How long it is said that there was nobody there. */
 export const MISS_MS = 5000;
+/** A long touch has no click of the browser: after this, it counts all the same. */
+const CLICK_MS = 100;
 const EDGE = 24;
 const SCROLL = 10;
 export const MISS = 'Solte sobre um elemento para ligar.';
@@ -53,9 +55,21 @@ interface Run extends Point {
   off(): void;
 }
 
+/** By the keyboard, or by who reads the screen: it is no end of a press. */
+const typed = (e: Event) => (e as MouseEvent).detail === 0;
+
+/** Runs `fn` in the click the browser makes of this press, and in its place. Not before: with a finger that click is still to come, and if `fn` takes what was pressed away it goes to who was under it. */
+function onClickOf(fn: () => void): void {
+  const run = () => { off(); fn(); };
+  const eat = (e: Event) => { if (typed(e)) return; e.preventDefault(); e.stopPropagation(); run(); };
+  const timer = setTimeout(run, CLICK_MS);
+  const off = () => { clearTimeout(timer); window.removeEventListener('click', eat, true); };
+  window.addEventListener('click', eat, true);
+}
+
 /** The click the browser makes of the end of a drag chooses nothing. */
 function swallow(released: boolean): void {
-  const eat = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
+  const eat = (e: Event) => { if (typed(e)) return; e.preventDefault(); e.stopPropagation(); };
   const later = () => setTimeout(off, 0);
   const off = () => { for (const [k, fn] of [['click', eat], ['pointerup', later], ['pointercancel', later], ['pointerdown', off]] as const) window.removeEventListener(k, fn, true); };
   window.addEventListener('click', eat, true);
@@ -171,7 +185,7 @@ function linkDrag(now: { readonly current: LinkDragProps }): LinkDrag {
         if (!moving(r, e)) {
           const { click } = r;
           end();
-          if (click) { swallow(true); click(); }
+          if (click) onClickOf(click);
           return;
         }
         swallow(true);

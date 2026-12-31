@@ -350,7 +350,7 @@ describe('arrastando', () => {
   it('clicar num ponto entra no modo de ligar; o botão puxado arrasta', async () => {
     await boot(); await big();
     await openFolder(/^Sistemas/);
-    fireEvent.pointerDown(points()[1], at(1, 1)); fireEvent.pointerUp(document.body, at(1, 1)); await settle();
+    fireEvent.pointerDown(points()[1], at(1, 1)); fireEvent.pointerUp(document.body, at(1, 1)); fireEvent.click(document.body, { detail: 1 }); await settle();
     expect(strip()).toBeTruthy();
     fireEvent.click(within(strip()!).getByRole('button', { name: 'Cancelar' })); await settle();
     await pull(within(bar()!).getByRole('button', { name: 'Ligar' }), row('Banco'));
