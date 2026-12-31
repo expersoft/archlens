@@ -298,6 +298,7 @@ export const EMBED_CSS = `:root {--bar-h:0px}
 .picking .edge{cursor:default}
 .picking .node:not(.no-pick),.picking .gframe:not(.no-pick) .f-chip,.picking .boundary:not(.no-pick) .b-title{outline:2px dashed var(--focus);outline-offset:6px}
 .picking .node:not(.no-pick):is(:hover,:focus-visible),.picking .gframe:not(.no-pick) .f-chip:hover,.picking .boundary:not(.no-pick) .b-title:hover{outline:4px solid var(--focus)}
+.picking :is(.node,.f-chip,.b-title).pick-over{outline:4px solid var(--focus);outline-offset:6px}
 .picking.dimming .node:not(.lit) .shape,.picking.dimming .node:not(.lit) text,.picking.dimming .node:not(.lit) .icon,.picking.dimming .node:not(.lit) .sk-fill,.picking.dimming .node:not(.lit) .sk-line{opacity:1}
 .picking .node.no-pick{opacity:.35;cursor:default}
 `;

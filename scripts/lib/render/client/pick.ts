@@ -8,6 +8,7 @@ import { state, svg } from './state.ts';
 
 export function setPick(from: string | null, not: string[], at?: string): void {
   const s = svg();
+  overAt(null);
   $$('.no-pick', s).forEach(e => e.classList.remove('no-pick'));
   s.classList.toggle('picking', from !== null);
   if (from === null) state.picking = null;
@@ -17,6 +18,18 @@ export function setPick(from: string | null, not: string[], at?: string): void {
     for (const id of state.picking.not) (nodeIn(s, id) ?? frameIn(s, id))?.classList.add('no-pick');
   }
   postBox();
+}
+
+/** The node, or the name of a frame, at that point of the page: lights it up. Null: no point, or nobody that can be chosen. */
+export function overAt(at: [number, number] | null): string | null {
+  $$('.pick-over').forEach(e => e.classList.remove('pick-over'));
+  if (!at || !state.picking) return null;
+  // the card of the page would be on top of what it is about
+  const top = document.elementsFromPoint(...at).find(e => !e.closest('.hovercard'));
+  const t = top?.closest<SVGElement>(`.node, ${FRAME_LABEL}`), id = t && (t.dataset.node ?? frameOf(t));
+  if (!id || state.picking.not.has(id)) return null;
+  t.classList.add('pick-over');
+  return id;
 }
 
 /** True: the event was of the choice, and means nothing else. */

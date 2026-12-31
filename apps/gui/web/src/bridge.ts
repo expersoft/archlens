@@ -30,6 +30,10 @@ export function parseMessage(ev: MessageEvent, frame: HTMLIFrameElement | null |
       const id = idOf(d.id);
       return id === null ? null : { type: d.type, id };
     }
+    case 'over': {
+      const id = idOf(d.id);
+      return typeof d.n !== 'number' || !Number.isFinite(d.n) || (id === null && d.id !== null) ? null : { type: 'over', n: d.n, id };
+    }
     case 'line': {
       const id = d.id === null ? null : idOf(d.id);
       return id === null && d.id !== null ? null : { type: 'line', id, x: finite(d.x), y: finite(d.y) };
