@@ -15,9 +15,13 @@ interface State {
   /** The viewBox of each view, and whether it is still at "fit" (re-fit on resize instead of keeping the zoom). */
   vb: Rect[]; fitted: boolean[];
   hoverTimer?: Timer; previewing: { kind: 'node' | 'edge'; id: string } | null; pinned: string | null; dragging: boolean;
+  /** The GUI was told of a clicked line, and has its card open. */
+  lined: boolean;
+  /** The GUI asks for the other end of a relationship (pick.ts). */
+  picking: { not: Set<string>; at?: string } | null;
 }
 
-export const state = { current: 0, selected: null, previewing: null, pinned: null, dragging: false } as unknown as State;
+export const state = { current: 0, selected: null, previewing: null, pinned: null, dragging: false, picking: null, lined: false } as unknown as State;
 
 export function initState(): void {
   state.data = JSON.parse($('#archlens-data').textContent!);

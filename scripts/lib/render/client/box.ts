@@ -25,7 +25,7 @@ function rectOf(id: string): Rect | null {
 }
 
 function boxNow() {
-  const id = state.selected, r = id === null ? null : rectOf(id);
+  const id = state.picking?.at ?? state.selected, r = id === null ? null : rectOf(id);
   if (!r) return NOWHERE;
   // by the numbers, not by where the element is: when the page opens, the nodes are still moving into place
   const stage = svg().getBoundingClientRect(), vb = state.vb[state.current], k = Math.min(stage.width / vb.w, stage.height / vb.h);

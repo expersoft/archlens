@@ -5,6 +5,7 @@ import { combine, raceAbort } from '../ask/abort.ts';
 import { addUsage, billed, NO_USAGE } from '../ask/providers.ts';
 import { loadPlanPrompt } from './prompt.ts';
 import { answerOf } from './after.ts';
+import { isTouched } from './draft.ts';
 import { PLAN_TOOLS, contextFor, external, onDraft, runPlanTool } from './tools.ts';
 import type { CodedError, Delta, SpecInput } from '../../../../scripts/lib/index.ts';
 import type { AgentEvent, AgentMetrics } from '../ask/agent.ts';
@@ -13,6 +14,7 @@ import type { Message, Provider, Reply, ToolReply, Usage } from '../ask/provider
 import type { DrawAlerts, ToolInput } from '../ask/tools.ts';
 import type { BaseContext } from '../bases.ts';
 import type { AnsweredView } from './after.ts';
+import type { Links } from './links.ts';
 import type { Draft } from './draft.ts';
 import type { EditValue, Edits } from './edits.ts';
 import type { GitSettings, RepoTarget } from './repo.ts';
@@ -76,8 +78,15 @@ const editValue = (v: EditValue) => (v === null ? '(removida)' : typeof v === 's
 const lineCount = (text: string) => (text.trim() ? text.trim().split(/\r?\n/).length : 0);
 
 const DESCRIPTION_MAX = 200;
+/** The relationships made and removed on screen. */
+function screenLinks(links: Draft['links']): string[] {
+  const cutText = (t: string) => (t.length > DESCRIPTION_MAX ? `${t.slice(0, DESCRIPTION_MAX)}…` : t);
+  const show = (l: Links['add'][number]) => `${l.from} ${l.type}${l.accessType ? ` (${l.accessType})` : ''} ${l.to}${l.description ? ` ("${cutText(l.description)}")` : ''}`;
+  const line = (what: string, list: Links['add']) => (list.length ? [`${what}: ${listed(list, show)}`] : []);
+  return links ? [...line('ligado na tela', links.add), ...line('ligação excluída na tela', links.remove)] : [];
+}
 /** The user's screen edits, one per field: `<id>: properties.<k> = <v>`, `<id>: documentação (<n> linhas | apagada)`. */
-function screenEdits({ edits, plan }: Pick<Draft, 'edits' | 'plan'>): string[] {
+function screenEdits({ edits, plan, links }: Pick<Draft, 'edits' | 'plan' | 'links'>): string[] {
   const out: string[] = [];
   for (const [id, e] of Object.entries(edits ?? {})) {
     if (e.create) {
@@ -94,7 +103,7 @@ function screenEdits({ edits, plan }: Pick<Draft, 'edits' | 'plan'>): string[] {
     for (const [k, v] of Object.entries(e.properties ?? {})) out.push(`${id}: properties.${k} = ${editValue(v)}`);
     if (typeof e.doc === 'string') out.push(`${id}: documentação (${e.doc.trim() ? `${lineCount(e.doc)} linhas` : 'apagada'})`);
   }
-  return out;
+  return [...out, ...screenLinks(links)];
 }
 
 // What the model gets to know about the draft; all of it is external content.
@@ -119,11 +128,10 @@ function draftState(draft: Draft): string {
   return lines.join('\n');
 }
 
-const hasChanges = (draft: Draft) => !!draft.delta || Object.keys(draft.edits ?? {}).length > 0;
 
 /** What the screen shows; nothing to say when it does not tell and the draft changes nothing. */
 function screenText(screen: PlanScreen | undefined, draft: Draft): string {
-  const changes = hasChanges(draft) && screen?.showing !== 'base';
+  const changes = isTouched(draft) && screen?.showing !== 'base';
   if (!screen && !changes) return '';
   return [`A tela mostra: ${changes ? 'a base com as mudanças do rascunho' : 'a base gravada'}`, ...screenLines(screen ?? {})].join('\n');
 }

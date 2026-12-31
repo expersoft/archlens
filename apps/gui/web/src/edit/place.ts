@@ -6,8 +6,9 @@ const within = (n: number, max: number) => Math.max(0, Math.min(n, max));
 /** The middle, across, of what of the box is on the screen. */
 const middle = (box: Rect, stage: Size) => (within(box.x, stage.w) + within(box.x + box.w, stage.w)) / 2;
 
-/** Four buttons of 34, 2 apart, inside a padding of 3 and a border of 1, as in styles.css. */
-export const BAR: Size = { w: 150, h: 42 };
+/** So many buttons of 34, 2 apart, inside a padding of 3 and a border of 1, as in styles.css. */
+export const barOf = (n: number): Size => ({ w: 36 * n + 6, h: 42 });
+export const BAR = barOf(5);
 
 /** Above the box, else below, else inside its top; always whole inside `stage`, when it fits there. */
 export function place(box: Rect, size: Size, stage: Size): { x: number; y: number; side: 'above' | 'below' | 'inside' } {

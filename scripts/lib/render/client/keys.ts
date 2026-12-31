@@ -32,6 +32,16 @@ export function initPresentation(): void {
 
 function toggleBody(cls: string, button: string): void { document.body.classList.toggle(cls); tb(button).classList.toggle('on'); }
 
+/** At what a type of relationship means, when it says so. */
+export function openGlossary(kind?: string): void {
+  if (view().summary) return;
+  $('.help').hidden = false;
+  const t = (kind && document.getElementById(`gl-${kind}`)) || document.getElementById('glossary')!;
+  const d = t.closest('details'); if (d) d.open = true;
+  t.scrollIntoView({ block: 'start', behavior: state.reduced ? 'auto' : 'smooth' });
+  t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash');
+}
+
 type PageAct = HostAct | 'prev' | 'next' | 'theme' | 'export' | 'close' | 'help';
 /** What each data-act does; the argument is the button. */
 export const actions: Record<PageAct, (button?: HTMLElement) => void> = {
@@ -45,14 +55,7 @@ export const actions: Record<PageAct, (button?: HTMLElement) => void> = {
   png: () => { exportPng(); $('.export-menu').hidden = true; },
   close: () => clearTrace(),
   help: () => { $('.help').hidden = !$('.help').hidden; },
-  glossary: b => {
-    if (view().summary) return;
-    $('.help').hidden = false;
-    const t = (b?.dataset.type && document.getElementById(`gl-${b.dataset.type}`)) || document.getElementById('glossary')!;
-    const d = t.closest('details'); if (d) d.open = true;
-    t.scrollIntoView({ block: 'start', behavior: state.reduced ? 'auto' : 'smooth' });
-    t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash');
-  },
+  glossary: b => openGlossary(b?.dataset.type),
 };
 
 export function initKeys(): void {
@@ -79,7 +82,7 @@ export function initKeys(): void {
       case 'e': case 'E': actions.export(); break;
       case '?': actions.help(); break;
       case 'g': case 'G': actions.glossary(); break;
-      case 'Escape': stop(); clearTrace(); unpin(); $('.help').hidden = true; $('.export-menu').hidden = true; $('.sheet').hidden = true; if (!state.fitted[state.current]) fit(); break;
+      case 'Escape': if (state.picking) break; stop(); clearTrace(); unpin(); $('.help').hidden = true; $('.export-menu').hidden = true; $('.sheet').hidden = true; if (!state.fitted[state.current]) fit(); break;
       default: return;
     }
     if (embedded()) postState();

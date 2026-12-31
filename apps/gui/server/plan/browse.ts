@@ -1,7 +1,7 @@
 // Browsing the base as a draft leaves it: what the routes of the base answer (catalog, search, folder, crossing, actions and
 // view), over the preview. What the draft removes stays, marked, as in the drawing.
 import { navHelpers } from '../bases.ts';
-import { catalog, findElements } from '../catalog.ts';
+import { catalog, ENDS_MAX, findElements } from '../catalog.ts';
 import { actionsFor } from '../navigation.ts';
 import { nestState } from '../nesting.ts';
 import { afterOf, answerOf } from './after.ts';
@@ -40,7 +40,7 @@ const marked = <T extends { id: string }>({ mark }: Browsed, item: T): T & { cha
   return change ? { ...item, change } : item;
 };
 
-export const draftFind = (b: Browsed, q: string): (FoundElement & { change?: Mark })[] => findElements(b.nav, q).map(h => marked(b, h));
+export const draftFind = (b: Browsed, q: string, ends = false): (FoundElement & { change?: Mark })[] => findElements(b.nav, q, ends ? ENDS_MAX : undefined, ends).map(h => marked(b, h));
 
 /** The specs come with a key and a title of their own, to be listed and drawn again with the next draft. */
 export const draftActions = (b: Browsed, id: string, current?: CurrentView): Action[] => keyActions(b.nav, actionsFor(b.nav, id, current));

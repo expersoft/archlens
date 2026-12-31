@@ -126,7 +126,7 @@ export function ChangesPanel({ base, session, applying, result, error, lock, may
             <button type="button" onClick={() => onOpenView(CHANGE, CHANGE.title)}><ChangesIcon size={16} />{CHANGE.title}</button>
             {listed?.report && <button type="button" onClick={() => setPlan(true)}><ListIcon size={16} />Ver o plano</button>}
           </div>
-          {listed ? <DeltaPanel result={listed} selected={selected} onPick={onPick} onUndo={(id, field) => { if (field !== 'create' || mayUncreate?.(id) !== false) void edit({ op: 'undo', id, field }); }} onAnswer={(key, resolution) => void edit({ op: 'answer', key, resolution })} locked={lock} />
+          {listed ? <DeltaPanel result={listed} selected={selected} onPick={onPick} onUndo={(id, field) => { if (field !== 'create' || mayUncreate?.(id) !== false) void edit({ op: 'undo', id, field }); }} onUnlink={(rel) => void edit({ op: 'undo-link', rel })} onAnswer={(key, resolution) => void edit({ op: 'answer', key, resolution })} locked={lock} />
             : !error && <p className="meta delta-empty">Calculando o que muda…</p>}
           {affected.length > 0 && (
             <section className="affected">

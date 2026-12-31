@@ -7,7 +7,7 @@ import {
 } from '../../../../scripts/lib/index.ts';
 import { FINAL_TOOLS, QUERY_TOOLS, docForCard, finalize, findTool, cardTool, relationsTool, tryViewTool } from '../ask/tools.ts';
 import { afterDraft } from './after.ts';
-import { draftBytes, DRAFT_MAX_BYTES } from './draft.ts';
+import { draftBytes, DRAFT_MAX_BYTES, isTouched } from './draft.ts';
 import { openRepo, readRepoFile, grepRepo, checkRepo, READ_MAX, GREP_MAX } from './repo.ts';
 import type { CodedError, Delta, Model, Plan, PlanPreview, SpecInput } from '../../../../scripts/lib/index.ts';
 import type { ClarifyOption, Tool, ToolFailure, ToolInput, ToolOptions, ToolResult } from '../ask/tools.ts';
@@ -179,7 +179,7 @@ function planSummary(plan: Plan): string {
 
 async function planDraftTool(ctx: BaseContext, session: PlanSession): Promise<PlanToolResult> {
   // the screen edits alone are something to plan too
-  if (!session.draft.delta && !Object.keys(session.draft.edits ?? {}).length) return fail('o rascunho não tem delta; use set_delta antes');
+  if (!isTouched(session.draft)) return fail('o rascunho não tem delta; use set_delta antes');
   const { draft, warning } = await ctx.run('replan', { draft: session.draft });
   session.draft = draft;
   return { ok: true, content: `${planSummary(draft.plan!)}${warning ? `\naviso: ${warning}` : ''}` };

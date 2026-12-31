@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getInfo, logout, type Capability, type FindHit, type Info, type Me, type Quota, type ViewData, type ViewSpec, type ViewSummary } from './api';
 import type { AlertAction } from './AlertBadge';
 import { alertActions } from './alertActions';
@@ -102,7 +102,7 @@ export function App({ user }: { user?: Me }) {
   sel.now.current.step = step;
   const big = useBigView({ nav, source });
   const loading = hist.pending !== null;
-  const { menu, closeMenu, onEvent, matrix } = useBridge({ sel, nav, source, busy: loading || moving, leave, onKey: (k) => editor.onKey(k) });
+  const { menu, closeMenu, onEvent, matrix } = useBridge({ sel, nav, source, busy: loading || moving, leave, onKey: (k) => editor.onKey(k), onPicked: (id) => { editor.pick(id); }, onLine: (l) => editor.onLine(l) });
 
   const narrow = useNarrow();
   const tabs: RightTab[] = ['details', ...(mayAsk ? ['chat' as const] : []), ...(session ? ['changes' as const] : [])];
@@ -231,16 +231,13 @@ export function App({ user }: { user?: Me }) {
   const lock: Lock = drafted?.lock || (moving ? 'view' : false);
   /** What is being edited also waits for a view that is loading. */
   const editLock: Lock = lock || (loading ? 'view' : false);
-  /** The conversation opened with a text for the person to finish. */
-  const [written, setWritten] = useState({ text: '', n: 0 });
   const overMap = (!!view?.summary || big.listOpen) && !hist.home;
   const draft = drafted?.draft ?? null;
   const editor = useEditor({
-    sel, session: editing, toDraft: ws.toDraft, catalog, list: read.list, step, notation, presenting, lock: drafted?.lock, opening: editLock,
-    covered: narrow && right.open, drawn: !!view && !step?.failed && !hist.home && !overMap && !matrix, home: hist.home, leave, dirty, onDirty: onDirty('card'), say, onElement: showDetails, onDetails: () => right.show('details'),
+    sel, session: editing, toDraft: ws.toDraft, source, catalog, list: read.list, step, notation, presenting, lock: drafted?.lock, opening: editLock,
+    covered: narrow && right.open, drawn: !!view && !step?.failed && !hist.home && !overMap && !matrix, home: hist.home, leave, dirty, onDirty: onDirty('card'), say, onElement: showDetails, onDetails: () => right.show('details'), onUncover: right.close,
   });
   edit.closeCard.current = editor.close;
-  const { made } = editor;
   if (user && noBase) return <NoAccess user={user} problem={notice} onLogout={onLogout} />;
 
   const pinned = right.open;
@@ -253,7 +250,7 @@ export function App({ user }: { user?: Me }) {
       key={`${source.base}:${edit.epoch}`}
       source={source} id={present} session={editing} lock={editLock} toDraft={ws.toDraft}
       change={read.list?.find((c) => c.kind === 'element' && c.id === selected)?.sign ?? (read.list?.some((c) => c.kind === 'doc' && c.id === selected) ? '~' : undefined)}
-      onDirty={onDirty('pane')} onOpen={editor.open} card={editor.inPane}
+      onDirty={onDirty('pane')} onOpen={editor.open} onLine={editor.openLine} card={editor.inPane}
       details={{
         viewNode, viewEdges: viewData?.edges ?? [],
         // a unit is in the view without being a node of it, and the home page has no view: neither "in this view" nor "not in it"
@@ -281,7 +278,7 @@ export function App({ user }: { user?: Me }) {
       onRefresh={owner ? () => void owner.applying.refresh() : undefined}
       off={askEnabled || canTalkPlan ? undefined : `${NOBODY}${reason ? ` (${reason})` : ''}${canPlan ? ` ${STILL_EDITS}` : ''}`}
       planOff={askEnabled ? planOff : undefined}
-      canPlan={canTalkPlan} locked={drafted?.lock} written={written.n ? written : undefined}
+      canPlan={canTalkPlan} locked={drafted?.lock}
       repo={draft?.repo as { url: string } | null | undefined}
       notice={(
         <>
@@ -307,9 +304,9 @@ export function App({ user }: { user?: Me }) {
       leftContent={{
         tree: catalog && (
           <ArchTree
-            catalog={catalog} selected={selected} reveal={reveal} onSelect={selectOnly} onOpen={openMain} onOpenFolder={nav.openFolder} edit={editor.tree} onEdit={(id, k) => editor.open(k === 'F2' ? 'edit' : 'remove', id)}
+            catalog={catalog} selected={selected} reveal={reveal} onSelect={(id) => !editor.pick(id) && selectOnly(id)} onOpen={(id) => { if (!editor.pick(id)) openMain(id); }} onOpenFolder={nav.openFolder} edit={editor.tree} onEdit={(id, k) => editor.onKey(k, id)}
             onCross={nav.openCrossing} onMarks={nav.clearCross} crossNote={nav.crossNote}
-            hits={hits && hits.stamp === source?.stamp ? hits.list : undefined} onHit={pickElement} onClearHits={() => setHits(null)}
+            hits={hits && hits.stamp === source?.stamp ? hits.list : undefined} onHit={(id) => { if (!editor.pick(id)) pickElement(id); }} onClearHits={() => setHits(null)}
           />
         ),
         views: catalog && <ViewsTab catalog={catalog} activeTitle={view?.title} onOpenView={(spec, label) => nav.openSpec(spec, label)} />,
@@ -334,10 +331,7 @@ export function App({ user }: { user?: Me }) {
         onShown={showViews} leftOut={editor.making ? 0 : read.leftOut} onSeeChange={() => openOfDraft(CHANGE, CHANGE.title)} onCloseLeftOut={read.dismiss}
         status={shownStatus} theme={diagramTheme} onTheme={setDiagramTheme} frame={sel.frame} onEvent={onEvent} onCut={openCut} onMap={() => sel.setFromTree(false)}
         overlay={editor.layer}
-        made={made && {
-          name: made.name, onClose: editor.forgetMade,
-          onAsk: canTalkPlan ? () => { editor.forgetMade(); setWritten((w) => ({ text: `Ligue ${made.name} a `, n: w.n + 1 })); right.show('chat'); } : undefined,
-        }}
+        made={editor.note}
         alertActions={alerts} canPresent={() => true} presenting={presenting}
         home={{
           askEnabled, onAsk: ask, onSearch, onOpenUnit: (id) => openMain(id, 'Visão'), onAllViews: () => setViewsRequest((n) => n + 1),

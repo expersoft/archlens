@@ -2,8 +2,9 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Action, Card, RelRef, ViewEdge, ViewNode } from './api';
 import { DocTab } from './DocTab';
 import { lifeLabel } from './edit/life';
-import type { CardKind } from './edit/NodeBar';
-import { ChevronDownIcon, ChevronRightIcon, EditIcon, TrashIcon } from './icons';
+import type { LineAsk } from './edit/useLine';
+import type { NodeAct } from './edit/NodeBar';
+import { ChevronDownIcon, ChevronRightIcon, EditIcon, LinkIcon, MoreIcon, TrashIcon } from './icons';
 import { LAYER_VAR, layerLabel, typeLine } from './labels';
 import { mainChart } from './mainChart';
 import { NodeCard } from './NodeCard';
@@ -39,9 +40,11 @@ export interface DetailsProps {
   /** O cartão com um editor aberto: fica aberto e não recolhe (o texto não confirmado não some). */
   editing?: 'properties' | 'doc' | null;
   /** O que edita o próprio elemento: o lápis junto do nome, o ciclo de vida e a exclusão. */
-  edits?: { wait?: string; onOpen: (kind: CardKind) => void };
+  edits?: { wait?: string; /** Uma unidade não se liga. */ unit?: boolean; onOpen: (kind: NodeAct) => void };
   /** O cartão de edição aberto aqui, quando a visão não mostra o elemento. */
   editCard?: ReactNode;
+  /** Abre o cartão de uma relação: de uma linha da visão ou, sem ela, de tudo o que liga os dois. */
+  onLine?: (line: LineAsk) => void;
   /** Gráficos do elemento (as ações do menu do nó); mostra a seção "Gráficos". */
   charts?: { actions: Action[]; onOpen: (a: Action) => void };
 }
@@ -104,7 +107,7 @@ function Charts({ actions, onOpen }: NonNullable<DetailsProps['charts']>) {
 
 export const INVITE = 'Clique num elemento do diagrama para ver o que ele é e com quem se relaciona.';
 
-export function Details({ card, viewNode: shownNode, inView, headerActions, invite = true, viewEdges, nodeId, onPick, onSelectInView, onGlossary, base, docsEnabled, layer, slots, actions, editing, charts, edits, editCard }: DetailsProps) {
+export function Details({ card, viewNode: shownNode, inView, headerActions, invite = true, viewEdges, nodeId, onPick, onSelectInView, onGlossary, base, docsEnabled, layer, slots, actions, editing, charts, edits, editCard, onLine }: DetailsProps) {
   // Seguir uma relação troca o cartão, e o botão que tinha o foco some: o teclado continua no título do novo elemento.
   const title = useRef<HTMLHeadingElement>(null);
   const followed = useRef<string | null>(null);
@@ -115,6 +118,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
   const follow = (id: string, pick: (id: string) => void, text: ReactNode) => (
     <button type="button" className="go" onClick={() => { followed.current = id; pick(id); }}>{text}</button>
   );
+  const see = (what: string, line: LineAsk) => onLine && <button type="button" className="np-line" aria-label={`Ver a ligação: ${what}`} title="Ver a ligação" onClick={() => onLine(line)}><MoreIcon size={14} /></button>;
   if (!nodeId) {
     return (
       <div className="dp">
@@ -130,6 +134,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
     Object.entries(groups ?? {}).flatMap(([t, l]) => l.map((r, i) => (
       <li key={`${dir}:${t}:${r.id}:${i}`}>
         {follow(r.id, onPick, <>{r.sentence ?? `${t}: ${r.name}`}{r.technology && <> <span className="chip">{r.technology}</span></>}</>)}
+        {edits && see(r.sentence ?? r.name, { between: dir === 'out' ? [nodeId, r.id] : [r.id, nodeId], sentence: r.sentence })}
       </li>
     )));
   const props = Object.entries(card?.properties ?? {});
@@ -145,6 +150,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
     return (
       <li key={r.id}>
         {follow(other, onSelectInView, <>{r.help?.sentence ?? `${r.type}: ${r.from} → ${r.to}`}{r.technology && <> <span className="chip">{r.technology}</span></>}</>)}
+        {see(r.help?.sentence ?? r.type, { edge: r.id })}
       </li>
     );
   });
@@ -162,6 +168,7 @@ export function Details({ card, viewNode: shownNode, inView, headerActions, invi
         {edits && (
           <div className="np-edits">
             <button type="button" aria-label={`Ciclo de vida: ${lifeLabel(status)}`} title={edits.wait ?? 'Mudar o ciclo de vida'} disabled={!!edits.wait} onClick={() => edits.onOpen('life')}><span className={`dot ${status}`} aria-hidden="true" />{lifeLabel(status)}</button>
+            {!edits.unit && <button type="button" title={edits.wait ?? 'Ligar a outro elemento (C)'} disabled={!!edits.wait} onClick={() => edits.onOpen('link')}><LinkIcon size={14} /> Ligar</button>}
             <button type="button" title={edits.wait ?? 'Excluir (Delete)'} disabled={!!edits.wait} onClick={() => edits.onOpen('remove')}><TrashIcon size={14} /> Excluir</button>
           </div>
         )}

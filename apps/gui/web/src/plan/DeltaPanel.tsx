@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ChangeOrigin, PlanPreviewResult, PreviewChange } from '../api';
+import type { ChangeOrigin, LinkRef, PlanPreviewResult, PreviewChange } from '../api';
 import { MARK_CLASS, MARK_WORD } from '../mark';
 import { fieldLabel, fieldTitle, fieldValue } from './fields';
 import { lockText, type Lock } from './lock';
@@ -15,12 +15,14 @@ function Origin({ o }: { o: ChangeOrigin | 'ambos' | undefined }) {
 }
 
 type OnUndo = (id: string, field: string) => void;
-interface ItemProps { c: PreviewChange; selected: boolean; onPick?: (id: string) => void; onUndo?: OnUndo; locked?: Lock }
+type OnUnlink = (link: LinkRef) => void;
+interface ItemProps { c: PreviewChange; selected: boolean; onPick?: (id: string) => void; onUndo?: OnUndo; onUnlink?: OnUnlink; locked?: Lock }
 
-function Undo({ id, field, what, onUndo, locked }: { id: string; field: string; what: string; onUndo?: OnUndo; locked?: Lock }) {
-  if (!onUndo) return null;
-  return <button type="button" className="undo" disabled={!!locked} title={locked ? lockText(locked) : undefined} onClick={() => onUndo(id, field)}><UndoIcon size={14} /> Desfazer {what}</button>;
+function UndoButton({ what, locked, run }: { what: string; locked?: Lock; run(): void }) {
+  return <button type="button" className="undo" disabled={!!locked} title={locked ? lockText(locked) : undefined} onClick={run}><UndoIcon size={14} /> Desfazer {what}</button>;
 }
+const Undo = ({ id, field, what, onUndo, locked }: { id: string; field: string; what: string; onUndo?: OnUndo; locked?: Lock }) =>
+  (onUndo ? <UndoButton what={what} locked={locked} run={() => onUndo(id, field)} /> : null);
 
 const plural = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 /** What a removal takes along: it comes back with it, so it has no undoing of its own. */
@@ -36,7 +38,7 @@ function Along({ name, list }: { name: string; list: PreviewChange[] }) {
   );
 }
 
-function Change({ c, along = [], docs, selected, onPick, onUndo, locked }: ItemProps & { along?: PreviewChange[]; /** Its documentation is in the list too, with its own undoing. */ docs?: boolean }) {
+function Change({ c, along = [], docs, selected, onPick, onUndo, onUnlink, locked }: ItemProps & { along?: PreviewChange[]; /** Its documentation is in the list too, with its own undoing. */ docs?: boolean }) {
   const target = c.kind === 'element' ? c.id : null;
   const undo = c.undo ?? [], fields = c.fields ?? [];
   // to make and to remove are one thing: what was typed in it goes along
@@ -53,6 +55,7 @@ function Change({ c, along = [], docs, selected, onPick, onUndo, locked }: ItemP
           : <span className="chg-name">{c.name}</span>}
         <Origin o={c.origin} />
         {whole && <Undo {...with_} field={whole} what={whole === 'remove' ? 'a exclusão' : 'a criação'} />}
+        {c.link && onUnlink && <UndoButton what={c.sign === '−' ? 'a exclusão' : 'a ligação'} locked={locked} run={() => onUnlink(c.link!)} />}
       </div>
       {c.type && <div className="t">{c.type}</div>}
       {c.description && <p className="chg-desc">{c.description}</p>}
@@ -101,7 +104,7 @@ function DocChange({ c, selected, onPick, onUndo, locked }: ItemProps) {
 }
 
 /** What the draft changes, as text, and the questions still open. */
-export function DeltaPanel({ result, selected, onPick, onUndo, onAnswer, locked }: { result: PlanPreviewResult | null; selected?: string | null; onPick?: (id: string) => void; onUndo?: OnUndo; onAnswer?: (key: string, resolution: string) => void; locked?: Lock }) {
+export function DeltaPanel({ result, selected, onPick, onUndo, onUnlink, onAnswer, locked }: { result: PlanPreviewResult | null; selected?: string | null; onPick?: (id: string) => void; onUndo?: OnUndo; onUnlink?: OnUnlink; onAnswer?: (key: string, resolution: string) => void; locked?: Lock }) {
   if (!result) return <p className="meta delta-empty">Nada planejado ainda.</p>;
   const elements = result.changes.filter((c) => c.kind === 'element');
   const relations = result.changes.filter((c) => c.kind === 'relationship');
@@ -122,7 +125,7 @@ export function DeltaPanel({ result, selected, onPick, onUndo, onAnswer, locked 
       {ownRelations.length > 0 && (
         <section>
           <h3>Relações ({ownRelations.length})</h3>
-          <ul aria-label="Relações alteradas">{ownRelations.map((c) => <Change key={c.id} c={c} selected={!!selected && !!c.ends?.includes(selected)} />)}</ul>
+          <ul aria-label="Relações alteradas">{ownRelations.map((c) => <Change key={c.id} c={c} selected={!!selected && !!c.ends?.includes(selected)} onUnlink={onUnlink} locked={locked} />)}</ul>
         </section>
       )}
       {docs.length > 0 && (

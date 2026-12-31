@@ -2,6 +2,7 @@ import { forwardRef, type ReactNode, useCallback, useEffect, useImperativeHandle
 import { parseMessage, send, withTheme, type Act, type BridgeEvent } from './bridge';
 import type { ViewResult } from './api';
 import { AlertBadge, type AlertAction } from './AlertBadge';
+import { isNodeKey } from './shortcuts';
 import type { Theme } from './theme';
 import { ExportIcon, FlowIcon, GroupIcon, LabelIcon, LegendIcon, MatrixIcon, MoonIcon, PlayIcon, PresentIcon, SunIcon } from './icons';
 
@@ -87,7 +88,7 @@ export const Diagram = forwardRef<HTMLIFrameElement, DiagramProps>(function Diag
       if (!e) return;
       if (e.type === 'state') setFlags({ flowing: e.flowing, labels: e.labels, legend: e.legend, matrix: e.matrix });
       if (e.type === 'ready') { setFlags(OFF); send(frame.current, { type: 'theme', theme: themeRef.current }); }
-      if (e.type === 'key' && e.key !== 'F2' && e.key !== 'Delete') {
+      if (e.type === 'key' && !isNodeKey(e)) {
         // Atalhos da GUI e Escape com o foco dentro do diagrama: repete no window do host, onde a GUI escuta.
         const { type: _t, ...init } = e;
         window.dispatchEvent(new KeyboardEvent('keydown', init));

@@ -354,6 +354,36 @@ test('cartão: aparece ao passar o mouse, com a frase da relação, e fica quand
   assert.equal(card.hidden, true);
 });
 
+test('na GUI, a linha clicada é dita, sem o cartão da página; clicar noutra coisa também', async t => {
+  const p = await placed(t, chain(), LANDSCAPE), card = p.$('.hovercard'), edge = p.svg().querySelector('.edge');
+  const lines = () => { const out = p.posts.filter(m => m.type === 'line').map(({ source: _, type: __, ...l }) => l); p.posts.length = 0; return out; };
+  const click = el => el.dispatchEvent(new p.window.MouseEvent('click', { bubbles: true, clientX: 7, clientY: 9 }));
+  const NONE = { id: null, x: 0, y: 0 };
+  click(edge);
+  assert.deepEqual([lines(), card.hidden], [[{ id: edge.dataset.edge, x: 7, y: 9 }], true]);
+  // the balloon on its way does not come under the card of the GUI
+  const over = el => el.dispatchEvent(new p.window.MouseEvent('pointerover', { bubbles: true, clientX: 7, clientY: 9 }));
+  over(edge); click(edge); over(edge);
+  await wait(140);
+  assert.equal(card.hidden, true);
+  p.posts.length = 0;
+  p.click(p.node('a')); assert.deepEqual(lines(), [NONE]);
+  p.click(p.node('b')); assert.deepEqual(lines(), [], 'uma vez só');
+  click(edge); lines(); p.key('Escape'); assert.deepEqual(lines(), [NONE]);
+  p.document.body.classList.add('presenting');
+  click(edge); assert.deepEqual([lines(), card.hidden], [[], false], 'na apresentação, o da página');
+});
+
+test('glossário: abre no tipo pedido, e um desconhecido abre no começo', async t => {
+  const p = await placed(t, chain(), LANDSCAPE), at = () => [...p.document.querySelectorAll('.flash')].map(e => e.id);
+  p.document.querySelectorAll('[id^="gl-"], #glossary').forEach(e => { e.scrollIntoView = () => {}; });
+  p.host({ source: 'archlens-host', type: 'act', act: 'glossary', kind: 'serving' });
+  assert.deepEqual([p.$('.help').hidden, at()], [false, ['gl-serving']]);
+  p.host({ source: 'archlens-host', type: 'act', act: 'glossary', kind: '"] nada' });
+  assert.ok(at().includes('glossary'));
+  assert.deepEqual(p.errors, []);
+});
+
 test('na GUI, o nó escolhido não abre o cartão por cima da barra de edição; os outros, sim', async t => {
   const p = await placed(t, chain(), LANDSCAPE), card = p.$('.hovercard');
   const over = id => p.node(id).dispatchEvent(new p.window.MouseEvent('pointerover', { bubbles: true, clientX: 5, clientY: 5 }));
@@ -514,6 +544,53 @@ test('F2 e Delete só saem com algo selecionado, e sem Ctrl, Meta ou Alt', async
   p.archlens.trace('b');
   p.key('F2'); p.key('Delete'); p.key('F2', { ctrlKey: true }); p.key('Delete', { altKey: true }); p.key('Delete', { metaKey: true });
   assert.deepEqual(keys(), ['F2', 'Delete']);
+});
+
+test('ligar: em modo de escolha, o clique e o teclado dizem o destino, sem selecionar', async t => {
+  const p = await placed(t, unitShop(), CONTAINERS);
+  const host = m => p.host({ source: 'archlens-host', ...m });
+  const said = () => { const out = p.posts.filter(m => ['picked', 'select', 'expand', 'context'].includes(m.type)).map(m => `${m.type} ${m.id}`); p.posts.length = 0; return out; };
+  host({ type: 'select', id: 'a.x' }); await p.news(); said();
+  host({ type: 'pick', from: 'a.x', not: ['u', 7] });
+  p.click(p.node('b')); assert.deepEqual(said(), ['picked b']);
+  p.click(p.svg().querySelector('.b-title')); assert.deepEqual(said(), ['picked a']);
+  p.click(p.node('a.x')); p.click(p.svg().querySelector('.f-chip')); assert.deepEqual(said(), [], 'a origem e quem não pode');
+  for (const key of ['Enter', ' ']) p.node('c').dispatchEvent(new p.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  assert.deepEqual(said(), ['picked c', 'picked c']);
+  p.click(p.svg().querySelector('.edge')); assert.equal(p.$('.hovercard').hidden, true, 'a linha não responde');
+  for (const type of ['dblclick', 'contextmenu']) p.node('b').dispatchEvent(new p.window.MouseEvent(type, { bubbles: true, cancelable: true }));
+  p.pointer('pointerdown', 10, 10); p.pointer('pointerup', 10, 10); p.key('Escape');
+  assert.deepEqual([said(), p.withClass('sel')], [[], ['a.x']], 'a origem continua escolhida');
+  assert.deepEqual(p.withClass('no-pick').filter(x => x === 'a.x'), ['a.x']);
+  assert.ok(p.svg().querySelector('.gframe.no-pick'));
+  host({ type: 'pick', from: null, not: [] });
+  assert.deepEqual([p.svg().classList.contains('picking'), p.withClass('no-pick')], [false, []]);
+  p.click(p.node('b')); assert.deepEqual(said(), ['select b']);
+});
+
+test('ligar: o lugar dito é o do destino, enquanto ele é dado', async t => {
+  const p = await placed(t, chain(), LANDSCAPE);
+  const pick = m => p.host({ source: 'archlens-host', type: 'pick', ...m });
+  p.host({ source: 'archlens-host', type: 'select', id: 'a' }); await p.news();
+  pick({ from: 'a', not: [], at: 'c' }); assert.equal((await p.news()).at(-1).id, 'c');
+  pick({ from: 'a', not: [], at: 'nada' }); assert.deepEqual((await p.news()).at(-1), HIDDEN);
+  pick({ from: null, not: [] }); assert.equal((await p.news()).at(-1).id, 'a');
+});
+
+test('ligar: mensagem malformada não entra no modo', async t => {
+  const p = await placed(t, chain(), LANDSCAPE);
+  for (const m of [{ from: 7, not: [] }, { from: 'a' }, { from: 'a', not: 'b' }, { not: [] }]) p.host({ source: 'archlens-host', type: 'pick', ...m });
+  assert.equal(p.svg().classList.contains('picking'), false);
+  assert.deepEqual(p.errors, []);
+});
+
+test('C sai só com algo selecionado, sem Ctrl, Meta ou Alt', async t => {
+  const p = await placed(t, chain(), LANDSCAPE);
+  const keys = () => p.posts.filter(m => m.type === 'key').map(m => m.key);
+  p.key('c'); assert.deepEqual(keys(), []);
+  p.archlens.trace('b');
+  p.key('c'); p.key('C'); p.key('c', { ctrlKey: true }); p.key('c', { metaKey: true }); p.key('c', { altKey: true });
+  assert.deepEqual(keys(), ['c', 'C']);
 });
 
 test('fora da GUI: o título do sistema não é botão, e nada de lugar é dito', async t => {

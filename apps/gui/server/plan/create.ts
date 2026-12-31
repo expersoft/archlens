@@ -2,11 +2,10 @@
 import { aliasKey, describe, findCandidates } from '../../../../scripts/lib/index.ts';
 import { checkDescription, checkEdits, checkName, deltaElements, NAME_MAX, RESERVED_KEYS } from './edits.ts';
 import { palette } from './palette.ts';
-import { reach, shapeOf } from './reach.ts';
-import { refusedOf } from './draft.ts';
+import { reachDraft } from './reach.ts';
 import type { ElementType, Model, RawElement } from '../../../../scripts/lib/index.ts';
 import type { Draft } from './draft.ts';
-import type { Edits, NewElement, NodeEdits, ScreenConflict } from './edits.ts';
+import type { Edits, ElementConflict, NewElement, NodeEdits } from './edits.ts';
 import type { Scene } from './reach.ts';
 
 /** `distinct`: the person said they are others, whatever they look like. */
@@ -24,7 +23,7 @@ const refuse = (message: string) => Object.assign(new Error(message), { code: 'E
 /** What there is to compare a name with, and what is on its way out. */
 export interface Known {
   scene: Scene;
-  conflicts: ScreenConflict[];
+  conflicts: ElementConflict[];
   /** What the screen (`gone`) and the chat (`leaving`) remove: root → it and all inside it. Nothing goes in there. */
   gone: ReadonlyMap<string, ReadonlySet<string>>;
   leaving: ReadonlyMap<string, ReadonlySet<string>>;
@@ -33,8 +32,8 @@ export interface Known {
 }
 
 export function knownOf(draft: Draft, model: Model): Known {
-  const edits = draft.edits ?? {}, base = shapeOf(model);
-  const { scene, composition, conflicts, leaves: leaving } = reach(base, draft.delta, edits, draft.kept ?? [], refusedOf(draft));
+  const edits = draft.edits ?? {};
+  const { scene, composition, conflicts, leaves: leaving } = reachDraft(draft, model);
   const gone = new Map(composition.removed.map(r => [r.root, r.ids]));
   const out = new Set(composition.removed.flatMap(r => [...r.ids]));
   const ids = new Set([...model.elements.keys(), ...scene.chat.keys(), ...Object.keys(edits).filter(id => edits[id].create)]);

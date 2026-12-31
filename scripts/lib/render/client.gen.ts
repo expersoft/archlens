@@ -14,7 +14,7 @@ export const CLIENT = `(() => {
   var edgeIn = (s, id) => $(\`.edge[data-edge="\${CSS.escape(id)}"]\`, s);
 
   // state.ts
-  var state = { current: 0, selected: null, previewing: null, pinned: null, dragging: false };
+  var state = { current: 0, selected: null, previewing: null, pinned: null, dragging: false, picking: null, lined: false };
   function initState() {
     state.data = JSON.parse($("#archlens-data").textContent);
     state.sections = $$(".view");
@@ -107,7 +107,22 @@ export const CLIENT = `(() => {
     card.innerHTML = pinnedCardHtml(view(), id);
     placeCard(x, y);
   }
+  function openLine(id, x, y) {
+    if (!embedded() || document.body.classList.contains("presenting")) {
+      pinCard(id, x, y);
+      return;
+    }
+    unpin();
+    clearTimeout(state.hoverTimer);
+    preview("edge", id);
+    state.lined = true;
+    post({ type: "line", id, x, y });
+  }
   function unpin() {
+    if (state.lined) {
+      state.lined = false;
+      post({ type: "line", id: null, x: 0, y: 0 });
+    }
     state.pinned = null;
     card.hidden = true;
     card.classList.remove("pinned");
@@ -123,7 +138,7 @@ export const CLIENT = `(() => {
       s.addEventListener("pointerover", (e) => {
         if (e.pointerType === "touch" || state.dragging) return;
         const h = target(e);
-        if (!h) return;
+        if (!h || state.picking) return;
         clearTimeout(state.hoverTimer);
         if (state.previewing && state.previewing.kind === h.kind && state.previewing.id === h.id) return;
         const x = e.clientX, y = e.clientY;
@@ -146,7 +161,7 @@ export const CLIENT = `(() => {
       });
       s.addEventListener("focusin", (e) => {
         const t = around(e, ".node");
-        if (!t) return;
+        if (!t || state.picking) return;
         const r = t.getBoundingClientRect();
         preview("node", t.dataset.node);
         showCard("node", t.dataset.node, r.right, r.top);
@@ -507,6 +522,31 @@ export const CLIENT = `(() => {
     tick();
   }
 
+  // pick.ts
+  function setPick(from, not, at) {
+    const s = svg();
+    $$(".no-pick", s).forEach((e) => e.classList.remove("no-pick"));
+    s.classList.toggle("picking", from !== null);
+    if (from === null) state.picking = null;
+    else {
+      if (!state.picking) {
+        stop();
+        clearPreview();
+        unpin();
+        hideCard();
+      }
+      state.picking = { not: /* @__PURE__ */ new Set([from, ...not]), at };
+      for (const id of state.picking.not) (nodeIn(s, id) ?? frameIn(s, id))?.classList.add("no-pick");
+    }
+    postBox();
+  }
+  function pickAt(e) {
+    if (!state.picking) return false;
+    const t = around(e, \`.node, \${FRAME_LABEL}\`), id = t && (t.dataset.node ?? frameOf(t));
+    if (id && !state.picking.not.has(id)) post({ type: "picked", id });
+    return true;
+  }
+
   // views.ts
   var inAddress = () => state.data.views.findIndex((v) => \`#\${encodeURIComponent(v.key)}\` === location.hash);
   function show(i, fromHash) {
@@ -677,7 +717,7 @@ export const CLIENT = `(() => {
         state.dragging = false;
         postBox();
         s.classList.remove("panning");
-        if (!moved && !around(e, held())) {
+        if (!moved && !state.picking && !around(e, held())) {
           clearTrace();
           unpin();
         }
@@ -693,6 +733,7 @@ export const CLIENT = `(() => {
         } else openFrame(id);
       };
       s.addEventListener("click", (e) => {
+        if (pickAt(e)) return;
         const label = around(e, FRAME_LABEL);
         if (label) {
           choose(label);
@@ -706,11 +747,11 @@ export const CLIENT = `(() => {
           return;
         }
         const ed = around(e, ".edge");
-        if (ed) pinCard(ed.dataset.edge, e.clientX, e.clientY);
+        if (ed) openLine(ed.dataset.edge, e.clientX, e.clientY);
       });
       s.addEventListener("dblclick", (e) => {
         const g = around(e, ".node");
-        if (!g) return;
+        if (!g || state.picking) return;
         const id = g.dataset.node;
         const target = data.views.findIndex((v) => v.key !== view().key && (v.scope === id || v.anchor === id) && (v.notation !== "c4" || v.level === "container" || v.level === "component"));
         if (embedded()) {
@@ -721,11 +762,17 @@ export const CLIENT = `(() => {
       });
       if (embedded()) s.addEventListener("contextmenu", (e) => {
         const g = around(e, \`.node, \${FRAME_LABEL}\`);
-        if (!g) return;
+        if (!g || state.picking) return;
         e.preventDefault();
         post({ type: "context", id: g.dataset.node ?? frameOf(g), x: e.clientX, y: e.clientY });
       });
       s.addEventListener("keydown", (e) => {
+        if (state.picking && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          e.stopPropagation();
+          pickAt(e);
+          return;
+        }
         const label = around(e, FRAME_LABEL);
         if (label && (e.key === "Enter" || e.key === " ")) {
           e.preventDefault();
@@ -817,6 +864,17 @@ export const CLIENT = `(() => {
     document.body.classList.toggle(cls);
     tb(button).classList.toggle("on");
   }
+  function openGlossary(kind) {
+    if (view().summary) return;
+    $(".help").hidden = false;
+    const t = kind && document.getElementById(\`gl-\${kind}\`) || document.getElementById("glossary");
+    const d = t.closest("details");
+    if (d) d.open = true;
+    t.scrollIntoView({ block: "start", behavior: state.reduced ? "auto" : "smooth" });
+    t.classList.remove("flash");
+    void t.offsetWidth;
+    t.classList.add("flash");
+  }
   var actions = {
     prev: () => show(state.current - 1),
     next: () => show(state.current + 1),
@@ -848,17 +906,7 @@ export const CLIENT = `(() => {
     help: () => {
       $(".help").hidden = !$(".help").hidden;
     },
-    glossary: (b) => {
-      if (view().summary) return;
-      $(".help").hidden = false;
-      const t = b?.dataset.type && document.getElementById(\`gl-\${b.dataset.type}\`) || document.getElementById("glossary");
-      const d = t.closest("details");
-      if (d) d.open = true;
-      t.scrollIntoView({ block: "start", behavior: state.reduced ? "auto" : "smooth" });
-      t.classList.remove("flash");
-      void t.offsetWidth;
-      t.classList.add("flash");
-    }
+    glossary: (b) => openGlossary(b?.dataset.type)
   };
   function initKeys() {
     document.addEventListener("click", (e) => {
@@ -928,6 +976,7 @@ export const CLIENT = `(() => {
           actions.glossary();
           break;
         case "Escape":
+          if (state.picking) break;
           stop();
           clearTrace();
           unpin();
@@ -963,7 +1012,8 @@ export const CLIENT = `(() => {
       const m = ev.data;
       if (m?.source !== "archlens-host") return;
       if (m.type === "act" && isHostAct(m.act)) {
-        actions[m.act]();
+        if (m.act === "glossary" && typeof m.kind === "string") openGlossary(m.kind);
+        else actions[m.act]();
         postState();
       } else if (m.type === "theme" && (m.theme === "light" || m.theme === "dark")) document.documentElement.dataset.theme = m.theme;
       else if (m.type === "select") {
@@ -973,10 +1023,11 @@ export const CLIENT = `(() => {
         } else if (m.id && frameIn(svg(), String(m.id))) selectFrame(String(m.id));
         else clearTrace();
       } else if (m.type === "mark" && Array.isArray(m.ids)) markGone(m.ids.filter((id) => typeof id === "string"));
+      else if (m.type === "pick" && (m.from === null || typeof m.from === "string") && Array.isArray(m.not)) setPick(m.from, m.not.filter((id) => typeof id === "string"), typeof m.at === "string" ? m.at : void 0);
     });
     addEventListener("keydown", (e) => {
       const gui = (e.ctrlKey || e.metaKey) && (e.code === "KeyB" || e.code === "KeyK");
-      const edit = state.selected !== null && (e.key === "F2" || e.key === "Delete") && !e.ctrlKey && !e.metaKey && !e.altKey;
+      const edit = state.selected !== null && ["F2", "Delete", "c", "C"].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey;
       if (!gui && !edit && e.key !== "Escape") return;
       if (gui || edit) e.preventDefault();
       post({ type: "key", key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey });
@@ -1002,7 +1053,7 @@ export const CLIENT = `(() => {
     return { x, y, w, h };
   }
   function boxNow() {
-    const id = state.selected, r = id === null ? null : rectOf(id);
+    const id = state.picking?.at ?? state.selected, r = id === null ? null : rectOf(id);
     if (!r) return NOWHERE;
     const stage = svg().getBoundingClientRect(), vb = state.vb[state.current], k = Math.min(stage.width / vb.w, stage.height / vb.h);
     const x = stage.left + (stage.width - vb.w * k) / 2 + (r.x - vb.x) * k, y = stage.top + (stage.height - vb.h * k) / 2 + (r.y - vb.y) * k, w = r.w * k, h = r.h * k;

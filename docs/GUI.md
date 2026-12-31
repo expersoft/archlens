@@ -419,15 +419,42 @@ diagrama C4, o título da moldura do sistema também se escolhe.
 | **Editar nome e descrição** | `F2` | Abre o cartão com os dois campos. Se já houver outro elemento com o nome, ou um parecido, o cartão diz qual e deixa seguir se for outro |
 | **Ciclo de vida** | | Em discussão, Planejado, Ativo, Obsoleto ou Aposentado. Aposentar pede confirmação e mostra o que muda |
 | **Novo** | | Cria um elemento dentro do escolhido ou, quando nada cabe dentro dele, na unidade que você indicar. **Criar e adicionar outro** mantém o cartão aberto |
+| **Ligar** | `C` | Escolhe a quem o elemento se liga ([abaixo](#ligar-e-excluir-ligações)). Uma unidade não se liga |
 | **Excluir** | `Delete` | Mostra antes o que sai junto, em vermelho no diagrama, e as visões salvas afetadas. Oferece **Aposentar no lugar** |
 
-`Enter` confirma, `Esc` fecha o cartão, e as setas andam pela barra. As mesmas ações estão no botão direito do nó e em **Detalhes**; na árvore, `F2` e `Delete` valem para a linha ativa. O nó excluído continua na tela, marcado, com
-**Desfazer a exclusão**. O que você cria pode não aparecer na visão aberta (falta uma ligação, por exemplo): a tela diz por quê e onde ele está.
+`Enter` confirma, `Esc` fecha o cartão, e as setas andam pela barra. As mesmas ações estão no botão direito do nó e em **Detalhes**; na árvore, `F2`, `C` e `Delete` valem para a linha ativa. O nó excluído continua na tela, marcado, com
+**Desfazer a exclusão**. O que você cria pode não aparecer na visão aberta (falta uma ligação, por exemplo): a tela diz por quê e onde ele está, e oferece **Ligar**.
 
 Para criar sem escolher um nó, use **Novo** na barra de cima, em qualquer tela, inclusive na página inicial e com a base vazia. Dentro de um sistema em C4, o cartão já vem para criar nele; **Dentro de** e
 **Unidade** mudam o lugar.
 
 Os tipos que o cartão **Novo** oferece vêm do servidor: em ArchiMate, por camada; em C4, os que cabem no nível. Cada tipo aparece com o seu símbolo, sobre a cor da camada. Nada disso chama o modelo de linguagem.
+
+### Ligar e excluir ligações
+
+**Ligar.** Comece pela barra, pela tecla `C`, por **Ligar a…** no botão direito ou no `⋯` da árvore, ou por **Detalhes**. Escolha então o destino: clique nele no diagrama ou
+na árvore, ou procure pelo nome, que acha também quem não está na visão (com nomes iguais, escreva também onde ele está: "api loja"). `Esc` desiste. O cartão oferece só frases que valem para o par ("usa", "envia dados para",
+"realiza"…), da mais comum à menos:
+
+- **Mais tipos** mostra todas as relações aceitas entre os dois, e **Inverter** troca o sentido; **Detalhes** guarda a descrição e a tecnologia, opcionais.
+- **Vai gravar** diz, por extenso, a relação que entra no rascunho e o que ela muda na análise de impacto.
+- Se os dois já têm ligação, o cartão diz qual. Refazer uma que você acabou de excluir a traz de volta como estava; com outro acesso, descrição ou tecnologia, entra a nova
+  no lugar dela.
+- Se a visão aberta não mostra a ligação criada, um aviso diz isso e leva a **O que muda**.
+
+**Ver e excluir.** Clique numa linha para ler o que ela diz; em **Detalhes**, o `⋯` ao lado de cada relação abre o mesmo cartão. Quem pode editar vê também o que está gravado
+por trás dela:
+
+| A linha é | O cartão |
+|---|---|
+| Uma relação | **Excluir** direto |
+| Várias relações somadas | A lista, desmarcada: escolha quais saem |
+| Derivada, que resume um caminho | As relações do caminho, desmarcadas |
+| Só do desenho | Nada a excluir |
+
+Antes de excluir, o cartão avisa quem fica **sem nenhuma ligação**. Uma relação que uma visão salva usa como passo, pelo id, não sai pela tela: o cartão diz qual é a visão. O
+que se cria e o que se exclui aparece em **Mudanças**, com **Desfazer a ligação** e **Desfazer a exclusão**. Se o chat quiser de volta o que você excluiu, ou propuser a mesma
+ligação com outro texto, a tela pergunta.
 
 **Detalhes** tem ainda `Editar` nas propriedades e na documentação. Toda mudança entra no rascunho, junto do que veio da conversa, e a tela passa
 a **Com mudanças**, sem trocar de visão. Editar a partir de **Gravado** começa sempre do nó como o rascunho o deixa.
@@ -449,7 +476,7 @@ a **Com mudanças**, sem trocar de visão. Editar a partir de **Gravado** começ
 - **Conflito com o chat:** se o chat quiser mudar o que você editou, mexer dentro do que você excluiu ou excluir o que você mudou, abre um aviso que diz o que cada escolha deixa:
   **Manter o seu** ou **Usar o do chat**. Se o nome que você deu já foi tomado na base, o aviso pede outro nome ou desfaz a criação; o **Aplicar** fica bloqueado até a resposta.
 - **Enquanto o chat roda**, as edições da tela ficam travadas.
-- Criar e excluir relações, e mover um elemento de lugar, ainda são só pela conversa ou pela CLI.
+- Mover um elemento de lugar e trocar o tipo ainda são só pela conversa ou pela CLI.
 
 Durante uma rodada do chat ou uma gravação o `Editar` fica desabilitado (`Aguarde o chat terminar para editar`, `Aguarde a gravação terminar`), e
 um rascunho salvo ilegível não é sobrescrito: o erro aparece. O nó que o rascunho remove diz isso e não oferece `Editar`. Trocar de aba não perde o texto em

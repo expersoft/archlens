@@ -4,6 +4,7 @@ import type { Action, ViewData } from '../api';
 import { send, type BridgeEvent } from '../bridge';
 import type { Step } from '../history';
 import type { Navigation } from '../nav/useNavigation';
+import { isNodeKey } from '../shortcuts';
 import type { Source } from '../source';
 
 /** `items` null: the actions are on their way (the menu is open already). */
@@ -30,6 +31,8 @@ function boxStore(chosen: () => string | null) {
 }
 export type BoxStore = Pick<ReturnType<typeof boxStore>, 'get' | 'subscribe'>;
 
+export interface Picking { from: string; not: string[]; at?: string }
+
 /** The chosen element. `step`: the view on screen, told by `now` on every render. */
 export function useSelection() {
   const [selected, setSelected] = useState<string | null>(null);
@@ -38,7 +41,14 @@ export function useSelection() {
   const frame = useRef<HTMLIFrameElement>(null);
   const now = useRef<{ selected: string | null; step?: Step }>({ selected });
   now.current.selected = selected;
-  const box = useMemo(() => boxStore(() => now.current.selected), []);
+  /** The other end of a relationship is being chosen in the diagram; `at`: the box told is of this one. */
+  const picking = useRef<Picking | null>(null);
+  const box = useMemo(() => boxStore(() => picking.current?.at ?? now.current.selected), []);
+  const pick = useCallback((next: Picking | null) => {
+    if (!next && !picking.current) return;
+    picking.current = next;
+    if (!now.current.step?.view.summary) send(frame.current, { type: 'pick', from: null, not: [], ...next });
+  }, []);
   const marked = useRef<string[]>([]);
   /** Paints these as on their way out; another page of the diagram is told again. */
   const mark = useCallback((ids: string[]) => {
@@ -65,11 +75,11 @@ export function useSelection() {
     }
     choose(id, tree);
   }, [tell, choose]);
-  return { selected, fromTree, setFromTree, frame, now, echoes, tell, choose, select, box, mark, marked };
+  return { selected, fromTree, setFromTree, frame, now, echoes, tell, choose, select, box, mark, marked, pick, picking };
 }
 export type Selection = ReturnType<typeof useSelection>;
 
-export function useBridge({ sel, nav, source, busy, leave, onKey }: { sel: Selection; nav: Navigation; source: Source | null; busy: boolean; leave(): boolean; onKey(key: 'F2' | 'Delete'): void }) {
+export function useBridge({ sel, nav, source, busy, leave, onKey, onPicked, onLine }: { sel: Selection; nav: Navigation; source: Source | null; busy: boolean; leave(): boolean; onKey(key: string): void; onPicked(id: string): void; onLine(line: { id: string; x: number; y: number } | null): void }) {
   const [menu, setMenu] = useState<Menu | null>(null);
   const menuTicket = useRef(0);
   const closeMenu = useCallback(() => { menuTicket.current++; setMenu(null); }, []);
@@ -95,7 +105,9 @@ export function useBridge({ sel, nav, source, busy, leave, onKey }: { sel: Selec
 
   const onEvent = (e: BridgeEvent) => {
     if (e.type === 'state') { setMatrix(e.matrix); return; }
-    if (e.type === 'key') { if (e.key === 'F2' || e.key === 'Delete') onKey(e.key); return; }
+    if (e.type === 'key') { if (isNodeKey(e)) onKey(e.key); return; }
+    if (e.type === 'picked') { onPicked(e.id); return; }
+    if (e.type === 'line') { if (ready.current && !(busy && e.id !== null)) onLine(e.id === null ? null : { id: e.id, x: e.x, y: e.y }); return; }
     if (e.type === 'box') { if (ready.current) box.set(e.id === null ? null : { id: e.id, x: e.x, y: e.y, w: e.w, h: e.h, visible: e.visible }); return; }
     const { frame, tell, echoes, selected: prev } = sel;
     if (busy && (e.type === 'context' || e.type === 'expand')) return;
@@ -115,6 +127,7 @@ export function useBridge({ sel, nav, source, busy, leave, onKey }: { sel: Selec
       setMatrix(false);
       box.set(null);
       if (sel.marked.current.length && !step?.view.summary) sel.mark(sel.marked.current);
+      if (sel.picking.current) sel.pick(sel.picking.current);
       if (prev && !step?.view.summary && drawsIt(step, prev)) tell(prev);
       if (step?.matrix && matrixSent.current !== step) {
         matrixSent.current = step;

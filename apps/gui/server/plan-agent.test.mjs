@@ -233,6 +233,18 @@ test('draftState lista as edições da tela', () => withBase(async ctx => {
   assert.ok(cleared.seen[0].input.text.includes('edições feitas na tela (não refaça nem contradiga sem perguntar): loja: documentação (apagada)'));
 }));
 
+test('o chat sabe do que se ligou e se excluiu na tela', () => withBase(async ctx => {
+  const p = scripted([turn([call('reply', { text: 'ok' })])]);
+  const links = { add: [{ from: 'loja', to: 'erp', type: 'access', accessType: 'read', description: 'consulta' }], remove: [{ id: 'x', from: 'crm', to: 'loja', type: 'serving' }] };
+  await runPlan(ctx, req(ctx, { draft: { ...newDraft(ctx), links } }), opts(p));
+  const t = p.seen[0].input.text;
+  assert.ok(t.includes('edições feitas na tela (não refaça nem contradiga sem perguntar): ligado na tela: loja access (read) erp ("consulta"); ligação excluída na tela: crm serving loja'), t);
+  const many = { add: Array.from({ length: 300 }, (_, i) => ({ from: `a${i}`, to: 'loja', type: 'serving' })), remove: [] };
+  const big = scripted([turn([call('reply', { text: 'ok' })])]);
+  await runPlan(ctx, req(ctx, { draft: { ...newDraft(ctx), links: many } }), opts(big));
+  assert.match(big.seen[0].input.text, /ligado na tela: .*\(\+\d+\)/);
+}));
+
 test('set_delta do agente que não cita o nó editado mantém draft.edits', () => withBase(async ctx => {
   const edits = { loja: { properties: { criticidade: 'média' } } };
   const p = scripted([turn([call('set_delta', { delta: NEW })]), turn([call('plan_draft')]), turn([call('reply', { text: 'pronto' })])]);

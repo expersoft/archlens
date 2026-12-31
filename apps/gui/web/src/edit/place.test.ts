@@ -34,8 +34,8 @@ describe('placeCard', () => {
     ['embaixo do nó, com a barra em cima', box(400, 100), card, { x: 300, y: 168 }],
     ['embaixo da barra, quando ela não cabe em cima', box(400, 5), card, { x: 300, y: 123 }],
     ['em cima da barra, sem lugar embaixo', box(400, 400), card, { x: 300, y: 142 }],
-    ['ao lado, à esquerda, sem lugar em cima nem embaixo', box(600, 250), { w: 300, h: 400 }, { x: 267, y: 200 }],
-    ['ao lado, à direita, sem lugar à esquerda', box(100, 250), { w: 300, h: 400 }, { x: 233, y: 200 }],
+    ['ao lado, à esquerda, sem lugar em cima nem embaixo', box(600, 250), { w: 300, h: 400 }, { x: 249, y: 200 }],
+    ['ao lado, à direita, sem lugar à esquerda', box(100, 250), { w: 300, h: 400 }, { x: 251, y: 200 }],
     ['nó maior que a tela: embaixo da barra', box(-200, -200, 1600, 1200), card, { x: 350, y: 58 }],
   ])('%s', (_n, b, size, at) => {
     const p = placeCard(b, size, stage);

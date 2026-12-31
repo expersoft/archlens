@@ -3,8 +3,9 @@
 import { createHash } from 'node:crypto';
 import { aliasKey, inferKind } from '../../../../scripts/lib/index.ts';
 import { deltaElements, fieldsOf, screenConflicts } from './edits.ts';
-import type { C4Kind, Delta, DeltaElement, ElementType, Model } from '../../../../scripts/lib/index.ts';
-import type { Composition, Edits, Kept, Reading, ScreenConflict, Touch } from './edits.ts';
+import type { C4Kind, Delta, DeltaElement, ElementType, Model, Plan } from '../../../../scripts/lib/index.ts';
+import type { Composition, Edits, ElementConflict, Kept, Reading, Touch } from './edits.ts';
+import type { Links } from './links.ts';
 
 /** What is read of the base. */
 export interface BaseShape {
@@ -109,7 +110,7 @@ export function sceneOf(base: BaseShape, delta: Delta | null, edits: Edits): Sce
 }
 
 /** Equal for the same content, whatever the order of its keys. */
-const digestOf = (v: unknown): string => createHash('sha1').update(JSON.stringify(v ?? null, (_, x: unknown) => (
+export const digestOf = (v: unknown): string => createHash('sha1').update(JSON.stringify(v ?? null, (_, x: unknown) => (
   x !== null && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x))).digest('hex').slice(0, 16);
 
 /** What the chat proposes in `ids` (the ends of its relationships included), each proposal with the digest that tells it from another. */
@@ -157,7 +158,7 @@ function ownerOf(scene: Scene, edits: Edits, id: string, leaving: ReadonlySet<st
 }
 
 export interface Reached {
-  scene: Scene; composition: Composition; conflicts: ScreenConflict[];
+  scene: Scene; composition: Composition; conflicts: ElementConflict[];
   /** What the chat removes and the draft does not hold back: root → it and all inside it. */
   leaves: ReadonlyMap<string, ReadonlySet<string>>;
 }
@@ -175,11 +176,11 @@ export function readingOf({ base, ref }: Scene): Reading {
   };
 }
 
-/** `refused`: the removals of the chat answered "no". */
-export function reach(base: BaseShape, delta: Delta | null, edits: Edits, kept: Kept[], refused: ReadonlySet<string>): Reached {
+/** `refused`: the removals of the chat answered "no"; `links`: the relationships made on screen, which count as something done in their ends. */
+export function reach(base: BaseShape, delta: Delta | null, edits: Edits, kept: Kept[], refused: ReadonlySet<string>, links: readonly { from: string; to: string }[] = []): Reached {
   const scene = sceneOf(base, delta, edits);
   const ids = Object.keys(edits);
-  const conflicts: ScreenConflict[] = [];
+  const conflicts: ElementConflict[] = [];
   const skip = new Set<string>(), overruled = new Set<string>(), leaving = new Set<string>(), strip = new Set<string>();
   const leaves = new Map<string, ReadonlySet<string>>();
   const isKept = (id: string, field: string) => kept.find(k => k.id === id && k.field === field);
@@ -189,11 +190,14 @@ export function reach(base: BaseShape, delta: Delta | null, edits: Edits, kept: 
     if (op.op !== 'remove' || !scene.known(root) || refused.has(root) || leaving.has(root) || (Object.hasOwn(edits, root) && edits[root].remove)) continue;
     const all = scene.subtree(root);
     const mine = ids.filter(id => all.has(id) && fieldsOf(edits[id]).some(f => f !== 'remove'));
-    if (mine.length && isKept(root, 'remove-chat')) { overruled.add(root); continue; }
+    const tied = links.filter(l => all.has(l.from) || all.has(l.to));
+    if (mine.length + tied.length && isKept(root, 'remove-chat')) { overruled.add(root); continue; }
     leaving.add(root);
     leaves.set(root, all);
     for (const id of ids) if (all.has(id)) skip.add(id);
-    if (mine.length) conflicts.push({ kind: 'removed-there', id: root, field: 'remove-chat', touches: mine.map(id => ({ id, name: scene.name(id), what: edits[id].create ? 'create' : 'change' })) });
+    const touches: Touch[] = [...mine.map((id): Touch => ({ id, name: scene.name(id), what: edits[id].create ? 'create' : 'change' })),
+      ...tied.map((l): Touch => ({ id: all.has(l.from) ? l.to : l.from, name: `${scene.name(l.from)} → ${scene.name(l.to)}`, what: 'link' }))];
+    if (touches.length) conflicts.push({ kind: 'removed-there', id: root, field: 'remove-chat', touches });
   }
 
   let removed: Composition['removed'] = [];
@@ -234,3 +238,10 @@ export function reach(base: BaseShape, delta: Delta | null, edits: Edits, kept: 
   conflicts.push(...screenConflicts(delta, live, kept, readingOf(scene)));
   return { scene, conflicts, leaves, composition: { inBase: base.has, ref: scene.ref, known: scene.known, parent: scene.parent, removed, strip, skip, overruled } };
 }
+
+/** The removals of the chat answered "no". */
+export const refusedOf = (draft: { plan: Plan | null }): ReadonlySet<string> => new Set((draft.plan?.items ?? []).filter(i => i.class === 'op' && i.op === 'remove' && i.resolution === 'no').map(i => (i as { target: string }).target));
+
+/** The same, of a whole draft. */
+export const reachDraft = (draft: { delta: Delta | null; plan: Plan | null; edits?: Edits; kept?: Kept[]; links?: Links }, model: Model): Reached =>
+  reach(shapeOf(model), draft.delta, draft.edits ?? {}, draft.kept ?? [], refusedOf(draft), draft.links?.add);

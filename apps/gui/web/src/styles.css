@@ -92,6 +92,19 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .new-free[hidden]{display:none}
 .new-free .node-card.in-pane{width:340px;max-height:100%;margin:0;pointer-events:auto;box-shadow:0 12px 32px rgba(34,38,43,.2)}
 .edit-layer>*{pointer-events:auto}
+.link-strip{position:absolute;z-index:5;top:calc(var(--bar-h) + 12px);left:12px;width:min(460px,calc(100% - 24px));padding:10px 12px;border:1px solid var(--line-strong);border-left:4px solid var(--sel-ink);border-radius:8px;background:var(--panel);color:var(--ink);box-shadow:0 12px 32px rgba(34,38,43,.2);font-size:13px}
+.link-strip[hidden],.link-list[hidden]{display:none}
+.link-strip p{margin:0 0 8px;overflow-wrap:anywhere}
+.link-strip p.card-err,.link-strip p.card-note{margin:8px 0 0}
+.link-find{display:flex;gap:8px}
+.link-find input{flex:1;min-width:0;padding:6px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit}
+.link-find button{padding:4px 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer;font:inherit}
+.link-list{margin:8px 0 0;max-height:min(260px,40vh);overflow:auto}
+.link-list>div{padding:5px 8px;border-radius:6px;cursor:pointer;overflow-wrap:anywhere}
+.link-list small{color:var(--muted);font-size:12px}
+.link-list>div:hover{background:var(--seg)}
+.link-list>div[aria-selected="true"]{background:var(--sel-soft);color:var(--sel-ink)}
+.link-list>div[aria-selected="true"] small{color:inherit}
 .node-bar{position:absolute;z-index:1;display:flex;gap:2px;padding:3px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);box-shadow:0 4px 14px rgba(34,38,43,.18)}
 .node-bar button{position:relative;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--ink);cursor:pointer;font:inherit;font-size:13px}
 .node-bar button:hover,.node-bar button[aria-expanded="true"]{background:var(--seg)}
@@ -500,6 +513,8 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .side.right.floating{position:absolute;z-index:2;top:calc(var(--bar-h) + 16px);right:60px;flex-basis:360px;width:360px;max-width:calc(100% - 76px);max-height:calc(100% - var(--bar-h) - 32px);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(34,38,43,.14)}
 .main:has(.shown-bar)>.side.right.floating{top:calc(var(--bar-h) + 60px);max-height:calc(100% - var(--bar-h) - 76px)}
 /* a janela da documentação, aberta do cartão solto, cobre também a barra do diagrama */
+/* choosing whom to link: the card of the element would be over some of them */
+.main:has(.link-strip:not([hidden]))>.side.right.floating{visibility:hidden}
 .side.right.floating:has(.doc-win-veil){z-index:50}
 .right-grip{position:absolute;z-index:1;left:0;top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none}
 .right-grip:hover,.right-grip:focus-visible{background:var(--sel-line)}
@@ -548,7 +563,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .center-body[aria-busy] .home{opacity:.55;transition:opacity .15s}
 .center-here{position:relative}
 .center-here,.side-by{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column}
-.side-by{border-right:2px solid var(--line-strong)}
+.side-by{position:relative;border-right:2px solid var(--line-strong)}
 .side-name{padding:0 4px}
 .instead{max-width:52ch;text-align:center;padding:16px;color:var(--ink)}
 .instead button{border:1px solid var(--ink);background:var(--ink);color:var(--panel);border-radius:6px;padding:6px 14px;cursor:pointer;font:inherit}
@@ -613,6 +628,27 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .card-note{margin:8px 0 0;color:var(--muted)}
 .card-impact p{margin:0 0 6px;overflow-wrap:anywhere}
 .card-impact ul{max-height:140px;overflow:auto;margin:4px 0 0;padding:6px 8px 6px 22px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.card-phrases{margin:0;padding:0;border:0;min-width:0;max-height:220px;overflow:auto}
+.node-card .card-phrases label{display:flex;align-items:baseline;gap:8px;margin:0;padding:5px 6px;border-radius:6px;color:var(--ink);font-size:13px;cursor:pointer}
+.node-card .card-phrases label:has(:checked){background:var(--sel-soft);color:var(--sel-ink)}
+.card-phrases label>span{min-width:0;overflow-wrap:anywhere}
+.card-phrases small{color:var(--muted);font-size:12px}
+.card-phrases label:has(:checked) small{color:inherit}
+.node-card :is(.card-phrases,.card-rels) input{flex:none;width:auto;margin:0;align-self:center}
+.card-line p{margin:0 0 6px;overflow-wrap:anywhere}
+.card-rels{margin:8px 0 0;padding:0;border:0;min-width:0;max-height:220px;overflow:auto}
+.card-rels legend{padding:0;color:var(--muted);font-size:12px}
+.node-card .card-rels label{display:flex;align-items:baseline;gap:8px;margin:0;color:var(--ink);font-size:13px;cursor:pointer}
+.card-rels label>span{min-width:0;overflow-wrap:anywhere}
+.card-rel{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:5px 6px}
+.card-rels .card-rel>:not(label){margin-left:22px}
+.card-rel small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.card-rel small.card-err{color:var(--danger)}
+.card-line .card-acts .linkish{flex:1 0 100%;border:0;background:none;padding:0}
+.np-line{display:inline-flex;align-items:center;justify-content:center;width:24px;height:22px;margin-left:4px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);vertical-align:top;cursor:pointer}
+.np-line:hover{background:var(--seg);color:var(--ink)}
+.card-links{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 2px}
+.card-write{margin:10px 0 0;padding-top:8px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .held{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
 .held li{padding:6px 8px;border-left:3px solid var(--sel-line);background:var(--warn-bg);color:var(--warn);overflow-wrap:anywhere}
 .held .linkish{color:inherit}

@@ -3,6 +3,7 @@
 import { validResolution } from '../../../../scripts/lib/index.ts';
 import { alikeOf, assertEditable, createElements, freeId, homonyms, knownOf, nameHeld } from './create.ts';
 import { applyEdit, chatValue, checkDescription, checkName, checkStatus, citedBy, composeDelta, deltaElements, fieldsOf, reopen, withEntry, withId } from './edits.ts';
+import { LINK_OPS, relinked, resolveLink, unlinked } from './link-edits.ts';
 import { proposed, reach, readingOf, takenBy } from './reach.ts';
 import type { Model, Plan } from '../../../../scripts/lib/index.ts';
 import type { CreateOp, Held, Known, Other } from './create.ts';
@@ -12,17 +13,17 @@ import type { Scene } from './reach.ts';
 
 /**
  * An edit as the browser sends it: nothing in it was checked. By `op`: create (see CreateOp); rename { id, name?, description?,
- * distinct? }; status { id, status }; remove { id }; undo { id, field? }; answer { key, resolution }; and properties, doc and
+ * distinct? }; status { id, status }; remove { id }; undo { id, field? }; answer { key, resolution }; link, unlink and undo-link, in link-edits.ts; and properties, doc and
  * resolve, as applyEdit takes them.
  */
 export interface ScreenEdit { op: string; id?: string; [field: string]: unknown }
 type Named = ScreenEdit & { id: string };
 /** The draft with the edit; `held`: the names left out, `created`: the ids made, `also`: same name, another type. */
-export interface Changed { draft: Draft; created?: string[]; held?: Held[]; also?: Other[] }
+export interface Changed { draft: Draft; created?: string[]; held?: Held[]; also?: Other[]; /** What was asked for was a removal taken back. */ restored?: true }
 
 const refuse = (message: string, code = 'E_GUI_DRAFT') => Object.assign(new Error(message), { code });
 /** Edits that answer the plan or take back what was done: they stand even when the plan gets worse, or there would be no way out. */
-export const isWayOut = (edit: { op: string }): boolean => ['undo', 'resolve', 'answer'].includes(edit.op);
+export const isWayOut = (edit: { op: string }): boolean => ['undo', 'undo-link', 'resolve', 'answer'].includes(edit.op);
 
 const layerOf = (draft: Draft): { edits: Edits; kept: Kept[] } => ({ edits: draft.edits ?? {}, kept: draft.kept ?? [] });
 const withKept = (kept: Kept[], add: Kept[]): Kept[] => [...kept.filter(k => !add.some(a => a.id === k.id && a.field === k.field)), ...add];
@@ -71,7 +72,7 @@ function rename(draft: Draft, edit: Named, model: Model): Changed {
   const answered = withKept(layerOf(out).kept, seen);
   // under another id, what the chat said of it goes along: the old one may be somebody else's
   const there = to === id ? { kept: answered } : { delta: withId(draft.delta, id, to), kept: answered.map(k => (k.id === id ? { ...k, id: to } : k)) };
-  return { draft: { ...out, ...there }, ...(also.length ? { also } : {}) };
+  return { draft: relinked({ ...out, ...there }, id, to), ...(also.length ? { also } : {}) };
 }
 
 /** A created element under another id, with what was created in it. */
@@ -111,7 +112,7 @@ function uncreate(draft: Draft, root: string, scene: Scene): Draft {
     const { group: _, ...rest } = create;
     next[id] = { ...e, create: rest };
   }
-  return { ...draft, edits: next, kept: kept.filter(k => Object.hasOwn(next, k.id) || !Object.hasOwn(edits, k.id)) };
+  return unlinked({ ...draft, edits: next, kept: kept.filter(k => Object.hasOwn(next, k.id) || !Object.hasOwn(edits, k.id)) }, new Set([...all].filter(id => !scene.base.has(id))));
 }
 
 /** The same, and the chat's delta without what it said of them: once the id is somebody else's, or the place is gone, it has no use. */
@@ -176,6 +177,7 @@ function namedByChat(draft: Draft, id: string, name: unknown, model: Model): Dra
 function resolve(draft: Draft, edit: Named, model: Model): Draft {
   const { id, field, choice } = edit, { edits, kept } = layerOf(draft);
   if (choice !== 'mine' && choice !== 'theirs') throw refuse(`resposta de conflito desconhecida: ${choice}`);
+  if (typeof field === 'string' && field.startsWith('link:')) return resolveLink(draft, field, choice, model);
   const known = knownOf(draft, model), { scene } = known;
   const c = known.conflicts.find(x => x.id === id && x.field === field);
   if (!c) throw refuse(`não há conflito em "${field}" de "${id}"`);
@@ -189,7 +191,7 @@ function resolve(draft: Draft, edit: Named, model: Model): Draft {
       const next = Object.fromEntries(Object.entries(edits).filter(([x]) => !all.has(x)));
       // choosing the chat's removal is the answer to its question
       const plan = draft.plan && { ...draft.plan, items: draft.plan.items.map(i => (i.class === 'op' && i.op === 'remove' && i.target === id ? { ...i, resolution: 'yes' } : i)) };
-      return { ...draft, edits: next, kept: kept.filter(k => !all.has(k.id)), plan };
+      return unlinked({ ...draft, edits: next, kept: kept.filter(k => !all.has(k.id)), plan }, all);
     }
     case 'taken': case 'orphan':
       if (choice === 'theirs') return purge(draft, id, scene);
@@ -212,6 +214,7 @@ export function answerPlan(draft: Draft, key: unknown, resolution: unknown): Dra
 export function changeDraft(draft: Draft, edit: ScreenEdit, model: Model): Changed {
   if (edit.op === 'create') return createElements(draft, edit as unknown as CreateOp, model);
   if (edit.op === 'answer') return { draft: answerPlan(draft, edit.key, edit.resolution) };
+  if (Object.hasOwn(LINK_OPS, edit.op)) return LINK_OPS[edit.op](draft, edit, model);
   if (typeof edit.id !== 'string' || !edit.id.trim()) throw refuse('edição inválida');
   switch (edit.op) {
     case 'rename': return rename(draft, edit as Named, model);

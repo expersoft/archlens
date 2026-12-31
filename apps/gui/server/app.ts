@@ -4,7 +4,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { join, resolve, sep, extname } from 'node:path';
 import { queryOn, resolveFilled, viewAnswer, formatViewAnswer, plainWikilinks } from '../../../scripts/lib/index.ts';
 import { createBaseRegistry, unknownBase } from './bases.ts';
-import { catalog, findElements, labelsOf } from './catalog.ts';
+import { catalog, ENDS_MAX, findElements, labelsOf } from './catalog.ts';
 import { createViews, MODES } from './views.ts';
 import { createViewPool } from './view-pool.ts';
 import { actionsFor, crossing, currentOf, flipSpec, folderView } from './navigation.ts';
@@ -392,7 +392,9 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     }).filter(b => b.can.length)],
     ['GET', /^\/api\/bases\/([^/]+)\/catalog$/, 'ver', async (_req, [b]) => catalog(await registry.context(b))],
     ['GET', /^\/api\/bases\/([^/]+)\/find$/, 'ver', async (_req, [b], url) =>
-      findElements(await registry.context(b), url.searchParams.get('q') ?? '')],
+      url.searchParams.has('ends')
+        ? findElements(await registry.context(b), url.searchParams.get('q') ?? '', ENDS_MAX, true)
+        : findElements(await registry.context(b), url.searchParams.get('q') ?? '')],
     ['POST', /^\/api\/bases\/([^/]+)\/view$/, 'ver', async (req, [b], _url, res) => {
       const { signal } = abortOnClose(res);
       const { spec, mode = 'auto', answer } = await readObject(req) as { spec?: SpecInput; mode?: ViewMode; answer?: unknown };
