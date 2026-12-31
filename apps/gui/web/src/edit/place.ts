@@ -34,3 +34,10 @@ export function placeCard(box: Rect, size: Size, stage: Size): { x: number; y: n
   if (right + GAP + size.w <= stage.w) return { x: Math.round(right + GAP), y };
   return { x, y };
 }
+
+/** The middle of each side, where a line can be pulled from: none in a node too small for them, nor out of the stage. */
+export function pointsOf({ x, y, w, h }: Rect, stage: Size): { side: 'top' | 'right' | 'bottom' | 'left'; x: number; y: number }[] {
+  if (w < 64 || h < 40) return [];
+  const all = [{ side: 'top', x: x + w / 2, y }, { side: 'right', x: x + w, y: y + h / 2 }, { side: 'bottom', x: x + w / 2, y: y + h }, { side: 'left', x, y: y + h / 2 }] as const;
+  return all.filter((p) => p.x >= 0 && p.x <= stage.w && p.y >= 0 && p.y <= stage.h);
+}

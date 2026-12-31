@@ -79,7 +79,7 @@ export function useSelection() {
 }
 export type Selection = ReturnType<typeof useSelection>;
 
-export function useBridge({ sel, nav, source, busy, leave, onKey, onPicked, onLine }: { sel: Selection; nav: Navigation; source: Source | null; busy: boolean; leave(): boolean; onKey(key: string): void; onPicked(id: string): void; onLine(line: { id: string; x: number; y: number } | null): void }) {
+export function useBridge({ sel, nav, source, busy, leave, onKey, onPicked, onOver, onLine }: { sel: Selection; nav: Navigation; source: Source | null; busy: boolean; leave(): boolean; onKey(key: string): void; onPicked(id: string): void; onOver(e: { n: number; id: string | null }): void; onLine(line: { id: string; x: number; y: number } | null): void }) {
   const [menu, setMenu] = useState<Menu | null>(null);
   const menuTicket = useRef(0);
   const closeMenu = useCallback(() => { menuTicket.current++; setMenu(null); }, []);
@@ -107,6 +107,7 @@ export function useBridge({ sel, nav, source, busy, leave, onKey, onPicked, onLi
     if (e.type === 'state') { setMatrix(e.matrix); return; }
     if (e.type === 'key') { if (isNodeKey(e)) onKey(e.key); return; }
     if (e.type === 'picked') { onPicked(e.id); return; }
+    if (e.type === 'over') { onOver(e); return; }
     if (e.type === 'line') { if (ready.current && !(busy && e.id !== null)) onLine(e.id === null ? null : { id: e.id, x: e.x, y: e.y }); return; }
     if (e.type === 'box') { if (ready.current) box.set(e.id === null ? null : { id: e.id, x: e.x, y: e.y, w: e.w, h: e.h, visible: e.visible }); return; }
     const { frame, tell, echoes, selected: prev } = sel;

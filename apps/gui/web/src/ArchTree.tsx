@@ -303,6 +303,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
         key={row.key}
         id={`${prefix}${row.key}`}
         role="treeitem"
+        data-link-id={row.id && row.kind !== 'unit' ? row.id : undefined}
         data-change={row.change && MARK_CLASS[row.change]}
         aria-label={markedName(row.label, row.change, tag)}
         className={['at-row', i === at && 'active', row.id && row.id === selected && 'sel'].filter(Boolean).join(' ')}

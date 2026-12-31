@@ -79,7 +79,8 @@ export function useLinking(p: LinkingProps) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: another base is what ends it
   useEffect(() => () => { end(); setMade(null); }, [base, end]);
 
-  const begin = (from: string, search = false) => {
+  /** `to`: who the other end is, known already. */
+  const begin = (from: string, search = false, to: string | null = null) => {
     if (elements.get(from)?.type === 'grouping') { p.say(UNIT); return; }
     end();
     const mine = ticket.current;
@@ -90,7 +91,8 @@ export function useLinking(p: LinkingProps) {
       // on a touch screen the field would bring the keyboard over the diagram
       setQuiet(!search && !!window.matchMedia?.('(pointer: coarse)').matches);
       setMade(null);
-      setAt({ from, to: null });
+      if (to !== null) setOver(now.current.drawn && !now.current.covered);
+      setAt({ from, to });
     }, (e: unknown) => { const text = errMsg(e); if (text) now.current.say(text); });
   };
 
@@ -151,8 +153,8 @@ export function useLinking(p: LinkingProps) {
   const not = useMemo(() => {
     const data = step?.view.data as ViewData | null | undefined;
     const all = [...Object.keys(data?.nodes ?? {}), ...Object.keys(data?.frames ?? {}), ...(data?.boundaries ?? [])];
-    return at ? all.filter((id) => { const e = elements.get(id); return e?.type === 'grouping' || e?.change === '−'; }) : [];
-  }, [at, step, elements]);
+    return all.filter((id) => { const e = elements.get(id); return e?.type === 'grouping' || e?.change === '−'; });
+  }, [step, elements]);
   const { pick: tellPick } = sel;
   useEffect(() => { tellPick(from && !presenting ? { from, not, ...(to && place ? { at: place } : {}) } : null); }, [tellPick, from, to, not, place, presenting]);
 
@@ -188,7 +190,7 @@ export function useLinking(p: LinkingProps) {
     </Popover>
   );
   return {
-    at, over, place, begin, pick, end, card,
+    at, over, place, begin, pick, end, card, why, not,
     strip: at && !at.to && source && (
       <LinkStrip
         name={nameOf(at.from)} error={error} hidden={presenting} focus={!quiet}
