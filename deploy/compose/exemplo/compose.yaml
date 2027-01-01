@@ -1,0 +1,104 @@
+# EXEMPLO, para experimentar no próprio computador: os segredos e as senhas daqui são públicos. Para um servidor de verdade,
+# use ../producao. Depois de "docker compose up -d --wait", abra https://archlens.localhost (o navegador avisa do certificado:
+# quem o assina é uma autoridade criada aqui) e entre como edi, com a senha edi-exemplo.
+name: archlens-exemplo
+
+services:
+  caddy:
+    image: caddy:2.11.9
+    restart: unless-stopped
+    environment:
+      ARCHLENS_HTTPS_PORT: ${ARCHLENS_HTTPS_PORT:-443}
+    # Só neste computador. Os dois lados da porta do https são iguais, porque o archlens também passa por ela para achar o login.
+    ports:
+      - "127.0.0.1:${ARCHLENS_HTTP_PORT:-80}:80"
+      - "127.0.0.1:${ARCHLENS_HTTPS_PORT:-443}:${ARCHLENS_HTTPS_PORT:-443}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    networks:
+      default:
+        aliases: [archlens.localhost, login.localhost]
+    security_opt: [no-new-privileges]
+    healthcheck:
+      test: [CMD, test, -s, /data/caddy/pki/authorities/local/root.crt]
+      interval: 2s
+      start_period: 30s
+
+  # Copia o certificado da autoridade: a pasta do Caddy só abre para o administrador do contêiner, e o archlens não é um.
+  ca:
+    image: caddy:2.11.9
+    command: [sh, -c, cp /data/caddy/pki/authorities/local/root.crt /ca/root.crt && chmod 644 /ca/root.crt]
+    depends_on:
+      caddy: { condition: service_healthy }
+    volumes:
+      - caddy:/data:ro
+      - ca:/ca
+    network_mode: none
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: start-dev --import-realm
+    restart: unless-stopped
+    environment:
+      KC_HOSTNAME: https://login.localhost:${ARCHLENS_HTTPS_PORT:-443}
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      ARCHLENS_URL: https://archlens.localhost:${ARCHLENS_HTTPS_PORT:-443}
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin-exemplo
+    volumes:
+      - ./realm.json:/opt/keycloak/data/import/realm.json:ro
+    security_opt: [no-new-privileges]
+    healthcheck:
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]
+      interval: 3s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+
+  # Escreve a configuração e, se não há base nenhuma, traz a de exemplo. Como administrador do contêiner, e só com o que isso pede.
+  semente:
+    image: ${ARCHLENS_IMAGE:-ghcr.io/expersoft/archlens:dev}
+    user: "0:0"
+    entrypoint: [sh, /exemplo/semente.sh]
+    environment:
+      ARCHLENS_HTTPS_PORT: ${ARCHLENS_HTTPS_PORT:-443}
+    volumes:
+      - ./semente.sh:/exemplo/semente.sh:ro
+      - ./archlens-gui.json:/exemplo/archlens-gui.json:ro
+      - ../base:/exemplo/base:ro
+      - config:/config
+      - data:/data
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    security_opt: [no-new-privileges]
+
+  archlens:
+    image: ${ARCHLENS_IMAGE:-ghcr.io/expersoft/archlens:dev}
+    restart: unless-stopped
+    depends_on:
+      ca: { condition: service_completed_successfully }
+      semente: { condition: service_completed_successfully }
+      keycloak: { condition: service_healthy }
+    environment:
+      ARCHLENS_HTTPS_PORT: ${ARCHLENS_HTTPS_PORT:-443} # só para o Compose refazer o archlens quando a porta muda
+      ARCHLENS_CLIENT_SECRET: segredo-de-exemplo
+      ARCHLENS_SESSION_KEY: chave-de-exemplo-com-mais-de-32-bytes
+      NODE_EXTRA_CA_CERTS: /ca/root.crt
+    volumes:
+      - config:/config:ro
+      - ca:/ca:ro
+      - data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    stop_grace_period: 120s # a gravação em curso termina antes
+
+volumes:
+  caddy:
+  ca:
+  config:
+  data:

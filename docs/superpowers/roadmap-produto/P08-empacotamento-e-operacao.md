@@ -8,6 +8,8 @@
 >
 > **Revisto em 2027-01-01.** O chart Helm, com uma cópia do servidor, e os exemplos para EKS, AKS e on-premises passam para a parte A. A B fica com
 > várias cópias. Desenho da parte A, em três entregas: [empacotamento e operação](../specs/2027-01-01-empacotamento-e-operacao-design.md), aprovado, com um plano por entrega.
+> Entrega 1 (servidor operável e imagem) incorporada no PR #116; a 2 (Docker Compose e [guia do administrador](../../servidor.md)) está feita; falta a 3 (chart Helm e
+> `login-check`).
 
 ## Objetivo
 

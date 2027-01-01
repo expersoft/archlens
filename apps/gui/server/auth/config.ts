@@ -13,6 +13,8 @@ export interface AuthConfig {
 
 const FIELDS = ['issuer', 'clientId', 'clientSecretEnv', 'sessionKeyEnv', 'publicUrl', 'scopes', 'groupsClaim', 'sessionHours', 'logoutUrl'];
 const KEY_BYTES = 32;
+/** The secrets of deploy/compose/exemplo: anybody can read them, and the key alone lets one sign a session as anyone. */
+const EXAMPLE = new Set(['segredo-de-exemplo', 'chave-de-exemplo-com-mais-de-32-bytes']);
 const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 const configError = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_CONFIG' });
@@ -46,7 +48,9 @@ export function checkAuth(raw: unknown, env: Env): AuthConfig {
   const secret = (field: 'clientSecretEnv' | 'sessionKeyEnv') => {
     const name = raw[field];
     if (!isText(name)) return bad(`${field} é obrigatório: o nome da variável de ambiente, nunca o valor`);
-    return env[name] || bad(`${field}: a variável ${name} não está no ambiente nem no .env`);
+    const value = env[name] || bad(`${field}: a variável ${name} não está no ambiente nem no .env`);
+    if (EXAMPLE.has(value) && !isLocalUrl(site!) && !site!.hostname.endsWith('.localhost')) bad(`${field}: a variável ${name} está com o segredo do exemplo, que é público`);
+    return value;
   };
   const clientSecret = secret('clientSecretEnv');
   const sessionKey = secret('sessionKeyEnv');

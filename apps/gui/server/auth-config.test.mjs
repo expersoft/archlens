@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from './config.ts';
@@ -75,6 +75,18 @@ test('login: cada campo errado é recusado, com o nome dele e sem o segredo', ()
   refused({}, /T_SECRET/, { env: { T_KEY: KEY } });
   refused({}, /T_KEY/, { env: { T_SECRET: SECRET } });
   refused({}, /T_KEY.*32 bytes.*openssl rand -base64 32/, { env: { T_SECRET: SECRET, T_KEY: 'k'.repeat(31) } });
+});
+
+test('os segredos do exemplo com Docker, que são públicos, só valem em *.localhost', () => {
+  const example = readFileSync(new URL('../../../deploy/compose/exemplo/compose.yaml', import.meta.url), 'utf8');
+  const written = name => new RegExp(`${name}: (\\S+)`).exec(example)[1];
+  const PUBLIC = { T_SECRET: written('ARCHLENS_CLIENT_SECRET'), T_KEY: written('ARCHLENS_SESSION_KEY') };
+  const real = { T_SECRET: SECRET, T_KEY: KEY };
+  for (const name of Object.keys(PUBLIC)) refused({}, new RegExp(`${name}.*exemplo`), { env: { ...real, [name]: PUBLIC[name] } });
+  for (const publicUrl of ['http://localhost:5180', 'https://archlens.localhost', 'https://archlens.localhost:8443']) {
+    assert.ok(load({ auth: { ...AUTH, publicUrl } }, { env: PUBLIC }).auth);
+  }
+  refused({ auth: { ...AUTH, publicUrl: 'https://localhost.empresa.com' } }, /exemplo/, { env: PUBLIC });
 });
 
 test('permissões: precisam do login, de papel e de base que existam', () => {

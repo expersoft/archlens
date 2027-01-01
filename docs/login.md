@@ -189,9 +189,8 @@ token do git, as chaves ssh) só servem aos repositórios que você libera para 
 
 ## No servidor
 
-- **TLS.** O archlens serve `http`; o `https` fica num proxy na frente (nginx, balanceador). Preserve o cabeçalho `Host` original: com
-  login, o servidor só aceita o host de `publicUrl`. Cabeçalhos `X-Forwarded-*` são ignorados. A porta do archlens deve ser
-  alcançável só pelo proxy.
+O que o proxy e a rede precisam ter está no [guia do administrador](servidor.md#9-rede). Só do login:
+
 - **Sem login, só em `localhost`.** Escutar em outro endereço sem `auth` é erro ao iniciar. Se um proxy já faz o login na frente, diga
   isso com `--no-auth` ou `"auth": false`; aí todos que passam pelo proxy podem tudo.
 - **Telemetria.** `GET /api/telemetry` é recusado com o login ligado. Quem administra lê o `telemetry.file`.

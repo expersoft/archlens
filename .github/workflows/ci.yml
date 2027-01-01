@@ -221,7 +221,42 @@ jobs:
       - name: Testes da imagem
         env:
           ARCHLENS_IMAGE: archlens:teste
-        run: node --test deploy/tests/image.test.mjs
+        run: node --test deploy/tests/image.test.mjs deploy/tests/silencio.test.mjs
+
+  compose:
+    name: Exemplo com Docker Compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/gui/package-lock.json
+      - run: npm ci
+      - run: npm --prefix apps/gui ci
+      - name: Cache do Chromium
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Instalar o Chromium
+        run: npx playwright-core install --with-deps chromium
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: archlens:teste
+          cache-from: type=gha
+      # O pacote montado, não os arquivos soltos. Na falha, cada teste escreve o log de todos os serviços.
+      - name: Testes do Docker Compose
+        env:
+          ARCHLENS_IMAGE: archlens:teste
+        run: node --test --test-concurrency=1 deploy/tests/compose-config.test.mjs deploy/tests/compose.test.mjs
 
   windows:
     name: Lançadores no Windows

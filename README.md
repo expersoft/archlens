@@ -21,6 +21,7 @@ bin/archlens build examples/loja-online/architecture
 | Guia do usuário | [docs/GUIA.md](docs/GUIA.md) |
 | Referência da CLI | [docs/cli.md](docs/cli.md) (gerada de `archlens --help`) |
 | Configurar e operar a GUI | [docs/GUI.md](docs/GUI.md) |
+| Pôr no ar para um time: instalar, copiar, atualizar e resolver problemas | [docs/servidor.md](docs/servidor.md) |
 | Login da empresa, permissões por base, limite de uso do modelo por pessoa e registro de quem gravou | [docs/login.md](docs/login.md) |
 | DSL | [references/notation.md](references/notation.md) |
 | Visões | [references/views.md](references/views.md) |

@@ -1,0 +1,17 @@
+{
+  "bases": [
+    { "id": "loja", "name": "Loja Online", "path": "/data/loja/architecture" }
+  ],
+  "auth": {
+    "issuer": "https://login.localhost/realms/archlens",
+    "clientId": "archlens",
+    "clientSecretEnv": "ARCHLENS_CLIENT_SECRET",
+    "sessionKeyEnv": "ARCHLENS_SESSION_KEY",
+    "publicUrl": "https://archlens.localhost"
+  },
+  "access": {
+    "*": { "arquitetura": "editor" },
+    "loja": { "analistas": "analista", "leitura": "leitor" }
+  },
+  "plan": true
+}

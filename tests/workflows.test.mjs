@@ -104,6 +104,28 @@ test('ci.yml: a imagem do servidor é construída e testada em todo PR', () => {
   assert.equal(run.env.ARCHLENS_IMAGE, build.with.tags, 'sem a variável, os testes se pulam e o job passa sem provar nada');
 });
 
+test('ci.yml: o Docker Compose que o administrador baixa é testado em todo PR, com a imagem do próprio job', () => {
+  const { compose, imagem } = load('ci.yml').jobs;
+  assert.equal(compose.name, 'Exemplo com Docker Compose');
+  assert.equal(compose.if, undefined);
+  const build = compose.steps.find(s => String(s.uses).startsWith('docker/build-push-action'));
+  const run = compose.steps.find(s => (s.run ?? '').includes('deploy/tests/compose.test.mjs'));
+  assert.equal(build.with.load, true);
+  assert.equal(run.env.ARCHLENS_IMAGE, build.with.tags, 'sem a variável, os testes se pulam e o job passa sem provar nada');
+  assert.match(run.run, /--test-concurrency=1 .*deploy\/tests\/compose-config\.test\.mjs/);
+  assert.ok(imagem.steps.some(s => (s.run ?? '').includes('deploy/tests/silencio.test.mjs')));
+});
+
+test('tag.yml: o pacote do Docker Compose vai ao release depois da imagem que ele cita, e repetir o job o troca', { skip: process.platform === 'win32' }, () => {
+  const { pacote } = load('tag.yml').jobs;
+  assert.deepEqual(pacote.needs, ['tag', 'imagem'], 'antes da imagem, quem baixasse não conseguiria subir');
+  const r = runStep('tag.yml', 'gh release upload', { env: { VERSAO: '1.0.0', RUNNER_TEMP: '.' }, fakes: { node: 'mkdir -p "$2"', gh: 'exit 0' } });
+  assert.equal(r.status, 0, r.stderr);
+  const calls = readFileSync(join(r.dir, 'calls.txt'), 'utf8');
+  assert.match(calls, /^node scripts\/compose-bundle\.mjs \.\/archlens-compose$/m);
+  assert.match(calls, /^gh release upload v1\.0\.0 \.\/archlens-compose\.tar\.gz --clobber$/m);
+});
+
 /** Runs the shell of the step that has `text`, with fake commands ahead in the PATH. Each fake logs its call. */
 function runStep(name, text, { env, fakes }) {
   const dir = mkdtempSync(join(tmpdir(), 'archlens-step-'));

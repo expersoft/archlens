@@ -1,0 +1,17 @@
+{
+  "bases": [
+    { "id": "corporativo", "name": "Arquitetura corporativa", "path": "/data/corporativo/architecture", "create": "json" }
+  ],
+  "auth": {
+    "issuer": "https://login.empresa.com.br/realms/empresa",
+    "clientId": "archlens",
+    "clientSecretEnv": "ARCHLENS_CLIENT_SECRET",
+    "sessionKeyEnv": "ARCHLENS_SESSION_KEY",
+    "publicUrl": "https://archlens.empresa.com.br"
+  },
+  "access": {
+    "*": { "arquitetura": "editor", "tecnologia": "leitor" }
+  },
+  "plan": true,
+  "backup": { "dir": "/backups", "everyHours": 24, "keep": 14 }
+}

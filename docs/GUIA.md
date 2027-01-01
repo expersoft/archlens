@@ -16,7 +16,7 @@ feitos para apresentação em tela cheia.
 - [Manter o ARCHITECTURE.md em dia](#manter-o-architecturemd-em-dia)
 - [Problemas comuns](#problemas-comuns)
 
-Configurar e operar a GUI (servidor, LLM, planejamento): [GUI.md](GUI.md). Todos os comandos da CLI: [cli.md](cli.md).
+Configurar a GUI (LLM, planejamento): [GUI.md](GUI.md). Pôr um servidor no ar para o time: [servidor.md](servidor.md). Todos os comandos da CLI: [cli.md](cli.md).
 
 ## O que o archlens faz
 
