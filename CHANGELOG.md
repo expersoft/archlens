@@ -31,7 +31,7 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 - **O servidor pronto para operar.** Porta interna com saúde e métricas do Prometheus, log em JSON com um código que liga o erro da tela à linha do log, base criada ao
   subir (`create`) e cópia agendada das bases. Tudo opcional e desligado por padrão ([GUI](docs/GUI.md#operar-num-servidor)).
-- **Imagem do servidor** em `ghcr.io/expersoft/archlens`, para amd64 e arm64, sem privilégio e com a raiz só de leitura ([como usar](docs/GUI.md#imagem)).
+- **Imagem do servidor** em `ghcr.io/expersoft/archlens`, para amd64 e arm64, sem privilégio e com a raiz só de leitura ([como usar](docs/servidor.md#a-imagem)).
 - **`archlens backup` e `archlens restore`** copiam uma base em uso e a trazem de volta.
 
 ### Mudado

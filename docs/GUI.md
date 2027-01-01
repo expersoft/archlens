@@ -1,7 +1,7 @@
 # GUI: configurar e operar o `archlens serve`
 
 Configuração e operação da GUI web: o servidor, a pergunta em texto, o planejamento e a edição pela tela. Para usar a GUI no
-dia a dia, veja o [guia](GUIA.md#planejar-pela-gui). Este arquivo é a semente do guia do administrador (plano P08).
+dia a dia, veja o [guia](GUIA.md#planejar-pela-gui). Para instalar e manter um servidor para um time, veja o [guia do administrador](servidor.md).
 
 Uma interface web local para **explorar** a base: a página inicial ou o diagrama no centro, à esquerda a conversa e o
 histórico, as visões ou a árvore da arquitetura, e o cartão do elemento à direita. Veja
@@ -59,7 +59,8 @@ O que não faz: **sem o planejamento ligado, só lê** e nunca grava a base (mud
 
 ## Operar num servidor
 
-Tudo aqui é opcional: sem estes blocos no `archlens-gui.json`, `archlens serve` funciona como no seu computador. Cada base deve
+Instalar, atualizar, copiar e resolver problemas estão no [guia do administrador](servidor.md); aqui, os campos do `archlens-gui.json` que
+servem a isso. Todos são opcionais: sem eles, `archlens serve` funciona como no seu computador. Cada base deve
 ter um servidor só.
 
 ```json
@@ -100,26 +101,6 @@ archlens restore copias/<nome>-<data> architecture --replace
 
 `--replace` guarda ao lado a base que estava lá. O servidor percebe a troca em segundos. Uma cópia tem tudo que a base tem: guarde-a com o
 mesmo cuidado.
-
-### Imagem
-
-`ghcr.io/expersoft/archlens:<versão>`, para amd64 e arm64, sai com cada versão. `latest` é a última estável. Para construir a sua,
-`docker build -t archlens .`
-
-```bash
-docker run --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-  -v "$PWD/config:/config:ro" -v archlens-data:/data -v archlens-backups:/backups \
-  -p 127.0.0.1:5180:5180 ghcr.io/expersoft/archlens:<versão>
-```
-
-- **Configuração** em `/config/archlens-gui.json`, e segredos no ambiente ou em `/config/.env`. Como a imagem atende fora de `localhost`,
-  ela exige o [login](login.md) ou `"auth": false`.
-- **Roda sem privilégio,** como o usuário 10001, com a raiz só de leitura. Escreve em `/data` (as bases e o arquivo de uso), `/backups` e
-  `/tmp`. Uma pasta sua montada ali precisa aceitar a escrita desse usuário.
-- **Já vem** com o log em JSON e a porta interna 9464 ligados, e com a verificação de saúde.
-- **Outros comandos:** `docker exec <contêiner> archlens validate /data/loja/architecture`.
-- **Certificado de uma autoridade da empresa:** monte o arquivo e aponte `NODE_EXTRA_CA_CERTS` para ele. Vale para o login, o modelo e o git.
-- **Não traz o Chromium:** os diagramas salvos saem sem a checagem visual.
 
 ## A tela
 
