@@ -12,7 +12,7 @@ import { actionsFor, crossing, currentOf, flipSpec, folderView } from './navigat
 import { createProvider, NO_USAGE } from './ask/providers.ts';
 import { DEFAULT_MAX_HISTORY } from './ask/context.ts';
 import { runAsk } from './ask/agent.ts';
-import { ALL_CAPABILITIES, capabilitiesOf, createAuthorizer } from './auth/access.ts';
+import { ALL_CAPABILITIES, capabilitiesOf, createAuthorizer, opensAny } from './auth/access.ts';
 import { createIssuer } from './auth/issuer.ts';
 import { createAuthRoutes } from './auth/routes.ts';
 import { createAudit } from './auth/audit.ts';
@@ -475,7 +475,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
 
   const sessions = auth && createSessions(auth);
   const checkPost = (req: IncomingMessage) => checkPostOrigin(req, auth?.publicUrl);
-  const authRoutes = auth && createAuthRoutes({ issuer: createIssuer(auth, config?.access ?? {}), sessions: sessions!, audit: audit!, send, checkPost });
+  const authRoutes = auth && createAuthRoutes({ issuer: createIssuer(auth, config?.access ?? {}), sessions: sessions!, audit: audit!, send, checkPost, opens: user => opensAny(authorizer!, user, registry.list().map(b => b.id)) });
   /** Answers a request; `named`: the route it turned out to be. */
   const answer = async (req: IncomingMessage, res: ServerResponse, named: (route: string) => void) => {
     try {

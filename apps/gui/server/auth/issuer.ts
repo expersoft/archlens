@@ -9,12 +9,18 @@ import type { LoginState } from './session.ts';
 
 /** Why a login did not happen, as the screen tells it: refused there, took too long, issuer unreachable, or not to be trusted. */
 export type LoginFailure = 'recusado' | 'expirado' | 'indisponivel' | 'invalido';
+/** `groups`: as they came in the token, before the ones nobody names are dropped. */
+export interface Entered { user: User; groups: { count: number; claim: 'presente' | 'ausente' | 'incompleta' } }
+/** What the issuer publishes of itself, or why it does not serve; `detail`: the issuer it says it is, in 'outro-emissor'. */
+export type Probe = { issuer: string; claims?: string[]; scopes?: string[] } | { failure: 'indisponivel' | 'outro-emissor' | 'invalido'; detail: string };
 export interface Issuer {
   start(): Promise<{ url: URL; login: LoginState }>;
   /** `search`: the query of the callback. */
-  finish(search: string, login: LoginState): Promise<User>;
+  finish(search: string, login: LoginState): Promise<Entered>;
   /** Where to end the session of the issuer; null when it has no such address. Never throws. */
   logoutUrl(): Promise<string | null>;
+  /** Asks the issuer who it is, without a login. Never throws. */
+  probe(): Promise<Probe>;
 }
 
 const TIMEOUT_S = 10;
@@ -25,6 +31,17 @@ const failed = (reason: LoginFailure) => Object.assign(new Error(`login não con
 function describe(e: unknown): string {
   const { name, code, error, message, cause } = e as { name?: string; code?: string; error?: string; message?: string; cause?: { code?: string } };
   return [name, code, error, message, cause?.code].filter(x => typeof x === 'string' && x).join(' | ');
+}
+
+/** Why the discovery failed, for who is setting the login up: the status, or the code of the network under the error. */
+function whyNot(e: unknown): Probe {
+  const chain: { code?: string; status?: number; attribute?: string; body?: { issuer?: unknown } }[] = [];
+  for (let x = e; x !== null && typeof x === 'object' && chain.length < 5; x = (x as { cause?: unknown }).cause) chain.push(x);
+  const other = chain.find(x => x.attribute === 'issuer');
+  if (other) return { failure: 'outro-emissor', detail: String(other.body?.issuer) };
+  const answer = chain.find(x => x instanceof Response);
+  const detail = answer ? `HTTP ${answer.status}` : chain.map(x => x.code).filter(c => typeof c === 'string').at(-1) ?? describe(e);
+  return { failure: (answer ? answer.status! >= 500 : isUnavailable(e)) ? 'indisponivel' : 'invalido', detail };
 }
 
 /** No answer, or an answer of a server in trouble: not the login's fault. */
@@ -63,18 +80,19 @@ export function createIssuer(auth: AuthConfig, access: Access): Issuer {
     throw failed('indisponivel');
   });
 
-  function userOf(claims: oidc.IDToken): User {
+  function entered(claims: oidc.IDToken): Entered {
     const raw = claims[auth.groupsClaim];
     // Entra leaves the list out when it is too long, and says so in one of these two.
     const elsewhere = claims._claim_names;
     const incomplete = (auth.groupsClaim === 'groups' && String(claims.hasgroups) === 'true')
       || (elsewhere !== null && typeof elsewhere === 'object' && Object.hasOwn(elsewhere, auth.groupsClaim));
-    const list = incomplete ? [] : Array.isArray(raw) ? raw : [raw];
+    const list = [...new Set((incomplete ? [] : Array.isArray(raw) ? raw : [raw]).filter((g): g is string => text(g) !== undefined))];
     const email = text(claims.email);
-    return {
+    const user: User = {
       org: 'default', id: claims.sub, name: text(claims.name) ?? text(claims.preferred_username) ?? claims.sub, ...(email ? { email } : {}),
-      groups: [...new Set(list.filter((g): g is string => typeof g === 'string' && named.has(g)))], ...(incomplete ? { incomplete } : {}),
+      groups: list.filter(g => named.has(g)), ...(incomplete ? { incomplete } : {}),
     };
+    return { user, groups: { count: list.length, claim: incomplete ? 'incompleta' : raw === undefined || raw === null ? 'ausente' : 'presente' } };
   }
 
   return {
@@ -93,12 +111,18 @@ export function createIssuer(auth: AuthConfig, access: Access): Issuer {
         const tokens = await oidc.authorizationCodeGrant(config, new URL(`${auth.publicUrl}/auth/callback${search}`), {
           expectedState: login.state, expectedNonce: login.nonce, pkceCodeVerifier: login.verifier, idTokenExpected: true,
         });
-        return userOf(tokens.claims()!); // idTokenExpected: there is one
+        return entered(tokens.claims()!); // idTokenExpected: there is one
       } catch (e) {
         log.error(`archlens: login não concluído: ${describe(e)}`);
         if ((e as { error?: string }).error === 'access_denied') throw failed('recusado');
         throw failed(isUnavailable(e) ? 'indisponivel' : 'invalido');
       }
+    },
+    async probe() {
+      try {
+        const { issuer, claims_supported: claims, scopes_supported: scopes } = (await discover()).serverMetadata();
+        return { issuer, ...(claims ? { claims: claims as string[] } : {}), ...(scopes ? { scopes } : {}) };
+      } catch (e) { return whyNot(e); }
     },
     async logoutUrl() {
       if (auth.logoutUrl) return auth.logoutUrl;

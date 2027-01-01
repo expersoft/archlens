@@ -14,6 +14,10 @@ export interface TestIssuer {
   seen: string[];
   /** What it says it takes, and how the secret came the last time. */
   authMethods?: string[]; secret?: { header?: string; body: string | null };
+  /** The discovery answers under this path too. */
+  prefix?: string;
+  /** Over the document of the discovery. */
+  publishes?: Record<string, unknown>;
   close(): Promise<void>;
 }
 
@@ -27,12 +31,13 @@ export async function startTestIssuer({ port = 0 }: { port?: number } = {}): Pro
     const url = new URL(req.url!, issuer.url);
     issuer.seen.push(url.pathname);
     if (issuer.mode === 'down') return void res.destroy();
-    if (url.pathname === '/.well-known/openid-configuration') {
+    if (url.pathname === '/.well-known/openid-configuration' || url.pathname === `${issuer.prefix}/.well-known/openid-configuration`) {
       return json(200, {
         issuer: issuer.url, authorization_endpoint: `${issuer.url}/authorize`, token_endpoint: `${issuer.url}/token`, jwks_uri: `${issuer.url}/jwks`,
         response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['RS256'], code_challenge_methods_supported: ['S256'],
         ...(issuer.authMethods ? { token_endpoint_auth_methods_supported: issuer.authMethods } : {}),
         ...(issuer.mode === 'noLogout' ? {} : { end_session_endpoint: `${issuer.url}/logout` }),
+        ...issuer.publishes,
       });
     }
     if (url.pathname === '/jwks') return json(200, { keys: [jwk] });

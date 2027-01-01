@@ -1,9 +1,10 @@
 // /auth/*: in, back from the issuer, out, and who is here. It always goes back to "/": the GUI has no address per screen, so
 // there is no address of return to be told, nor to be checked.
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
+import { log } from '../log.ts';
 import type { User } from './access.ts';
 import type { Audit } from './audit.ts';
-import type { Issuer, LoginFailure } from './issuer.ts';
+import type { Entered, Issuer, LoginFailure } from './issuer.ts';
 import type { Sessions } from './session.ts';
 
 export interface AuthRoutesOptions {
@@ -11,13 +12,22 @@ export interface AuthRoutesOptions {
   send(res: ServerResponse, status: number, body: unknown, headers?: OutgoingHttpHeaders): void;
   /** The guard of every POST; throws when it comes from another site. */
   checkPost(req: IncomingMessage): void;
+  /** Whether the person opens any base. */
+  opens(user: User): boolean;
 }
 
 /** What the screen is told of a person. */
 const shown = ({ id, name, email, groups, incomplete }: User) => ({ id, name, ...(email ? { email } : {}), groups, ...(incomplete ? { incomplete } : {}) });
 
+/** The most common mistake of a new login, told to who runs the server: how many groups came, never which. */
+function warnNoAccess({ user, groups: { count, claim } }: Entered): void {
+  const came = claim === 'incompleta' ? 'a lista de grupos veio incompleta do emissor' : claim === 'ausente' ? 'a lista de grupos não veio no token (confira "groupsClaim" e o provedor)'
+    : count === 0 ? 'a lista de grupos veio vazia' : count === 1 ? 'veio 1 grupo, não citado no "access"' : `vieram ${count} grupos, nenhum citado no "access"`;
+  log.warn(`aviso: alguém entrou e ficou sem acesso a base nenhuma: ${came}`, { event: 'login-no-access', id: user.id, groups: count, claim });
+}
+
 /** Answers a request to /auth; false: there is no such route. */
-export function createAuthRoutes({ issuer, sessions, audit, send, checkPost }: AuthRoutesOptions) {
+export function createAuthRoutes({ issuer, sessions, audit, send, checkPost, opens }: AuthRoutesOptions) {
   const go = (res: ServerResponse, location: string, cookies: string[] = []) => send(res, 302, {}, { location, ...(cookies.length ? { 'set-cookie': cookies } : {}) });
   /** Back to the page of entry, with why the login did not end. */
   const refuse = (res: ServerResponse, reason: LoginFailure, cookies?: string[]) => {
@@ -46,9 +56,11 @@ export function createAuthRoutes({ issuer, sessions, audit, send, checkPost }: A
         return await sessions.open(cookie) ? go(res, '/') : refuse(res, 'expirado');
       }
       try {
-        const user = await issuer.finish(search, login);
+        const entered = await issuer.finish(search, login);
+        const { user } = entered;
         const session = await sessions.seal(user);
         audit.record({ event: 'login', user, result: 'ok' });
+        if (!opens(user)) warnNoAccess(entered);
         go(res, '/', [session, ended]);
       } catch (e) { refuse(res, reasonOf(e), [ended]); }
     } },
