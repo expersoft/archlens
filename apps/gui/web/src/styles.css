@@ -115,6 +115,17 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .node-bar.undo button{width:auto;gap:6px;min-width:0;height:auto;min-height:34px;padding:4px 12px;text-align:left}
 .node-bar .tip{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);padding:2px 8px;border-radius:4px;background:var(--ink);color:var(--panel);font-size:12px;white-space:nowrap;opacity:0;pointer-events:none}
 .node-bar button:is(:hover,:focus-visible):not([aria-expanded="true"]) .tip{opacity:1}
+.link-point{position:absolute;width:24px;height:24px;margin:-12px 0 0 -12px;cursor:crosshair;touch-action:none}
+.link-point::before{content:"";position:absolute;inset:7px;box-sizing:border-box;border:2px solid var(--sel-ink);border-radius:50%;background:var(--panel)}
+.link-point:hover::before{background:var(--sel-ink)}
+.node-bar button[data-kind="link"]{touch-action:none}
+.pulling,.pulling *{cursor:crosshair;user-select:none}
+.pulling :is(.node-bar,.link-points){opacity:0;pointer-events:none}
+.pulling .link-point{pointer-events:none}
+.link-thread{position:fixed;inset:0;z-index:70;width:100%;height:100%;pointer-events:none}
+.link-thread line{stroke:var(--sel-ink);stroke-width:2.5;stroke-linecap:round}
+.link-thread circle{fill:var(--sel-ink)}
+.at-row[data-over]{background:var(--sel-soft);outline:2px solid var(--sel-ink);outline-offset:-2px}
 .node-card{position:absolute;z-index:2;width:340px;max-width:100%;max-height:100%;overflow:auto;padding:12px 14px;border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 12px 32px rgba(34,38,43,.2);font-size:13px}
 .diagram iframe{flex:1;border:0;width:100%;min-height:0;background:var(--bg)}
 .empty{flex:1;display:grid;place-items:center;color:var(--muted)}
@@ -514,7 +525,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .main:has(.shown-bar)>.side.right.floating{top:calc(var(--bar-h) + 60px);max-height:calc(100% - var(--bar-h) - 76px)}
 /* a janela da documentação, aberta do cartão solto, cobre também a barra do diagrama */
 /* choosing whom to link: the card of the element would be over some of them */
-.main:has(.link-strip:not([hidden]))>.side.right.floating{visibility:hidden}
+.main:has(.link-strip:not([hidden]))>.side.right.floating,.pulling .side.right.floating{visibility:hidden}
 .side.right.floating:has(.doc-win-veil){z-index:50}
 .right-grip{position:absolute;z-index:1;left:0;top:0;bottom:0;width:6px;cursor:col-resize;touch-action:none}
 .right-grip:hover,.right-grip:focus-visible{background:var(--sel-line)}

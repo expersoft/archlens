@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Box } from '../center/useBridge';
 import { EditIcon, LifeIcon, LinkIcon, PlusIcon, TrashIcon, UndoIcon } from '../icons';
 import { lockText, type Lock } from '../plan/lock';
@@ -19,6 +19,8 @@ export interface NodeBarProps {
   /** The draft takes this node away: all there is to do is to undo it. */
   undo?: { label: string; run(): void };
   onOpen(k: NodeAct): void;
+  /** "Ligar" is pressed: it may be pulled to the other end. Its click comes back by what this starts. */
+  onPull?(e: PointerEvent): void;
 }
 
 const ITEMS: { kind: NodeAct; label: string; key?: string; Icon: typeof EditIcon }[] = [
@@ -40,7 +42,7 @@ function UndoBar({ box, stage, label, lock, undo }: Pick<NodeBarProps, 'box' | '
 }
 
 /** The icons by the chosen node. */
-export function NodeBar({ box, stage, name, unit, open, lock, undo, onOpen }: NodeBarProps) {
+export function NodeBar({ box, stage, name, unit, open, lock, undo, onOpen, onPull }: NodeBarProps) {
   const [at, setAt] = useState(0);
   const bar = useRef<HTMLDivElement>(null);
   if (!box.visible) return null;
@@ -66,7 +68,7 @@ export function NodeBar({ box, stage, name, unit, open, lock, undo, onOpen }: No
         <button
           key={kind} type="button" data-kind={kind} tabIndex={i === at ? 0 : -1} aria-label={what} {...(kind === 'link' ? {} : { 'aria-haspopup': 'dialog' as const, 'aria-expanded': open === kind })}
           aria-disabled={!!lock || undefined} title={lock ? `${what}: ${lockText(lock)}` : key ? `${what} (${key === 'c' ? 'C' : key})` : what}
-          onFocus={() => setAt(i)} onClick={() => { if (!lock) onOpen(kind); }}
+          onFocus={() => setAt(i)} onPointerDown={kind === 'link' && !lock ? onPull : undefined} onClick={() => { if (!lock) onOpen(kind); }}
         ><Icon size={18} /><span className="tip" aria-hidden="true">{what}</span></button>
       ))}
     </div>

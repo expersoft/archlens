@@ -114,6 +114,7 @@ test('consultar, mudar, comparar e aplicar, sem sair do diagrama', async (t) => 
     assert.equal(await novo().count(), 0);
     await pick('Lado a lado').click();
     await page.getByRole('region', { name: 'Gravado' }).waitFor();
+    await page.locator('iframe[title="Diagrama"]').nth(1).waitFor(); // the saved one is asked for only now
     assert.equal(await page.locator('iframe[title="Diagrama"]').count(), 2);
     // só ícones; o nome aparece ao apontar ou focar, inteiro dentro do diagrama
     const bars = page.getByRole('toolbar', { name: 'Ferramentas do diagrama' });

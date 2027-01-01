@@ -313,3 +313,89 @@ describe('depois de ligar', () => {
     expect(screen.getByTestId('made-note').textContent).toContain('A ligação que você tinha excluído voltou como estava.');
   });
 });
+
+describe('arrastando', () => {
+  const at = (x: number, y: number, more = {}) => ({ clientX: x, clientY: y, pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, buttons: 1, ...more });
+  let under: Element | null;
+  const points = () => [...document.querySelectorAll('.link-point')];
+  const asked = () => vi.mocked(send).mock.calls.map(([, x]) => x as HostMessage).filter((x): x is Extract<HostMessage, { type: 'over'; x: number }> => x.type === 'over' && x.x !== null);
+  const big = () => post({ type: 'box', id: 'a', x: 100, y: 200, w: 120, h: 60, visible: true });
+  const pull = async (el: Element, over: Element | null) => {
+    fireEvent.pointerDown(el, at(100, 100));
+    under = over;
+    fireEvent.pointerMove(document.body, at(130, 100));
+    await settle();
+  };
+  const drop = async () => { fireEvent.pointerUp(document.body, at(130, 100, { buttons: 0 })); await settle(); };
+  beforeEach(() => {
+    document.elementFromPoint = () => under;
+    const real = Element.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLIFrameElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: Element) { return this.isConnected ? new DOMRect(0, 0, 1000, 800) : real.call(this); });
+  });
+
+  it('de um ponto a um nó: o cartão do par, sem a faixa; nada foi gravado', async () => {
+    await boot(); await big();
+    expect(points()).toHaveLength(4);
+    await pull(points()[0], frame());
+    expect(picks().at(-1)).toMatchObject({ from: 'a', not: ['u'] });
+    await drop();
+    await post({ type: 'over', n: asked().at(-1)!.n, id: 'b' });
+    await settle();
+    expect(dialog()!.getAttribute('aria-label')).toBe('Ligar Loja a Banco');
+    expect(strip()).toBeNull();
+    expect(m.planEdit).not.toHaveBeenCalled();
+    expect(points()).toHaveLength(0);
+  });
+
+  it('clicar num ponto entra no modo de ligar; o botão puxado arrasta', async () => {
+    await boot(); await big();
+    await openFolder(/^Sistemas/);
+    fireEvent.pointerDown(points()[1], at(1, 1)); fireEvent.pointerUp(document.body, at(1, 1)); fireEvent.click(document.body, { detail: 1 }); await settle();
+    expect(strip()).toBeTruthy();
+    fireEvent.click(within(strip()!).getByRole('button', { name: 'Cancelar' })); await settle();
+    await pull(within(bar()!).getByRole('button', { name: 'Ligar' }), row('Banco'));
+    await drop();
+    expect(dialog()!.getAttribute('aria-label')).toBe('Ligar Loja a Banco');
+  });
+
+  it('sem pontos: unidade, quem sai, na apresentação, com o chat respondendo e no nó pequeno', async () => {
+    await boot(); await box('a');
+    expect([!!bar(), points().length]).toEqual([true, 4]);
+    await post({ type: 'box', id: 'a', x: 100, y: 200, w: 60, h: 30, visible: true });
+    expect([!!bar(), points().length]).toEqual([true, 0]);
+    await post({ type: 'select', id: 'u' }); await post({ type: 'box', id: 'u', x: 0, y: 9, w: 300, h: 300, visible: true }); await settle();
+    expect([!!bar(), points().length]).toEqual([true, 0]);
+  });
+
+  it('um texto não confirmado: pergunta ao soltar, e ficar nele não liga', async () => {
+    await boot(); await big();
+    await openFolder(/^Sistemas/);
+    await key('F2'); await settle();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Nome' }), { target: { value: 'Outro' } });
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await pull(points()[0], row('Banco')); await drop();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(dialog()).toBeNull();
+    expect((screen.getByRole('textbox', { name: 'Nome' }) as HTMLInputElement).value).toBe('Outro');
+  });
+
+  it('da árvore a outra linha: liga, e não seleciona nem abre', async () => {
+    await boot(null);
+    await openFolder(/^Sistemas/);
+    await pull(row('Loja'), row('Banco'));
+    expect(row('Banco').hasAttribute('data-over')).toBe(true);
+    await drop();
+    fireEvent.click(document.body);
+    expect(dialog()!.getAttribute('aria-label')).toBe('Ligar Loja a Banco');
+    expect(screen.queryByRole('heading', { name: 'Loja' })).toBeNull();
+    expect(m.getView).toHaveBeenCalledTimes(1);
+  });
+
+  it('com a faixa aberta, puxar uma linha não começa outra', async () => {
+    await boot();
+    await openFolder(/^Sistemas/);
+    await begin();
+    await pull(row('Banco'), row('Loja')); await drop();
+    expect(strip()!.textContent).toContain('Escolha a quem Loja se liga');
+  });
+});

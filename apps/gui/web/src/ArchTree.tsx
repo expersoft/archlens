@@ -303,6 +303,7 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
         key={row.key}
         id={`${prefix}${row.key}`}
         role="treeitem"
+        data-link-id={row.id && row.kind !== 'unit' ? row.id : undefined}
         data-change={row.change && MARK_CLASS[row.change]}
         aria-label={markedName(row.label, row.change, tag)}
         className={['at-row', i === at && 'active', row.id && row.id === selected && 'sel'].filter(Boolean).join(' ')}
@@ -313,6 +314,8 @@ function Tree({ catalog, selected, reveal, onSelect, onOpen, onOpenFolder, onEdi
         aria-expanded={row.expandable ? row.open : undefined}
         aria-selected={!!row.id && row.id === selected}
         aria-checked={markable ? marked.has(row.id as string) : undefined}
+        // with a finger the gesture scrolls the tree
+        onPointerDown={(ev) => { if (row.id && row.kind !== 'unit' && ev.pointerType === 'mouse' && !create.making && !(ev.target as Element).closest('button,input')) edit?.onPull?.(row.id, ev); }}
         // o segundo clique de um duplo não repete o primeiro
         onClick={(ev) => {
           if (ev.detail > 1) return;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BAR, place, placeCard, type Rect } from './place';
+import { BAR, place, placeCard, pointsOf, type Rect } from './place';
 
 const stage = { w: 1000, h: 600 }, bar = { w: 150, h: 40 };
 const box = (x: number, y: number, w = 100, h = 60): Rect => ({ x, y, w, h });
@@ -46,5 +46,20 @@ describe('placeCard', () => {
   });
   it('sem lugar em volta, inteiro na tela mesmo por cima', () => {
     expect(placeCard(box(450, 250), { w: 600, h: 500 }, stage)).toEqual({ x: 200, y: 100 });
+  });
+});
+
+describe('pointsOf', () => {
+  const sides = (b: Rect) => pointsOf(b, stage).map((p) => p.side);
+  it('no meio de cada lado', () => {
+    expect(pointsOf(box(400, 300), stage)).toEqual([{ side: 'top', x: 450, y: 300 }, { side: 'right', x: 500, y: 330 }, { side: 'bottom', x: 450, y: 360 }, { side: 'left', x: 400, y: 330 }]);
+  });
+  it('num nó pequeno demais na tela, nenhum', () => {
+    expect([sides(box(400, 300, 63, 60)), sides(box(400, 300, 100, 39)), sides(box(400, 300, 64, 40)).length]).toEqual([[], [], 4]);
+  });
+  it('sem os que caem fora da tela', () => {
+    expect(sides(box(-20, 0))).toEqual(['top', 'right', 'bottom']);
+    expect(sides(box(950, 560))).toEqual(['top', 'left']);
+    expect(sides(box(-200, -200, 1600, 1200))).toEqual([]);
   });
 });

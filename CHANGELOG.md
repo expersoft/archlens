@@ -14,6 +14,8 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 - **Editar no próprio diagrama, sem gastar tokens.** Clicar num nó, em ArchiMate ou C4, põe junto dele uma barra para mudar nome e descrição, o ciclo de vida, criar um
   elemento e excluir, com o impacto mostrado antes, em vermelho no diagrama. **Novo**, na barra de cima, cria de qualquer tela, sem escolher um nó, e o `+` das linhas da árvore cria no lugar, um nome atrás do outro ou de uma lista colada, inclusive numa base vazia. **Mudanças** passa a desfazer campo a campo e a responder às perguntas do plano. Funciona com
   `plan` ligado e sem `llm`; só a Conversa fica sem quem responda ([GUI](docs/GUI.md#editar-o-nó-pela-tela)).
+- **Ligar elementos pela tela.** Pela barra do nó, pela tecla `C`, pela busca ou arrastando, no diagrama e na árvore, com só os tipos de relação que valem para o par e o que
+  cada um muda na análise de impacto. Clicar numa linha mostra o que há por trás dela e exclui as relações escolhidas ([GUI](docs/GUI.md#ligar-e-excluir-ligações)).
 - **Login da empresa e permissões por base na GUI.** Com os blocos `auth` e `access` no `archlens-gui.json`, cada pessoa entra pelo provedor
   da empresa (OIDC: Entra ID, Okta, Cognito, Keycloak) e, em cada base, é `leitor`, `analista` ou `editor`, conforme o grupo. As
   credenciais do servidor só clonam os repositórios que `plan.repositories` libera para a base. O guia

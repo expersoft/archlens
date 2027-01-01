@@ -584,6 +584,31 @@ test('ligar: mensagem malformada não entra no modo', async t => {
   assert.deepEqual(p.errors, []);
 });
 
+test('ligar arrastando: diz quem está no ponto, e o acende', async t => {
+  const p = await placed(t, unitShop(), CONTAINERS);
+  const host = m => p.host({ source: 'archlens-host', ...m });
+  let at = [];
+  p.document.elementsFromPoint = () => at;
+  const lit = () => [...p.document.querySelectorAll('.pick-over')].map(e => e.dataset.node ?? 'título');
+  const ask = (n, ...els) => { at = els; p.posts.length = 0; host({ type: 'over', n, x: 5, y: 6 }); return [p.posts.map(m => [m.type, m.n, m.id]), lit()]; };
+  assert.deepEqual(ask(1, p.node('b')), [[], []], 'fora do modo de ligar, nada responde');
+  host({ type: 'pick', from: 'a.x', not: ['u'] });
+  assert.deepEqual(ask(2, p.node('b').querySelector('*')), [[['over', 2, 'b']], ['b']]);
+  assert.deepEqual(ask(3, p.$('.hovercard'), p.node('c')), [[['over', 3, 'c']], ['c']], 'o balão da página não conta');
+  assert.deepEqual(ask(4, p.svg().querySelector('.b-title')), [[['over', 4, 'a']], ['título']]);
+  const none = [p.node('a.x'), p.svg().querySelector('.f-chip'), p.svg().querySelector('.edge'), p.svg().querySelector('.gframe rect'), p.svg(), p.$('.legend')];
+  none.forEach((e, i) => assert.deepEqual(ask(5 + i, e, p.node('b')), [[['over', 5 + i, null]], []], `caso ${i}`));
+  assert.deepEqual(ask(20), [[['over', 20, null]], []], 'fora da página');
+  ask(21, p.node('b')); p.posts.length = 0;
+  for (const m of [{ n: 22, x: NaN, y: 1 }, { n: 22, x: '5', y: 1 }, { n: '22', x: 5, y: 1 }, { n: 22 }, { x: 5, y: 1 }]) host({ type: 'over', ...m });
+  assert.deepEqual([p.posts, lit()], [[], ['b']], 'malformada: nada');
+  host({ type: 'over', n: 23, x: null, y: null });
+  assert.deepEqual([p.posts, lit()], [[], []]);
+  ask(24, p.node('b')); host({ type: 'pick', from: null, not: [] });
+  assert.deepEqual(lit(), []);
+  assert.deepEqual(p.errors, []);
+});
+
 test('C sai só com algo selecionado, sem Ctrl, Meta ou Alt', async t => {
   const p = await placed(t, chain(), LANDSCAPE);
   const keys = () => p.posts.filter(m => m.type === 'key').map(m => m.key);

@@ -525,6 +525,7 @@ export const CLIENT = `(() => {
   // pick.ts
   function setPick(from, not, at) {
     const s = svg();
+    overAt(null);
     $$(".no-pick", s).forEach((e) => e.classList.remove("no-pick"));
     s.classList.toggle("picking", from !== null);
     if (from === null) state.picking = null;
@@ -539,6 +540,15 @@ export const CLIENT = `(() => {
       for (const id of state.picking.not) (nodeIn(s, id) ?? frameIn(s, id))?.classList.add("no-pick");
     }
     postBox();
+  }
+  function overAt(at) {
+    $$(".pick-over").forEach((e) => e.classList.remove("pick-over"));
+    if (!at || !state.picking) return null;
+    const top = document.elementsFromPoint(...at).find((e) => !e.closest(".hovercard"));
+    const t = top?.closest(\`.node, \${FRAME_LABEL}\`), id = t && (t.dataset.node ?? frameOf(t));
+    if (!id || state.picking.not.has(id)) return null;
+    t.classList.add("pick-over");
+    return id;
   }
   function pickAt(e) {
     if (!state.picking) return false;
@@ -1024,6 +1034,10 @@ export const CLIENT = `(() => {
         else clearTrace();
       } else if (m.type === "mark" && Array.isArray(m.ids)) markGone(m.ids.filter((id) => typeof id === "string"));
       else if (m.type === "pick" && (m.from === null || typeof m.from === "string") && Array.isArray(m.not)) setPick(m.from, m.not.filter((id) => typeof id === "string"), typeof m.at === "string" ? m.at : void 0);
+      else if (m.type === "over" && Number.isFinite(m.n)) {
+        if (m.x === null) overAt(null);
+        else if (state.picking && Number.isFinite(m.x) && Number.isFinite(m.y)) post({ type: "over", n: m.n, id: overAt([m.x, m.y]) });
+      }
     });
     addEventListener("keydown", (e) => {
       const gui = (e.ctrlKey || e.metaKey) && (e.code === "KeyB" || e.code === "KeyK");

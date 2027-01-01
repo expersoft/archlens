@@ -42,6 +42,16 @@ describe('a barra', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it('puxar "Ligar" começa o arrasto; os outros, não, nem enquanto espera', () => {
+    const onPull = vi.fn();
+    const { rerender } = bar({ onPull });
+    for (const b of buttons()) fireEvent.pointerDown(b);
+    expect(onPull).toHaveBeenCalledTimes(1);
+    rerender(<NodeBar box={box} stage={stage} name="Loja" open={null} lock="chat" onOpen={vi.fn()} onPull={onPull} />);
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Ligar' }));
+    expect(onPull).toHaveBeenCalledTimes(1);
+  });
+
   it('C liga; Ctrl+C, não', () => {
     const { onOpen } = bar();
     fireEvent.keyDown(buttons()[0], { key: 'c', ctrlKey: true });

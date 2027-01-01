@@ -37,6 +37,9 @@ describe('parseMessage', () => {
     expect(p({ type: 'theme', theme: 'dark' })).toEqual({ type: 'theme', theme: 'dark' });
     expect(p({ type: 'theme', theme: 'roxo' })).toBeNull();
     expect(p({ type: 'state', flowing: true })).toEqual({ type: 'state', flowing: true, labels: false, legend: false, matrix: false });
+    expect(p({ type: 'over', n: 3, id: 'a' })).toEqual({ type: 'over', n: 3, id: 'a' });
+    expect(p({ type: 'over', n: 3, id: null })).toEqual({ type: 'over', n: 3, id: null });
+    for (const bad of [{ n: '3', id: 'a' }, { n: Number.NaN, id: 'a' }, { id: 'a' }, { n: 1 }, { n: 1, id: 7 }, { n: 1, id: 'x'.repeat(501) }]) expect(p({ type: 'over', ...bad })).toBeNull();
     expect(p({ type: 'picked', id: 'a' })).toEqual({ type: 'picked', id: 'a' });
     for (const id of [undefined, 7, 'x'.repeat(501)]) expect(p({ type: 'picked', id })).toBeNull();
     expect(p({ type: 'key', key: 'c', code: 'KeyC' })).toMatchObject({ type: 'key', key: 'c' });

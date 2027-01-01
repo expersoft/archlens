@@ -1,5 +1,5 @@
 // The edition of the chosen node on the whole screen: where its bar and its card are, and what is said after a creation.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type PointerEvent, type ReactNode, type SetStateAction } from 'react';
 import type { Catalog, Notation, Palette, PreviewChange, ViewData } from '../api';
 import { drawsIt, type Selection } from '../center/useBridge';
 import type { EditItem } from '../ContextMenu';
@@ -11,6 +11,8 @@ import type { Source } from '../source';
 import { EditCard } from './EditCard';
 import { EditLayer } from './EditLayer';
 import { LifeCard } from './LifeCard';
+import { LinkPoints } from './LinkPoints';
+import { LinkThread } from './LinkThread';
 import { NewCard } from './NewCard';
 import { NodeBar, type CardKind, type NodeAct } from './NodeBar';
 import { loadPalette, typeName } from './palette';
@@ -18,6 +20,7 @@ import type { Rect } from './place';
 import { Popover } from './Popover';
 import { RemoveCard } from './RemoveCard';
 import { useLine } from './useLine';
+import { useLinkDrag, type Point } from './useLinkDrag';
 import { useLinking } from './useLinking';
 import { useNodeEdit, type OpenCard } from './useNodeEdit';
 import { useTreeEdit } from './useTreeEdit';
@@ -49,7 +52,7 @@ export interface EditorProps {
   /** There is a text not confirmed. */
   dirty: { readonly current: boolean };
   onDirty(d: boolean): void;
-  say(text: string): void;
+  say: Dispatch<SetStateAction<string | null>>;
   onElement(id: string): void;
   /** Details comes into sight: the card is in it. */
   onDetails(): void;
@@ -109,14 +112,15 @@ export function useEditor(p: EditorProps) {
     return () => { dead = true; };
   }, [creating, base, close]);
 
+  const isUnit = (id: string) => catalog?.elements.find((e) => e.id === id)?.type === 'grouping';
   /** Whether the open card is over the diagram, or in Details. Decided as it opens: going from one to the other would lose its text. */
   const [over, setOver] = useState(true);
-  const open = useCallback((kind: NodeAct, id: string, search = false) => {
+  const open = useCallback((kind: NodeAct, id: string, search = false, to?: string) => {
     const { opening, sel: s, step: at, drawn: there, session: had, list: changes, leave } = now.current;
     if (!had || opening || now.current.presenting || wayBack(changes, id) !== undefined || !leave()) return;
     endLink();
     endLine();
-    if (kind === 'link') { close(); toLink.current(id, search); return; }
+    if (kind === 'link') { close(); toLink.current(id, search, to); return; }
     if (s.selected !== id) s.select(id, false, true);
     target.current = id;
     const onDiagram = there && !now.current.covered && drawsIt(at, id);
@@ -124,6 +128,19 @@ export function useEditor(p: EditorProps) {
     if (!onDiagram) now.current.onDetails();
     void edit.open(kind, id);
   }, [edit.open, close, endLink, endLine]);
+
+  const drag = useLinkDrag({
+    sel, step, base: session?.base, drawn, presenting, lock: p.opening, why: linking.why, not: linking.not, say: p.say,
+    can: (id) => !!session && !p.opening && !presenting && !linking.at && wayBack(list, id) === undefined && !isUnit(id),
+    onDrop: (from, to) => open('link', from, false, to),
+  });
+  /** `at`: the point of the side it begins at, on the page of the diagram; without it, the one nearest to the button. */
+  const pull = (e: PointerEvent, box: Rect & { id: string }, at?: Point) => {
+    const page = sel.frame.current?.getBoundingClientRect(), it = e.currentTarget.getBoundingClientRect(), x = page?.left ?? 0, y = page?.top ?? 0;
+    const near = (n: number, a: number, size: number) => Math.max(a, Math.min(n, a + size));
+    const origin = at ? { x: x + at.x, y: y + at.y } : { x: near(it.left + it.width / 2, x + box.x, box.w), y: near(it.top + it.height / 2, y + box.y, box.h) };
+    drag.start(box.id, e, { origin, click: () => open('link', box.id) });
+  };
 
   const start = useCallback(() => {
     const { session: had, opening, presenting: showing, leave } = now.current;
@@ -191,7 +208,6 @@ export function useEditor(p: EditorProps) {
 
   const undone = selected ? wayBack(list, selected) : undefined;
   const nameOf = (id: string) => catalog?.elements.find((e) => e.id === id)?.name ?? id;
-  const isUnit = (id: string) => catalog?.elements.find((e) => e.id === id)?.type === 'grouping';
   const run = (w: { id: string; field: string }) => { if (now.current.leave()) void edit.undo(w.id, w.field); };
 
   const menu = (id: string, node = true): EditItem[] => {
@@ -203,7 +219,7 @@ export function useEditor(p: EditorProps) {
     return MENU.filter(([kind]) => (node || kind !== 'new') && (!unit || kind !== 'link')).map(([kind, label]) => ({ label, off, run: () => open(kind, id, !node) }));
   };
   const tree = useTreeEdit({
-    session, toDraft: p.toDraft, waiting: lock === 'chat', say: p.say, catalog, menu: (id) => menu(id, false),
+    session, toDraft: p.toDraft, waiting: lock === 'chat', say: p.say, catalog, menu: (id) => menu(id, false), onPull: (id, e) => drag.start(id, e),
     // who is in the middle of another text stays with it
     onMade: (id) => { if (!p.dirty.current && !card && !linking.at) sel.select(id, false, true); },
   });
@@ -214,6 +230,8 @@ export function useEditor(p: EditorProps) {
     onLine: line.onLine, openLine: line.open,
     /** By the tree and by its search: true when it was the other end of a relationship that was chosen. */
     pick: linking.pick,
+    /** Of the diagram: who is under the line being pulled. */
+    onOver: drag.onOver,
     /** By the rows of the tree. */
     tree: tree.edit, mayGo: tree.mayGo,
     /** The button of the bar on top: from any screen. */
@@ -233,13 +251,15 @@ export function useEditor(p: EditorProps) {
     layer: <>{line.card}{session && (<>
       <EditLayer
         frame={sel.frame} box={sel.box} hidden={presenting} over={() => document.querySelector('[data-mode="floating"]')} {...(linking.at ? { card: linking.at.to && linking.over ? linking.place ?? '' : null, cardAt: linking.card } : { card: card?.id && over ? card.id : null, cardAt: popover })}
-        bar={(at, stage) => (!drawn || presenting || linking.at || undone === null || !catalog?.elements.some((e) => e.id === at.id) ? null : (
+        bar={(at, stage) => (!drawn || presenting || linking.at || undone === null || !catalog?.elements.some((e) => e.id === at.id) ? null : (<>
+          {!undone && !p.opening && !isUnit(at.id) && <LinkPoints box={at} stage={stage} onPull={(e, from) => pull(e, at, from)} />}
           <NodeBar
             key={at.id} box={at} stage={stage} name={nameOf(at.id)} unit={isUnit(at.id)} open={card?.id === at.id ? card.kind : null} lock={p.opening}
-            undo={undone && { label: undone.label, run: () => run(undone) }} onOpen={(k) => open(k, at.id)}
+            undo={undone && { label: undone.label, run: () => run(undone) }} onOpen={(k) => open(k, at.id)} onPull={(e) => pull(e, at)}
           />
-        ))}
+        </>))}
       />
+      <LinkThread drag={drag} />
       {linking.strip}
       {linking.at?.to && !linking.over && <div className="new-free" hidden={presenting}>{linking.card(null, null)}</div>}
       {card && !card.id && <div className="new-free" hidden={presenting}>{popover(null, null)}</div>}
