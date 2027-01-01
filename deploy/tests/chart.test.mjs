@@ -116,10 +116,10 @@ describe('chart', { skip: noHelm }, () => {
   });
 
   test('sem entrada, a nota só sugere abrir por port-forward quando o servidor aceitaria', () => {
-    const notes = config => { const r = helm('install', 'archlens', CHART, '--dry-run=client', '-f', valuesFile({ config })); assert.equal(r.code, 0, r.err); return r.out.split('NOTES:')[1]; };
+    const notes = config => { const r = helm('install', 'archlens', CHART, '--dry-run=client', '-f', valuesFile({ config, existingSecret: 's' })); assert.equal(r.code, 0, r.err); return r.out.split('NOTES:')[1]; };
     const bases = [{ id: 'loja', path: '/data/loja/architecture' }];
     assert.match(notes({ bases, auth: false }), /port-forward svc\/archlens 5180:80/);
-    const withLogin = notes({ bases, auth: { issuer: 'https://login.exemplo', publicUrl: 'https://archlens.exemplo.com' } });
+    const withLogin = notes({ bases, auth: { issuer: 'https://login.exemplo', clientId: 'a', clientSecretEnv: 'A', sessionKeyEnv: 'B', publicUrl: 'https://archlens.exemplo.com' } });
     assert.doesNotMatch(withLogin, /port-forward/, 'com login, só o host de publicUrl é atendido');
     assert.match(withLogin, /https:\/\/archlens\.exemplo\.com.*Service archlens, porta 80/s);
   });
