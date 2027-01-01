@@ -1,0 +1,13 @@
+{
+  "auth": {
+    "issuer": "https://<endereço do okta>",
+    "clientId": "<id do aplicativo>",
+    "clientSecretEnv": "ARCHLENS_CLIENT_SECRET",
+    "sessionKeyEnv": "ARCHLENS_SESSION_KEY",
+    "publicUrl": "https://<endereço do archlens>",
+    "scopes": "openid profile email groups"
+  },
+  "access": {
+    "*": { "arquitetura": "editor", "tecnologia": "analista", "leitura": "leitor" }
+  }
+}

@@ -36,6 +36,8 @@ export function checkAuth(raw: unknown, env: Env): AuthConfig {
   if (!isObj(raw)) throw configError('auth deve ser um objeto, ou false para desligar o login');
   const unknown = Object.keys(raw).find(k => !FIELDS.includes(k));
   if (unknown) bad(`campo desconhecido "${unknown}"`);
+  const unfilled = Object.entries(raw).find(([, v]) => typeof v === 'string' && /<[^>]+>/.test(v)); // the blocks of deploy/login
+  if (unfilled) bad(`${unfilled[0]} ainda tem o texto a trocar: ${/<[^>]+>/.exec(unfilled[1] as string)![0]}`);
   const { issuer, clientId, publicUrl, scopes = 'openid profile email', groupsClaim = 'groups', sessionHours = 8, logoutUrl } = raw;
   if (!urlOf(issuer)) bad('issuer deve ser o endereço https:// do emissor (http:// só em localhost)');
   if (!isText(clientId)) bad('clientId é obrigatório');

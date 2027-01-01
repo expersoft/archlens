@@ -1,0 +1,13 @@
+{
+  "auth": {
+    "issuer": "https://login.microsoftonline.com/<id do diretório>/v2.0",
+    "clientId": "<id do aplicativo>",
+    "clientSecretEnv": "ARCHLENS_CLIENT_SECRET",
+    "sessionKeyEnv": "ARCHLENS_SESSION_KEY",
+    "publicUrl": "https://<endereço do archlens>",
+    "groupsClaim": "roles"
+  },
+  "access": {
+    "*": { "Archlens.Editor": "editor", "Archlens.Analista": "analista", "Archlens.Leitor": "leitor" }
+  }
+}

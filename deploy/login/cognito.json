@@ -1,0 +1,14 @@
+{
+  "auth": {
+    "issuer": "https://cognito-idp.<região>.amazonaws.com/<id do user pool>",
+    "clientId": "<id do aplicativo>",
+    "clientSecretEnv": "ARCHLENS_CLIENT_SECRET",
+    "sessionKeyEnv": "ARCHLENS_SESSION_KEY",
+    "publicUrl": "https://<endereço do archlens>",
+    "groupsClaim": "cognito:groups",
+    "logoutUrl": "https://<domínio do user pool>.auth.<região>.amazoncognito.com/logout?client_id=<id do aplicativo>&logout_uri=https%3A%2F%2F<endereço do archlens>%2F"
+  },
+  "access": {
+    "*": { "arquitetura": "editor", "tecnologia": "analista", "leitura": "leitor" }
+  }
+}
