@@ -529,7 +529,9 @@ export async function startServer({ config, staticDir, registry, provider, baseW
       metrics?.request(req.method!, route, status, ms / 1000);
       return { route, status, ms: Math.round(ms) };
     };
-    if (!/^\/(api|auth)(\/|\?|$)/.test(req.url!)) {
+    let path = req.url!;
+    try { path = new URL(path, 'http://localhost').pathname; } catch { /* no address: answered as such */ } // as the routes see it
+    if (!/^\/(api|auth)(\/|\?|$)/.test(path)) {
       res.on('close', () => done('tela'));
       return answer(req, res, () => {});
     }
@@ -539,7 +541,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     return requests.run({ id, onError: code => metrics?.error(code) }, () => {
       res.on('close', () => {
         const what = done(route);
-        if (logsJson()) log.info('pedido', { event: 'request', method: req.method, ...what, user: whoOf.get(req)?.id, ...(res.writableFinished ? {} : { aborted: true }) });
+        if (logsJson()) log.info('pedido', { event: 'request', request: id, method: req.method, ...what, user: whoOf.get(req)?.id, ...(res.writableFinished ? {} : { aborted: true }) });
       });
       return answer(req, res, name => { route = name; });
     });

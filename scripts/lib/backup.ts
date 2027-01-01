@@ -132,7 +132,7 @@ export async function backupBase(base: string, out: string, { id, keep, now = ()
     writeFileSync(join(partial, BACKUP_FILE), `${JSON.stringify(info, null, 2)}\n`);
     const path = free(join(out, `${id.replace(/[^A-Za-z0-9._-]/g, '_')}-${stamp(at)}`));
     renameSync(partial, path);
-    return { path, info, removed: keep ? prune(out, id, keep) : [] };
+    return { path, info, removed: keep ? prune(out, id, keep, path) : [] };
   } catch (e) {
     rmSync(partial, { recursive: true, force: true });
     const { syscall, message } = e as NodeJS.ErrnoException;
@@ -163,10 +163,10 @@ async function copyWhole(dir: string, to: string, name: string): Promise<string>
   throw backupError('E_BACKUP_BUSY', `a base ${name} mudou durante todas as ${TRIES} tentativas; tente de novo quando ninguém estiver gravando`);
 }
 
-/** Leaves the `keep` newest copies of `id`. Each is renamed first: one half deleted must not look whole. */
-function prune(out: string, id: string, keep: number): string[] {
+/** Leaves `made`, just made, and the newest others of `id` up to `keep`: a clock that was ahead once would otherwise win for years. Each is renamed first: one half deleted must not look whole. */
+function prune(out: string, id: string, keep: number, made: string): string[] {
   const removed: string[] = [];
-  for (const { path } of backupsIn(out).filter(c => c.info.id === id).slice(keep)) {
+  for (const { path } of backupsIn(out).filter(c => c.info.id === id && c.path !== made).slice(keep - 1)) {
     const going = join(out, `${partialPrefix()}${process.pid}-${randomBytes(4).toString('hex')}`);
     try {
       renameSync(path, going);
@@ -199,11 +199,16 @@ export async function restoreBase(copy: string, dest: string, { replace = false,
   const full = !!there && (!there.isDirectory() || readdirSync(path).length > 0);
   if (full && !replace) throw backupError('E_RESTORE_NOT_EMPTY', `${dest} já tem conteúdo; com --replace, o que está lá fica guardado ao lado`);
 
+  // Told before making anything beside it: beside a mount point is often a place where nothing can be written.
+  if (there && there.dev !== lstatSync(dirname(path)).dev) throw mountError(dest);
   const staged = `${path}.restaurando-${process.pid}`;
   let previous: string | null = null;
   try {
     rmSync(staged, { recursive: true, force: true });
-    await copyFiles(listing(from), from, staged);
+    try { await copyFiles(listing(from), from, staged); } catch (e) {
+      const { syscall } = e as NodeJS.ErrnoException;
+      throw syscall ? backupError('E_BACKUP_WRITE', `não consegui escrever ao lado de ${dest} (${codeOf(e)}), onde a base é preparada antes da troca; se ${dest} é um ponto de montagem, use uma subpasta dela como base`) : e;
+    }
     await check(staged);
     try {
       if (full) { const aside = free(`${path}.antes-${stamp(now())}`); renameSync(path, aside); previous = aside; }

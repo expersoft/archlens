@@ -88,7 +88,7 @@ ter um servidor só.
   Com ela ligada, o servidor não encerra quando nenhuma base abre: fica de pé, diz 503 em `/readyz` e volta sozinho assim que
   uma abrir.
 - **`backup`**: copia cada base para `dir` a cada `everyHours` horas (padrão 24) e guarda as `keep` mais recentes de cada uma (padrão 14). A
-  primeira cópia sai logo após a carga, se a última já passou do prazo. Se uma cópia falha, o servidor avisa no log e tenta de novo em 15 minutos. Base num gbrain
+  primeira cópia sai logo após a carga, se a última já passou do prazo. Se uma cópia falha, o servidor avisa no log e tenta de novo em 15 minutos. Uma base fora do ar não é copiada, e o log diz quando ela sai e quando volta. Base num gbrain
   não entra: quem a guarda é o repositório dela.
 
 **Copiar e restaurar à mão**, com o servidor no ar ou parado:

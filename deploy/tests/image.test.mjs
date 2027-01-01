@@ -110,6 +110,19 @@ describe('imagem do servidor', { concurrency: 3 }, () => {
     assert.equal(once(data, 'nada').code, 1);
   });
 
+  test('a base na raiz do volume: o restore recusa e diz para usar uma subpasta', opts, t => {
+    const s = scene(t);
+    const data = s.volume('data');
+    must('run', '--rm', '-v', `${data}:/data`, IMAGE, 'init', '/data', '--store', 'json', '--name', 'Loja');
+    const backups = s.volume('copias');
+    const both = (...command) => docker('run', '--rm', ...LOCKED, '-v', `${data}:/data`, '-v', `${backups}:/backups`, IMAGE, ...command);
+    const copy = JSON.parse(both('backup', '/data', '--out', '/backups', '--json').out);
+    const refused = both('restore', copy.path, '/data', '--replace');
+    assert.equal(refused.code, 1);
+    assert.match(refused.all, /E_RESTORE_MOUNT.*subpasta/);
+    assert.equal(both('validate', '/data').code, 0);
+  });
+
   test('só com a base corrompida: fica de pé e fora de serviço, e volta com o restore', opts, async t => {
     const s = scene(t);
     const data = s.volume('data'), backups = s.volume('backups');

@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: tag
+  group: tag-${{ github.ref }} # por branch: na fila do GitHub, um push na next tomaria a vez de um lançamento da main
   cancel-in-progress: false
 
 jobs:

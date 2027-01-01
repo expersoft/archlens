@@ -143,6 +143,7 @@ test('tag.yml: a imagem só sai quando uma versão foi lançada, e só o job del
   assert.equal(tag.outputs.versao, '${{ steps.tag.outputs.versao }}');
   assert.equal(tag.steps.find(s => (s.run ?? '').includes('gh release create')).id, 'tag');
   assert.equal(tag.permissions, undefined);
+  assert.equal(load('tag.yml').concurrency.group, 'tag-${{ github.ref }}', 'um push na next não toma a vez de um lançamento da main');
   assert.equal(imagem.needs, 'tag');
   assert.equal(imagem.if, "needs.tag.outputs.versao != ''");
   assert.deepEqual(imagem.permissions, { contents: 'read', packages: 'write' });

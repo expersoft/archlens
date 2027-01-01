@@ -121,15 +121,31 @@ test('cada pedido de /api e /auth vira uma linha em JSON; os arquivos da tela n�
   } finally { await s.close(); }
 });
 
+test('um endereço que só vira /api depois de normalizado também deixa a linha', async t => {
+  const srv = await startServer({ config });
+  await srv.ready;
+  try {
+    const lines = await json(t, async () => {
+      // not fetch: it would normalise the address itself
+      const res = await new Promise((ok, no) => request(srv.url, { path: '/x/../api/bases' }, r => { r.resume(); r.on('end', () => ok(r)); }).on('error', no).end());
+      assert.equal(res.statusCode, 200);
+      assert.match(res.headers['x-request-id'], /^[0-9a-f]{12}$/);
+      await new Promise(ok => setTimeout(ok, 50));
+    });
+    assert.deepEqual(lines.filter(l => l.event === 'request').map(l => l.route), ['/api/bases']);
+  } finally { await srv.close(); }
+});
+
 test('quem sai no meio também deixa a linha', async t => {
   let asked; const began = new Promise(ok => { asked = ok; });
   const provider = { ...scripted([]), open: () => ({ send: () => { asked(); return new Promise(() => {}); } }) };
   const srv = await startServer({ config, provider });
   await srv.ready;
+  let id;
   try {
     const lines = await json(t, async () => {
       const req = request(`${srv.url}/api/bases/a/ask`, { method: 'POST', headers: { 'content-type': 'application/json' } });
-      req.on('error', () => {});
+      req.on('error', () => {}).on('response', r => { id = r.headers['x-request-id']; r.on('error', () => {}); });
       req.end('{"question":"o que há?"}');
       await began;
       req.destroy();
@@ -137,6 +153,8 @@ test('quem sai no meio também deixa a linha', async t => {
     });
     const [line] = lines.filter(l => l.event === 'request');
     assert.deepEqual([line.route, line.status, line.aborted], ['/api/bases/:x/ask', 200, true]);
+    assert.match(line.request, /^[0-9a-f]{12}$/);
+    if (id) assert.equal(line.request, id);
     assert.doesNotMatch(JSON.stringify(lines), /o que há/);
   } finally { await srv.close(); }
 });

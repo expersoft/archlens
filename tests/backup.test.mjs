@@ -158,6 +158,14 @@ test('keep apaga as mais antigas da mesma base, e só o que é cópia', async ()
   assert.ok(existsSync(join(out, 'loja-20200101T000000Z')));
 });
 
+test('keep nunca apaga a cópia que acabou de fazer, nem com outra de data no futuro', async () => {
+  const { base, out } = setup();
+  const future = await backupBase(base, out, { now: () => new Date('2030-01-01T00:00:00Z') });
+  const made = await backupBase(base, out, { keep: 1, now: () => new Date('2027-01-01T00:00:00Z') });
+  assert.deepEqual(made.removed, [future.path]);
+  assert.deepEqual(backupsIn(out).map(b => b.path), [made.path]);
+});
+
 test('um link dentro da base é recusado, com o nome dele', async () => {
   const { top, base, out } = setup();
   writeFileSync(join(top, 'segredo'), 'x');
@@ -218,6 +226,19 @@ test('o destino é um ponto de montagem: diz para usar uma subpasta, e nada muda
   }
   assert.deepEqual(filesOf(base), before);
   assert.deepEqual(readdirSync(join(top, 'loja')), ['architecture']);
+});
+
+test('um ponto de montagem é visto antes de preparar qualquer coisa ao lado; sem escrita ao lado, o erro explica', async () => {
+  const { base, out } = setup();
+  const { path } = await backupBase(base, out);
+  const before = filesOf(base);
+  const mkdir = real => (dir, ...rest) => { if (String(dir).startsWith(`${base}.restaurando`)) throw Object.assign(new Error('EROFS: read-only file system'), { code: 'EROFS', syscall: 'mkdir' }); return real(dir, ...rest); };
+  const lstatSync = real => (p, ...rest) => { const s = real(p, ...rest); if (p === base) s.dev += 1; return s; };
+  await withFs(fs, { mkdirSync: mkdir }, () => withFs(fs.promises, { mkdir }, async () => {
+    await withFs(fs, { lstatSync }, () => assert.rejects(restoreBase(path, base, { replace: true }), code('E_RESTORE_MOUNT')));
+    await assert.rejects(restoreBase(path, base, { replace: true }), e => code('E_BACKUP_WRITE')(e) && /subpasta/.test(e.message) && !/restaurando/.test(e.message));
+  }));
+  assert.deepEqual(filesOf(base), before);
 });
 
 test('a segunda troca falha: a base de antes volta', async () => {

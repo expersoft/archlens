@@ -75,8 +75,9 @@ test('a que não dá para criar fica com erro, dito no log, e as outras abrem', 
   await opened([{ id: 'a', path: join(top, 'arquivo/architecture'), create: 'json' }, { id: 'b', path: example }], r => {
     assert.deepEqual(r.list().map(b => b.ok), [false, true]);
   });
-  assert.equal(warned.length, 1);
+  assert.equal(warned.length, 2);
   assert.match(warned[0][0], /não consegui criar a base "a"/);
+  assert.match(warned[1][0], /a base "a" não abriu/);
 });
 
 test('sem permissão na pasta, o mesmo', { skip: process.getuid?.() === 0 && 'o root escreve em qualquer pasta' }, async t => {

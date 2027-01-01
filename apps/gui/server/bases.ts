@@ -131,7 +131,16 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
     await slot.first;
     return contextOf(slot);
   };
-  const fail = (slot: Slot, e: Pick<CodedError, 'code' | 'message'>) => { slot.ctx = undefined; slot.error = describe(e); };
+  /** Only the code: the message may quote what the base holds. */
+  const tell = ({ entry: { id }, error }: Slot, what: string) => {
+    log.error(`archlens: a base "${id}" ${what} (${/^E\w+/.exec(error!)?.[0] ?? 'erro'}); ela volta sozinha quando puder ser aberta, e até lá não é copiada. "archlens validate" diz o que há`, { base: id });
+  };
+  const fail = (slot: Slot, e: Pick<CodedError, 'code' | 'message'>) => {
+    const before = slot.error;
+    slot.ctx = undefined;
+    slot.error = describe(e);
+    if (!slot.loading && !before && !closed) tell(slot, 'saiu do ar');
+  };
 
   /** The base as its worker read it: from here on, the one every route uses. */
   function onBase(slot: Slot, update: BaseUpdate): void {
@@ -147,6 +156,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
         readDoc: async id => (await run(entry.id, 'doc', { id })).out,
       };
       slot.settings = settings;
+      if (slot.error) log.info(`a base "${entry.id}" voltou`, { base: entry.id });
       slot.error = undefined;
     } catch (e) { fail(slot, e as CodedError); }
   }
@@ -177,7 +187,10 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
     .finally(() => { slot.busy = null; }));
   const refresh = (pick: (slot: Slot) => boolean = () => true) => Promise.all([...slots.values()].filter(pick).map(refreshSlot)).then(() => {});
   for (const slot of slots.values()) slot.first = refreshSlot(slot).then(() => { slot.loading = false; });
-  const ready = Promise.all([...slots.values()].map(s => s.first)).then(() => {});
+  const ready = Promise.all([...slots.values()].map(s => s.first)).then(() => {
+    const all = [...slots.values()];
+    if (!closed && all.some(s => !s.error)) for (const s of all) if (s.error) tell(s, 'não abriu'); // none at all: whoever started the server says it
+  });
 
   /** Runs a job of base-jobs.ts in the line of the base; `ctx` is the context the job ran over. */
   async function run<J extends JobName>(id: string, job: J, input: Jobs[J]['input'], opts?: JobOptions): Promise<{ ctx: BaseContext; out: Jobs[J]['output'] }> {
