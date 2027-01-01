@@ -18,7 +18,7 @@ test('cada comando tem o seu arquivo em commands/', () => {
 });
 
 test('como a base é aberta para cada um', () => {
-  assert.deepEqual(names(c => c.base === 'none'), ['init', 'migrate', 'remote', 'scan', 'serve', 'store']);
+  assert.deepEqual(names(c => c.base === 'none'), ['backup', 'init', 'migrate', 'remote', 'restore', 'scan', 'serve', 'store']);
   assert.deepEqual(names(c => c.base === 'create'), ['apply', 'merge', 'plan', 'show']);
   assert.deepEqual(names(c => c.base === 'existing' && c.preview), ['build', 'deliver', 'render', 'resolve', 'views']);
   assert.deepEqual(names(c => c.base === 'existing' && !c.preview), ['check', 'doc', 'extract', 'query', 'validate']);
