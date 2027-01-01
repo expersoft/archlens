@@ -1,4 +1,5 @@
 // HTTP server of the GUI: JSON API over the base registry, plus optional static files.
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve, sep, extname } from 'node:path';
@@ -17,7 +18,8 @@ import { createAuthRoutes } from './auth/routes.ts';
 import { createAudit } from './auth/audit.ts';
 import { createUsageMeter } from './usage.ts';
 import { metered } from './ask/metered.ts';
-import { counted, INTERNAL_ERROR, measured } from './metrics.ts';
+import { startInternal } from './internal.ts';
+import { counted, createMetrics, INTERNAL_ERROR, measured } from './metrics.ts';
 import { createSessions } from './auth/session.ts';
 import { createTelemetry, summarize } from './ask/telemetry.ts';
 import { PLAN_MCP, planRoutes } from './plan/routes.ts';
@@ -39,6 +41,7 @@ import type { Audit } from './auth/audit.ts';
 import type { Quota, UsageKind, UsageMeter } from './usage.ts';
 import type { MeteredLlm } from './ask/metered.ts';
 import type { Registry } from './bases.ts';
+import type { Internal } from './internal.ts';
 import type { Metrics } from './metrics.ts';
 import type { Capability, User } from './auth/access.ts';
 import type { GuiConfig } from './config.ts';
@@ -52,6 +55,7 @@ export interface ServerOptions {
   audit?: Audit;
   /** With login: who counts what each person spends, instead of what the config says. */
   usage?: UsageMeter;
+  /** What counts; with the internal port on, one is made here. */
   metrics?: Metrics;
   /** Without it, only what `registry` and `provider` bring works. */
   config?: GuiConfig; staticDir?: string; registry?: Registry; provider?: Provider | null; baseWorker?: URL; pool?: ViewPool; viewWaitMs?: number;
@@ -66,7 +70,10 @@ export interface GuiServer {
   askOff: string | null; planChatOff: string | null;
   /** Every base loaded, or with its error. The server answers before: what is asked of a base that is loading waits for it. */
   ready: Promise<void>;
-  close(): Promise<void>;
+  /** The port for who runs the server; null: off. */
+  internal: Internal | null;
+  /** Not ready from the first moment; the internal port closes last, after `after` too. */
+  close(after?: Promise<unknown>): Promise<void>;
 }
 /** The last event of a search. */
 interface ResultEvent { type: 'result'; result: AskResult; view?: ViewResult; answer?: ViewAnswer; markdown?: string }
@@ -231,6 +238,9 @@ async function serveStatic(res: ServerResponse, staticDir: string, pathname: str
   }
 }
 
+/** The version of archlens, which is in the package.json of the root. */
+const versionOf = (): string => (JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+
 /** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.ts. `baseWorker`: see createBaseHost. */
 export async function startServer({ config, staticDir, registry, provider, baseWorker, pool = createViewPool(), viewWaitMs, audit: givenAudit, usage: givenUsage, metrics }: ServerOptions = {}): Promise<GuiServer> {
   // Throws E_GUI_CONFIG (no key) before anything listens; a test/e2e provider replaces the configured one.
@@ -245,6 +255,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     }
   }
   provider ??= null;
+  if (config?.internal) metrics ??= await createMetrics({ version: versionOf(), bases: () => registry!.list() });
   if (provider && metrics) provider = measured(provider, metrics);
   const host = config?.host ?? '127.0.0.1';
   // Whoever reaches the port would read the bases, spend the LLM and write: open to the network, that takes a login, or a word.
@@ -542,6 +553,20 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     if (ownRegistry) await registry.close();
     throw e;
   }
+  let internal: Internal | null = null;
+  /** What people reach, and who works for it. */
+  const shut = () => {
+    const closed = new Promise<void>(done => { server.close(() => done()); });
+    server.closeAllConnections?.();
+    return Promise.all([closed, pool.close(), ownRegistry ? registry.close() : null]);
+  };
+  if (config?.internal) {
+    try { internal = await startInternal({ ...config.internal, bases: () => registry.list(), metrics: metrics! }); } catch (e) {
+      await shut();
+      throw configError(`a porta interna não abriu: ${(e as Error).message}`);
+    }
+    void registry.ready.then(() => internal!.loaded());
+  }
   const { port, address } = server.address() as AddressInfo;
   const url = `http://${host === '127.0.0.1' ? 'localhost' : host}:${port}`;
   return {
@@ -554,10 +579,10 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     askOff,
     planChatOff,
     ready: registry.ready,
-    close() {
-      const closed = new Promise<void>(done => { server.close(() => done()); });
-      server.closeAllConnections?.();
-      return Promise.all([closed, pool.close(), ownRegistry ? registry.close() : null]).then(() => {});
+    internal,
+    async close(after) {
+      internal?.stopping();
+      try { await Promise.all([shut(), after]); } finally { await internal?.close(); }
     },
   };
 }

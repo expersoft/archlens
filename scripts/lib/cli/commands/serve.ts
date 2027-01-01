@@ -48,7 +48,7 @@ export const command: Command = {
       }
       stopping = true;
       setTimeout(() => gui.log.warn('esperando o que está em curso numa base terminar; Ctrl+C de novo sai sem esperar'), 1000).unref();
-      void Promise.all([registry.close(), srv.close()]).finally(() => process.exit(0));
+      void srv.close(registry.close()).finally(() => process.exit(0));
     };
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
@@ -57,7 +57,11 @@ export const command: Command = {
     if (stopping) return 0;
     const bases = registry.list();
     const bad = args.config ? (bases.some(b => b.ok) ? null : bases[0]) : bases.find(b => !b.ok);
-    if (bad) fail(bad.error ?? 'nenhuma base válida');
+    if (!bad) return 0;
+    const why = bad.error ?? 'nenhuma base válida';
+    // With the internal port, /readyz says it and whoever runs the server waits: the base is read again until it opens.
+    if (!config.internal) fail(why);
+    gui.log.warn(`aviso: nenhuma base aberta; o servidor continua tentando: ${why}`);
     return 0;
   },
 };

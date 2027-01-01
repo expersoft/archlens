@@ -8,10 +8,11 @@ export interface StartupLine { text: string; warn?: true }
 const LOCAL = ['localhost', '127.0.0.1', '::1'];
 
 /** The address first; then the login, what is off and why, and what whoever starts the server should know. */
-export function startupLines({ config, srv }: { config: GuiConfig; srv: Pick<GuiServer, 'publicUrl' | 'provider' | 'askOff' | 'planChatOff'> }): StartupLine[] {
+export function startupLines({ config, srv }: { config: GuiConfig; srv: Pick<GuiServer, 'publicUrl' | 'provider' | 'askOff' | 'planChatOff'> & { internal?: GuiServer['internal'] } }): StartupLine[] {
   const lines: StartupLine[] = [{ text: `archlens GUI: ${srv.publicUrl}` }];
   const warn = (text: string) => { lines.push({ text: `aviso: ${text}`, warn: true }); };
   if (config.auth) lines.push({ text: `login: ${config.auth.issuer}` });
+  if (srv.internal) lines.push({ text: `porta interna: http://${config.internal!.host}:${srv.internal.port} (/healthz, /readyz, /metrics)` });
   for (const w of config.warnings ?? []) warn(w);
   if (srv.askOff) warn(`busca em texto desligada: ${srv.askOff}`);
   if (srv.provider && config.llm) {

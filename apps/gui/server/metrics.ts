@@ -14,6 +14,8 @@ export interface Metrics {
   /** When the last whole copy of a base was made. */
   backup(base: string, at: Date): void;
   text(): Promise<string>;
+  /** Of `text`. */
+  contentType: string;
 }
 
 const METHODS = new Set(['GET', 'POST', 'HEAD']);
@@ -58,6 +60,7 @@ export async function createMetrics({ version, bases }: { version: string; bases
     },
     backup(base, at) { backups.set({ base }, at.getTime() / 1000); },
     text: () => registry.metrics(),
+    contentType: registry.contentType,
   };
 }
 

@@ -1098,6 +1098,23 @@ test('serve --config: uma base ruim não derruba; todas ruins saem com 1 e o err
   assert.match(r.stderr, /E_STORE_NOT_FOUND: .*nao-existe/);
 });
 
+test('serve com a porta interna: sem base que abra fica de pé, e a base consertada entra sozinha', { timeout: 60000 }, async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'archlens-')), 'architecture');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'model.json'), '{ nada');
+  const { child, seen, done } = await serving([dir], { env: { ARCHLENS_INTERNAL_PORT: '0' } });
+  try {
+    while (!/porta interna: /.test(seen.out) || !/continua tentando/.test(seen.out)) await new Promise(r => setTimeout(r, 20));
+    const internal = /porta interna: (http:\/\/\S+)/.exec(seen.out)[1];
+    assert.equal((await fetch(`${internal}/healthz`)).status, 200);
+    assert.equal((await fetch(`${internal}/readyz`)).status, 503);
+    assert.equal(child.exitCode, null);
+    cpSync(join(ROOT, 'examples/telemedicina/architecture'), dir, { recursive: true });
+    while ((await fetch(`${internal}/readyz`)).status !== 200) await new Promise(r => setTimeout(r, 200));
+  } finally { child.kill('SIGTERM'); }
+  assert.equal(await done, 0);
+});
+
 test('serve na rede: só com login ou com --no-auth; com login, mostra o endereço público e quem ficou sem acesso', { timeout: 60000 }, async () => {
   const base = join(ROOT, 'examples/loja-online/architecture');
   const r = spawnSync(process.execPath, [CLI, 'serve', base, '--host', '0.0.0.0', '--port', '0'], { encoding: 'utf8', cwd: ROOT, env: serveEnv(fakeDist()), timeout: 20000 });
