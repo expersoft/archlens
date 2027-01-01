@@ -7,7 +7,7 @@
 > segredos por organização e coletor de medição (itens 11 e 13 a 15). O item 10 acompanha o P16. O encerramento já espera gravações em curso.
 >
 > **Revisto em 2027-01-01.** O chart Helm, com uma cópia do servidor, e os exemplos para EKS, AKS e on-premises passam para a parte A. A B fica com
-> várias cópias. Desenho da parte A, em três entregas: [empacotamento e operação](../specs/2027-01-01-empacotamento-e-operacao-design.md), à espera de aprovação.
+> várias cópias. Desenho da parte A, em três entregas: [empacotamento e operação](../specs/2027-01-01-empacotamento-e-operacao-design.md), aprovado, com um plano por entrega.
 
 ## Objetivo
 
