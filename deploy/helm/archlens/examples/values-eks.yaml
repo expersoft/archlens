@@ -1,0 +1,53 @@
+# archlens no EKS, com o balanceador da AWS (ALB) e login pelo Cognito.
+# Documentação da AWS lida em 2027-01-01. Escrito por ela, não testado numa conta real. Troque o que está entre < e >.
+#
+# Antes, no cluster:
+#   1. O AWS Load Balancer Controller, ou o EKS Auto Mode, com uma IngressClass "alb".
+#   2. Uma StorageClass "gp3". No EKS Auto Mode o provisioner é ebs.csi.eks.amazonaws.com; com o driver EBS CSI, ebs.csi.aws.com:
+#        apiVersion: storage.k8s.io/v1
+#        kind: StorageClass
+#        metadata: { name: gp3 }
+#        provisioner: ebs.csi.aws.com
+#        volumeBindingMode: WaitForFirstConsumer
+#        parameters: { type: gp3, encrypted: "true" }
+#   3. O certificado do endereço no ACM, na mesma região.
+#   4. O Secret (ou um cofre que o crie):
+#        kubectl create secret generic archlens-segredos --from-env-file=segredos.env
+#
+# https://kubernetes-sigs.github.io/aws-load-balancer-controller/latest/guide/ingress/annotations/
+# https://docs.aws.amazon.com/eks/latest/userguide/auto-configure-alb.html
+# https://docs.aws.amazon.com/eks/latest/userguide/create-storage-class.html
+
+config:
+  bases:
+    - { id: corporativo, name: Arquitetura corporativa, path: /data/corporativo/architecture, create: json }
+  auth:
+    issuer: https://cognito-idp.<região>.amazonaws.com/<id do user pool>
+    clientId: <id do aplicativo>
+    clientSecretEnv: ARCHLENS_CLIENT_SECRET
+    sessionKeyEnv: ARCHLENS_SESSION_KEY
+    publicUrl: https://<endereço do archlens>
+    groupsClaim: cognito:groups
+    logoutUrl: https://<domínio do user pool>.auth.<região>.amazoncognito.com/logout?client_id=<id do aplicativo>&logout_uri=https%3A%2F%2F<endereço do archlens>%2F
+  access:
+    "*": { arquitetura: editor, tecnologia: analista, leitura: leitor }
+  plan: true
+
+existingSecret: archlens-segredos
+
+data: { size: 10Gi, storageClass: gp3 }
+backups: { size: 20Gi, storageClass: gp3 }
+
+ingress:
+  enabled: true
+  className: alb
+  host: <endereço do archlens>
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internal # internet-facing, se as pessoas entram de fora da rede da empresa
+    alb.ingress.kubernetes.io/target-type: ip # o balanceador fala direto com o pod, e alcança a porta da saúde
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:<região>:<conta>:certificate/<id do certificado>
+    alb.ingress.kubernetes.io/healthcheck-port: "9464"
+    alb.ingress.kubernetes.io/healthcheck-path: /readyz
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=120
