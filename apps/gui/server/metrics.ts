@@ -32,6 +32,7 @@ export async function createMetrics({ version, bases }: { version: string; bases
   const requests = new Counter({ name: 'archlens_http_requests_total', help: 'Pedidos respondidos', labelNames: ['method', 'route', 'status'], registers });
   const durations = new Histogram({ name: 'archlens_http_request_duration_seconds', help: 'Duração dos pedidos, até o fim da resposta', labelNames: ['method', 'route', 'status'], buckets: SECONDS, registers });
   const errors = new Counter({ name: 'archlens_errors_total', help: 'Erros ditos a quem usa, pelo código', labelNames: ['code'], registers });
+  errors.inc({ code: INTERNAL_ERROR }, 0); // there from the start, so that an alert on its increase sees the first one
   const writes = new Counter({ name: 'archlens_writes_total', help: 'Gravações nas bases, pelo resultado', labelNames: ['base', 'result'], registers });
   const logins = new Counter({ name: 'archlens_logins_total', help: 'Logins, pelo resultado', labelNames: ['result'], registers });
   const calls = new Counter({ name: 'archlens_llm_calls_total', help: 'Chamadas ao modelo de linguagem, pelo resultado', labelNames: ['provider', 'outcome'], registers });

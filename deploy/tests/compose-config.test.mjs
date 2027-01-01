@@ -33,4 +33,21 @@ describe('Docker Compose de produção, antes de subir', { concurrency: 4 }, () 
     }
     assert.equal(ours.ports, undefined);
   });
+
+  // Only the service, so that Caddy does not ask for a certificate.
+  test('com o segredo do exemplo, desiste no prazo e o log diz a variável', opts, async () => {
+    const dir = `${bundle()}/producao`;
+    writeFileSync(`${dir}/.env`, envFile({ ...VARS, ARCHLENS_SESSION_KEY: 'chave-de-exemplo-com-mais-de-32-bytes' }));
+    const p = project(dir);
+    try {
+      assert.notEqual((await p.run('up', '-d', '--wait', '--wait-timeout', '15', '--no-deps', 'archlens')).code, 0);
+      assert.match(await p.logs('archlens'), /ARCHLENS_SESSION_KEY está com o segredo do exemplo/);
+    } finally { await p.end(); }
+  });
+
+  test('trocar a porta do exemplo no ar refaz também o archlens, que a guarda na configuração', opts, async () => {
+    const dir = `${bundle()}/exemplo`;
+    const hash = port => project(dir, { ARCHLENS_HTTPS_PORT: port }).must('config', '--hash', 'archlens');
+    assert.notEqual(await hash('443'), await hash('8443'));
+  });
 });

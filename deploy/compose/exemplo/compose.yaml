@@ -83,6 +83,7 @@ services:
       semente: { condition: service_completed_successfully }
       keycloak: { condition: service_healthy }
     environment:
+      ARCHLENS_HTTPS_PORT: ${ARCHLENS_HTTPS_PORT:-443} # só para o Compose refazer o archlens quando a porta muda
       ARCHLENS_CLIENT_SECRET: segredo-de-exemplo
       ARCHLENS_SESSION_KEY: chave-de-exemplo-com-mais-de-32-bytes
       NODE_EXTRA_CA_CERTS: /ca/root.crt

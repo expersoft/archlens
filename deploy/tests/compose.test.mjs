@@ -113,7 +113,7 @@ describe('exemplo com Docker Compose', { concurrency: 1 }, () => {
   });
 
   // The Keycloak the last test left stands for the one of the company, by its network and its authority.
-  test('a base de produção sobe, grava, copia, e troca de versão nos dois sentidos', opts, async () => {
+  test('a base de produção sobe, grava, copia, e a base continua lá quando a imagem muda e volta', opts, async () => {
     const prodDir = `${bundle()}/producao`, config = `${prodDir}/archlens-gui.json`;
     const gui = JSON.parse(readFileSync(config, 'utf8'));
     Object.assign(gui.auth, { issuer: 'https://login.localhost:8443/realms/archlens', publicUrl: SITE });

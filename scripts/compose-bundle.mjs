@@ -15,7 +15,9 @@ if (!out || args.length > 1) { console.error('uso: node scripts/compose-bundle.m
 if (existsSync(out) && readdirSync(out).length) { console.error(`${out} já tem conteúdo`); process.exit(1); }
 
 mkdirSync(out, { recursive: true });
-cpSync(join(ROOT, 'deploy/compose'), out, { recursive: true });
+// What git ignores, or a trial left behind, may be a secret: only the files known by name go.
+const PACKED = new Set(['LEIA-ME.md', 'compose.yaml', 'Caddyfile', 'archlens-gui.json', 'semente.sh', '.env.exemplo']);
+cpSync(join(ROOT, 'deploy/compose'), out, { recursive: true, filter: f => PACKED.has(basename(f)) || ['compose', 'exemplo', 'producao'].includes(basename(f)) });
 cpSync(join(ROOT, 'examples/loja-online/architecture'), join(out, 'base'), { recursive: true, filter: f => basename(f) !== 'diagrams' });
 for (const f of readdirSync(out, { recursive: true }).map(String).filter(f => /(compose\.yaml|LEIA-ME\.md)$/.test(f))) {
   const text = readFileSync(join(out, f), 'utf8');

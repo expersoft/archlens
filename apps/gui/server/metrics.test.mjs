@@ -33,6 +33,7 @@ test('os nomes e rótulos do desenho', async () => {
   has('archlens_http_requests_total{method="GET",route="/api/bases",status="200"}', 1);
   has('archlens_http_request_duration_seconds_count{method="GET",route="/api/bases",status="200"}', 1);
   has('archlens_errors_total{code="E_X"}', 1);
+  has('archlens_errors_total{code="interno"}', 0); // from the start: born at 1, an alert on the increase would not see the first
   has('archlens_base_up{base="a"}', 1);
   has('archlens_base_up{base="b"}', 0);
   has('archlens_writes_total{base="a",result="ok"}', 1);
@@ -91,7 +92,7 @@ test('a resposta em linhas conta até o fim, e os erros contam pelo código', as
     assert.ok(s.get('archlens_http_request_duration_seconds_sum{method="POST",route="/api/bases/:x/ask",status="200"}') >= 0.3);
     assert.equal(s.get('archlens_http_requests_total{method="POST",route="/api/bases/:x/ask",status="400"}'), 1);
     assert.equal(s.get('archlens_errors_total{code="E_LLM_HTTP"}'), 1);
-    assert.deepEqual([...s.keys()].filter(k => k.startsWith('archlens_errors_total')).length, 1);
+    assert.deepEqual([...s.keys()].filter(k => k.startsWith('archlens_errors_total')).length, 2, 'só ele, além do interno, que está sempre lá');
     assert.equal(s.get(`archlens_llm_calls_total{provider="${slow.name}",outcome="E_LLM_HTTP"}`), 1);
     assert.equal(s.get(`archlens_llm_tokens_total{provider="${slow.name}",kind="input"}`), 7);
   } finally { await srv.close(); }

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +47,14 @@ test('o pacote não cita nada fora dele', () => {
   assert.ok(b.files.includes('LEIA-ME.md'));
   assert.ok(b.files.includes('base/model.json'));
   assert.ok(!b.files.some(f => f.startsWith('base/diagrams')), 'os diagramas salvos ficam de fora');
+});
+
+test('o que quem mantém deixou na pasta (.env, certificados) fica de fora', t => {
+  const here = join(ROOT, 'deploy/compose/producao');
+  const secret = ['.env', 'ca.crt'].map(f => join(here, f)).filter(f => !existsSync(f));
+  t.after(() => { for (const f of secret) rmSync(f); });
+  for (const f of secret) writeFileSync(f, 'segredo');
+  assert.deepEqual(bundle().files.filter(f => f.startsWith('producao')).sort(), ['.env.exemplo', 'Caddyfile', 'archlens-gui.json', 'compose.yaml'].map(f => join('producao', f)));
 });
 
 test('o realm é o de docs/login/keycloak, salvo os endereços de retorno', () => {
