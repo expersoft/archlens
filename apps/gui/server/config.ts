@@ -259,7 +259,7 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth 
       ...(plan ? planPart(isObj(cfg.plan) ? cfg.plan : true, 'cli', ids) : planPart(cfg.plan, 'file', ids)),
       ...(cfg.brand !== undefined ? { brand: checkBrand(cfg.brand, dir) } : {}),
       ...(cfg.telemetry !== undefined ? { telemetry: checkTelemetry(cfg.telemetry, dir) } : {}),
-      ...opsPart(cfg),
+      ...opsPart(cfg, dir, bases),
     };
   }
   const common = { ...opsPart(), port: port ?? DEFAULT_PORT, ...(host ? { host } : {}), ...(noAuth ? { auth: false as const } : {}) };

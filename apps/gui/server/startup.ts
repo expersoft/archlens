@@ -13,6 +13,7 @@ export function startupLines({ config, srv }: { config: GuiConfig; srv: Pick<Gui
   const warn = (text: string) => { lines.push({ text: `aviso: ${text}`, warn: true }); };
   if (config.auth) lines.push({ text: `login: ${config.auth.issuer}` });
   if (srv.internal) lines.push({ text: `porta interna: http://${config.internal!.host}:${srv.internal.port} (/healthz, /readyz, /metrics)` });
+  if (config.backup) lines.push({ text: `cópia das bases: a cada ${config.backup.everyHours} h em ${config.backup.dir}, guardando ${config.backup.keep}` });
   for (const w of config.warnings ?? []) warn(w);
   if (srv.askOff) warn(`busca em texto desligada: ${srv.askOff}`);
   if (srv.provider && config.llm) {

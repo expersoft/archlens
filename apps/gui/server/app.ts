@@ -18,6 +18,7 @@ import { createAuthRoutes } from './auth/routes.ts';
 import { createAudit } from './auth/audit.ts';
 import { createUsageMeter } from './usage.ts';
 import { metered } from './ask/metered.ts';
+import { scheduleBackups } from './backup-schedule.ts';
 import { startInternal } from './internal.ts';
 import { counted, createMetrics, INTERNAL_ERROR, measured } from './metrics.ts';
 import { createSessions } from './auth/session.ts';
@@ -551,12 +552,14 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     if (ownRegistry) await registry.close();
     throw e;
   }
+  const open = () => { const ok = new Set(registry.list().filter(b => b.ok).map(b => b.id)); return config!.bases.filter(b => ok.has(b.id)); };
+  const backups = config?.backup && scheduleBackups({ backup: config.backup, ready: registry.ready, bases: open, copied: metrics?.backup });
   let internal: Internal | null = null;
   /** What people reach, and who works for it. */
   const shut = () => {
     const closed = new Promise<void>(done => { server.close(() => done()); });
     server.closeAllConnections?.();
-    return Promise.all([closed, pool.close(), ownRegistry ? registry.close() : null]);
+    return Promise.all([closed, backups?.close(), pool.close(), ownRegistry ? registry.close() : null]);
   };
   if (config?.internal) {
     try { internal = await startInternal({ ...config.internal, bases: () => registry.list(), metrics: metrics! }); } catch (e) {

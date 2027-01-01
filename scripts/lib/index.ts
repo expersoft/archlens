@@ -32,6 +32,7 @@ export type { LaidView } from './layout.ts';
 // base and store
 export { MANIFEST, openStore, resolveBase } from './store/index.ts';
 export { initBase } from './store/config.ts';
+export { backupsIn } from './backup.ts';
 export { readJson } from './store/folder.ts';
 export { docsUnsupported } from './store/errors.ts';
 
