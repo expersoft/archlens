@@ -233,8 +233,9 @@ processo. Para um arquivo, relativo à pasta do `archlens-gui.json`:
 | `denied` | A pessoa pediu algo que o papel dela não permite, ou uma base a que não tem acesso; `action` é a permissão pedida | `E_GUI_FORBIDDEN` ou `E_GUI_BASE` |
 | `write` | Aplicou um plano (`apply`), gravou notas (`notes`) ou atualizou os arquivos salvos (`outputs`) | `ok`, `sem-mudanca`, `erro`, `incerto` (parou no meio e pode ter entrado: confira a base) ou o código da recusa |
 
-- **O que nunca entra:** token, cookie, email, pergunta nem conteúdo da base. Se o provedor manda o email no nome, ele aparece em `name`.
+- **O que nunca entra:** token, cookie, email, pergunta nem conteúdo da base. Se o provedor manda o email no lugar do nome, a linha sai só com o `id`.
 - Recusas iguais no mesmo minuto viram uma linha só. Entradas e gravações nunca são omitidas.
+- Com [`log.format: "json"`](GUI.md#operar-num-servidor) e sem `audit.file`, estas linhas saem junto das outras na saída do processo; as daqui são as que trazem `login`, `logout`, `login-refused`, `denied` ou `write` em `event`.
 - Se não der para escrever, o terminal avisa e o trabalho das pessoas continua.
 - Quem opera o servidor cuida de girar, guardar e proteger o arquivo. Ele nasce legível só para o usuário do processo.
 

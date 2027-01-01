@@ -6,7 +6,7 @@ Vale para a linha v1 (o login não existe na 0.x). Cada barreira cita o teste qu
 
 | Ativo | Onde fica |
 |---|---|
-| A base de arquitetura (modelo, visões, notas, documentação dos nós) | pasta `architecture/`, ou o gbrain |
+| A base de arquitetura (modelo, visões, notas, documentação dos nós) | pasta `architecture/`, ou o gbrain; e as cópias dela, na pasta de `backup.dir`, com o mesmo conteúdo |
 | Credenciais do git (token, chaves ssh, credential helper) | ambiente e máquina do servidor da GUI |
 | Chave do provedor de LLM e a cota dela | ambiente ou `.env` do servidor da GUI |
 | Segredo do login e chave de sessão | ambiente ou `.env` do servidor da GUI |
@@ -80,6 +80,16 @@ Só existe com `auth` na configuração ([login.md](login.md)).
 
 Um host listado em `plan.gitHosts` ou em `plan.gitTokenHosts` é clonado mesmo em rede interna: foi declarado pelo
 administrador (um Git local, por exemplo).
+
+### Operação (porta interna, log, cópias e imagem)
+
+| Barreira | Prova |
+|---|---|
+| A porta interna nasce desligada e, sem `internal.host`, só escuta em `127.0.0.1`. Não pede login: dá ids de bases, versão e contagens, nunca pessoas, perguntas, elementos nem a mensagem de um erro | `apps/gui/server/internal.test.mjs`, `apps/gui/server/metrics.test.mjs` |
+| Nenhuma linha do log traz token, cookie, email, pergunta nem conteúdo da base | `apps/gui/server/log.test.mjs`, `deploy/tests/image.test.mjs` |
+| A cópia só aparece com o nome final quando está inteira, e `restore` nunca apaga a base que substitui | `tests/backup.test.mjs` |
+| A imagem roda sem privilégio e com a raiz só de leitura, sem npm, sem navegador e sem arquivos de teste | `deploy/tests/image.test.mjs` |
+| No lançamento, só o job da imagem pode escrever no registro | `tests/workflows.test.mjs` |
 
 ### Conteúdo lido → modelo de LLM → base
 
