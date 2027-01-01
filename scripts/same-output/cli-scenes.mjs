@@ -126,4 +126,6 @@ export const SCENES = [
     ['init', 'c/architecture', '--store', 'gbrain', '--mode', 'mcp', '--server', 'g'], ['validate', 'c/architecture'], ['plan', 'c/architecture', 'novo.json', '--out', 'pc.json'], ['merge', 'c/architecture', '--apply', 'p1.json'],
     ['scan'], ['scan', 'src', '--base', A], ['scan', 'src'], ['scan', '--from', 'falta.json'], ['scan', '--from', 'novo.json'], ['scan', 'src', '--out', 'inv.json', '--json'], ['scan', '--from', 'inv.json', '--as', 'system', '--delta', 'd.json'],
     ['scan', 'src', '--delta', 'd.json'], ['scan', 'src', '--as', 'service', '--delta', 'd.json'], ['build', 'nada'], ['render', A, '--out', 'r.html'], ['build', A]] },
+  // Only what they refuse: a copy has the time in its name and in its file. The rest is in tests/backup.test.mjs.
+  { name: 'cópias', prepare: example('loja-online'), steps: [['backup', A], ['backup', A, '--out', `${A}/copias`], ['backup', 'nada', '--out', 'copias'], ['restore'], ['restore', 'falta', 'nova'], ['restore', A, 'nova']] },
 ];
