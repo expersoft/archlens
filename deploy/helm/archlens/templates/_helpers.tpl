@@ -33,6 +33,9 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | 
 {{- if and $right (ne $k $right) (not (hasSuffix "headersEnv" $path)) -}}
 {{- fail (printf "%s.%s: segredo não entra nos valores. Use %s, com o nome de uma variável do existingSecret" $path $k $right) -}}
 {{- end -}}
+{{- if and (or (hasSuffix "Env" $k) (hasSuffix "headersEnv" $path)) (kindIs "string" $v) (not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $v)) -}}
+{{- fail (printf "%s.%s: deve ser o nome de uma variável do existingSecret, nunca o valor" $path $k) -}}
+{{- end -}}
 {{- if and (kindIs "map" $v) (ne $k "access") -}}
 {{- include "archlens.noSecrets" (dict "path" (printf "%s.%s" $path $k) "in" $v) -}}
 {{- end -}}
@@ -57,6 +60,21 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | 
 {{- if and $c.backup (not .Values.backups.enabled) -}}
 {{- fail "config.backup: com backups.enabled em false não há volume para as cópias" -}}
 {{- end -}}
+{{- if and (kindIs "map" $c.backup) (not (regexMatch "^/(backups|data)(/|$)" ($c.backup.dir | default "/backups"))) -}}
+{{- fail "config.backup.dir: precisa ficar em /backups ou em /data, que são os volumes" -}}
+{{- end -}}
+{{- if and $c.brand (not .Values.configFiles) -}}
+{{- fail "config.brand: o logo precisa de configFiles, um ConfigMap que já exista, com o arquivo" -}}
+{{- end -}}
+{{- if $c.auth -}}
+{{- $site := (urlParse (toString $c.auth.publicUrl)).hostname -}}
+{{- range $k := list "ingress" "gateway" -}}
+{{- $in := get $.Values $k -}}
+{{- if and $in.enabled $in.host (ne (lower $in.host) (lower $site)) -}}
+{{- fail (printf "%s.host: é \"%s\", e config.auth.publicUrl diz \"%s\". Com login, o archlens só atende o de publicUrl: iguale os dois" $k $in.host $site) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- if and .Values.ingress.enabled .Values.gateway.enabled -}}
 {{- fail "ingress.enabled e gateway.enabled: escolha uma entrada só" -}}
 {{- end -}}
@@ -72,8 +90,8 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | 
 {{/* The archlens-gui.json. */}}
 {{- define "archlens.config" -}}
 {{- $c := deepCopy .Values.config -}}
-{{- if and .Values.backups.enabled (not (hasKey $c "backup")) -}}
-{{- $_ := set $c "backup" (dict "dir" "/backups" "everyHours" 24 "keep" 14) -}}
+{{- if and .Values.backups.enabled (or (not (hasKey $c "backup")) (kindIs "map" $c.backup)) -}}
+{{- $_ := set $c "backup" (merge ($c.backup | default dict) (dict "dir" "/backups" "everyHours" 24 "keep" 14)) -}}
 {{- end -}}
 {{- toPrettyJson $c -}}
 {{- end -}}

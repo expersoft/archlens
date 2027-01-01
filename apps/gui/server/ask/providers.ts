@@ -1,5 +1,6 @@
 // LLM providers behind one interface: Anthropic (official SDK) and OpenAI-compatible (fetch).
 // The API key and secret header values never appear in errors (see `redact`).
+import { shownName } from '../envfile.ts';
 import Anthropic from '@anthropic-ai/sdk';
 import type { ClientOptions } from '@anthropic-ai/sdk';
 import type { CodedError } from '../../../../scripts/lib/index.ts';
@@ -70,7 +71,7 @@ function resolveConfig(cfg: LlmConfig, env: Env): Settings {
   if (!c.model) throw configError('defina llm.model para o provedor openai');
   const need = (name: string): string => {
     // `missing` marks a credential gap (not a malformed config): a config file may then start with the search off.
-    if (!env[name]) throw Object.assign(configError(`defina ${name} (ambiente ou .env) para a busca em texto`), { missing: name });
+    if (!env[name]) throw Object.assign(configError(`defina ${shownName(name) ?? 'a variável citada em llm'} (ambiente ou .env) para a busca em texto`), { missing: name });
     return env[name]!;
   };
   c.key = c.auth === 'none' ? null : need(cfg.apiKeyEnv ?? d.apiKeyEnv);

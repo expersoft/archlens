@@ -18,6 +18,7 @@ function failureOf(probe: Extract<Probe, { failure: string }>, issuer: string): 
   const { failure, detail } = probe;
   if (failure === 'indisponivel') return bad(`o emissor "${issuer}" não respondeu (${detail}): confira o endereço, a rede do servidor e, com autoridade própria, NODE_EXTRA_CA_CERTS`);
   if (failure === 'invalido') return bad(`o emissor "${issuer}" não publica uma configuração de login válida (${detail}): confira o endereço`);
+  if (failure === 'qualquer-empresa') return bad(`o emissor "${issuer}" atende qualquer empresa, e o archlens o recusa: em "issuer", use o endereço com o id do diretório da sua`);
   const slash = withoutSlash(detail) === withoutSlash(issuer) ? '; a diferença é só a barra no fim' : '';
   return bad(`o emissor é outro: a configuração diz "${issuer}", e ele se apresenta como "${detail}"${slash}. Copie para "issuer" o endereço exato do provedor`);
 }

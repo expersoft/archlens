@@ -147,3 +147,27 @@ test('probe: o que o emissor publica, ou por que não serve', async () => {
     assert.match(r.detail, /404/);
   }, {}, '/caminho-errado');
 });
+
+// The library lets the issuer of Entra differ from the configured one; here it answers in its place, without the network.
+async function withEntra(tenant, published, fn) {
+  const real = globalThis.fetch, { error } = console, logged = [];
+  globalThis.fetch = async () => new Response(JSON.stringify({ issuer: `https://login.microsoftonline.com/${published}/v2.0`, authorization_endpoint: 'https://login.microsoftonline.com/a', token_endpoint: 'https://login.microsoftonline.com/t', jwks_uri: 'https://login.microsoftonline.com/k' }), { headers: { 'content-type': 'application/json' } });
+  console.error = (...a) => logged.push(a.join(' '));
+  try {
+    await fn(createIssuer({ issuer: `https://login.microsoftonline.com/${tenant}`, clientId: 'a', clientSecret: 's', sessionKey: 'k'.repeat(32), publicUrl: SITE, scopes: 'openid', groupsClaim: 'roles', sessionHours: 8 }, ACCESS), logged);
+  } finally { globalThis.fetch = real; console.error = error; }
+}
+const TENANT = '11111111-2222-3333-4444-555555555555';
+
+test('probe: no Entra ID, o endereço que não é o exato também é outro emissor', async () => {
+  await withEntra(`${TENANT}/v2.0`, TENANT, async issuer => assert.deepEqual(await issuer.probe(), { issuer: `https://login.microsoftonline.com/${TENANT}/v2.0` }));
+  for (const wrong of [`${TENANT}/v2.0/`, TENANT, 'empresa.com.br/v2.0']) {
+    await withEntra(wrong, TENANT, async issuer => assert.deepEqual(await issuer.probe(), { failure: 'outro-emissor', detail: `https://login.microsoftonline.com/${TENANT}/v2.0` }, wrong));
+  }
+});
+
+test('o emissor que atende qualquer empresa é recusado, no login e no probe', () => withEntra('common/v2.0', '{tenantid}', async (issuer, logged) => {
+  assert.equal((await issuer.probe()).failure, 'qualquer-empresa');
+  await assert.rejects(issuer.start(), e => e.reason === 'invalido');
+  assert.match(logged.join(), /qualquer empresa.*auth\.issuer/);
+}));

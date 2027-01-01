@@ -1,5 +1,6 @@
 // The "auth" and "access" blocks of the config file. The file names the variables of the secrets; the values come from the
 // environment, or the .env, and never go into a message.
+import { isVariableName, shownName } from '../envfile.ts';
 import { CAPABILITIES } from './access.ts';
 import type { Access, Role } from './access.ts';
 import type { Env } from '../envfile.ts';
@@ -50,7 +51,8 @@ export function checkAuth(raw: unknown, env: Env): AuthConfig {
   const secret = (field: 'clientSecretEnv' | 'sessionKeyEnv') => {
     const name = raw[field];
     if (!isText(name)) return bad(`${field} é obrigatório: o nome da variável de ambiente, nunca o valor`);
-    const value = env[name] || bad(`${field}: a variável ${name} não está no ambiente nem no .env`);
+    if (!isVariableName(name)) return bad(`${field} deve ser o nome de uma variável de ambiente, nunca o valor`);
+    const value = env[name] || bad(`${field}: a variável ${shownName(name) ?? 'citada ali'} não está no ambiente nem no .env`);
     if (EXAMPLE.has(value) && !isLocalUrl(site!) && !site!.hostname.endsWith('.localhost')) bad(`${field}: a variável ${name} está com o segredo do exemplo, que é público`);
     return value;
   };

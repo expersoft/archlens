@@ -84,7 +84,9 @@ describe('chart no Kubernetes', { concurrency: 1 }, () => {
 
   test('mudar a configuração troca o pod, e a base continua', opts, async () => {
     const was = podOf().metadata.name;
-    chart('upgrade', 'archlens', values('Loja Nova'), ...WAIT);
+    apply([{ apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'marca' }, data: { 'logo.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>' } }]);
+    const next = values('Loja Nova');
+    chart('upgrade', 'archlens', { ...next, configFiles: 'marca', config: { ...next.config, brand: { logo: 'logo.svg', name: 'Empresa' } } }, ...WAIT);
     assert.notEqual(podOf().metadata.name, was);
     assert.deepEqual(names(), ['Portal']);
     await through('archlens', 80, async ({ url }) => assert.equal((await (await fetch(`${url}/api/bases`)).json())[0].name, 'Loja Nova'));

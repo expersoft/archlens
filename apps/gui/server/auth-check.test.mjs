@@ -48,6 +48,17 @@ test('cada problema, código 1 e a sua linha', t => withCheck(t, async ({ idp, c
   const fails = async (said, ...args) => { const { code, out } = await check(...args); assert.equal(code, 1, out); assert.match(out, said); };
   await fails(/✗ .*publicUrl deve ser/, { auth: { publicUrl: 'http://archlens.exemplo.com' } });
   await fails(/✗ .*a variável T_KEY não está no ambiente/, {}, { T_SECRET: SECRETS.T_SECRET });
+  for (const pasted of ['Q~valor-do-segredo', 'ValorDoSegredo1']) {
+    for (const change of [{ auth: { clientSecretEnv: pasted } }, { auth: { sessionKeyEnv: pasted } }]) {
+      const { code, out } = await check(change);
+      assert.equal(code, 1);
+      assert.match(out, /clientSecretEnv|sessionKeyEnv/);
+      assert.ok(!out.includes(pasted), `o valor colado saiu: ${out}`);
+    }
+  }
+  await fails(/llm: apiKeyEnv.*nome/, { llm: { provider: 'anthropic', apiKeyEnv: 'sk-ant-colado' } });
+  await fails(/llm: headersEnv.*nome/, { llm: { provider: 'anthropic', headersEnv: { 'x-a': 'Bearer colado' } } });
+  await fails(/plan: gitTokenEnv.*nome/, { plan: { gitTokenEnv: 'ghp-colado', gitTokenHosts: ['github.com'] } });
   await fails(/✗ .*"rh"/, { access: { loja: { lojistas: 'editor' } } });
   await fails(/✗ .*não tem login/, { auth: false, access: undefined });
   writeFileSync(file, '{ "bases": ');

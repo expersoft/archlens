@@ -364,9 +364,10 @@ Ele instala **uma cópia do servidor**, e atualizar a tira do ar por alguns segu
 | Para | Faça |
 |---|---|
 | Mudar a configuração, ou atualizar | Mude `meus-valores.yaml`, ou a versão, e rode `helm upgrade archlens oci://ghcr.io/expersoft/charts/archlens --version <versão> -f meus-valores.yaml --wait` |
+| Pôr o logo da empresa | `kubectl create configmap marca --from-file=logo.svg`, e nos valores `configFiles: marca` e `config.brand.logo: logo.svg` |
 | Voltar atrás | `helm rollback archlens --wait`. Ele volta a versão e a configuração, nunca a base: leia antes a [parte 8](#8-atualizar-e-voltar-atrás) |
 | Trocar um segredo | Mude o Secret e rode `kubectl rollout restart deploy/archlens`. O pod não percebe sozinho |
-| Rodar um comando das partes 3 a 8 | Troque `docker compose exec archlens` por `kubectl exec deploy/archlens --` |
+| Rodar um comando das partes 6 a 8 | Troque `docker compose exec archlens` por `kubectl exec deploy/archlens --` |
 | Ver os logs | `kubectl logs deploy/archlens` |
 | Coletar as métricas | `serviceMonitor.enabled: true`, com o Prometheus Operator. Senão, aponte o seu para o Service `archlens-internal`, porta 9464. Ele não pede login: não o ponha numa entrada |
 
@@ -381,8 +382,18 @@ kubectl exec "$POD" -- archlens validate /data/varejo/architecture
 
 Depois acrescente a base em `config.bases` e rode o `helm upgrade`.
 
+**Uma mudança que o archlens recusa deixa o servidor fora do ar,** porque o antigo já saiu. O `--wait` termina em erro e `kubectl logs deploy/archlens` diz o campo:
+corrija e repita, ou `helm rollback archlens --wait`. A base não é tocada.
+
 **As cópias** ficam num volume à parte, no mesmo cluster. Leve-as para fora, todo dia, com `kubectl cp "$POD:/backups" ./copias` ou com o instantâneo de
 volumes que o cluster tiver. Copiar, ensaiar e restaurar são os da [parte 7](#7-copiar-restaurar-e-ensaiar).
+
+**Restaurar num cluster novo.** Instale com a mesma configuração, leve a cópia para dentro e restaure, com o `POD` de cima:
+
+```bash
+kubectl cp ./copias/<cópia> "$POD:/tmp/copia"
+kubectl exec "$POD" -- archlens restore /tmp/copia /data/corporativo/architecture --replace
+```
 
 **Base que não abre não reinicia o pod.** Ele fica de pé e fora de serviço, para você rodar o `restore` nele, e volta sozinho.
 

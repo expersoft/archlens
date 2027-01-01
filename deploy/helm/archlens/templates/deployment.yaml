@@ -92,8 +92,12 @@ spec:
             {{- end }}
       volumes:
         - name: config
-          configMap:
-            name: {{ include "archlens.fullname" . }}
+          projected:
+            sources:
+              {{- with .Values.configFiles }}
+              - configMap: { name: {{ . | quote }} }
+              {{- end }}
+              - configMap: { name: {{ include "archlens.fullname" . | quote }} }
         - name: data
           persistentVolumeClaim:
             claimName: {{ .Values.data.existingClaim | default (printf "%s-data" (include "archlens.fullname" .)) }}

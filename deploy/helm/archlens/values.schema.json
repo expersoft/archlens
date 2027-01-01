@@ -66,6 +66,9 @@
     "existingSecret": {
       "type": "string"
     },
+    "configFiles": {
+      "type": "string"
+    },
     "extraCa": {
       "type": "object",
       "additionalProperties": false,

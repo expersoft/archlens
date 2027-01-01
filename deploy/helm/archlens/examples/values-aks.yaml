@@ -2,14 +2,15 @@
 # Documentação da Microsoft lida em 2027-01-01. Escrito por ela, não testado numa conta real. Troque o que está entre < e >.
 #
 # Antes, no cluster:
-#   1. A Gateway API do AKS: az aks update -g GRUPO -n CLUSTER --enable-gateway-api --enable-app-routing-istio
+#   1. A Gateway API do AKS, com a az 2.86.0 ou mais nova: az aks update -g GRUPO -n CLUSTER --enable-gateway-api --enable-app-routing-istio
 #   2. O certificado do endereço num Secret kubernetes.io/tls chamado "archlens-tls", do Key Vault ou do cert-manager.
-#   3. O Gateway, neste namespace:
+#   3. O Gateway, neste namespace. A anotação o deixa só na rede da empresa; sem ela, o endereço é público:
 #        apiVersion: gateway.networking.k8s.io/v1
 #        kind: Gateway
 #        metadata: { name: entrada }
 #        spec:
 #          gatewayClassName: approuting-istio
+#          infrastructure: { annotations: { service.beta.kubernetes.io/azure-load-balancer-internal: "true" } }
 #          listeners:
 #            - name: https
 #              port: 443
@@ -20,6 +21,7 @@
 #        kubectl create secret generic archlens-segredos --from-env-file=segredos.env
 #
 # https://learn.microsoft.com/en-us/azure/aks/app-routing-gateway-api
+# https://learn.microsoft.com/en-us/azure/aks/istio-gateway-api (a anotação do balanceador interno)
 # https://learn.microsoft.com/en-us/azure/aks/app-routing-gateway-api-tls
 # https://learn.microsoft.com/en-us/azure/aks/concepts-storage
 

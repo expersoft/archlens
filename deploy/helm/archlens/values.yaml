@@ -15,6 +15,9 @@ config: {}
 # Um Secret que já existe neste namespace: cada chave dele vira uma variável de ambiente, com o nome que a config cita.
 existingSecret: ""
 
+# Um ConfigMap que já existe, com arquivos que a config cita pelo nome, como o logo de config.brand.
+configFiles: ""
+
 # A autoridade de certificação da empresa, num ConfigMap que já existe, para o login, o modelo e o git.
 extraCa:
   configMap: ""
@@ -26,7 +29,7 @@ data:
   storageClass: ""
   existingClaim: ""
 backups:
-  enabled: true # sem uma config.backup, copia a cada 24 horas e guarda 14
+  enabled: true # copia a cada 24 horas e guarda 14; para mudar, config.backup
   size: 10Gi
   storageClass: ""
   existingClaim: ""

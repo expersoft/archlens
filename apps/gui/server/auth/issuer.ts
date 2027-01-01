@@ -4,6 +4,7 @@ import { isLocalUrl } from './config.ts';
 import { namedGroups } from './access.ts';
 import { log } from '../log.ts';
 import type { Access, User } from './access.ts';
+import type { CodedError } from '../../../../scripts/lib/index.ts';
 import type { AuthConfig } from './config.ts';
 import type { LoginState } from './session.ts';
 
@@ -12,7 +13,7 @@ export type LoginFailure = 'recusado' | 'expirado' | 'indisponivel' | 'invalido'
 /** `groups`: as they came in the token, before the ones nobody names are dropped. */
 export interface Entered { user: User; groups: { count: number; claim: 'presente' | 'ausente' | 'incompleta' } }
 /** What the issuer publishes of itself, or why it does not serve; `detail`: the issuer it says it is, in 'outro-emissor'. */
-export type Probe = { issuer: string; claims?: string[]; scopes?: string[] } | { failure: 'indisponivel' | 'outro-emissor' | 'invalido'; detail: string };
+export type Probe = { issuer: string; claims?: string[]; scopes?: string[] } | { failure: 'indisponivel' | 'outro-emissor' | 'qualquer-empresa' | 'invalido'; detail: string };
 export interface Issuer {
   start(): Promise<{ url: URL; login: LoginState }>;
   /** `search`: the query of the callback. */
@@ -33,8 +34,13 @@ function describe(e: unknown): string {
   return [name, code, error, message, cause?.code].filter(x => typeof x === 'string' && x).join(' | ');
 }
 
+/** An issuer of Entra for every company ("common", "organizations"): the library would take a token of any of them. */
+const ANY_TENANT = 'E_GUI_ANY_TENANT';
+const isAnyTenant = (e: unknown) => (e as CodedError).code === ANY_TENANT;
+
 /** Why the discovery failed, for who is setting the login up: the status, or the code of the network under the error. */
 function whyNot(e: unknown): Probe {
+  if (isAnyTenant(e)) return { failure: 'qualquer-empresa', detail: '' };
   const chain: { code?: string; status?: number; attribute?: string; body?: { issuer?: unknown } }[] = [];
   for (let x = e; x !== null && typeof x === 'object' && chain.length < 5; x = (x as { cause?: unknown }).cause) chain.push(x);
   const other = chain.find(x => x.attribute === 'issuer');
@@ -69,13 +75,17 @@ export function createIssuer(auth: AuthConfig, access: Access): Issuer {
 
   // Asked on the first use, not when the server starts: with the issuer down, who is already in goes on.
   async function discover(): Promise<oidc.Configuration> {
-    return found ??= await oidc.discovery(new URL(auth.issuer), auth.clientId, undefined, clientAuth(auth.clientSecret), {
+    if (found) return found;
+    const config = await oidc.discovery(new URL(auth.issuer), auth.clientId, undefined, clientAuth(auth.clientSecret), {
       timeout: TIMEOUT_S,
       // Without the first one the library takes the token for good because it came from the token endpoint, whatever its signature.
       execute: [oidc.enableNonRepudiationChecks, ...(isLocalUrl(new URL(auth.issuer)) ? [oidc.allowInsecureRequests] : [])],
     });
+    if (config.serverMetadata().issuer.includes('{tenantid}')) throw Object.assign(new Error('o emissor do login atende qualquer empresa: em auth.issuer, use o endereço com o id do diretório'), { code: ANY_TENANT });
+    return found = config;
   }
   const available = () => discover().catch(e => {
+    if (isAnyTenant(e)) { log.error(`archlens: ${(e as Error).message}`); throw failed('invalido'); }
     log.error(`archlens: o emissor do login não respondeu: ${describe(e)}`);
     throw failed('indisponivel');
   });
@@ -121,6 +131,8 @@ export function createIssuer(auth: AuthConfig, access: Access): Issuer {
     async probe() {
       try {
         const { issuer, claims_supported: claims, scopes_supported: scopes } = (await discover()).serverMetadata();
+        // For Entra and B2C the library lets the two differ.
+        if (new URL(issuer).href !== new URL(auth.issuer).href) return { failure: 'outro-emissor', detail: issuer };
         return { issuer, ...(claims ? { claims: claims as string[] } : {}), ...(scopes ? { scopes } : {}) };
       } catch (e) { return whyNot(e); }
     },

@@ -95,6 +95,16 @@ describe('chart', { skip: noHelm }, () => {
     assert.equal(main(render(OPEN)).envFrom, undefined);
   });
 
+  test('mudar só a retenção das cópias mantém a pasta e o intervalo', () => {
+    const { backup } = JSON.parse(render({ config: { ...OPEN.config, backup: { keep: 30 } } }).one('ConfigMap').data['archlens-gui.json']);
+    assert.deepEqual(backup, { dir: '/backups', everyHours: 24, keep: 30 });
+  });
+
+  test('o logo da empresa entra por um ConfigMap, ao lado da configuração', () => {
+    const r = render({ config: { ...OPEN.config, brand: { logo: 'logo.svg' } }, configFiles: 'marca' });
+    assert.deepEqual(pod(r).spec.volumes.find(v => v.name === 'config').projected.sources.map(s => s.configMap.name), ['marca', 'archlens']);
+  });
+
   test('a autoridade da empresa entra por um ConfigMap', () => {
     const r = render({ ...OPEN, extraCa: { configMap: 'empresa-ca', key: 'raiz.pem' } });
     assert.deepEqual(main(r).env.find(e => e.name === 'NODE_EXTRA_CA_CERTS'), { name: 'NODE_EXTRA_CA_CERTS', value: '/ca/raiz.pem' });
@@ -144,6 +154,12 @@ describe('chart', { skip: noHelm }, () => {
       [c({ llm: { provider: 'anthropic', apiKey: 'abc' } }), /config\.llm\.apiKey.*apiKeyEnv/],
       [c({ llm: { provider: 'openai', headers: { Authorization: 'Bearer abc' } } }), /config\.llm\.headers\.Authorization.*headersEnv/],
       [c({ plan: { gitToken: 'abc' } }), /config\.plan\.gitToken.*gitTokenEnv/],
+      [{ ...LOGIN, config: { ...LOGIN.config, auth: { ...AUTH, clientSecretEnv: 'Q~abc' } } }, /config\.auth\.clientSecretEnv.*nome/],
+      [c({ llm: { provider: 'openai', headersEnv: { 'x-a': 'Bearer abc' } } }), /config\.llm\.headersEnv\.x-a.*nome/],
+      [c({ brand: { logo: 'logo.svg' } }), /config\.brand.*configFiles/],
+      [c({ backup: { dir: '/copias', keep: 30 } }), /config\.backup\.dir.*\/backups/],
+      [{ ...LOGIN, ingress: { enabled: true, host: 'outro.empresa.com.br' } }, /ingress\.host.*publicUrl/],
+      [{ ...LOGIN, gateway: { enabled: true, host: 'outro.empresa.com.br', parentRefs: [{ name: 'g' }] } }, /gateway\.host.*publicUrl/],
     ]) {
       let message = '';
       try { render(values); } catch (e) { ({ message } = e); }
@@ -153,7 +169,7 @@ describe('chart', { skip: noHelm }, () => {
   });
 
   test('helm lint e os esquemas do Kubernetes', () => {
-    const files = [OPEN, { ...LOGIN, ingress: { enabled: true, host: 'a.b' }, extraCa: { configMap: 'x' }, serviceMonitor: { enabled: true } }].map(valuesFile);
+    const files = [OPEN, { ...LOGIN, ingress: { enabled: true, host: 'archlens.empresa.com.br' }, extraCa: { configMap: 'x' }, configFiles: 'marca', serviceMonitor: { enabled: true } }].map(valuesFile);
     for (const f of files) {
       const r = helm('lint', '--strict', CHART, '-f', f);
       assert.equal(r.code, 0, r.out + r.err);
