@@ -5,6 +5,9 @@ archlens {{ .Chart.AppVersion }}
 Endereço: https://{{ .Values.ingress.host }}
 {{- else if .Values.gateway.enabled }}
 Endereço: https://{{ .Values.gateway.host }}
+{{- else if .Values.config.auth }}
+Sem entrada HTTPS (ingress ou gateway): com login, o archlens só atende {{ .Values.config.auth.publicUrl }}.
+Aponte a sua entrada desse endereço para o Service {{ $name }}, porta 80.
 {{- else }}
 Sem entrada HTTPS (ingress ou gateway). Para abrir daqui:
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $name }} 5180:80

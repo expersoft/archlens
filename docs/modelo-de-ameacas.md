@@ -90,7 +90,9 @@ administrador (um Git local, por exemplo).
 | A cópia só aparece com o nome final quando está inteira, e `restore` nunca apaga a base que substitui | `tests/backup.test.mjs` |
 | A imagem roda sem privilégio e com a raiz só de leitura, sem npm, sem navegador e sem arquivos de teste | `deploy/tests/image.test.mjs` |
 | Os segredos do exemplo com Docker Compose são públicos: ele só atende no próprio computador, e o servidor os recusa fora de `*.localhost` | `deploy/tests/compose.test.mjs`, `apps/gui/server/auth-config.test.mjs` |
-| No lançamento, só o job da imagem pode escrever no registro | `tests/workflows.test.mjs` |
+| No Kubernetes, o chart cumpre o perfil `restricted`, só cita um Secret que já existe e nunca põe a porta interna na entrada | `deploy/tests/chart.test.mjs`, `deploy/tests/kind.test.mjs` |
+| `login-check` confere o login sem entrar no provedor e sem mostrar um segredo | `apps/gui/server/auth-check.test.mjs` |
+| No lançamento, só os jobs da imagem e do chart podem escrever no registro | `tests/workflows.test.mjs` |
 
 ### Conteúdo lido → modelo de LLM → base
 

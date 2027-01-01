@@ -193,6 +193,19 @@ test('tag.yml: a imagem só sai quando uma versão foi lançada, e só o job del
   assert.ok(at('/healthz') > imagem.steps.indexOf(builds[0]) && at('/healthz') < imagem.steps.indexOf(builds[1]), 'a arm64 abre antes de qualquer envio');
 });
 
+test('tag.yml: o chart sai depois da imagem que ele instala, com a mesma versão', { skip: process.platform === 'win32' }, () => {
+  const { chart } = load('tag.yml').jobs;
+  assert.deepEqual(chart.needs, ['tag', 'imagem']);
+  assert.deepEqual(chart.permissions, { contents: 'read', packages: 'write' });
+  const r = runStep('tag.yml', 'helm package', { env: { VERSAO: '1.0.0-alpha.1', RUNNER_TEMP: '.', GH_TOKEN: 't', GITHUB_ACTOR: 'a' }, fakes: { helm: 'exit 0' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.calls, /^helm package deploy\/helm\/archlens --version 1\.0\.0-alpha\.1 --app-version 1\.0\.0-alpha\.1 --destination \.$/m);
+  assert.match(r.calls, /^helm push \.\/archlens-1\.0\.0-alpha\.1\.tgz oci:\/\/ghcr\.io\/expersoft\/charts$/m);
+  assert.doesNotMatch(r.calls, / -p | --password /, 'a chave vai pela entrada');
+  const sum = job => /([0-9a-f]{64}) {2}helm-v\S+/.exec(job.steps.map(s => s.run ?? '').join('\n'))[0];
+  assert.equal(sum(chart), sum(load('ci.yml').jobs.kubernetes), 'o helm que empacota é o que o CI testou');
+});
+
 test('tag.yml: a versão lançada sai do job da tag; sem lançamento, sai vazia', { skip: process.platform === 'win32' }, () => {
   const run = (branch, version, released) => {
     const r = runStep('tag.yml', 'gh release create', {

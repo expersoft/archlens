@@ -6,8 +6,8 @@ name: Tag e release
 # versão no changelog, termina com um aviso no resumo do job. Na next (a linha v1) saem só as pré-versões, no merge do PR
 # da versão; na main, só as estáveis (P00).
 #
-# Lançada a versão, o segundo job envia a imagem do servidor ao ghcr.io, e o terceiro põe no release o pacote do Docker
-# Compose, que cita essa imagem. Falhou? "Re-run failed jobs" refaz só o que faltou.
+# Lançada a versão, o segundo job envia a imagem do servidor ao ghcr.io. Depois dela, que os dois citam, um job põe no
+# release o pacote do Docker Compose, e outro envia o chart do Helm. Falhou? "Re-run failed jobs" refaz só o que faltou.
 on:
   push:
     branches: [main, next]
@@ -129,3 +129,31 @@ jobs:
           node scripts/compose-bundle.mjs "$RUNNER_TEMP/archlens-compose"
           tar czf "$RUNNER_TEMP/archlens-compose.tar.gz" -C "$RUNNER_TEMP" archlens-compose
           gh release upload "v$VERSAO" "$RUNNER_TEMP/archlens-compose.tar.gz" --clobber
+
+  chart:
+    name: Chart do Helm no registro
+    needs: [tag, imagem]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: helm
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --retry 3 https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz
+          sha256sum -c <<'SOMAS'
+          6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656  helm-v4.3.3-linux-amd64.tar.gz
+          SOMAS
+          tar xzf helm-v4.3.3-linux-amd64.tar.gz
+          sudo install linux-amd64/helm /usr/local/bin/helm
+      - name: Empacotar e enviar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ needs.tag.outputs.versao }}
+        run: |
+          helm package deploy/helm/archlens --version "$VERSAO" --app-version "$VERSAO" --destination "$RUNNER_TEMP"
+          echo "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          helm push "$RUNNER_TEMP/archlens-$VERSAO.tgz" oci://ghcr.io/expersoft/charts
