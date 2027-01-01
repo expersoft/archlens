@@ -102,7 +102,7 @@ const REFUSALS: Record<string, string> = {
   E_STORE_DOC_FOREIGN: 'o ARCHITECTURE.md desta base não foi gerado por ela; mova-o ou gere em outro lugar antes de gravar',
   E_STORE_CONFIG: 'a opção "outputs" do archlens.json desta base é inválida; corrija-a antes de gravar',
 };
-const NO_CHROMIUM = 'Chromium indisponível no servidor; rode "npx playwright install chromium" na máquina do servidor';
+const NO_CHROMIUM = 'sem Chromium no servidor';
 const BUILD_FAILED: Record<string, string> = { E_BUILD_INVALID: 'o modelo gravado tem erros', E_BUILD_EMPTY: 'nenhuma visão com conteúdo', E_BUILD_VIEW: 'nenhuma visão salva pôde ser desenhada', E_VIEW_CANCELLED: 'o servidor foi encerrado', E_GUI_CLOSED: 'o servidor foi encerrado' };
 const isObject = (v: unknown): v is Body => v !== null && typeof v === 'object' && !Array.isArray(v);
 const SCREEN_CONFLICT = 'O chat quer mudar algo que você editou; responda o aviso antes de aplicar';

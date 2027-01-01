@@ -94,6 +94,16 @@ test('ci.yml: o login é provado com o Keycloak do exemplo da documentação', (
   assert.equal(run.env.KEYCLOAK_URL, 'http://localhost:8080', 'sem a variável, os testes se pulam e o job passa sem provar nada');
 });
 
+test('ci.yml: a imagem do servidor é construída e testada em todo PR', () => {
+  const job = load('ci.yml').jobs.imagem;
+  assert.equal(job.name, 'Imagem do servidor');
+  assert.equal(job.if, undefined);
+  const build = job.steps.find(s => String(s.uses).startsWith('docker/build-push-action'));
+  assert.equal(build.with.load, true, 'os testes usam a imagem do próprio job');
+  const run = job.steps.find(s => (s.run ?? '').includes('deploy/tests/image.test.mjs'));
+  assert.equal(run.env.ARCHLENS_IMAGE, build.with.tags, 'sem a variável, os testes se pulam e o job passa sem provar nada');
+});
+
 /** Runs the shell of the step that has `text`, with fake commands ahead in the PATH. Each fake logs its call. */
 function runStep(name, text, { env, fakes }) {
   const dir = mkdtempSync(join(tmpdir(), 'archlens-step-'));
