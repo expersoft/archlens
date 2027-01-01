@@ -209,7 +209,7 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
    */
   async function audited<T>(req: IncomingMessage, base: string, action: string, write: () => Promise<T>, told: (out: T) => Pick<AuditEntry, 'result' | 'round' | 'commit'>): Promise<T> {
     const user = userOf(req);
-    const record = (what: ReturnType<typeof told>) => { if (user) audit?.record({ event: 'write', user, base, action, ...what }); };
+    const record = (what: ReturnType<typeof told>) => { audit?.record({ event: 'write', user, base, action, ...what }); };
     let out: T;
     try { out = await write(); } catch (e) {
       const { status, code, uncertain } = e as Partial<HttpError> & { uncertain?: boolean };

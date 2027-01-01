@@ -17,6 +17,7 @@ import { createAuthRoutes } from './auth/routes.ts';
 import { createAudit } from './auth/audit.ts';
 import { createUsageMeter } from './usage.ts';
 import { metered } from './ask/metered.ts';
+import { counted, INTERNAL_ERROR, measured } from './metrics.ts';
 import { createSessions } from './auth/session.ts';
 import { createTelemetry, summarize } from './ask/telemetry.ts';
 import { PLAN_MCP, planRoutes } from './plan/routes.ts';
@@ -38,6 +39,7 @@ import type { Audit } from './auth/audit.ts';
 import type { Quota, UsageKind, UsageMeter } from './usage.ts';
 import type { MeteredLlm } from './ask/metered.ts';
 import type { Registry } from './bases.ts';
+import type { Metrics } from './metrics.ts';
 import type { Capability, User } from './auth/access.ts';
 import type { GuiConfig } from './config.ts';
 import type { FolderRequest, Notation } from './navigation.ts';
@@ -50,6 +52,7 @@ export interface ServerOptions {
   audit?: Audit;
   /** With login: who counts what each person spends, instead of what the config says. */
   usage?: UsageMeter;
+  metrics?: Metrics;
   /** Without it, only what `registry` and `provider` bring works. */
   config?: GuiConfig; staticDir?: string; registry?: Registry; provider?: Provider | null; baseWorker?: URL; pool?: ViewPool; viewWaitMs?: number;
 }
@@ -126,7 +129,11 @@ function checkAsked({ context, history, chosen }: Body): void {
  * included, is unexpected: it goes to the server log only.
  */
 export function clientError(e: unknown): { error: string; code?: string } {
-  if ((e as HttpError | undefined)?.status || /^E_/.test((e as HttpError | undefined)?.code ?? '')) return { error: hideMachinePaths((e as HttpError).message ?? String(e)), ...((e as HttpError).code ? { code: (e as HttpError).code } : {}) };
+  const { status, code } = (e ?? {}) as Partial<HttpError>;
+  const ours = /^E_/.test(code ?? '');
+  if (ours) requests.getStore()?.onError(code!);
+  if (status || ours) return { error: hideMachinePaths((e as HttpError).message ?? String(e)), ...((e as HttpError).code ? { code: (e as HttpError).code } : {}) };
+  requests.getStore()?.onError(INTERNAL_ERROR);
   const id = requests.getStore()?.id;
   log.error(id ? `archlens: erro interno (código ${id}):` : 'archlens: erro interno:', { error: e });
   return { error: `erro interno do servidor${id ? `; informe o código ${id} a quem administra` : ''}` };
@@ -225,7 +232,7 @@ async function serveStatic(res: ServerResponse, staticDir: string, pathname: str
 }
 
 /** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.ts. `baseWorker`: see createBaseHost. */
-export async function startServer({ config, staticDir, registry, provider, baseWorker, pool = createViewPool(), viewWaitMs, audit: givenAudit, usage: givenUsage }: ServerOptions = {}): Promise<GuiServer> {
+export async function startServer({ config, staticDir, registry, provider, baseWorker, pool = createViewPool(), viewWaitMs, audit: givenAudit, usage: givenUsage, metrics }: ServerOptions = {}): Promise<GuiServer> {
   // Throws E_GUI_CONFIG (no key) before anything listens; a test/e2e provider replaces the configured one.
   // A missing key for an `llm` from the config file only turns the search off (`askOff`): the diagrams stay usable.
   let askOff: string | null = null;
@@ -238,6 +245,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     }
   }
   provider ??= null;
+  if (provider && metrics) provider = measured(provider, metrics);
   const host = config?.host ?? '127.0.0.1';
   // Whoever reaches the port would read the bases, spend the LLM and write: open to the network, that takes a login, or a word.
   if (!LOCAL_HOSTS.has(host) && !config?.auth && config?.auth !== false) {
@@ -327,7 +335,8 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   }
 
   const auth = config?.auth || null;
-  const audit = auth ? givenAudit ?? createAudit(config?.audit) : undefined;
+  const recorded = auth ? givenAudit ?? createAudit(config?.audit) : undefined;
+  const audit = metrics ? counted(recorded, metrics) : recorded;
   const authorizer = auth && createAuthorizer(config?.access ?? {});
   /** Who sent each request under way; nobody without login, when everything is allowed. */
   const whoOf = new WeakMap<IncomingMessage, User>();
@@ -503,16 +512,24 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     }
   };
   const handler = (req: IncomingMessage, res: ServerResponse) => {
-    if (!/^\/(api|auth)(\/|\?|$)/.test(req.url!)) return answer(req, res, () => {});
-    const id = newRequestId();
     const t0 = performance.now();
+    const done = (route: string) => {
+      const ms = performance.now() - t0;
+      const status = res.headersSent ? res.statusCode : 499; // nobody waited for an answer
+      metrics?.request(req.method!, route, status, ms / 1000);
+      return { route, status, ms: Math.round(ms) };
+    };
+    if (!/^\/(api|auth)(\/|\?|$)/.test(req.url!)) {
+      res.on('close', () => done('tela'));
+      return answer(req, res, () => {});
+    }
+    const id = newRequestId();
     let route = NO_ROUTE;
     res.setHeader('x-request-id', id);
-    return requests.run({ id, onError() {} }, () => {
+    return requests.run({ id, onError: code => metrics?.error(code) }, () => {
       res.on('close', () => {
-        if (!logsJson()) return;
-        // 499: nobody waited for an answer
-        log.info('pedido', { event: 'request', method: req.method, route, status: res.headersSent ? res.statusCode : 499, ms: Math.round(performance.now() - t0), user: whoOf.get(req)?.id, ...(res.writableFinished ? {} : { aborted: true }) });
+        const what = done(route);
+        if (logsJson()) log.info('pedido', { event: 'request', method: req.method, ...what, user: whoOf.get(req)?.id, ...(res.writableFinished ? {} : { aborted: true }) });
       });
       return answer(req, res, name => { route = name; });
     });
