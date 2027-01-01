@@ -228,7 +228,8 @@ a quem usa o que sai numa versão nova.
 4. **Promova para a `main`** com um PR `develop-v2` → `main`. É esse passo que entrega a versão a quem instala pelo
    marketplace. No merge, o workflow **Tag e release** cria a tag `v<versão>` e o release do GitHub com as notas do
    changelog. Em seguida ele envia a imagem do servidor a `ghcr.io/expersoft/archlens`, com a versão e, se for estável, `latest`.
-   Se só esse envio falhar, "Re-run failed jobs" o refaz sem mexer no release.
+   Por fim, põe no release o `archlens-compose.tar.gz`. Se só um desses envios falhar, "Re-run failed jobs" o refaz sem mexer no
+   resto. Não refaça o envio de uma versão antiga: ele devolveria `latest` a ela.
 
 **Na primeira imagem, uma vez só:** o pacote nasce privado. Quem administra a organização abre Packages → archlens → Package settings →
 Change visibility e o torna público.

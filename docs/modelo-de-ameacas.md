@@ -89,6 +89,7 @@ administrador (um Git local, por exemplo).
 | Nenhuma linha do log traz token, cookie, email, pergunta nem conteúdo da base | `apps/gui/server/log.test.mjs`, `deploy/tests/image.test.mjs` |
 | A cópia só aparece com o nome final quando está inteira, e `restore` nunca apaga a base que substitui | `tests/backup.test.mjs` |
 | A imagem roda sem privilégio e com a raiz só de leitura, sem npm, sem navegador e sem arquivos de teste | `deploy/tests/image.test.mjs` |
+| Os segredos do exemplo com Docker Compose são públicos: ele só atende no próprio computador, e o servidor os recusa fora de `*.localhost` | `deploy/tests/compose.test.mjs`, `apps/gui/server/auth-config.test.mjs` |
 | No lançamento, só o job da imagem pode escrever no registro | `tests/workflows.test.mjs` |
 
 ### Conteúdo lido → modelo de LLM → base

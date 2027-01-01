@@ -1,7 +1,7 @@
 // What an administrator downloads to run archlens with Docker Compose, with the image just built. Needs Docker, the free
 // ports 80, 443, 8080 and 8443, `npm --prefix apps/gui ci` and ARCHLENS_IMAGE.
 //   ARCHLENS_IMAGE=archlens:teste node --test deploy/tests/compose.test.mjs
-import { after, before, describe, test } from 'node:test';
+import { after, afterEach, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -25,6 +25,7 @@ describe('exemplo com Docker Compose', { concurrency: 1 }, () => {
     dir = `${bundle()}/exemplo`;
     p = project(dir);
   });
+  afterEach(async t => { if (t.passed === false) console.log((await p.run('logs', '--tail', '60')).all.slice(-20_000)); });
   after(async () => { await chromium?.close(); await p?.end(); }, { timeout: 120_000 });
   const sh = script => p.must('run', '--rm', '-T', '--no-deps', '--entrypoint', 'sh', 'semente', '-c', script);
   const seed = () => p.must('run', '--rm', '-T', '--no-deps', 'semente');
@@ -67,8 +68,8 @@ describe('exemplo com Docker Compose', { concurrency: 1 }, () => {
   });
 
   test('só as portas 80 e 443 estão na máquina, e a interna não responde por elas', opts, async () => {
-    const ports = (await p.must('ps', '--format', 'json')).split('\n').flatMap(l => JSON.parse(l).Publishers ?? []).map(x => x.PublishedPort).filter(Boolean);
-    assert.deepEqual([...new Set(ports)].sort((a, b) => a - b), [80, 443]);
+    const ports = (await p.must('ps', '--format', 'json')).split('\n').flatMap(l => JSON.parse(l).Publishers ?? []).filter(x => x.PublishedPort).map(x => `${x.URL}:${x.PublishedPort}`);
+    assert.deepEqual([...new Set(ports)].sort(), ['127.0.0.1:443', '127.0.0.1:80'], 'e só para este computador: os segredos são públicos');
     const context = await chromium.newContext({ ignoreHTTPSErrors: true });
     try {
       const page = await context.newPage();
@@ -149,6 +150,9 @@ volumes:
         assert.equal(JSON.parse(await version.must('ps', '--format', 'json', 'archlens')).Image, tag);
         assert.deepEqual(await names(version, 'corporativo'), ['Primeiro Sistema']);
       }
+    } catch (e) {
+      console.log((await prod.run('logs', '--tail', '60')).all.slice(-20_000));
+      throw e;
     } finally {
       await prod.end();
       docker('rmi', other);

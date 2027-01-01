@@ -6,7 +6,8 @@ name: Tag e release
 # versão no changelog, termina com um aviso no resumo do job. Na next (a linha v1) saem só as pré-versões, no merge do PR
 # da versão; na main, só as estáveis (P00).
 #
-# Lançada a versão, o segundo job envia a imagem do servidor ao ghcr.io. Falhou? "Re-run failed jobs" refaz só o envio.
+# Lançada a versão, o segundo job envia a imagem do servidor ao ghcr.io, e o terceiro põe no release o pacote do Docker
+# Compose, que cita essa imagem. Falhou? "Re-run failed jobs" refaz só o que faltou.
 on:
   push:
     branches: [main, next]
@@ -109,3 +110,22 @@ jobs:
           build-args: |
             VERSION=${{ env.VERSAO }}
             REVISION=${{ github.sha }}
+
+  pacote:
+    name: Pacote do Docker Compose no release
+    needs: [tag, imagem]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Montar e enviar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ needs.tag.outputs.versao }}
+        run: |
+          node scripts/compose-bundle.mjs "$RUNNER_TEMP/archlens-compose"
+          tar czf "$RUNNER_TEMP/archlens-compose.tar.gz" -C "$RUNNER_TEMP" archlens-compose
+          gh release upload "v$VERSAO" "$RUNNER_TEMP/archlens-compose.tar.gz" --clobber
