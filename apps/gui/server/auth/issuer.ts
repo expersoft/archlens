@@ -2,6 +2,7 @@
 import * as oidc from 'openid-client';
 import { isLocalUrl } from './config.ts';
 import { namedGroups } from './access.ts';
+import { log } from '../log.ts';
 import type { Access, User } from './access.ts';
 import type { AuthConfig } from './config.ts';
 import type { LoginState } from './session.ts';
@@ -58,7 +59,7 @@ export function createIssuer(auth: AuthConfig, access: Access): Issuer {
     });
   }
   const available = () => discover().catch(e => {
-    console.error(`archlens: o emissor do login não respondeu: ${describe(e)}`);
+    log.error(`archlens: o emissor do login não respondeu: ${describe(e)}`);
     throw failed('indisponivel');
   });
 
@@ -94,7 +95,7 @@ export function createIssuer(auth: AuthConfig, access: Access): Issuer {
         });
         return userOf(tokens.claims()!); // idTokenExpected: there is one
       } catch (e) {
-        console.error(`archlens: login não concluído: ${describe(e)}`);
+        log.error(`archlens: login não concluído: ${describe(e)}`);
         if ((e as { error?: string }).error === 'access_denied') throw failed('recusado');
         throw failed(isUnavailable(e) ? 'indisponivel' : 'invalido');
       }

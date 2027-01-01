@@ -227,7 +227,11 @@ a quem usa o que sai numa versão nova.
    no checkout da branch do release confere a estrutura do plugin (o CI só confere a sincronia das versões).
 4. **Promova para a `main`** com um PR `develop-v2` → `main`. É esse passo que entrega a versão a quem instala pelo
    marketplace. No merge, o workflow **Tag e release** cria a tag `v<versão>` e o release do GitHub com as notas do
-   changelog.
+   changelog. Em seguida ele envia a imagem do servidor a `ghcr.io/expersoft/archlens`, com a versão e, se for estável, `latest`.
+   Se só esse envio falhar, "Re-run failed jobs" o refaz sem mexer no release.
+
+**Na primeira imagem, uma vez só:** o pacote nasce privado. Quem administra a organização abre Packages → archlens → Package settings →
+Change visibility e o torna público.
 
 Recusas, todas antes de mexer em qualquer arquivo: árvore suja, versão atual ainda sem tag (promova-a antes de preparar
 outra), tag da nova versão já existente e changelog vazio. Pré-versões (`premajor`, `preminor`, `prerelease`, com

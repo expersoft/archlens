@@ -4,6 +4,7 @@
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
 import { CORE_WORKER_ARGV } from '../../../scripts/lib/index.ts';
+import { log } from './log.ts';
 import type { BaseUpdate, HostMessage, JobName, Jobs, WorkerData, WorkerMessage, WriteJob } from './base-jobs.ts';
 import type { JobStep } from './plan/jobs.ts';
 
@@ -150,7 +151,7 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
       if (opened !== o) return;
       opened = null;
       clearTimeout(idleTimer);
-      if (cause) console.error(`archlens: o worker da base "${id}" parou (código ${code}):`, cause);
+      if (cause) log.error(`archlens: o worker da base "${id}" parou (código ${code}):`, { error: cause, base: id });
       if (!current) return;
       // It had ended before the job got to it: whoever asked has nothing to do with that.
       if (!closed && !o.started && again(current)) {

@@ -7,6 +7,7 @@ import { loadPlanPrompt } from './prompt.ts';
 import { answerOf } from './after.ts';
 import { isTouched } from './draft.ts';
 import { PLAN_TOOLS, contextFor, external, onDraft, runPlanTool } from './tools.ts';
+import { log } from '../log.ts';
 import type { CodedError, Delta, SpecInput } from '../../../../scripts/lib/index.ts';
 import type { AgentEvent, AgentMetrics } from '../ask/agent.ts';
 import type { ScreenContext } from '../ask/context.ts';
@@ -197,7 +198,7 @@ export async function runPlan(ctx: BaseContext, req: PlanRequest,
   const answered = async (final: PlanFinal): Promise<PlanResult> => {
     const out = finish(final);
     if (final.kind !== 'view') return out;
-    try { return { ...out, view: answerOf({ ...(await contextFor(ctx, session, onDraft(session))), before: ctx }, final.spec) }; } catch (e) { console.error('archlens: a tabela da resposta:', e); return out; }
+    try { return { ...out, view: answerOf({ ...(await contextFor(ctx, session, onDraft(session))), before: ctx }, final.spec) }; } catch (e) { log.error('archlens: a tabela da resposta:', { error: e }); return out; }
   };
   const stopped = (reason: string) => finish({ kind: 'none' }, reason);
 

@@ -101,10 +101,11 @@ test('erro inesperado na busca: o fluxo leva o texto genérico, sem o detalhe da
   await withServer({ provider: scripted([new Error('EACCES: /home/alguem/.config/segredo')]) }, async url => {
     const evs = await lines(await ask(url, Q));
     const err = evs.find(e => e.type === 'error');
-    assert.deepEqual(err, { type: 'error', error: 'erro interno do servidor' });
+    assert.deepEqual(Object.keys(err), ['type', 'error']);
+    assert.match(err.error, /^erro interno do servidor; informe o código [0-9a-f]{12} a quem administra$/);
     assert.equal(evs.at(-1).type, 'done');
   });
-  assert.ok(logged.mock.calls.some(c => /segredo/.test(String(c.arguments[0]?.message))));
+  assert.ok(logged.mock.calls.some(c => /segredo/.test(String(c.arguments[1]?.message))));
 });
 
 test('conexão fechada aborta o agente', () => {

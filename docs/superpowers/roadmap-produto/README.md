@@ -260,7 +260,7 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
 | [P05](P05-performance-e-escala.md) | v0 (medição) e v1 (remoto) | Benchmarks, orçamentos de tempo, latência local e remota | P01 | M |
 | [P06](P06-autenticacao-e-autorizacao.md) | v1 | OIDC com um emissor, organização e capacidades por base, aprovação, auditoria, cotas | P00 | G |
 | [P07](P07-hardening-da-gui.md) | v0 | Isolamento do diagrama, CSP, SSRF, modelo de ameaças | P01 | M |
-| [P08](P08-empacotamento-e-operacao.md) | v1 | Contêiner pronto para Kubernetes, saúde, logs, métricas, medição, guia de implantação | parte A: P06, P07; parte B: P12, P09-1 | M |
+| [P08](P08-empacotamento-e-operacao.md) | v1 | A: imagem, Docker Compose, chart Helm com uma cópia, saúde, logs, métricas, cópia e restauração, guia. B: várias cópias, segredos por organização, coletor de medição | parte A: P06, P07; parte B: P12, P09-1 | M |
 | [P09](P09-edicao-e-governanca-na-gui.md) | v1 | Propostas no servidor, revisão e aprovação, histórico e diff visual | P06, P12, P15-2 | G |
 | [P10](P10-visoes-que-faltam.md) | v0 (defeitos) e v1 (visões) | Deployment, capacidades, negócio no C4, fluxos de eventos | P01 | G |
 | [P11](P11-exportacoes.md) | v1 | Mermaid, PlantUML, Structurizr DSL, ArchiMate Open Exchange | P00 | M |

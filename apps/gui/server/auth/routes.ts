@@ -64,11 +64,12 @@ export function createAuthRoutes({ issuer, sessions, audit, send, checkPost }: A
     } },
   };
 
-  return async (req: IncomingMessage, res: ServerResponse, pathname: string, search: string): Promise<boolean> => {
+  const handle = async (req: IncomingMessage, res: ServerResponse, pathname: string, search: string): Promise<boolean> => {
     if (!Object.hasOwn(routes, pathname)) return false;
     const { method, run } = routes[pathname];
     if (req.method !== method) send(res, 405, { error: `método ${req.method} não permitido` });
     else await run(req, res, search);
     return true;
   };
+  return Object.assign(handle, { has: (pathname: string) => Object.hasOwn(routes, pathname) });
 }

@@ -1,4 +1,5 @@
 // HTTP server of the GUI: JSON API over the base registry, plus optional static files.
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, resolve, sep, extname } from 'node:path';
@@ -17,13 +18,19 @@ import { createAuthRoutes } from './auth/routes.ts';
 import { createAudit } from './auth/audit.ts';
 import { createUsageMeter } from './usage.ts';
 import { metered } from './ask/metered.ts';
+import { scheduleBackups } from './backup-schedule.ts';
+import { startInternal } from './internal.ts';
+import { counted, createMetrics, INTERNAL_ERROR, measured } from './metrics.ts';
 import { createSessions } from './auth/session.ts';
 import { createTelemetry, summarize } from './ask/telemetry.ts';
 import { PLAN_MCP, planRoutes } from './plan/routes.ts';
 import { answerOf } from './plan/after.ts';
 import { configError, LOGO_MAX } from './config.ts';
 import { SAFE_HEADERS } from './headers.ts';
+import { log, logsJson } from './log.ts';
+import { KEEP_ALIVE_MS, openLines } from './ndjson.ts';
 import { hideMachinePaths } from './redact.ts';
+import { newRequestId, NO_ROUTE, requests, routeName } from './request-context.ts';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { CodedError, ElementCard, SpecInput, ViewAnswer } from '../../../scripts/lib/index.ts';
@@ -36,6 +43,8 @@ import type { Audit } from './auth/audit.ts';
 import type { Quota, UsageKind, UsageMeter } from './usage.ts';
 import type { MeteredLlm } from './ask/metered.ts';
 import type { Registry } from './bases.ts';
+import type { Internal } from './internal.ts';
+import type { Metrics } from './metrics.ts';
 import type { Capability, User } from './auth/access.ts';
 import type { GuiConfig } from './config.ts';
 import type { FolderRequest, Notation } from './navigation.ts';
@@ -48,8 +57,12 @@ export interface ServerOptions {
   audit?: Audit;
   /** With login: who counts what each person spends, instead of what the config says. */
   usage?: UsageMeter;
+  /** What counts; with the internal port on, one is made here. */
+  metrics?: Metrics;
   /** Without it, only what `registry` and `provider` bring works. */
   config?: GuiConfig; staticDir?: string; registry?: Registry; provider?: Provider | null; baseWorker?: URL; pool?: ViewPool; viewWaitMs?: number;
+  /** See KEEP_ALIVE_MS. */
+  keepAliveMs?: number;
 }
 export interface GuiServer {
   url: string; address: string; telemetry: Telemetry; provider: Provider | null;
@@ -61,7 +74,10 @@ export interface GuiServer {
   askOff: string | null; planChatOff: string | null;
   /** Every base loaded, or with its error. The server answers before: what is asked of a base that is loading waits for it. */
   ready: Promise<void>;
-  close(): Promise<void>;
+  /** The port for who runs the server; null: off. */
+  internal: Internal | null;
+  /** Not ready from the first moment; the internal port closes last, after `after` too. */
+  close(after?: Promise<unknown>): Promise<void>;
 }
 /** The last event of a search. */
 interface ResultEvent { type: 'result'; result: AskResult; view?: ViewResult; answer?: ViewAnswer; markdown?: string }
@@ -75,7 +91,6 @@ const TYPES: Record<string, string> = {
   '.png': 'image/png', '.ico': 'image/x-icon', '.webp': 'image/webp',
 };
 
-const NDJSON_HEADERS = { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', ...SAFE_HEADERS };
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 /** Hostname part of a Host header, lowercased (keeps the brackets of an IPv6 literal). */
@@ -124,9 +139,14 @@ function checkAsked({ context, history, chosen }: Body): void {
  * included, is unexpected: it goes to the server log only.
  */
 export function clientError(e: unknown): { error: string; code?: string } {
-  if ((e as HttpError | undefined)?.status || /^E_/.test((e as HttpError | undefined)?.code ?? '')) return { error: hideMachinePaths((e as HttpError).message ?? String(e)), ...((e as HttpError).code ? { code: (e as HttpError).code } : {}) };
-  console.error(e);
-  return { error: 'erro interno do servidor' };
+  const { status, code } = (e ?? {}) as Partial<HttpError>;
+  const ours = /^E_/.test(code ?? '');
+  if (ours) requests.getStore()?.onError(code!);
+  if (status || ours) return { error: hideMachinePaths((e as HttpError).message ?? String(e)), ...((e as HttpError).code ? { code: (e as HttpError).code } : {}) };
+  requests.getStore()?.onError(INTERNAL_ERROR);
+  const id = requests.getStore()?.id;
+  log.error(id ? `archlens: erro interno (código ${id}):` : 'archlens: erro interno:', { error: e });
+  return { error: `erro interno do servidor${id ? `; informe o código ${id} a quem administra` : ''}` };
 }
 
 // What stopped a drawing is not the request's fault.
@@ -161,17 +181,14 @@ function abortOnClose(res: ServerResponse): AbortController {
   return ctl;
 }
 
-/** How often an answer that takes minutes sends something, so that nobody on the way takes the connection for dead. */
-const KEEP_ALIVE_MS = 15_000;
-
 /**
  * The JSON of `work()`, with the headers sent now and a space (which JSON ignores before the value) at each interval until it
  * ends. The status is already 200 by then: an error goes in the body, in the usual form.
  */
-async function sendKeepingAlive(res: ServerResponse, work: () => Promise<unknown>) {
+async function sendKeepingAlive(res: ServerResponse, work: () => Promise<unknown>, idleMs: number) {
   res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', ...SAFE_HEADERS });
   res.flushHeaders();
-  const beat = setInterval(() => res.write(' '), KEEP_ALIVE_MS);
+  const beat = setInterval(() => res.write(' '), idleMs);
   let body: unknown;
   try { body = await work(); } catch (e) { body = clientError(e); } finally { clearInterval(beat); }
   res.end(JSON.stringify(body));
@@ -221,8 +238,11 @@ async function serveStatic(res: ServerResponse, staticDir: string, pathname: str
   }
 }
 
+/** The version of archlens, which is in the package.json of the root. */
+const versionOf = (): string => (JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+
 /** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.ts. `baseWorker`: see createBaseHost. */
-export async function startServer({ config, staticDir, registry, provider, baseWorker, pool = createViewPool(), viewWaitMs, audit: givenAudit, usage: givenUsage }: ServerOptions = {}): Promise<GuiServer> {
+export async function startServer({ config, staticDir, registry, provider, baseWorker, pool = createViewPool(), viewWaitMs, audit: givenAudit, usage: givenUsage, metrics, keepAliveMs = KEEP_ALIVE_MS }: ServerOptions = {}): Promise<GuiServer> {
   // Throws E_GUI_CONFIG (no key) before anything listens; a test/e2e provider replaces the configured one.
   // A missing key for an `llm` from the config file only turns the search off (`askOff`): the diagrams stay usable.
   let askOff: string | null = null;
@@ -235,6 +255,8 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     }
   }
   provider ??= null;
+  if (config?.internal) metrics ??= await createMetrics({ version: versionOf(), bases: () => registry!.list() });
+  if (provider && metrics) provider = measured(provider, metrics);
   const host = config?.host ?? '127.0.0.1';
   // Whoever reaches the port would read the bases, spend the LLM and write: open to the network, that takes a login, or a word.
   if (!LOCAL_HOSTS.has(host) && !config?.auth && config?.auth !== false) {
@@ -281,8 +303,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     llm.check();
     const ctl = abortOnClose(res);
     const ctx = await registry!.context(b);
-    res.writeHead(200, NDJSON_HEADERS);
-    const write = (ev: object) => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
+    const { write, end } = openLines(res, keepAliveMs);
     const t0 = Date.now();
     const mode = provider.tools ? 'tools' : 'json';
     let metrics: AgentMetrics & { render?: number } = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode, usage: NO_USAGE };
@@ -319,12 +340,13 @@ export async function startServer({ config, staticDir, registry, provider, baseW
         cacheRead: metrics.usage?.cacheRead ?? 0, question,
       });
     }
-    res.end();
+    end();
     return STREAMED;
   }
 
   const auth = config?.auth || null;
-  const audit = auth ? givenAudit ?? createAudit(config?.audit) : undefined;
+  const recorded = auth ? givenAudit ?? createAudit(config?.audit) : undefined;
+  const audit = metrics ? counted(recorded, metrics) : recorded;
   const authorizer = auth && createAuthorizer(config?.access ?? {});
   /** Who sent each request under way; nobody without login, when everything is allowed. */
   const whoOf = new WeakMap<IncomingMessage, User>();
@@ -385,7 +407,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     }],
     ['GET', /^\/api\/telemetry$/, 'sem-login', async () => summarize(telemetry.recent())],
     ['POST', /^\/api\/bases\/([^/]+)\/ask$/, 'perguntar', (req, [b], _url, res) => ask(req, res, b)],
-    ...(planOn ? planRoutes({ registry, provider, chatOff: planChatOff, config, telemetry, audit, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf: req => whoOf.get(req), llmOf } } as PlanRoutesOptions) : []),
+    ...(planOn ? planRoutes({ registry, provider, chatOff: planChatOff, config, telemetry, audit, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, openLines: (res: ServerResponse) => openLines(res, keepAliveMs), userOf: req => whoOf.get(req), llmOf } } as PlanRoutesOptions) : []),
     ['GET', /^\/api\/bases$/, 'entrar', async req => registry.list().map(b => {
       const can = canIn(whoOf.get(req), b.id);
       return { ...b, can, ...(b.ok && can.includes('planejar') ? { plan: planOf(b.id) } : {}) };
@@ -408,7 +430,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
         return { ...drawn, answer: table, markdown };
       }
       resolveFilled(ctx.model, spec); // a refused spec is still a 400
-      return sendKeepingAlive(res, () => views.view(ctx, spec, { mode, signal }));
+      return sendKeepingAlive(res, () => views.view(ctx, spec, { mode, signal }), keepAliveMs);
     }],
     ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)$/, 'ver', async (_req, [b, id]) => {
       const ctx = await registry.context(b);
@@ -454,15 +476,16 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   const sessions = auth && createSessions(auth);
   const checkPost = (req: IncomingMessage) => checkPostOrigin(req, auth?.publicUrl);
   const authRoutes = auth && createAuthRoutes({ issuer: createIssuer(auth, config?.access ?? {}), sessions: sessions!, audit: audit!, send, checkPost });
-  const handler = async (req: IncomingMessage, res: ServerResponse) => {
+  /** Answers a request; `named`: the route it turned out to be. */
+  const answer = async (req: IncomingMessage, res: ServerResponse, named: (route: string) => void) => {
     try {
       if (!hostAllowed(req.headers.host, host, auth?.publicUrl)) throw httpError(403, `Host não permitido: ${req.headers.host ?? '(ausente)'}`);
       const url = new URL(req.url!, 'http://localhost');
       const { pathname } = url;
       if (pathname.startsWith('/auth/')) {
         res.setHeader('cache-control', 'no-store');
-        if (authRoutes) { if (await authRoutes(req, res, pathname, url.search)) return; }
-        else if (pathname === '/auth/me' && req.method === 'GET') return send(res, 200, { login: false });
+        if (authRoutes) { if (authRoutes.has(pathname)) named(pathname); if (await authRoutes(req, res, pathname, url.search)) return; }
+        else if (pathname === '/auth/me' && req.method === 'GET') { named(pathname); return send(res, 200, { login: false }); }
         throw httpError(404, 'rota desconhecida');
       }
       if (pathname === '/api' || pathname.startsWith('/api/')) {
@@ -478,6 +501,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
           const m = re.exec(pathname);
           if (!m) continue;
           if (req.method !== method) { wrongMethod = true; continue; } // another route may take this path with this method
+          named(routeName(re));
           let params: string[];
           try { params = m.slice(1).map(decodeURIComponent); } catch { throw httpError(400, 'URL com codificação inválida'); }
           const user = whoOf.get(req);
@@ -497,6 +521,31 @@ export async function startServer({ config, staticDir, registry, provider, baseW
       send(res, 500, clientError(e));
     }
   };
+  const handler = (req: IncomingMessage, res: ServerResponse) => {
+    const t0 = performance.now();
+    const done = (route: string) => {
+      const ms = performance.now() - t0;
+      const status = res.headersSent ? res.statusCode : 499; // nobody waited for an answer
+      metrics?.request(req.method!, route, status, ms / 1000);
+      return { route, status, ms: Math.round(ms) };
+    };
+    let path = req.url!;
+    try { path = new URL(path, 'http://localhost').pathname; } catch { /* no address: answered as such */ } // as the routes see it
+    if (!/^\/(api|auth)(\/|\?|$)/.test(path)) {
+      res.on('close', () => done('tela'));
+      return answer(req, res, () => {});
+    }
+    const id = newRequestId();
+    let route = NO_ROUTE;
+    res.setHeader('x-request-id', id);
+    return requests.run({ id, onError: code => metrics?.error(code) }, () => {
+      res.on('close', () => {
+        const what = done(route);
+        if (logsJson()) log.info('pedido', { event: 'request', request: id, method: req.method, ...what, user: whoOf.get(req)?.id, ...(res.writableFinished ? {} : { aborted: true }) });
+      });
+      return answer(req, res, name => { route = name; });
+    });
+  };
 
   const server = createServer(handler);
   try {
@@ -504,6 +553,22 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   } catch (e) {
     if (ownRegistry) await registry.close();
     throw e;
+  }
+  const open = () => { const ok = new Set(registry.list().filter(b => b.ok).map(b => b.id)); return config!.bases.filter(b => ok.has(b.id)); };
+  const backups = config?.backup && scheduleBackups({ backup: config.backup, ready: registry.ready, bases: open, copied: metrics?.backup });
+  let internal: Internal | null = null;
+  /** What people reach, and who works for it. */
+  const shut = () => {
+    const closed = new Promise<void>(done => { server.close(() => done()); });
+    server.closeAllConnections?.();
+    return Promise.all([closed, backups?.close(), pool.close(), ownRegistry ? registry.close() : null]);
+  };
+  if (config?.internal) {
+    try { internal = await startInternal({ ...config.internal, bases: () => registry.list(), metrics: metrics! }); } catch (e) {
+      await shut();
+      throw configError(`a porta interna não abriu: ${(e as Error).message}`);
+    }
+    void registry.ready.then(() => internal!.loaded());
   }
   const { port, address } = server.address() as AddressInfo;
   const url = `http://${host === '127.0.0.1' ? 'localhost' : host}:${port}`;
@@ -517,10 +582,10 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     askOff,
     planChatOff,
     ready: registry.ready,
-    close() {
-      const closed = new Promise<void>(done => { server.close(() => done()); });
-      server.closeAllConnections?.();
-      return Promise.all([closed, pool.close(), ownRegistry ? registry.close() : null]).then(() => {});
+    internal,
+    async close(after) {
+      internal?.stopping();
+      try { await Promise.all([shut(), after]); } finally { await internal?.close(); }
     },
   };
 }

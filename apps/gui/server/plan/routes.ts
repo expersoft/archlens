@@ -20,6 +20,7 @@ import { buildPreview, previewFlip, previewElement } from './preview.ts';
 import { browse, draftActions, draftCatalog, draftFind, draftView } from './browse.ts';
 import { crossing, currentOf, folderView } from '../navigation.ts';
 import { NO_USAGE } from '../ask/providers.ts';
+import type { Lines } from '../ndjson.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type {
   BuildError, CodedError, DeliverOptions, Delivery, Docs, OutputName, RawModel, SavedFile, SpecInput,
@@ -29,6 +30,7 @@ import type { MeteredLlm } from '../ask/metered.ts';
 import type { Provider } from '../ask/providers.ts';
 import type { Telemetry } from '../ask/telemetry.ts';
 import { authorOf } from '../auth/access.ts';
+import { log } from '../log.ts';
 import type { Capability, User } from '../auth/access.ts';
 import type { UsageKind } from '../usage.ts';
 import type { Audit, AuditEntry } from '../auth/audit.ts';
@@ -57,7 +59,7 @@ export type Route = [method: string, path: RegExp, need: Need, handler: (req: In
 /** What the routes use of the server. */
 export interface ServerHelpers {
   readJson: ReadBody; abortOnClose(res: ServerResponse): AbortController; httpError: MakeHttpError;
-  clientError(e: unknown): { error: string; code?: string }; STREAMED: symbol; NDJSON_HEADERS: Record<string, string>;
+  clientError(e: unknown): { error: string; code?: string }; STREAMED: symbol; openLines(res: ServerResponse): Lines;
   /** Who sent the request; nobody without login. */
   userOf(req: IncomingMessage): User | undefined;
   /** The model for a request about `base`: what it spends is counted for who sent it. */
@@ -100,7 +102,7 @@ const REFUSALS: Record<string, string> = {
   E_STORE_DOC_FOREIGN: 'o ARCHITECTURE.md desta base não foi gerado por ela; mova-o ou gere em outro lugar antes de gravar',
   E_STORE_CONFIG: 'a opção "outputs" do archlens.json desta base é inválida; corrija-a antes de gravar',
 };
-const NO_CHROMIUM = 'Chromium indisponível no servidor; rode "npx playwright install chromium" na máquina do servidor';
+const NO_CHROMIUM = 'sem Chromium no servidor';
 const BUILD_FAILED: Record<string, string> = { E_BUILD_INVALID: 'o modelo gravado tem erros', E_BUILD_EMPTY: 'nenhuma visão com conteúdo', E_BUILD_VIEW: 'nenhuma visão salva pôde ser desenhada', E_VIEW_CANCELLED: 'o servidor foi encerrado', E_GUI_CLOSED: 'o servidor foi encerrado' };
 const isObject = (v: unknown): v is Body => v !== null && typeof v === 'object' && !Array.isArray(v);
 const SCREEN_CONFLICT = 'O chat quer mudar algo que você editou; responda o aviso antes de aplicar';
@@ -133,7 +135,7 @@ const reasonsOf = <V extends { reason?: string }>(list: V[] = []): V[] => list.m
  * (`summarized`) or were left out (`failed`), without the machine's paths; the original errors go to the log. Never throws.
  */
 export async function rebuild(store: Located, snapshot: { raw: RawModel; docs?: Docs }, build: (...args: Parameters<typeof buildDiagrams>) => Promise<Pick<Delivery, 'available' | 'problems' | 'results' | 'summarized' | 'failed'>> = buildDiagrams, { onCheck, draw }: Pick<DeliverOptions, 'onCheck' | 'draw'> = {}): Promise<Rebuilt> {
-  const onError = ({ key, error }: { key: string; error: unknown }) => console.error(`archlens: visão "${key}":`, error);
+  const onError = ({ key, error }: { key: string; error: unknown }) => log.error(`archlens: visão "${key}":`, { error });
   try {
     const r = await build(store, snapshot, { shots: true, onError, ...(onCheck ? { onCheck } : {}), ...(draw ? { draw } : {}) });
     return { available: r.available, problems: r.problems, results: r.results.map(({ shot: _shot, ...rest }) => rest), summarized: reasonsOf(r.summarized), failed: reasonsOf(r.failed), ...(r.available ? {} : { reason: NO_CHROMIUM }) };
@@ -141,7 +143,7 @@ export async function rebuild(store: Located, snapshot: { raw: RawModel; docs?: 
 }
 /** What stopped the diagrams as a whole; the original error goes to the log. */
 function notRebuilt(e: unknown): Rebuilt {
-  console.error('archlens: os diagramas não foram regenerados:', e);
+  log.error('archlens: os diagramas não foram regenerados:', { error: e });
   const why = BUILD_FAILED[(e as BuildError).code as string] ?? 'erro inesperado';
   return { available: false, problems: 0, results: [], summarized: [], failed: reasonsOf((e as BuildError).failed), error: `os diagramas não foram regenerados (${why}); a base foi gravada`, ...((e as BuildError).code ? { code: (e as BuildError).code } : {}) };
 }
@@ -199,7 +201,7 @@ const NOTATIONS = new Set<unknown>(['archimate', 'c4']);
  * the views (view-pool.ts).
  */
 export function planRoutes({ registry, provider, chatOff, config, telemetry, h, pool, audit }: PlanRoutesOptions): Route[] {
-  const { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf } = h;
+  const { readJson, abortOnClose, httpError, clientError, STREAMED, openLines, userOf } = h;
   /** Who signs what the request writes: the session says it, never the request. */
   const signedBy = (req: IncomingMessage) => { const user = userOf(req); const author = user && authorOf(user); return author ? { author } : {}; };
   /**
@@ -208,7 +210,7 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
    */
   async function audited<T>(req: IncomingMessage, base: string, action: string, write: () => Promise<T>, told: (out: T) => Pick<AuditEntry, 'result' | 'round' | 'commit'>): Promise<T> {
     const user = userOf(req);
-    const record = (what: ReturnType<typeof told>) => { if (user) audit?.record({ event: 'write', user, base, action, ...what }); };
+    const record = (what: ReturnType<typeof told>) => { audit?.record({ event: 'write', user, base, action, ...what }); };
     let out: T;
     try { out = await write(); } catch (e) {
       const { status, code, uncertain } = e as Partial<HttpError> & { uncertain?: boolean };
@@ -226,8 +228,6 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
     return opened.open(b, input);
   };
 
-  /** Sends events as NDJSON lines, while the browser is there. */
-  const sender = (res: ServerResponse) => (ev: object): void => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
   /** The saved diagrams rebuilt from the base as it is when their turn comes; with `send`, told as the `views` step and its checks. */
   async function rebuilt(b: string, send: (ev: object) => void = () => {}): Promise<Rebuilt> {
     send({ type: 'step', step: 'views', state: 'start' });
@@ -274,8 +274,7 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
     const had = replanned.draft.repo;
     if (attach && had && normalizeRepoUrl(had.url) !== normalizeRepoUrl(attach.url)) throw httpError(409, ONE_REPO, 'E_GUI_REPO');
 
-    res.writeHead(200, NDJSON_HEADERS);
-    const write = sender(res);
+    const { write, end } = openLines(res);
     const t0 = Date.now();
     let metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: NO_USAGE };
     let outcome: string = 'error';
@@ -307,7 +306,7 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
         cacheRead: metrics.usage?.cacheRead ?? 0, question: message,
       });
     }
-    res.end();
+    end();
     return STREAMED;
   }
 
@@ -341,10 +340,11 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
     const { draft, confirm, stream } = await read(req);
     if (typeof confirm !== 'string') throw httpError(400, 'informe em {confirm} o opsHash do plano confirmado');
     assertLocal(await registry.context(b));
-    const send = sender(res);
+    let lines: Lines | undefined; // once there is something to tell: until then, a refusal has its own status
+    const send = (ev: object) => lines?.write(ev);
     let written = false;
     const onStep = (step: JobStep) => {
-      if (step.step === 'check') res.writeHead(200, NDJSON_HEADERS);
+      if (step.step === 'check') lines ??= openLines(res);
       if (step.step === 'write' && step.state === 'done') written = true;
       send({ type: 'step', ...step });
     };
@@ -359,10 +359,10 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
       send({ type: 'result', ...result });
     } catch (e) {
       const err = guiRefusal(e);
-      if (!res.headersSent) throw err;
+      if (!lines) throw err;
       send({ type: 'error', ...clientError(err), written });
     }
-    res.end();
+    lines?.end();
     return STREAMED;
   }
 
@@ -441,12 +441,13 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
   async function outputs(req: IncomingMessage, res: ServerResponse, b: string) {
     await read(req);
     assertLocal(await registry.context(b));
-    const send = sender(res);
+    let lines: Lines | undefined; // once there is something to tell: until then, a refusal has its own status
+    const send = (ev: object) => lines?.write(ev);
     try {
       await audited(req, b, 'outputs', () => registry.building(b, async () => {
         const { ctx: { store } } = await registry.run(b, 'refresh', null); // the files are compared with what is there now
         const saved = savedFiles(store).map(f => f.output);
-        res.writeHead(200, NDJSON_HEADERS);
+        lines = openLines(res);
         let doc: string | { error: string } | null = null;
         if (saved.includes('document')) {
           send({ type: 'step', step: 'doc', state: 'start' });
@@ -454,7 +455,7 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
             doc = docName(store, (await registry.write(b, 'document', null)).out.doc);
             send({ type: 'step', step: 'doc', state: 'done' });
           } catch (e) {
-            console.error('archlens: o ARCHITECTURE.md não foi regenerado:', e);
+            log.error('archlens: o ARCHITECTURE.md não foi regenerado:', { error: e });
             doc = { error: DOC_FAILED };
           }
         }
@@ -463,10 +464,10 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
         return !saved.length ? 'sem-mudanca' : (doc && typeof doc !== 'string') || build?.error ? 'erro' : 'ok';
       }), result => ({ result }));
     } catch (e) {
-      if (!res.headersSent) throw e;
+      if (!lines) throw e;
       send({ type: 'error', ...clientError(e) });
     }
-    res.end();
+    lines?.end();
     return STREAMED;
   }
 

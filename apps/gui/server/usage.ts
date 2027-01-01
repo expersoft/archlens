@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { billed } from './ask/providers.ts';
 import { lineFile } from './line-file.ts';
+import { log } from './log.ts';
 import type { Usage } from './ask/providers.ts';
 import type { User } from './auth/access.ts';
 
@@ -35,7 +36,7 @@ function spentIn(line: string, day: string): [string, number] | null {
   return isCount(input) && isCount(output) && isCount(cacheRead) && isCount(cacheWrite) ? [keyOf(e.org, e.user), billed({ input, output, cacheRead, cacheWrite })] : null;
 }
 
-export async function createUsageMeter({ file, dailyTokens, now = () => new Date(), warn = line => console.warn(line) }: UsageMeterOptions = {}): Promise<UsageMeter> {
+export async function createUsageMeter({ file, dailyTokens, now = () => new Date(), warn = line => log.warn(line) }: UsageMeterOptions = {}): Promise<UsageMeter> {
   let day = dayOf(now());
   const spent = new Map<string, number>();
   const add = (key: string, tokens: number) => { spent.set(key, (spent.get(key) ?? 0) + tokens); };

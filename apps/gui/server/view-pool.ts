@@ -3,6 +3,7 @@
 import { Worker } from 'node:worker_threads';
 import { CORE_WORKER_ARGV } from '../../../scripts/lib/index.ts';
 import { canonical } from './views.ts';
+import { log } from './log.ts';
 import type { BuiltView, CodedError, LaidView, MapView, RawModel, SpecInput, View } from '../../../scripts/lib/index.ts';
 
 /** An already resolved view, or the map of one. */
@@ -75,7 +76,7 @@ function deferred<T>(): Deferred<T> {
  */
 export function createViewPool({
   interactive = 2, heavy = 1, timeoutMs = 30_000, fullTimeoutMs = 300_000, graceMs = 10_000, memoryMb = 2048,
-  workerUrl = new URL('./view-worker.ts', import.meta.url), onMapError = (e: Error) => console.error('archlens: o mapa resumido falhou:', e),
+  workerUrl = new URL('./view-worker.ts', import.meta.url), onMapError = (e: Error) => log.error('archlens: o mapa resumido falhou:', { error: e }),
 }: PoolOptions = {}) {
   const lane = (size: number): Lane => ({ size, slots: new Set(), queue: [] });
   const lanes = { interactive: lane(interactive), heavy: lane(heavy), layout: lane(1) };

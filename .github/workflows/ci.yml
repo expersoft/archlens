@@ -200,6 +200,29 @@ jobs:
         if: failure()
         run: docker compose -f docs/login/keycloak/compose.yaml logs
 
+  imagem:
+    name: Imagem do servidor
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: archlens:teste
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      # Na falha, cada teste escreve o log dos contêineres dele.
+      - name: Testes da imagem
+        env:
+          ARCHLENS_IMAGE: archlens:teste
+        run: node --test deploy/tests/image.test.mjs
+
   windows:
     name: Lançadores no Windows
     runs-on: windows-latest

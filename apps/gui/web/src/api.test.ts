@@ -14,6 +14,14 @@ describe('planApplyStream', () => {
     expect(got.map((e) => e.type)).toEqual(['step', 'check']);
   });
 
+  it('uma linha vazia, no começo ou no meio, não é evento', async () => {
+    const step = JSON.stringify({ type: 'step', step: 'check', state: 'done' });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(`\n\n${step}\n\n\n${step}\n\n`, { status: 200 })));
+    const got: ApplyEvent[] = [];
+    await planApplyStream('b', {}, 'h1', (e) => got.push(e), new AbortController().signal);
+    expect(got.map((e) => e.type)).toEqual(['step', 'step']);
+  });
+
   it('a recusa antes do fluxo vira ApiError com o resto do corpo em extra', async () => {
     const body = { error: 'o plano mudou', code: 'E_GUI_PLAN_CHANGED', draft: { y: 2 }, opsHash: 'h2' };
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status: 409 })));

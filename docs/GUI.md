@@ -57,6 +57,70 @@ O que não faz: **sem o planejamento ligado, só lê** e nunca grava a base (mud
 `archlens-apply`); veja "Planejar pela GUI" abaixo. O teste ponta a ponta, em Chromium real, é
 `npm --prefix apps/gui run test:e2e`.
 
+## Operar num servidor
+
+Tudo aqui é opcional: sem estes blocos no `archlens-gui.json`, `archlens serve` funciona como no seu computador. Cada base deve
+ter um servidor só.
+
+```json
+{
+  "bases": [{ "id": "loja", "name": "Loja online", "path": "/data/loja/architecture", "create": "json" }],
+  "log": { "format": "json" },
+  "internal": { "port": 9464 },
+  "backup": { "dir": "/backups", "everyHours": 24, "keep": 14 }
+}
+```
+
+- **`create`** (`json` ou `markdown`): se a pasta da base não existe ou está vazia, o servidor cria a base ao subir. Uma pasta com qualquer
+  coisa dentro nunca é tocada.
+- **`log.format: "json"`** (ou `ARCHLENS_LOG_FORMAT=json`): uma linha JSON por mensagem e por pedido, para quem coleta a saída de contêineres.
+  Só um erro que impede o servidor de subir continua em texto. Quando a tela diz "informe o código X a quem administra", procure
+  esse código no campo `request`. Nenhuma linha traz token, cookie, email, pergunta nem conteúdo da base.
+- **`internal`** (ou `ARCHLENS_INTERNAL_PORT` e `ARCHLENS_INTERNAL_HOST`): uma segunda porta, desligada por padrão, para quem opera. Ela não pede login: não a
+  exponha às pessoas. Sem `host`, escuta só em `127.0.0.1`.
+
+  | Endereço | Responde |
+  |---|---|
+  | `/healthz` | 200 enquanto o processo atende; é a que decide reiniciar |
+  | `/readyz` | 200 quando a primeira carga terminou e ao menos uma base está aberta; senão, 503, também ao encerrar |
+  | `/metrics` | pedidos, erros por código, gravações, logins, uso do modelo, bases abertas e hora da última cópia, no formato do Prometheus |
+
+  Com ela ligada, o servidor não encerra quando nenhuma base abre: fica de pé, diz 503 em `/readyz` e volta sozinho assim que
+  uma abrir.
+- **`backup`**: copia cada base para `dir` a cada `everyHours` horas (padrão 24) e guarda as `keep` mais recentes de cada uma (padrão 14). A
+  primeira cópia sai logo após a carga, se a última já passou do prazo. Se uma cópia falha, o servidor avisa no log e tenta de novo em 15 minutos. Uma base fora do ar não é copiada, e o log diz quando ela sai e quando volta. Base num gbrain
+  não entra: quem a guarda é o repositório dela.
+
+**Copiar e restaurar à mão**, com o servidor no ar ou parado:
+
+```bash
+archlens backup architecture --out copias --keep 14
+archlens restore copias/<nome>-<data> architecture --replace
+```
+
+`--replace` guarda ao lado a base que estava lá. O servidor percebe a troca em segundos. Uma cópia tem tudo que a base tem: guarde-a com o
+mesmo cuidado.
+
+### Imagem
+
+`ghcr.io/expersoft/archlens:<versão>`, para amd64 e arm64, sai com cada versão. `latest` é a última estável. Para construir a sua,
+`docker build -t archlens .`
+
+```bash
+docker run --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  -v "$PWD/config:/config:ro" -v archlens-data:/data -v archlens-backups:/backups \
+  -p 127.0.0.1:5180:5180 ghcr.io/expersoft/archlens:<versão>
+```
+
+- **Configuração** em `/config/archlens-gui.json`, e segredos no ambiente ou em `/config/.env`. Como a imagem atende fora de `localhost`,
+  ela exige o [login](login.md) ou `"auth": false`.
+- **Roda sem privilégio,** como o usuário 10001, com a raiz só de leitura. Escreve em `/data` (as bases e o arquivo de uso), `/backups` e
+  `/tmp`. Uma pasta sua montada ali precisa aceitar a escrita desse usuário.
+- **Já vem** com o log em JSON e a porta interna 9464 ligados, e com a verificação de saúde.
+- **Outros comandos:** `docker exec <contêiner> archlens validate /data/loja/architecture`.
+- **Certificado de uma autoridade da empresa:** monte o arquivo e aponte `NODE_EXTRA_CA_CERTS` para ele. Vale para o login, o modelo e o git.
+- **Não traz o Chromium:** os diagramas salvos saem sem a checagem visual.
+
 ## A tela
 
 O diagrama fica no centro. À esquerda, o que há na base; à direita, o elemento, a conversa e as mudanças.

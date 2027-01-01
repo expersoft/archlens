@@ -83,7 +83,7 @@ test('apply com build indisponível', () => withPlan(async (url, dir) => {
     return r.json();
   });
   assert.equal(out.build.available, false);
-  assert.equal(out.build.reason, 'Chromium indisponível no servidor; rode "npx playwright install chromium" na máquina do servidor');
+  assert.equal(out.build.reason, 'sem Chromium no servidor');
   assert.ok(!out.build.reason.includes(tmpdir()) && !PATHS.test(out.build.reason));
   assert.equal(out.entry.added[0], 'sistema-novo');
   assert.equal(elementOf(dir, 'sistema-novo').name, 'Sistema Novo Zeta');

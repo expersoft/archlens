@@ -103,6 +103,7 @@ async function postarFluxo(url, corpo) {
 async function eventos(res, aoChegar = () => {}) {
   const out = [];
   const guardar = (linha) => {
+    if (!linha) return; // o sinal de que o servidor continua trabalhando
     out.push({ ...JSON.parse(linha), em: performance.now() });
     aoChegar(out);
   };

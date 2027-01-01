@@ -4,14 +4,20 @@ import type { Stats } from 'node:fs';
 import { basename, dirname, extname, resolve, sep } from 'node:path';
 import { checkAccess, checkAuth } from './auth/config.ts';
 import { loadEnv } from './envfile.ts';
+import { opsPart } from './ops-config.ts';
 import type { Access } from './auth/access.ts';
 import type { AuthConfig } from './auth/config.ts';
 import { checkRepoRules } from './plan/repo-access.ts';
 import type { Env } from './envfile.ts';
+import type { OpsConfig } from './ops-config.ts';
 import type { RepoRules } from './plan/repo-access.ts';
 
 /** A base to serve: `id` names it in the routes. `name` comes from the config file unchecked, so it may not be text. */
-export interface BaseEntry { id: string; name?: string; path: string }
+export interface BaseEntry {
+  id: string; name?: string; path: string;
+  /** The connector of the base to make when its folder is missing or empty. */
+  create?: 'json' | 'markdown';
+}
 export interface LlmConfig {
   provider: 'anthropic' | 'openai'; model?: string; endpoint?: string; apiKeyEnv?: string;
   auth?: 'x-api-key' | 'bearer' | 'none' | { header: string };
@@ -40,7 +46,7 @@ interface LlmPart { llm?: LlmConfig; llmSource?: Source; env?: Env; envFile?: st
 interface PlanPart { plan?: PlanConfig; planSource?: Source }
 /** `auth`: false when the login was turned off on purpose, absent when nobody spoke of it. */
 interface AuthPart { envFile?: string | null; auth?: AuthConfig | false; access?: Access; audit?: AuditConfig; usage?: UsageConfig; /** What whoever starts the server should know. */ warnings?: string[] }
-export interface GuiConfig extends LlmPart, PlanPart, AuthPart {
+export interface GuiConfig extends LlmPart, PlanPart, AuthPart, OpsConfig {
   port: number; host?: string; bases: BaseEntry[]; brand?: BrandConfig; telemetry?: TelemetryConfig;
 }
 export interface ConfigOptions {
@@ -68,6 +74,7 @@ function checkBases(list: unknown, file: string) {
     if (!id || !id.trim()) throw configError(`${who} precisa de um id (texto não vazio)`);
     if (typeof b.path !== 'string' || !b.path.trim()) throw configError(`${who} precisa de um path (texto não vazio)`);
     if (b.name !== undefined && typeof b.name !== 'string') throw configError(`${who}: name deve ser texto`);
+    if (b.create !== undefined && b.create !== 'json' && b.create !== 'markdown') throw configError(`${who}: create deve ser "json" ou "markdown"`);
     if (seen.has(id)) throw configError(`${who}: id repetido`);
     seen.add(id);
   });
@@ -233,6 +240,7 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth 
       id: b.id,
       ...(b.name ? { name: b.name } : {}),
       path: resolve(dir, b.path),
+      ...(b.create ? { create: b.create } : {}),
     }));
     const ids = bases.map(b => b.id);
     if (cfg.port !== undefined && !inRange(cfg.port, 0, 65535)) throw configError('port deve ser um inteiro de 0 a 65535');
@@ -251,9 +259,10 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth 
       ...(plan ? planPart(isObj(cfg.plan) ? cfg.plan : true, 'cli', ids) : planPart(cfg.plan, 'file', ids)),
       ...(cfg.brand !== undefined ? { brand: checkBrand(cfg.brand, dir) } : {}),
       ...(cfg.telemetry !== undefined ? { telemetry: checkTelemetry(cfg.telemetry, dir) } : {}),
+      ...opsPart(cfg, dir, bases),
     };
   }
-  const common = { port: port ?? DEFAULT_PORT, ...(host ? { host } : {}), ...(noAuth ? { auth: false as const } : {}) };
+  const common = { ...opsPart(), port: port ?? DEFAULT_PORT, ...(host ? { host } : {}), ...(noAuth ? { auth: false as const } : {}) };
   const llmCfg = llmPart(llm, envFile ? resolve(envFile) : undefined, process.cwd(), 'cli');
   const planCfg = planPart(plan ? true : undefined, 'cli');
   if (base) {

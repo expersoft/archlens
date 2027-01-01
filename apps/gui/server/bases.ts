@@ -1,11 +1,12 @@
 // Registry of the bases the GUI serves: keeps the model of each one, and has its worker (base-host.ts) read it again when the store changes.
 import { createHash } from 'node:crypto';
-import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { c4KindOf, resolveBase } from '../../../scripts/lib/index.ts';
+import { c4KindOf, initBase, resolveBase } from '../../../scripts/lib/index.ts';
 import { createBaseHost, createWorkerSlots } from './base-host.ts';
 import { modelOf } from './base-jobs.ts';
+import { log } from './log.ts';
 import { hideMachinePaths } from './redact.ts';
 import type { C4Kind, CodedError, Model, ModelElement, RawModel } from '../../../scripts/lib/index.ts';
 import type { BaseHost, JobOptions, WorkerSlots } from './base-host.ts';
@@ -98,6 +99,14 @@ async function signatureOf(path: string): Promise<string | null> {
 // Shown in the GUI (GET /api/bases): which file, never where the server keeps it.
 const describe = (e: Pick<CodedError, 'code' | 'message'>) => hideMachinePaths(`${e.code ? `${e.code}: ` : ''}${e.message}`);
 
+/** Makes the base of an entry that asks for it, where there is nothing: a folder with anything in it is never touched. */
+function createMissing({ id, name, path, create }: BaseEntry): void {
+  if (!create) return;
+  try {
+    if (!existsSync(path) || !readdirSync(path).length) initBase(path, { name: name ?? id, store: { kind: create } });
+  } catch (e) { log.error(`archlens: não consegui criar a base "${id}":`, { error: e, base: id }); }
+}
+
 /**
  * `pollMs`: how often the files of a local base (json, markdown) are checked; it is read again only when they changed.
  * `remotePollMs`: how often a remote one (gbrain git) is read. Until a read ends, the model in memory goes on answering.
@@ -122,7 +131,16 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
     await slot.first;
     return contextOf(slot);
   };
-  const fail = (slot: Slot, e: Pick<CodedError, 'code' | 'message'>) => { slot.ctx = undefined; slot.error = describe(e); };
+  /** Only the code: the message may quote what the base holds. */
+  const tell = ({ entry: { id }, error }: Slot, what: string) => {
+    log.error(`archlens: a base "${id}" ${what} (${/^E\w+/.exec(error!)?.[0] ?? 'erro'}); ela volta sozinha quando puder ser aberta, e até lá não é copiada. "archlens validate" diz o que há`, { base: id });
+  };
+  const fail = (slot: Slot, e: Pick<CodedError, 'code' | 'message'>) => {
+    const before = slot.error;
+    slot.ctx = undefined;
+    slot.error = describe(e);
+    if (!slot.loading && !before && !closed) tell(slot, 'saiu do ar');
+  };
 
   /** The base as its worker read it: from here on, the one every route uses. */
   function onBase(slot: Slot, update: BaseUpdate): void {
@@ -138,10 +156,12 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
         readDoc: async id => (await run(entry.id, 'doc', { id })).out,
       };
       slot.settings = settings;
+      if (slot.error) log.info(`a base "${entry.id}" voltou`, { base: entry.id });
       slot.error = undefined;
     } catch (e) { fail(slot, e as CodedError); }
   }
   for (const entry of config.bases) {
+    createMissing(entry);
     const slot: Slot = {
       entry, loading: true,
       host: createBaseHost(entry, { onBase: u => onBase(slot, u), known: () => slot.ctx && { stamp: slot.ctx.stamp, settings: slot.settings }, worker, idleMs, slots: places }),
@@ -167,7 +187,10 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
     .finally(() => { slot.busy = null; }));
   const refresh = (pick: (slot: Slot) => boolean = () => true) => Promise.all([...slots.values()].filter(pick).map(refreshSlot)).then(() => {});
   for (const slot of slots.values()) slot.first = refreshSlot(slot).then(() => { slot.loading = false; });
-  const ready = Promise.all([...slots.values()].map(s => s.first)).then(() => {});
+  const ready = Promise.all([...slots.values()].map(s => s.first)).then(() => {
+    const all = [...slots.values()];
+    if (!closed && all.some(s => !s.error)) for (const s of all) if (s.error) tell(s, 'não abriu'); // none at all: whoever started the server says it
+  });
 
   /** Runs a job of base-jobs.ts in the line of the base; `ctx` is the context the job ran over. */
   async function run<J extends JobName>(id: string, job: J, input: Jobs[J]['input'], opts?: JobOptions): Promise<{ ctx: BaseContext; out: Jobs[J]['output'] }> {

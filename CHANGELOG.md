@@ -29,8 +29,14 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   A tela avisa a partir de 80%. `usage.file` guarda o gasto de cada chamada e serve também só para medir, sem limitar
   ([`docs/login.md`](docs/login.md#limite-por-pessoa)).
 
+- **O servidor pronto para operar.** Porta interna com saúde e métricas do Prometheus, log em JSON com um código que liga o erro da tela à linha do log, base criada ao
+  subir (`create`) e cópia agendada das bases. Tudo opcional e desligado por padrão ([GUI](docs/GUI.md#operar-num-servidor)).
+- **Imagem do servidor** em `ghcr.io/expersoft/archlens`, para amd64 e arm64, sem privilégio e com a raiz só de leitura ([como usar](docs/GUI.md#imagem)).
+- **`archlens backup` e `archlens restore`** copiam uma base em uso e a trazem de volta.
+
 ### Mudado
 
+- **Respostas longas não caem mais por silêncio.** A conversa e as gravações mandam um sinal a cada 15 segundos, e um proxy na frente não as corta.
 - **Incompatível: o `archlens serve` não escuta mais na rede sem login.** `--host 0.0.0.0` sem `auth` é erro ao iniciar. Se você já tem um
   proxy com login na frente, acrescente `--no-auth`, ou `"auth": false` no arquivo.
 - **Incompatível: a API da GUI responde 404, e não 400, para uma base que não existe.**

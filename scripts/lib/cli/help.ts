@@ -51,6 +51,11 @@ Consultar (nunca grava a base)
             --config archlens-gui.json [--port N] [--host H] [--open]   a GUI sobre várias bases, com login se o arquivo tiver "auth" e "access" (docs/login.md)
             --no-auth   sobe sem login fora de localhost (há um proxy com login na frente) ou desliga o login do arquivo
 
+Copiar e restaurar (base json ou markdown; a gbrain é guardada pelo repositório dela)
+  backup    <base> --out <pasta> [--id ID] [--keep N] [--json]   copia a base em uso para <pasta>/<nome>-<data>/; --keep apaga as mais antigas dela
+            --config archlens-gui.json --out <pasta> [--keep N]   copia todas as bases da GUI
+  restore   <cópia> <pasta da base> [--replace]   traz uma cópia de volta; com --replace, a base que está lá fica guardada ao lado
+
 Atalhos
   merge     <base> <delta.json> --plan p.json  o mesmo que "plan"
   merge     <base> --apply p.json               fecha o plano respondido e o grava (o mesmo que responder e "apply")
