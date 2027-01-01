@@ -232,7 +232,7 @@ test('CLI: a conflict names the objects and how to redo the plan with --answers'
   assert.equal(r.status, 0, r.stderr);
   r = run(['apply', 'architecture', 'pc.json'], dir); // disjoint: applies, and says its final round
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /2026-\d\d-\d\d-02/);
+  assert.match(r.stdout, /\d{4}-\d\d-\d\d-02/);
   r = run(['apply', 'architecture', 'pb.json'], dir);
   assert.equal(r.status, 2);
   assert.match(r.stderr, /E_STORE_CONFLICT/);
