@@ -20,6 +20,7 @@ import { buildPreview, previewFlip, previewElement } from './preview.ts';
 import { browse, draftActions, draftCatalog, draftFind, draftView } from './browse.ts';
 import { crossing, currentOf, folderView } from '../navigation.ts';
 import { NO_USAGE } from '../ask/providers.ts';
+import type { Lines } from '../ndjson.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type {
   BuildError, CodedError, DeliverOptions, Delivery, Docs, OutputName, RawModel, SavedFile, SpecInput,
@@ -58,7 +59,7 @@ export type Route = [method: string, path: RegExp, need: Need, handler: (req: In
 /** What the routes use of the server. */
 export interface ServerHelpers {
   readJson: ReadBody; abortOnClose(res: ServerResponse): AbortController; httpError: MakeHttpError;
-  clientError(e: unknown): { error: string; code?: string }; STREAMED: symbol; NDJSON_HEADERS: Record<string, string>;
+  clientError(e: unknown): { error: string; code?: string }; STREAMED: symbol; openLines(res: ServerResponse): Lines;
   /** Who sent the request; nobody without login. */
   userOf(req: IncomingMessage): User | undefined;
   /** The model for a request about `base`: what it spends is counted for who sent it. */
@@ -200,7 +201,7 @@ const NOTATIONS = new Set<unknown>(['archimate', 'c4']);
  * the views (view-pool.ts).
  */
 export function planRoutes({ registry, provider, chatOff, config, telemetry, h, pool, audit }: PlanRoutesOptions): Route[] {
-  const { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf } = h;
+  const { readJson, abortOnClose, httpError, clientError, STREAMED, openLines, userOf } = h;
   /** Who signs what the request writes: the session says it, never the request. */
   const signedBy = (req: IncomingMessage) => { const user = userOf(req); const author = user && authorOf(user); return author ? { author } : {}; };
   /**
@@ -227,8 +228,6 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
     return opened.open(b, input);
   };
 
-  /** Sends events as NDJSON lines, while the browser is there. */
-  const sender = (res: ServerResponse) => (ev: object): void => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
   /** The saved diagrams rebuilt from the base as it is when their turn comes; with `send`, told as the `views` step and its checks. */
   async function rebuilt(b: string, send: (ev: object) => void = () => {}): Promise<Rebuilt> {
     send({ type: 'step', step: 'views', state: 'start' });
@@ -275,8 +274,7 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
     const had = replanned.draft.repo;
     if (attach && had && normalizeRepoUrl(had.url) !== normalizeRepoUrl(attach.url)) throw httpError(409, ONE_REPO, 'E_GUI_REPO');
 
-    res.writeHead(200, NDJSON_HEADERS);
-    const write = sender(res);
+    const { write, end } = openLines(res);
     const t0 = Date.now();
     let metrics: AgentMetrics = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode: 'tools', usage: NO_USAGE };
     let outcome: string = 'error';
@@ -308,7 +306,7 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
         cacheRead: metrics.usage?.cacheRead ?? 0, question: message,
       });
     }
-    res.end();
+    end();
     return STREAMED;
   }
 
@@ -342,10 +340,11 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
     const { draft, confirm, stream } = await read(req);
     if (typeof confirm !== 'string') throw httpError(400, 'informe em {confirm} o opsHash do plano confirmado');
     assertLocal(await registry.context(b));
-    const send = sender(res);
+    let lines: Lines | undefined; // once there is something to tell: until then, a refusal has its own status
+    const send = (ev: object) => lines?.write(ev);
     let written = false;
     const onStep = (step: JobStep) => {
-      if (step.step === 'check') res.writeHead(200, NDJSON_HEADERS);
+      if (step.step === 'check') lines ??= openLines(res);
       if (step.step === 'write' && step.state === 'done') written = true;
       send({ type: 'step', ...step });
     };
@@ -360,10 +359,10 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
       send({ type: 'result', ...result });
     } catch (e) {
       const err = guiRefusal(e);
-      if (!res.headersSent) throw err;
+      if (!lines) throw err;
       send({ type: 'error', ...clientError(err), written });
     }
-    res.end();
+    lines?.end();
     return STREAMED;
   }
 
@@ -442,12 +441,13 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
   async function outputs(req: IncomingMessage, res: ServerResponse, b: string) {
     await read(req);
     assertLocal(await registry.context(b));
-    const send = sender(res);
+    let lines: Lines | undefined; // once there is something to tell: until then, a refusal has its own status
+    const send = (ev: object) => lines?.write(ev);
     try {
       await audited(req, b, 'outputs', () => registry.building(b, async () => {
         const { ctx: { store } } = await registry.run(b, 'refresh', null); // the files are compared with what is there now
         const saved = savedFiles(store).map(f => f.output);
-        res.writeHead(200, NDJSON_HEADERS);
+        lines = openLines(res);
         let doc: string | { error: string } | null = null;
         if (saved.includes('document')) {
           send({ type: 'step', step: 'doc', state: 'start' });
@@ -464,10 +464,10 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
         return !saved.length ? 'sem-mudanca' : (doc && typeof doc !== 'string') || build?.error ? 'erro' : 'ok';
       }), result => ({ result }));
     } catch (e) {
-      if (!res.headersSent) throw e;
+      if (!lines) throw e;
       send({ type: 'error', ...clientError(e) });
     }
-    res.end();
+    lines?.end();
     return STREAMED;
   }
 

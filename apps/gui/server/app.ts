@@ -27,6 +27,7 @@ import { answerOf } from './plan/after.ts';
 import { configError, LOGO_MAX } from './config.ts';
 import { SAFE_HEADERS } from './headers.ts';
 import { log, logsJson } from './log.ts';
+import { KEEP_ALIVE_MS, openLines } from './ndjson.ts';
 import { hideMachinePaths } from './redact.ts';
 import { newRequestId, NO_ROUTE, requests, routeName } from './request-context.ts';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
@@ -59,6 +60,8 @@ export interface ServerOptions {
   metrics?: Metrics;
   /** Without it, only what `registry` and `provider` bring works. */
   config?: GuiConfig; staticDir?: string; registry?: Registry; provider?: Provider | null; baseWorker?: URL; pool?: ViewPool; viewWaitMs?: number;
+  /** See KEEP_ALIVE_MS. */
+  keepAliveMs?: number;
 }
 export interface GuiServer {
   url: string; address: string; telemetry: Telemetry; provider: Provider | null;
@@ -87,7 +90,6 @@ const TYPES: Record<string, string> = {
   '.png': 'image/png', '.ico': 'image/x-icon', '.webp': 'image/webp',
 };
 
-const NDJSON_HEADERS = { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', ...SAFE_HEADERS };
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 /** Hostname part of a Host header, lowercased (keeps the brackets of an IPv6 literal). */
@@ -178,17 +180,14 @@ function abortOnClose(res: ServerResponse): AbortController {
   return ctl;
 }
 
-/** How often an answer that takes minutes sends something, so that nobody on the way takes the connection for dead. */
-const KEEP_ALIVE_MS = 15_000;
-
 /**
  * The JSON of `work()`, with the headers sent now and a space (which JSON ignores before the value) at each interval until it
  * ends. The status is already 200 by then: an error goes in the body, in the usual form.
  */
-async function sendKeepingAlive(res: ServerResponse, work: () => Promise<unknown>) {
+async function sendKeepingAlive(res: ServerResponse, work: () => Promise<unknown>, idleMs: number) {
   res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', ...SAFE_HEADERS });
   res.flushHeaders();
-  const beat = setInterval(() => res.write(' '), KEEP_ALIVE_MS);
+  const beat = setInterval(() => res.write(' '), idleMs);
   let body: unknown;
   try { body = await work(); } catch (e) { body = clientError(e); } finally { clearInterval(beat); }
   res.end(JSON.stringify(body));
@@ -242,7 +241,7 @@ async function serveStatic(res: ServerResponse, staticDir: string, pathname: str
 const versionOf = (): string => (JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
 /** `pool`: the worker pool of the views (created here by default; the server closes it). `viewWaitMs`: see WAIT_MS in views.ts. `baseWorker`: see createBaseHost. */
-export async function startServer({ config, staticDir, registry, provider, baseWorker, pool = createViewPool(), viewWaitMs, audit: givenAudit, usage: givenUsage, metrics }: ServerOptions = {}): Promise<GuiServer> {
+export async function startServer({ config, staticDir, registry, provider, baseWorker, pool = createViewPool(), viewWaitMs, audit: givenAudit, usage: givenUsage, metrics, keepAliveMs = KEEP_ALIVE_MS }: ServerOptions = {}): Promise<GuiServer> {
   // Throws E_GUI_CONFIG (no key) before anything listens; a test/e2e provider replaces the configured one.
   // A missing key for an `llm` from the config file only turns the search off (`askOff`): the diagrams stay usable.
   let askOff: string | null = null;
@@ -303,8 +302,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     llm.check();
     const ctl = abortOnClose(res);
     const ctx = await registry!.context(b);
-    res.writeHead(200, NDJSON_HEADERS);
-    const write = (ev: object) => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(ev) + '\n'); };
+    const { write, end } = openLines(res, keepAliveMs);
     const t0 = Date.now();
     const mode = provider.tools ? 'tools' : 'json';
     let metrics: AgentMetrics & { render?: number } = { total: 0, llm: 0, tools: 0, rounds: 0, calls: 0, mode, usage: NO_USAGE };
@@ -341,7 +339,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
         cacheRead: metrics.usage?.cacheRead ?? 0, question,
       });
     }
-    res.end();
+    end();
     return STREAMED;
   }
 
@@ -408,7 +406,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     }],
     ['GET', /^\/api\/telemetry$/, 'sem-login', async () => summarize(telemetry.recent())],
     ['POST', /^\/api\/bases\/([^/]+)\/ask$/, 'perguntar', (req, [b], _url, res) => ask(req, res, b)],
-    ...(planOn ? planRoutes({ registry, provider, chatOff: planChatOff, config, telemetry, audit, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, NDJSON_HEADERS, userOf: req => whoOf.get(req), llmOf } } as PlanRoutesOptions) : []),
+    ...(planOn ? planRoutes({ registry, provider, chatOff: planChatOff, config, telemetry, audit, pool, h: { readJson, abortOnClose, httpError, clientError, STREAMED, openLines: (res: ServerResponse) => openLines(res, keepAliveMs), userOf: req => whoOf.get(req), llmOf } } as PlanRoutesOptions) : []),
     ['GET', /^\/api\/bases$/, 'entrar', async req => registry.list().map(b => {
       const can = canIn(whoOf.get(req), b.id);
       return { ...b, can, ...(b.ok && can.includes('planejar') ? { plan: planOf(b.id) } : {}) };
@@ -431,7 +429,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
         return { ...drawn, answer: table, markdown };
       }
       resolveFilled(ctx.model, spec); // a refused spec is still a 400
-      return sendKeepingAlive(res, () => views.view(ctx, spec, { mode, signal }));
+      return sendKeepingAlive(res, () => views.view(ctx, spec, { mode, signal }), keepAliveMs);
     }],
     ['GET', /^\/api\/bases\/([^/]+)\/elements\/([^/]+)$/, 'ver', async (_req, [b, id]) => {
       const ctx = await registry.context(b);
