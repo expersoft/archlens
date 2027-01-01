@@ -1,0 +1,22 @@
+{
+	# As duas portas de fora são as do compose.yaml; o certificado é de uma autoridade criada aqui.
+	https_port {$ARCHLENS_HTTPS_PORT}
+	local_certs
+	skip_install_trust
+	servers {
+		protocols h1 h2 # sem h3: a porta UDP não está publicada
+	}
+}
+
+archlens.localhost {
+	request_body {
+		max_size 10MB
+	}
+	reverse_proxy archlens:5180 {
+		flush_interval -1 # cada linha da resposta sai na hora
+	}
+}
+
+login.localhost {
+	reverse_proxy keycloak:8080
+}
