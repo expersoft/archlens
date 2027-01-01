@@ -116,6 +116,23 @@ test('ci.yml: o Docker Compose que o administrador baixa é testado em todo PR, 
   assert.ok(imagem.steps.some(s => (s.run ?? '').includes('deploy/tests/silencio.test.mjs')));
 });
 
+test('ci.yml: o chart é conferido e instalado num Kubernetes em todo PR, com a imagem do próprio job', () => {
+  const job = load('ci.yml').jobs.kubernetes;
+  assert.equal(job.name, 'Chart no Kubernetes (kind)');
+  assert.equal(job.if, undefined);
+  const build = job.steps.find(s => String(s.uses).startsWith('docker/build-push-action'));
+  const all = job.steps.map(s => s.run ?? '').join('\n');
+  const run = name => job.steps.find(s => (s.run ?? '').includes(`deploy/tests/${name}`));
+  assert.equal(run('chart.test.mjs').env.HELM_REQUIRED, 1, 'sem a variável, a falta do helm pularia os testes');
+  const kind = run('kind.test.mjs');
+  assert.equal(kind.env.ARCHLENS_IMAGE, build.with.tags);
+  assert.ok(all.includes(`kind create cluster --name ${kind.env.KIND_CLUSTER} --image kindest/node:v`), 'sem as variáveis, os testes se pulam e o job passa sem provar nada');
+  assert.ok(all.includes(`kind load docker-image ${build.with.tags} --name ${kind.env.KIND_CLUSTER}`));
+  assert.match(all, /kindest\/node:v[\d.]+@sha256:[0-9a-f]{64}/);
+  assert.equal(all.match(/[0-9a-f]{64} {2}\S+/g).length, 2, 'helm e kind conferidos pela soma');
+  assert.match(all, /sha256sum -c/);
+});
+
 test('tag.yml: o pacote do Docker Compose vai ao release depois da imagem que ele cita, e repetir o job o troca', { skip: process.platform === 'win32' }, () => {
   const { pacote } = load('tag.yml').jobs;
   assert.deepEqual(pacote.needs, ['tag', 'imagem'], 'antes da imagem, quem baixasse não conseguiria subir');
