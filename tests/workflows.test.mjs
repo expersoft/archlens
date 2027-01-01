@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readYaml } from '../scripts/lib/scan/yaml.ts';
@@ -120,7 +120,7 @@ function runStep(name, text, { env, fakes }) {
 
 test('tag.yml: a next só publica pré-versão, e a main só versão estável', { skip: process.platform === 'win32' }, () => {
   const run = (branch, version) => runStep('tag.yml', 'gh release create', {
-    env: { GITHUB_REF_NAME: branch, GITHUB_SHA: 'abc' },
+    env: { GITHUB_REF_NAME: branch, GITHUB_SHA: 'abc', GITHUB_OUTPUT: 'saida.txt' },
     fakes: { node: `[ "$1" = -p ] && echo ${version}; exit 0`, git: 'exit 0', gh: '[ "$2" = view ] && exit 1; exit 0' },
   });
   for (const [branch, version, pre] of [['next', '1.0.0-alpha.0', true], ['main', '1.0.0', false]]) {
@@ -136,6 +136,46 @@ test('tag.yml: a next só publica pré-versão, e a main só versão estável', 
     assert.doesNotMatch(r.calls, /tag -a|git push|release create/, `${branch} ${version}`);
     assert.equal(r.stdout.includes('::warning::'), branch === 'main', `${branch} ${version}`);
   }
+});
+
+test('tag.yml: a imagem só sai quando uma versão foi lançada, e só o job dela escreve no registro', () => {
+  const { tag, imagem } = load('tag.yml').jobs;
+  assert.equal(tag.outputs.versao, '${{ steps.tag.outputs.versao }}');
+  assert.equal(tag.steps.find(s => (s.run ?? '').includes('gh release create')).id, 'tag');
+  assert.equal(tag.permissions, undefined);
+  assert.equal(imagem.needs, 'tag');
+  assert.equal(imagem.if, "needs.tag.outputs.versao != ''");
+  assert.deepEqual(imagem.permissions, { contents: 'read', packages: 'write' });
+  const at = text => imagem.steps.findIndex(s => `${s.uses ?? ''} ${s.run ?? ''}`.includes(text));
+  const builds = imagem.steps.filter(s => String(s.uses).startsWith('docker/build-push-action'));
+  assert.deepEqual(builds.map(s => [s.with.platforms, !!s.with.load, !!s.with.push]), [['linux/arm64', true, false], ['linux/amd64,linux/arm64', false, true]]);
+  assert.equal(builds[1].with.tags, '${{ steps.marcas.outputs.marcas }}');
+  assert.ok(at('/healthz') > imagem.steps.indexOf(builds[0]) && at('/healthz') < imagem.steps.indexOf(builds[1]), 'a arm64 abre antes de qualquer envio');
+});
+
+test('tag.yml: a versão lançada sai do job da tag; sem lançamento, sai vazia', { skip: process.platform === 'win32' }, () => {
+  const run = (branch, version, released) => {
+    const r = runStep('tag.yml', 'gh release create', {
+      env: { GITHUB_REF_NAME: branch, GITHUB_SHA: 'abc', GITHUB_OUTPUT: 'saida.txt' },
+      fakes: { node: `[ "$1" = -p ] && echo ${version}; exit 0`, git: 'exit 0', gh: `[ "$2" = view ] && exit ${released ? 0 : 1}; exit 0` },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return existsSync(join(r.dir, 'saida.txt')) ? readFileSync(join(r.dir, 'saida.txt'), 'utf8') : '';
+  };
+  assert.equal(run('next', '1.0.0-alpha.1', false), 'versao=1.0.0-alpha.1\n');
+  assert.equal(run('main', '1.0.0', false), 'versao=1.0.0\n');
+  assert.equal(run('main', '1.0.0', true), '', 'já lançada');
+  assert.equal(run('next', '1.0.0', false), '', 'não sai da next');
+});
+
+test('tag.yml: a imagem leva a versão exata, e latest só na estável', { skip: process.platform === 'win32' }, () => {
+  const marks = VERSAO => {
+    const r = runStep('tag.yml', ':latest', { env: { VERSAO, GITHUB_OUTPUT: 'saida.txt' }, fakes: {} });
+    assert.equal(r.status, 0, r.stderr);
+    return readFileSync(join(r.dir, 'saida.txt'), 'utf8');
+  };
+  assert.equal(marks('1.0.0'), 'marcas=ghcr.io/expersoft/archlens:1.0.0,ghcr.io/expersoft/archlens:latest\n');
+  assert.equal(marks('1.0.0-alpha.1'), 'marcas=ghcr.io/expersoft/archlens:1.0.0-alpha.1\n');
 });
 
 test('release.yml: o PR de uma pré-versão ensina a instalá-la e não manda promover para a main', { skip: process.platform === 'win32' }, () => {
