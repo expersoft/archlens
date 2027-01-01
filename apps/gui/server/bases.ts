@@ -1,11 +1,12 @@
 // Registry of the bases the GUI serves: keeps the model of each one, and has its worker (base-host.ts) read it again when the store changes.
 import { createHash } from 'node:crypto';
-import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { c4KindOf, resolveBase } from '../../../scripts/lib/index.ts';
+import { c4KindOf, initBase, resolveBase } from '../../../scripts/lib/index.ts';
 import { createBaseHost, createWorkerSlots } from './base-host.ts';
 import { modelOf } from './base-jobs.ts';
+import { log } from './log.ts';
 import { hideMachinePaths } from './redact.ts';
 import type { C4Kind, CodedError, Model, ModelElement, RawModel } from '../../../scripts/lib/index.ts';
 import type { BaseHost, JobOptions, WorkerSlots } from './base-host.ts';
@@ -98,6 +99,14 @@ async function signatureOf(path: string): Promise<string | null> {
 // Shown in the GUI (GET /api/bases): which file, never where the server keeps it.
 const describe = (e: Pick<CodedError, 'code' | 'message'>) => hideMachinePaths(`${e.code ? `${e.code}: ` : ''}${e.message}`);
 
+/** Makes the base of an entry that asks for it, where there is nothing: a folder with anything in it is never touched. */
+function createMissing({ id, name, path, create }: BaseEntry): void {
+  if (!create) return;
+  try {
+    if (!existsSync(path) || !readdirSync(path).length) initBase(path, { name: name ?? id, store: { kind: create } });
+  } catch (e) { log.error(`archlens: não consegui criar a base "${id}":`, { error: e, base: id }); }
+}
+
 /**
  * `pollMs`: how often the files of a local base (json, markdown) are checked; it is read again only when they changed.
  * `remotePollMs`: how often a remote one (gbrain git) is read. Until a read ends, the model in memory goes on answering.
@@ -142,6 +151,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
     } catch (e) { fail(slot, e as CodedError); }
   }
   for (const entry of config.bases) {
+    createMissing(entry);
     const slot: Slot = {
       entry, loading: true,
       host: createBaseHost(entry, { onBase: u => onBase(slot, u), known: () => slot.ctx && { stamp: slot.ctx.stamp, settings: slot.settings }, worker, idleMs, slots: places }),

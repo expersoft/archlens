@@ -13,7 +13,11 @@ import type { OpsConfig } from './ops-config.ts';
 import type { RepoRules } from './plan/repo-access.ts';
 
 /** A base to serve: `id` names it in the routes. `name` comes from the config file unchecked, so it may not be text. */
-export interface BaseEntry { id: string; name?: string; path: string }
+export interface BaseEntry {
+  id: string; name?: string; path: string;
+  /** The connector of the base to make when its folder is missing or empty. */
+  create?: 'json' | 'markdown';
+}
 export interface LlmConfig {
   provider: 'anthropic' | 'openai'; model?: string; endpoint?: string; apiKeyEnv?: string;
   auth?: 'x-api-key' | 'bearer' | 'none' | { header: string };
@@ -70,6 +74,7 @@ function checkBases(list: unknown, file: string) {
     if (!id || !id.trim()) throw configError(`${who} precisa de um id (texto não vazio)`);
     if (typeof b.path !== 'string' || !b.path.trim()) throw configError(`${who} precisa de um path (texto não vazio)`);
     if (b.name !== undefined && typeof b.name !== 'string') throw configError(`${who}: name deve ser texto`);
+    if (b.create !== undefined && b.create !== 'json' && b.create !== 'markdown') throw configError(`${who}: create deve ser "json" ou "markdown"`);
     if (seen.has(id)) throw configError(`${who}: id repetido`);
     seen.add(id);
   });
@@ -235,6 +240,7 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth 
       id: b.id,
       ...(b.name ? { name: b.name } : {}),
       path: resolve(dir, b.path),
+      ...(b.create ? { create: b.create } : {}),
     }));
     const ids = bases.map(b => b.id);
     if (cfg.port !== undefined && !inRange(cfg.port, 0, 65535)) throw configError('port deve ser um inteiro de 0 a 65535');
