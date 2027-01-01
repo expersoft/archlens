@@ -23,7 +23,9 @@ import { PLAN_MCP, planRoutes } from './plan/routes.ts';
 import { answerOf } from './plan/after.ts';
 import { configError, LOGO_MAX } from './config.ts';
 import { SAFE_HEADERS } from './headers.ts';
+import { log, logsJson } from './log.ts';
 import { hideMachinePaths } from './redact.ts';
+import { newRequestId, NO_ROUTE, requests, routeName } from './request-context.ts';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { CodedError, ElementCard, SpecInput, ViewAnswer } from '../../../scripts/lib/index.ts';
@@ -125,8 +127,9 @@ function checkAsked({ context, history, chosen }: Body): void {
  */
 export function clientError(e: unknown): { error: string; code?: string } {
   if ((e as HttpError | undefined)?.status || /^E_/.test((e as HttpError | undefined)?.code ?? '')) return { error: hideMachinePaths((e as HttpError).message ?? String(e)), ...((e as HttpError).code ? { code: (e as HttpError).code } : {}) };
-  console.error(e);
-  return { error: 'erro interno do servidor' };
+  const id = requests.getStore()?.id;
+  log.error(id ? `archlens: erro interno (código ${id}):` : 'archlens: erro interno:', { error: e });
+  return { error: `erro interno do servidor${id ? `; informe o código ${id} a quem administra` : ''}` };
 }
 
 // What stopped a drawing is not the request's fault.
@@ -454,15 +457,16 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   const sessions = auth && createSessions(auth);
   const checkPost = (req: IncomingMessage) => checkPostOrigin(req, auth?.publicUrl);
   const authRoutes = auth && createAuthRoutes({ issuer: createIssuer(auth, config?.access ?? {}), sessions: sessions!, audit: audit!, send, checkPost });
-  const handler = async (req: IncomingMessage, res: ServerResponse) => {
+  /** Answers a request; `named`: the route it turned out to be. */
+  const answer = async (req: IncomingMessage, res: ServerResponse, named: (route: string) => void) => {
     try {
       if (!hostAllowed(req.headers.host, host, auth?.publicUrl)) throw httpError(403, `Host não permitido: ${req.headers.host ?? '(ausente)'}`);
       const url = new URL(req.url!, 'http://localhost');
       const { pathname } = url;
       if (pathname.startsWith('/auth/')) {
         res.setHeader('cache-control', 'no-store');
-        if (authRoutes) { if (await authRoutes(req, res, pathname, url.search)) return; }
-        else if (pathname === '/auth/me' && req.method === 'GET') return send(res, 200, { login: false });
+        if (authRoutes) { if (authRoutes.has(pathname)) named(pathname); if (await authRoutes(req, res, pathname, url.search)) return; }
+        else if (pathname === '/auth/me' && req.method === 'GET') { named(pathname); return send(res, 200, { login: false }); }
         throw httpError(404, 'rota desconhecida');
       }
       if (pathname === '/api' || pathname.startsWith('/api/')) {
@@ -478,6 +482,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
           const m = re.exec(pathname);
           if (!m) continue;
           if (req.method !== method) { wrongMethod = true; continue; } // another route may take this path with this method
+          named(routeName(re));
           let params: string[];
           try { params = m.slice(1).map(decodeURIComponent); } catch { throw httpError(400, 'URL com codificação inválida'); }
           const user = whoOf.get(req);
@@ -496,6 +501,21 @@ export async function startServer({ config, staticDir, registry, provider, baseW
       if (/^E_/.test((e as CodedError).code ?? '')) return send(res, DRAW_STATUS[(e as CodedError).code!] ?? 400, clientError(e));
       send(res, 500, clientError(e));
     }
+  };
+  const handler = (req: IncomingMessage, res: ServerResponse) => {
+    if (!/^\/(api|auth)(\/|\?|$)/.test(req.url!)) return answer(req, res, () => {});
+    const id = newRequestId();
+    const t0 = performance.now();
+    let route = NO_ROUTE;
+    res.setHeader('x-request-id', id);
+    return requests.run({ id, onError() {} }, () => {
+      res.on('close', () => {
+        if (!logsJson()) return;
+        // 499: nobody waited for an answer
+        log.info('pedido', { event: 'request', method: req.method, route, status: res.headersSent ? res.statusCode : 499, ms: Math.round(performance.now() - t0), user: whoOf.get(req)?.id, ...(res.writableFinished ? {} : { aborted: true }) });
+      });
+      return answer(req, res, name => { route = name; });
+    });
   };
 
   const server = createServer(handler);

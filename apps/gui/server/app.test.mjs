@@ -451,9 +451,9 @@ test('erro inesperado responde texto genérico: o detalhe (caminhos da máquina)
   try {
     const r = await fetch(`${srv.url}/api/bases`);
     assert.equal(r.status, 500);
-    assert.deepEqual(await r.json(), { error: 'erro interno do servidor' });
+    assert.match((await r.json()).error, /^erro interno do servidor; informe o código [0-9a-f]{12} a quem administra$/);
     assert.equal(logged.mock.callCount(), 1);
-    assert.match(String(logged.mock.calls[0].arguments[0]?.message), /segredo\.txt/);
+    assert.match(String(logged.mock.calls[0].arguments[1]?.message), /segredo\.txt/);
   } finally { await srv.close(); }
 });
 
@@ -482,7 +482,7 @@ test('nenhuma resposta de erro leva caminho da máquina: base inválida, erro do
     registry.list = () => { throw Object.assign(new Error(`EACCES: permission denied, open '${join(d, 'segredo.txt')}'`), { code: 'EACCES' }); };
     const sys = await fetch(`${srv.url}/api/bases`);
     assert.equal(sys.status, 500);
-    assert.deepEqual(await sys.json(), { error: 'erro interno do servidor' });
+    assert.match((await sys.json()).error, /^erro interno do servidor; informe o código [0-9a-f]{12} a quem administra$/);
   } finally { await srv.close(); }
 });
 

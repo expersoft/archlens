@@ -29,6 +29,7 @@ import type { MeteredLlm } from '../ask/metered.ts';
 import type { Provider } from '../ask/providers.ts';
 import type { Telemetry } from '../ask/telemetry.ts';
 import { authorOf } from '../auth/access.ts';
+import { log } from '../log.ts';
 import type { Capability, User } from '../auth/access.ts';
 import type { UsageKind } from '../usage.ts';
 import type { Audit, AuditEntry } from '../auth/audit.ts';
@@ -133,7 +134,7 @@ const reasonsOf = <V extends { reason?: string }>(list: V[] = []): V[] => list.m
  * (`summarized`) or were left out (`failed`), without the machine's paths; the original errors go to the log. Never throws.
  */
 export async function rebuild(store: Located, snapshot: { raw: RawModel; docs?: Docs }, build: (...args: Parameters<typeof buildDiagrams>) => Promise<Pick<Delivery, 'available' | 'problems' | 'results' | 'summarized' | 'failed'>> = buildDiagrams, { onCheck, draw }: Pick<DeliverOptions, 'onCheck' | 'draw'> = {}): Promise<Rebuilt> {
-  const onError = ({ key, error }: { key: string; error: unknown }) => console.error(`archlens: visão "${key}":`, error);
+  const onError = ({ key, error }: { key: string; error: unknown }) => log.error(`archlens: visão "${key}":`, { error });
   try {
     const r = await build(store, snapshot, { shots: true, onError, ...(onCheck ? { onCheck } : {}), ...(draw ? { draw } : {}) });
     return { available: r.available, problems: r.problems, results: r.results.map(({ shot: _shot, ...rest }) => rest), summarized: reasonsOf(r.summarized), failed: reasonsOf(r.failed), ...(r.available ? {} : { reason: NO_CHROMIUM }) };
@@ -141,7 +142,7 @@ export async function rebuild(store: Located, snapshot: { raw: RawModel; docs?: 
 }
 /** What stopped the diagrams as a whole; the original error goes to the log. */
 function notRebuilt(e: unknown): Rebuilt {
-  console.error('archlens: os diagramas não foram regenerados:', e);
+  log.error('archlens: os diagramas não foram regenerados:', { error: e });
   const why = BUILD_FAILED[(e as BuildError).code as string] ?? 'erro inesperado';
   return { available: false, problems: 0, results: [], summarized: [], failed: reasonsOf((e as BuildError).failed), error: `os diagramas não foram regenerados (${why}); a base foi gravada`, ...((e as BuildError).code ? { code: (e as BuildError).code } : {}) };
 }
@@ -454,7 +455,7 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
             doc = docName(store, (await registry.write(b, 'document', null)).out.doc);
             send({ type: 'step', step: 'doc', state: 'done' });
           } catch (e) {
-            console.error('archlens: o ARCHITECTURE.md não foi regenerado:', e);
+            log.error('archlens: o ARCHITECTURE.md não foi regenerado:', { error: e });
             doc = { error: DOC_FAILED };
           }
         }

@@ -1,5 +1,6 @@
 // What to say when the server starts, for "archlens serve" and for the server run directly.
 import { envFileWarning } from './envfile.ts';
+import { log } from './log.ts';
 import type { GuiServer } from './app.ts';
 import type { GuiConfig } from './config.ts';
 
@@ -28,5 +29,5 @@ export function startupLines({ config, srv }: { config: GuiConfig; srv: Pick<Gui
 }
 
 export const printStartup = (from: Parameters<typeof startupLines>[0]): void => {
-  for (const { text, warn } of startupLines(from)) (warn ? console.warn : console.log)(text);
+  for (const { text, warn } of startupLines(from)) (warn ? log.warn : log.info)(text);
 };

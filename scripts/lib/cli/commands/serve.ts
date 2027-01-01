@@ -32,6 +32,7 @@ export const command: Command = {
     let config: GuiConfig;
     try { config = gui.loadConfig({ file: str(args.config), base: str(file), port, host: str(args.host), llm, envFile: str(args['env-file']), plan: args.plan === true || args.plan === 'true', noAuth: args['no-auth'] !== undefined }); } catch (e) { failFrom(e); }
     if (!config.bases.length) fail('uso: archlens serve <base> [--port N] [--host H] [--open] [--llm anthropic|openai [--model M] [--endpoint URL] [--env-file PATH] [--plan]]\n      archlens serve --config archlens-gui.json [--port N]');
+    gui.setLogFormat(config.log?.format ?? 'text');
     const registry = createBaseRegistry(config);
     let srv: GuiServer;
     try { srv = await gui.startServer({ config, staticDir: dist, registry }); } catch (e) { failFrom(e); }
@@ -46,7 +47,7 @@ export const command: Command = {
         return;
       }
       stopping = true;
-      setTimeout(() => console.warn('esperando o que está em curso numa base terminar; Ctrl+C de novo sai sem esperar'), 1000).unref();
+      setTimeout(() => gui.log.warn('esperando o que está em curso numa base terminar; Ctrl+C de novo sai sem esperar'), 1000).unref();
       void Promise.all([registry.close(), srv.close()]).finally(() => process.exit(0));
     };
     process.on('SIGINT', stop);

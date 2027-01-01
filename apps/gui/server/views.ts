@@ -4,6 +4,7 @@ import { buildView, resolveFilled, sizeAlerts, fitsView, summarizeView } from '.
 import { titleFor } from './navigation.ts';
 import { nestState } from './nesting.ts';
 import { abortError, raceAbort } from './ask/abort.ts';
+import { log } from './log.ts';
 import type { BuiltView, CodedError, DrawnSummary, Model, SpecInput, View } from '../../../scripts/lib/index.ts';
 import type { BaseContext } from './bases.ts';
 import type { NavContext } from './navigation.ts';
@@ -82,7 +83,7 @@ export const stopReason = (e: unknown) => REASONS[(e as CodedError | undefined)?
 
 /** The original error of a pool failure goes to the log: it may name paths of this machine. */
 export function logCause(e: unknown): void {
-  if ((e as Error | undefined)?.cause) console.error('archlens: o desenho de uma visão falhou:', (e as Error).cause);
+  if ((e as Error | undefined)?.cause) log.error('archlens: o desenho de uma visão falhou:', { error: (e as Error).cause });
 }
 
 /** The summary map of a resolved view, drawn by `draw` (the pool's), in the shape of buildView's. Every caller gives the titles. */

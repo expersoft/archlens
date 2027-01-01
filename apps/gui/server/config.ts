@@ -4,10 +4,12 @@ import type { Stats } from 'node:fs';
 import { basename, dirname, extname, resolve, sep } from 'node:path';
 import { checkAccess, checkAuth } from './auth/config.ts';
 import { loadEnv } from './envfile.ts';
+import { opsPart } from './ops-config.ts';
 import type { Access } from './auth/access.ts';
 import type { AuthConfig } from './auth/config.ts';
 import { checkRepoRules } from './plan/repo-access.ts';
 import type { Env } from './envfile.ts';
+import type { OpsConfig } from './ops-config.ts';
 import type { RepoRules } from './plan/repo-access.ts';
 
 /** A base to serve: `id` names it in the routes. `name` comes from the config file unchecked, so it may not be text. */
@@ -40,7 +42,7 @@ interface LlmPart { llm?: LlmConfig; llmSource?: Source; env?: Env; envFile?: st
 interface PlanPart { plan?: PlanConfig; planSource?: Source }
 /** `auth`: false when the login was turned off on purpose, absent when nobody spoke of it. */
 interface AuthPart { envFile?: string | null; auth?: AuthConfig | false; access?: Access; audit?: AuditConfig; usage?: UsageConfig; /** What whoever starts the server should know. */ warnings?: string[] }
-export interface GuiConfig extends LlmPart, PlanPart, AuthPart {
+export interface GuiConfig extends LlmPart, PlanPart, AuthPart, OpsConfig {
   port: number; host?: string; bases: BaseEntry[]; brand?: BrandConfig; telemetry?: TelemetryConfig;
 }
 export interface ConfigOptions {
@@ -251,9 +253,10 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth 
       ...(plan ? planPart(isObj(cfg.plan) ? cfg.plan : true, 'cli', ids) : planPart(cfg.plan, 'file', ids)),
       ...(cfg.brand !== undefined ? { brand: checkBrand(cfg.brand, dir) } : {}),
       ...(cfg.telemetry !== undefined ? { telemetry: checkTelemetry(cfg.telemetry, dir) } : {}),
+      ...opsPart(cfg),
     };
   }
-  const common = { port: port ?? DEFAULT_PORT, ...(host ? { host } : {}), ...(noAuth ? { auth: false as const } : {}) };
+  const common = { ...opsPart(), port: port ?? DEFAULT_PORT, ...(host ? { host } : {}), ...(noAuth ? { auth: false as const } : {}) };
   const llmCfg = llmPart(llm, envFile ? resolve(envFile) : undefined, process.cwd(), 'cli');
   const planCfg = planPart(plan ? true : undefined, 'cli');
   if (base) {
