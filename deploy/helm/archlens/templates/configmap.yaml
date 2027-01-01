@@ -1,0 +1,9 @@
+{{- include "archlens.check" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "archlens.fullname" . }}
+  labels: {{- include "archlens.labels" . | nindent 4 }}
+data:
+  archlens-gui.json: |
+    {{- include "archlens.config" . | nindent 4 }}

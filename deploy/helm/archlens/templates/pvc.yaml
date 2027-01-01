@@ -1,0 +1,20 @@
+{{- range $name, $v := dict "data" .Values.data "backups" .Values.backups }}
+{{- if and (not $v.existingClaim) (or (eq $name "data") $v.enabled) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "archlens.fullname" $ }}-{{ $name }}
+  labels: {{- include "archlens.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep # desinstalar não apaga as bases nem as cópias
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $v.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $v.size }}
+{{- end }}
+{{- end }}
