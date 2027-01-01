@@ -116,6 +116,23 @@ test('ci.yml: o Docker Compose que o administrador baixa é testado em todo PR, 
   assert.ok(imagem.steps.some(s => (s.run ?? '').includes('deploy/tests/silencio.test.mjs')));
 });
 
+test('ci.yml: o chart é conferido e instalado num Kubernetes em todo PR, com a imagem do próprio job', () => {
+  const job = load('ci.yml').jobs.kubernetes;
+  assert.equal(job.name, 'Chart no Kubernetes (kind)');
+  assert.equal(job.if, undefined);
+  const build = job.steps.find(s => String(s.uses).startsWith('docker/build-push-action'));
+  const all = job.steps.map(s => s.run ?? '').join('\n');
+  const run = name => job.steps.find(s => (s.run ?? '').includes(`deploy/tests/${name}`));
+  assert.equal(run('chart.test.mjs').env.HELM_REQUIRED, 1, 'sem a variável, a falta do helm pularia os testes');
+  const kind = run('kind.test.mjs');
+  assert.equal(kind.env.ARCHLENS_IMAGE, build.with.tags);
+  assert.ok(all.includes(`kind create cluster --name ${kind.env.KIND_CLUSTER} --image kindest/node:v`), 'sem as variáveis, os testes se pulam e o job passa sem provar nada');
+  assert.ok(all.includes(`kind load docker-image ${build.with.tags} --name ${kind.env.KIND_CLUSTER}`));
+  assert.match(all, /kindest\/node:v[\d.]+@sha256:[0-9a-f]{64}/);
+  assert.equal(all.match(/[0-9a-f]{64} {2}\S+/g).length, 2, 'helm e kind conferidos pela soma');
+  assert.match(all, /sha256sum -c/);
+});
+
 test('tag.yml: o pacote do Docker Compose vai ao release depois da imagem que ele cita, e repetir o job o troca', { skip: process.platform === 'win32' }, () => {
   const { pacote } = load('tag.yml').jobs;
   assert.deepEqual(pacote.needs, ['tag', 'imagem'], 'antes da imagem, quem baixasse não conseguiria subir');
@@ -174,6 +191,19 @@ test('tag.yml: a imagem só sai quando uma versão foi lançada, e só o job del
   assert.deepEqual(builds.map(s => [s.with.platforms, !!s.with.load, !!s.with.push]), [['linux/arm64', true, false], ['linux/amd64,linux/arm64', false, true]]);
   assert.equal(builds[1].with.tags, '${{ steps.marcas.outputs.marcas }}');
   assert.ok(at('/healthz') > imagem.steps.indexOf(builds[0]) && at('/healthz') < imagem.steps.indexOf(builds[1]), 'a arm64 abre antes de qualquer envio');
+});
+
+test('tag.yml: o chart sai depois da imagem que ele instala, com a mesma versão', { skip: process.platform === 'win32' }, () => {
+  const { chart } = load('tag.yml').jobs;
+  assert.deepEqual(chart.needs, ['tag', 'imagem']);
+  assert.deepEqual(chart.permissions, { contents: 'read', packages: 'write' });
+  const r = runStep('tag.yml', 'helm package', { env: { VERSAO: '1.0.0-alpha.1', RUNNER_TEMP: '.', GH_TOKEN: 't', GITHUB_ACTOR: 'a' }, fakes: { helm: 'exit 0' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.calls, /^helm package deploy\/helm\/archlens --version 1\.0\.0-alpha\.1 --app-version 1\.0\.0-alpha\.1 --destination \.$/m);
+  assert.match(r.calls, /^helm push \.\/archlens-1\.0\.0-alpha\.1\.tgz oci:\/\/ghcr\.io\/expersoft\/charts$/m);
+  assert.doesNotMatch(r.calls, / -p | --password /, 'a chave vai pela entrada');
+  const sum = job => /([0-9a-f]{64}) {2}helm-v\S+/.exec(job.steps.map(s => s.run ?? '').join('\n'))[0];
+  assert.equal(sum(chart), sum(load('ci.yml').jobs.kubernetes), 'o helm que empacota é o que o CI testou');
 });
 
 test('tag.yml: a versão lançada sai do job da tag; sem lançamento, sai vazia', { skip: process.platform === 'win32' }, () => {

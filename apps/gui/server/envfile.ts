@@ -7,6 +7,11 @@ import type { CodedError } from '../../../scripts/lib/index.ts';
 /** The variables an LLM provider or a clone may read: the process ones over those of the .env file. */
 export type Env = Record<string, string>;
 
+/** Whether `v` can be the name of a variable: what is not one may be the secret itself, pasted in the wrong place. */
+export const isVariableName = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(v);
+/** The name for a message; not the ones out of the usual capitals, which may be a secret made only of letters and digits. */
+export const shownName = (name: string): string | null => (/^[A-Z_][A-Z0-9_]*$/.test(name) ? name : null);
+
 const configError = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_CONFIG' });
 const LINE = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/;
 const ESC: Record<string, string> = { n: '\n', '"': '"', '\\': '\\' };

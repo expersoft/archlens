@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { basename, dirname, extname, resolve, sep } from 'node:path';
 import { checkAccess, checkAuth } from './auth/config.ts';
-import { loadEnv } from './envfile.ts';
+import { isVariableName, loadEnv } from './envfile.ts';
 import { opsPart } from './ops-config.ts';
 import type { Access } from './auth/access.ts';
 import type { AuthConfig } from './auth/config.ts';
@@ -98,6 +98,8 @@ function checkLlm(llm: unknown): LlmConfig {
     bad('auth deve ser "x-api-key", "bearer", "none" ou { header }');
   }
   for (const k of ['headers', 'headersEnv', 'query']) if (llm[k] !== undefined && !textMap(llm[k])) bad(`${k} deve ser um objeto de textos`);
+  if (llm.apiKeyEnv !== undefined && !isVariableName(llm.apiKeyEnv)) bad('apiKeyEnv deve ser o nome de uma variável de ambiente, nunca o valor');
+  if (!Object.values(llm.headersEnv ?? {}).every(isVariableName)) bad('headersEnv deve trazer o nome de variáveis de ambiente, nunca os valores');
   if (llm.tools !== undefined && typeof llm.tools !== 'boolean') bad('tools deve ser verdadeiro ou falso');
   if (llm.effort !== undefined && (typeof llm.effort !== 'string' || !llm.effort)) bad('effort deve ser texto (ex.: "low", "medium", "high")');
   if (llm.maxRounds !== undefined && !(Number.isInteger(llm.maxRounds) && (llm.maxRounds as number) >= 1 && (llm.maxRounds as number) <= 10)) bad('maxRounds deve ser um inteiro de 1 a 10');
@@ -119,7 +121,7 @@ function checkPlan(plan: unknown, baseIds: string[]): PlanConfig | null {
   if (p.maxRounds !== undefined && !inRange(p.maxRounds, 1, 100)) bad('maxRounds deve ser um inteiro de 1 a 100');
   if (p.timeoutMs !== undefined && !inRange(p.timeoutMs, 10000, 1800000)) bad('timeoutMs deve ser um inteiro de 10000 a 1800000');
   if (p.maxTokens !== undefined && !(Number.isInteger(p.maxTokens) && (p.maxTokens as number) >= 1)) bad('maxTokens deve ser um inteiro positivo');
-  if (p.gitTokenEnv !== undefined && (typeof p.gitTokenEnv !== 'string' || !p.gitTokenEnv)) bad('gitTokenEnv deve ser texto (nome da variável de ambiente)');
+  if (p.gitTokenEnv !== undefined && !isVariableName(p.gitTokenEnv)) bad('gitTokenEnv deve ser texto (nome da variável de ambiente, nunca o valor)');
   if (p.gitUser !== undefined && (typeof p.gitUser !== 'string' || !p.gitUser.trim())) bad('gitUser deve ser texto não vazio');
   if (p.cloneTimeoutMs !== undefined && !inRange(p.cloneTimeoutMs, 1000, 1800000)) bad('cloneTimeoutMs deve ser um inteiro de 1000 a 1800000');
   if (p.cloneMaxMb !== undefined && !inRange(p.cloneMaxMb, 1, 10000)) bad('cloneMaxMb deve ser um inteiro de 1 a 10000');

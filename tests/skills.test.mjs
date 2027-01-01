@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, existsSync, mkdtempSync, symlinkSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pluginManifests } from '../scripts/sync-plugin.mjs';
+import { chartFor, pluginManifests } from '../scripts/sync-plugin.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CLI = join(ROOT, 'scripts', 'archlens.mjs');
@@ -63,6 +63,10 @@ test('plugin manifests follow package.json (version, description, author); npm v
   assert.deepEqual(JSON.parse(read(join(ROOT, '.claude-plugin', 'marketplace.json'))), expected.marketplace);
   assert.equal(expected.plugin.version, pkg.version);
   assert.equal(expected.marketplace.plugins[0].version, pkg.version);
+  const chart = read(join(ROOT, 'deploy/helm/archlens/Chart.yaml'));
+  assert.equal(chartFor(chart, pkg.version), chart, 'o Chart.yaml do Helm acompanha o package.json');
+  assert.match(chartFor(chart, '9.8.7-alpha.1'), /^version: 9\.8\.7-alpha\.1\nappVersion: 9\.8\.7-alpha\.1$/m);
+  assert.match(pkg.scripts.version, /git add .*deploy\/helm\/archlens\/Chart\.yaml/, 'o npm version leva o Chart.yaml junto');
   assert.ok(pkg.author, 'package.json precisa de author (vai para o plugin.json)');
   assert.match(pkg.scripts.version ?? '', /sync-plugin\.mjs/, 'npm version deve regravar os manifestos do plugin');
 });

@@ -7,9 +7,9 @@ const SITE = 'https://archlens.exemplo.com';
 const ACCESS = { '*': { arquitetura: 'editor' }, varejo: { 'time-varejo': 'editor', '*': 'leitor' } };
 
 /** `login()`: a whole login, as the browser would do it; `change` edits what comes back. */
-async function withIssuer(fn, auth = {}) {
+async function withIssuer(fn, auth = {}, path = '') {
   const idp = await startTestIssuer();
-  const cfg = { issuer: idp.url, clientId: 'archlens', clientSecret: 'segredo', sessionKey: 'k'.repeat(32), publicUrl: SITE, scopes: 'openid profile email', groupsClaim: 'groups', sessionHours: 8, ...auth };
+  const cfg = { issuer: idp.url + path, clientId: 'archlens', clientSecret: 'segredo', sessionKey: 'k'.repeat(32), publicUrl: SITE, scopes: 'openid profile email', groupsClaim: 'groups', sessionHours: 8, ...auth };
   const issuer = createIssuer(cfg, ACCESS);
   const logged = [];
   const { error } = console;
@@ -19,12 +19,13 @@ async function withIssuer(fn, auth = {}) {
     const r = await fetch(url, { redirect: 'manual' });
     return { login, url: new URL(r.headers.get('location')) };
   };
-  const login = async (change = x => x) => {
+  const enter = async (change = x => x) => {
     const { url, login } = await back();
     return issuer.finish(url.search, change(login));
   };
+  const login = async change => (await enter(change)).user;
   const fails = (reason, change) => assert.rejects(login(change), e => { assert.equal(e.code, 'E_GUI_LOGIN_FAILED'); assert.equal(e.reason, reason, e.stack); return true; });
-  try { await fn({ idp, issuer, login, back, fails, logged }); } finally { console.error = error; await idp.close(); }
+  try { await fn({ idp, issuer, login, enter, back, fails, logged }); } finally { console.error = error; await idp.close(); }
 }
 
 test('login: a pessoa, com o nome que o emissor der', () => withIssuer(async ({ idp, login, back }) => {
@@ -106,3 +107,67 @@ test('saída: o endereço do emissor, o da configuração ou nenhum', async () =
   const logoutUrl = 'https://x.auth.us-east-1.amazoncognito.com/logout?client_id=a&logout_uri=https://b/';
   await withIssuer(async ({ idp, issuer }) => { idp.mode = 'down'; assert.equal(await issuer.logoutUrl(), logoutUrl); }, { logoutUrl });
 });
+
+test('diz quantos grupos o emissor mandou, antes de tirar os que ninguém nomeia', () => withIssuer(async ({ idp, enter }) => {
+  for (const [claims, groups] of [
+    [{}, { count: 0, claim: 'ausente' }],
+    [{ groups: [] }, { count: 0, claim: 'presente' }],
+    [{ groups: ['x', 'y', 'z'] }, { count: 3, claim: 'presente' }],
+    [{ groups: ['x', 'x', 7, ' '] }, { count: 1, claim: 'presente' }],
+    [{ groups: 'x' }, { count: 1, claim: 'presente' }],
+    [{ hasgroups: true }, { count: 0, claim: 'incompleta' }],
+    [{ _claim_names: { groups: 'src1' } }, { count: 0, claim: 'incompleta' }],
+  ]) {
+    idp.claims = claims;
+    assert.deepEqual((await enter()).groups, groups, JSON.stringify(claims));
+  }
+}));
+
+test('probe: o que o emissor publica, ou por que não serve', async () => {
+  await withIssuer(async ({ idp, issuer }) => {
+    idp.publishes = { claims_supported: ['sub', 'groups'], scopes_supported: ['openid'] };
+    assert.deepEqual(await issuer.probe(), { issuer: idp.url, claims: ['sub', 'groups'], scopes: ['openid'] });
+  });
+  await withIssuer(async ({ idp, issuer }) => {
+    assert.deepEqual(await issuer.probe(), { issuer: idp.url });
+  });
+  await withIssuer(async ({ idp, issuer }) => {
+    idp.publishes = { issuer: `${idp.url}/outro/` };
+    const r = await issuer.probe();
+    assert.equal(r.failure, 'outro-emissor');
+    assert.equal(r.detail, `${idp.url}/outro/`);
+  });
+  await withIssuer(async ({ idp, issuer }) => {
+    idp.mode = 'down';
+    assert.equal((await issuer.probe()).failure, 'indisponivel');
+  });
+  await withIssuer(async ({ issuer }) => {
+    const r = await issuer.probe();
+    assert.equal(r.failure, 'invalido');
+    assert.match(r.detail, /404/);
+  }, {}, '/caminho-errado');
+});
+
+// The library lets the issuer of Entra differ from the configured one; here it answers in its place, without the network.
+async function withEntra(tenant, published, fn) {
+  const real = globalThis.fetch, { error } = console, logged = [];
+  globalThis.fetch = async () => new Response(JSON.stringify({ issuer: `https://login.microsoftonline.com/${published}/v2.0`, authorization_endpoint: 'https://login.microsoftonline.com/a', token_endpoint: 'https://login.microsoftonline.com/t', jwks_uri: 'https://login.microsoftonline.com/k' }), { headers: { 'content-type': 'application/json' } });
+  console.error = (...a) => logged.push(a.join(' '));
+  try {
+    await fn(createIssuer({ issuer: `https://login.microsoftonline.com/${tenant}`, clientId: 'a', clientSecret: 's', sessionKey: 'k'.repeat(32), publicUrl: SITE, scopes: 'openid', groupsClaim: 'roles', sessionHours: 8 }, ACCESS), logged);
+  } finally { globalThis.fetch = real; console.error = error; }
+}
+const TENANT = '11111111-2222-3333-4444-555555555555';
+
+test('probe: no Entra ID, o endereço que não é o exato também é outro emissor', async () => {
+  await withEntra(`${TENANT}/v2.0`, TENANT, async issuer => assert.deepEqual(await issuer.probe(), { issuer: `https://login.microsoftonline.com/${TENANT}/v2.0` }));
+  for (const wrong of [`${TENANT}/v2.0/`, TENANT, 'empresa.com.br/v2.0']) {
+    await withEntra(wrong, TENANT, async issuer => assert.deepEqual(await issuer.probe(), { failure: 'outro-emissor', detail: `https://login.microsoftonline.com/${TENANT}/v2.0` }, wrong));
+  }
+});
+
+test('o emissor que atende qualquer empresa é recusado, no login e no probe', () => withEntra('common/v2.0', '{tenantid}', async (issuer, logged) => {
+  assert.equal((await issuer.probe()).failure, 'qualquer-empresa');
+  await assert.rejects(issuer.start(), e => e.reason === 'invalido');
+  assert.match(logged.join(), /qualquer empresa.*auth\.issuer/);
+}));

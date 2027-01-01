@@ -1,0 +1,15 @@
+# Saúde e métricas, sem login: só para dentro do cluster. Nunca entra no Ingress nem no HTTPRoute.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "archlens.fullname" . }}-internal
+  labels:
+    {{- include "archlens.labels" . | nindent 4 }}
+    app.kubernetes.io/component: internal
+spec:
+  selector: {{- include "archlens.selector" . | nindent 4 }}
+  ports:
+    - name: internal
+      port: 9464
+      targetPort: internal
+      protocol: TCP

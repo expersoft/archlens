@@ -6,7 +6,10 @@ campos do `archlens-gui.json` estão em [GUI.md](GUI.md), e o login em [login.md
 1. [Escolher como rodar](#1-escolher-como-rodar) · 2. [Instalar](#2-instalar) · 3. [Trazer ou criar uma base](#3-trazer-ou-criar-uma-base) ·
 4. [Segredos](#4-segredos) · 5. [Modelo de linguagem e repositórios](#5-modelo-de-linguagem-e-repositórios) ·
 6. [Saúde, métricas e logs](#6-saúde-métricas-e-logs) · 7. [Copiar e restaurar](#7-copiar-restaurar-e-ensaiar) ·
-8. [Atualizar e voltar atrás](#8-atualizar-e-voltar-atrás) · 9. [Rede](#9-rede) · 10. [Quando algo dá errado](#10-quando-algo-dá-errado)
+8. [Atualizar e voltar atrás](#8-atualizar-e-voltar-atrás) · 9. [Rede](#9-rede) · 10. [Quando algo dá errado](#10-quando-algo-dá-errado) ·
+11. [Kubernetes](#11-kubernetes) · 12. [Antes de abrir para o time](#12-antes-de-abrir-para-o-time)
+
+Os comandos das partes 2 a 10 são os do Docker Compose. Os do Kubernetes estão na [parte 11](#11-kubernetes).
 
 Três regras valem sempre:
 
@@ -20,7 +23,7 @@ Três regras valem sempre:
 |---|---|
 | **Docker Compose** | Uma máquina para o time. É o caminho mais curto: já traz HTTPS, cópia diária e as proteções. Testado a cada mudança do archlens |
 | **Docker** | Você já tem um proxy com HTTPS e quer só o contêiner |
-| **Kubernetes** | Na próxima entrega, com um chart Helm. Ainda não há suporte pronto |
+| **[Kubernetes](#11-kubernetes)** | A empresa já tem um cluster. Um chart Helm, com uma cópia do servidor. Testado a cada mudança num cluster de verdade, mas não no EKS nem no AKS |
 
 **A máquina.** Medido no contêiner, numa máquina de 4 núcleos, com bases sintéticas em `json`:
 
@@ -80,7 +83,7 @@ Você precisa de um nome (`archlens.empresa.com.br`) que aponte para a máquina 
    docker compose up -d --wait --wait-timeout 180
    ```
 
-   Abra o endereço e entre. Falta algo no `.env`? O Docker Compose diz qual variável e não sobe. Se o comando falhar depois de criar os contêineres, o archlens recusou a
+   Confira o login com `docker compose exec archlens archlens login-check --config /config/archlens-gui.json`, abra o endereço e entre. Falta algo no `.env`? O Docker Compose diz qual variável e não sobe. Se o comando falhar depois de criar os contêineres, o archlens recusou a
    configuração: `docker compose logs archlens` diz o campo.
 
 **Depois de mudar o `archlens-gui.json`,** rode `docker compose restart archlens`: `up -d` não percebe a mudança nesse arquivo. Depois de mudar o `.env`, é `up -d`.
@@ -317,3 +320,94 @@ Comece por `docker compose ps` e `docker compose logs --no-log-prefix --tail 50 
 | O archlens não lê o `archlens-gui.json` | O arquivo é fechado para outros usuários | `chmod 644 archlens-gui.json`. Ele não tem segredo |
 | A cópia não sai | Disco cheio, ou `/backups` sem permissão | O log diz, e o servidor tenta de novo em 15 minutos |
 | Mudei a configuração e nada mudou | `up -d` não percebe o arquivo | `docker compose restart archlens` |
+
+## 11. Kubernetes
+
+O chart está em `oci://ghcr.io/expersoft/charts/archlens`, e a versão dele é a do archlens. Precisa do Helm 3.8 ou mais novo e do Kubernetes 1.27 ou mais novo.
+
+Ele instala **uma cópia do servidor**, e atualizar a tira do ar por alguns segundos: duas não podem gravar na mesma base. O pod cumpre o perfil `restricted`, o mais fechado do Kubernetes.
+
+### Instalar no cluster
+
+1. **Comece pelo arquivo do seu ambiente.** Cada um diz no topo o que precisa existir antes no cluster.
+
+   | Ambiente | Arquivo | Situação |
+   |---|---|---|
+   | EKS, com ALB e Cognito | [`values-eks.yaml`](../deploy/helm/archlens/examples/values-eks.yaml) | Escrito pela documentação da AWS. **Não testado numa conta real** |
+   | AKS, com Gateway API e Entra ID | [`values-aks.yaml`](../deploy/helm/archlens/examples/values-aks.yaml) | Escrito pela documentação da Microsoft. **Não testado numa conta real** |
+   | Da empresa, com Ingress e Keycloak | [`values-onprem.yaml`](../deploy/helm/archlens/examples/values-onprem.yaml) | O chart é testado num cluster local; o controlador de entrada é o seu |
+
+   Salve-o como `meus-valores.yaml` e troque tudo que está entre `<` e `>`: o servidor recusa o que ficar por trocar no login. O bloco `config` é o
+   `archlens-gui.json` inteiro, em YAML. Os outros provedores de login estão em [login.md](login.md#provedores).
+
+2. **Crie o Secret.** O chart nunca recebe um segredo: ele cita um Secret que já existe, feito à mão ou pelo cofre da empresa.
+
+   ```bash
+   kubectl create namespace archlens
+   kubectl config set-context --current --namespace archlens
+   kubectl create secret generic archlens-segredos --from-env-file=segredos.env
+   ```
+
+   O `segredos.env` tem uma linha `NOME=valor` para cada segredo da [parte 4](#4-segredos), sem aspas. Apague-o depois.
+
+3. **Instale:**
+
+   ```bash
+   helm install archlens oci://ghcr.io/expersoft/charts/archlens --version <versão> -f meus-valores.yaml --wait
+   kubectl exec deploy/archlens -- archlens login-check --config /config/archlens-gui.json
+   ```
+
+   Passou do tempo? `kubectl logs deploy/archlens` diz o que o archlens recusou, e `kubectl describe pod`, o que falta no cluster.
+
+### No dia a dia
+
+| Para | Faça |
+|---|---|
+| Mudar a configuração, ou atualizar | Mude `meus-valores.yaml`, ou a versão, e rode `helm upgrade archlens oci://ghcr.io/expersoft/charts/archlens --version <versão> -f meus-valores.yaml --wait` |
+| Pôr o logo da empresa | `kubectl create configmap marca --from-file=logo.svg`, e nos valores `configFiles: marca` e `config.brand.logo: logo.svg` |
+| Voltar atrás | `helm rollback archlens --wait`. Ele volta a versão e a configuração, nunca a base: leia antes a [parte 8](#8-atualizar-e-voltar-atrás) |
+| Trocar um segredo | Mude o Secret e rode `kubectl rollout restart deploy/archlens`. O pod não percebe sozinho |
+| Rodar um comando das partes 6 a 8 | Troque `docker compose exec archlens` por `kubectl exec deploy/archlens --` |
+| Ver os logs | `kubectl logs deploy/archlens` |
+| Coletar as métricas | `serviceMonitor.enabled: true`, com o Prometheus Operator. Senão, aponte o seu para o Service `archlens-internal`, porta 9464. Ele não pede login: não o ponha numa entrada |
+
+**Trazer uma base que já existe.** Com o servidor no ar e a pasta `architecture` no diretório atual:
+
+```bash
+POD=$(kubectl get pod -l app.kubernetes.io/name=archlens -o jsonpath='{.items[0].metadata.name}')
+kubectl exec "$POD" -- mkdir -p /data/varejo
+kubectl cp ./architecture "$POD:/data/varejo/architecture"
+kubectl exec "$POD" -- archlens validate /data/varejo/architecture
+```
+
+Depois acrescente a base em `config.bases` e rode o `helm upgrade`.
+
+**Uma mudança que o archlens recusa deixa o servidor fora do ar,** porque o antigo já saiu. O `--wait` termina em erro e `kubectl logs deploy/archlens` diz o campo:
+corrija e repita, ou `helm rollback archlens --wait`. A base não é tocada.
+
+**As cópias** ficam num volume à parte, no mesmo cluster. Leve-as para fora, todo dia, com `kubectl cp "$POD:/backups" ./copias` ou com o instantâneo de
+volumes que o cluster tiver. Copiar, ensaiar e restaurar são os da [parte 7](#7-copiar-restaurar-e-ensaiar).
+
+**Restaurar num cluster novo.** Instale com a mesma configuração, leve a cópia para dentro e restaure, com o `POD` de cima:
+
+```bash
+kubectl cp ./copias/<cópia> "$POD:/tmp/copia"
+kubectl exec "$POD" -- archlens restore /tmp/copia /data/corporativo/architecture --replace
+```
+
+**Base que não abre não reinicia o pod.** Ele fica de pé e fora de serviço, para você rodar o `restore` nele, e volta sozinho.
+
+**Desinstalar guarda os volumes.** `helm uninstall archlens` tira o servidor, e uma nova instalação com o mesmo nome acha a base no lugar. Para apagar os dados de vez,
+apague os dois PersistentVolumeClaims à mão.
+
+**Use disco em bloco,** como o EBS e o Azure Disk, e não NFS, EFS ou Azure Files: eles não foram testados, e a proteção contra duas gravações ao mesmo tempo depende do disco.
+
+## 12. Antes de abrir para o time
+
+Cinco passos, no ambiente de verdade. São também o que falta para dizer que um provedor ou uma nuvem foi testado:
+
+1. `login-check` termina sem nenhum `✗`.
+2. Uma pessoa de cada papel entra, e cada uma vê só o que deve: quem é `leitor` não tem conversa, e só `editor` aplica.
+3. Abra uma visão.
+4. Crie um elemento pela tela, aplique e veja o seu nome no cartão dele.
+5. Saia. Ao entrar de novo, o provedor pede a conta, ou segue como a empresa configurou.

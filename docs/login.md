@@ -42,7 +42,18 @@ configuração nada disso existe: o uso local, em `localhost`, continua como sem
    }
    ```
 
-4. Suba com `archlens serve --config archlens-gui.json --host 0.0.0.0`. O terminal mostra o endereço público, o emissor e avisa se
+   O bloco pronto do seu provedor está em [`deploy/login/`](../deploy/login/): troque o que está entre `<` e `>`.
+
+4. Confira antes de abrir para o time:
+
+   ```bash
+   archlens login-check --config archlens-gui.json
+   ```
+
+   Ele não entra no provedor nem mostra segredos. Diz se o emissor responde e é o configurado, se as variáveis existem, se toda base tem
+   alguém e quais endereços registrar. O que só um login mostra: o segredo certo, o retorno registrado e os grupos no token.
+
+5. Suba com `archlens serve --config archlens-gui.json --host 0.0.0.0`. O terminal mostra o endereço público, o emissor e avisa se
    alguma base ficou sem ninguém com acesso.
 
 | Campo de `auth` | Padrão | O que é |
@@ -81,8 +92,14 @@ todas as sessões na hora,** troque a chave de sessão e reinicie.
 
 ## Provedores
 
-Os passos abaixo citam as páginas oficiais, lidas em 2026-12-28. As telas dos provedores mudam: na dúvida, vale a página deles. O
-Keycloak é testado a cada mudança do archlens; os outros três, não.
+Os passos abaixo citam as páginas oficiais, lidas em 2027-01-01. As telas dos provedores mudam: na dúvida, vale a página deles.
+
+| Provedor | Bloco pronto | Situação |
+|---|---|---|
+| Keycloak | [`keycloak.json`](../deploy/login/keycloak.json) | Testado a cada mudança do archlens |
+| Microsoft Entra ID | [`entra.json`](../deploy/login/entra.json) | Escrito pela documentação, não testado |
+| Okta | [`okta.json`](../deploy/login/okta.json) | Escrito pela documentação, não testado |
+| Amazon Cognito | [`cognito.json`](../deploy/login/cognito.json) | Escrito pela documentação, não testado |
 
 ### Keycloak: exemplo pronto
 
@@ -112,7 +129,7 @@ caminho completo desligado (`full.path: false`); senão os grupos chegam como `/
 
 ### Microsoft Entra ID
 
-Use **papéis de aplicativo** em vez de grupos. Com grupos, o token traz identificadores no lugar dos nomes, e
+Bloco: [`entra.json`](../deploy/login/entra.json). Use **papéis de aplicativo** em vez de grupos. Com grupos, o token traz identificadores no lugar dos nomes, e
 [acima de 200 grupos](https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference) a lista não vem.
 
 1. Em **App registrations**, registre o aplicativo com o retorno `https://…/auth/callback` (plataforma Web) e crie um segredo.
@@ -120,36 +137,24 @@ Use **papéis de aplicativo** em vez de grupos. Com grupos, o token traz identif
    **Value**, sem espaços, é o que vai no `access`.
 3. Em **Enterprise apps → o aplicativo → Users and groups**, dê os papéis a pessoas ou grupos.
 
-```json
-"auth": { "issuer": "https://login.microsoftonline.com/<id do diretório>/v2.0", "groupsClaim": "roles", "…": "…" },
-"access": { "varejo": { "Archlens.Varejo.Editor": "editor" } }
-```
-
 No `issuer`, use o [identificador do diretório](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc) (o GUID),
 não o domínio nem `common`: ele tem de ser igual ao emissor que vem no token.
 
 ### Okta
 
-Crie um aplicativo OIDC do tipo Web, com o retorno `https://…/auth/callback`, e inclua os grupos no token de identidade
+Bloco: [`okta.json`](../deploy/login/okta.json), para o servidor de autorização da organização. Crie um aplicativo OIDC do tipo Web, com o retorno `https://…/auth/callback`, e inclua os grupos no token de identidade
 ([guia do Okta](https://developer.okta.com/docs/guides/customize-tokens-groups-claim/main/)):
 
 - **Servidor de autorização da organização** (`issuer` `https://empresa.okta.com`): na aba **Sign On** do aplicativo, acrescente a
-  declaração `groups` com um filtro, e peça o escopo: `"scopes": "openid profile email groups"`.
+  declaração `groups` com um filtro. O bloco já pede o escopo `groups`.
 - **Servidor de autorização próprio** (`https://empresa.okta.com/oauth2/default`, por exemplo): em **Security → API → Claims**,
-  acrescente `groups` ao **ID Token**, sempre, do tipo Groups.
+  acrescente `groups` ao **ID Token**, sempre, do tipo Groups. Troque o `issuer` e tire `groups` de `scopes`, a menos que o servidor tenha esse escopo.
 
 Filtre só os grupos que o `access` cita, em vez de `.*`.
 
 ### Amazon Cognito
 
-```json
-"auth": {
-  "issuer": "https://cognito-idp.<região>.amazonaws.com/<id do user pool>",
-  "groupsClaim": "cognito:groups",
-  "logoutUrl": "https://<domínio>.auth.<região>.amazoncognito.com/logout?client_id=<id do aplicativo>&logout_uri=https%3A%2F%2Farchlens.empresa.com.br%2F",
-  "…": "…"
-}
-```
+Bloco: [`cognito.json`](../deploy/login/cognito.json).
 
 - O token de identidade traz os [grupos do user pool](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-user-groups.html)
   em `cognito:groups`.
@@ -300,7 +305,7 @@ escrevia continua lá. Quando alguém sai, ou outra pessoa entra, as outras abas
 | "O login demorou demais ou foi aberto em outra aba." | Entrar de novo. Se for sempre, o endereço aberto é diferente de `publicUrl` |
 | "Não consegui falar com o provedor de login." | A rede do servidor até o `issuer` e o endereço do `issuer`. Quem já entrou continua trabalhando |
 | "O provedor respondeu, mas o login não pôde ser confirmado." | O segredo do aplicativo, o `issuer` idêntico ao do token e o relógio do servidor. O terminal traz o motivo |
-| "Sua conta não tem acesso a nenhuma base." | A página lista os grupos reconhecidos, que são só os citados no `access`. "Nenhum": confira `groupsClaim` e se o provedor manda os grupos no token de identidade |
+| "Sua conta não tem acesso a nenhuma base." | A página lista os grupos reconhecidos, que são só os citados no `access`. "Nenhum": o log do servidor (`login-no-access`) diz se a lista faltou, veio vazia, veio incompleta ou trouxe só grupos que o `access` não cita. Se faltou, confira `groupsClaim` e se o provedor manda os grupos no token de identidade |
 | "O provedor não enviou todos os seus grupos." | Gente com grupos demais. Use papéis de aplicativo, ou um filtro de grupos no provedor. Até lá, valem só as regras de `"*"`, e a tela avisa |
 | "você atingiu o limite de uso de hoje" | O teto de `llm.dailyTokens`. Ele volta à meia-noite UTC; para liberar antes, aumente o valor e reinicie o servidor |
 

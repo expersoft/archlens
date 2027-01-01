@@ -45,5 +45,8 @@ export function createAuthorizer(access: Access): Authorizer {
 export const capabilitiesOf = (a: Authorizer, user: User, base: string): Capability[] =>
   ALL_CAPABILITIES.filter(capability => a.can(user, { org: user.org, base, capability }));
 
+/** Whether any base of `ids` opens for `user`. */
+export const opensAny = (a: Authorizer, user: User, ids: string[]): boolean => ids.some(base => a.can(user, { org: user.org, base, capability: 'ver' }));
+
 /** The groups that change something: the only ones worth keeping of a person. */
 export const namedGroups = (access: Access): Set<string> => new Set(Object.values(access).flatMap(Object.keys).filter(g => g !== '*'));

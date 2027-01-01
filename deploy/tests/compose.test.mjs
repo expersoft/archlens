@@ -53,6 +53,12 @@ describe('exemplo com Docker Compose', { concurrency: 1 }, () => {
     });
   }
 
+  test('login-check aprova o exemplo, pelo mesmo endereço do navegador', opts, async () => {
+    const out = await p.must('exec', '-T', 'archlens', 'archlens', 'login-check', '--config', '/config/archlens-gui.json');
+    assert.match(out, /✓ o emissor respondeu: https:\/\/login\.localhost\/realms\//);
+    assert.match(out, /https:\/\/archlens\.localhost\/auth\/callback/);
+  });
+
   test('edi cria pela tela, e sair encerra também no Keycloak', opts, async () => {
     const { page, context, create } = await enter(chromium, SITE, 'edi');
     try {

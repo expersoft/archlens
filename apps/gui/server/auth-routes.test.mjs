@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './app.ts';
+import { setLogFormat } from './log.ts';
 import { HOST_CSP } from './headers.ts';
 import { cookiesOf, startWithLogin } from './test-login.ts';
 
@@ -102,4 +103,46 @@ test('sem login no servidor: /auth/me diz isso, e o resto não existe', async ()
     assert.deepEqual(await (await fetch(`${srv.url}/auth/me`)).json(), { login: false });
     for (const path of ['/auth/login', '/auth/callback']) assert.equal((await fetch(srv.url + path, { redirect: 'manual' })).status, 404);
   } finally { await srv.close(); }
+});
+
+test('quem entra sem acesso a base nenhuma deixa um aviso com quantos grupos vieram, nunca quais', async t => {
+  const warned = t.mock.method(console, 'warn', () => {});
+  const said = () => warned.mock.calls.map(c => c.arguments.join(' ')).filter(m => m.includes('sem acesso'));
+  await withLogin(async ({ get, loginAs }) => {
+    for (const [claims, text] of [
+      [{}, /a lista de grupos não veio/],
+      [{ groups: [] }, /a lista de grupos veio vazia/],
+      [{ groups: ['g-segredo-1', 'g-segredo-2', 'g-segredo-3'] }, /vieram 3 grupos, nenhum citado no "access"/],
+      [{ groups: 'g-segredo-1' }, /veio 1 grupo, não citado no "access"/],
+      [{ hasgroups: true }, /a lista de grupos veio incompleta/],
+    ]) {
+      const before = said().length;
+      const cookie = await loginAs({ name: 'Ana', ...claims });
+      assert.equal(said().length, before + 1);
+      assert.match(said().at(-1), text);
+      assert.equal((await me(get, cookie)).user.name, 'Ana', 'entra como antes');
+    }
+    assert.doesNotMatch(said().join('\n'), /g-segredo|ana-1|Ana/);
+    const before = said().length;
+    await loginAs({ groups: ['lojistas'] });
+    assert.equal(said().length, before, 'quem abre uma base não gera a linha');
+  });
+  const before = said().length;
+  await withLogin(({ loginAs }) => loginAs({}), { access: { loja: { '*': 'leitor' } } });
+  assert.equal(said().length, before, 'nem quem abre pelo "*"');
+});
+
+test('em JSON, o aviso traz a pessoa, a conta e a forma, para filtrar', async t => {
+  const lines = [];
+  setLogFormat('json');
+  t.after(() => setLogFormat('text'));
+  const write = process.stdout.write;
+  t.after(() => { process.stdout.write = write; });
+  await withLogin(async ({ loginAs }) => {
+    process.stdout.write = (s, ...a) => { if (String(s).startsWith('{"at"')) { lines.push(JSON.parse(s)); return true; } return write.call(process.stdout, s, ...a); };
+    await loginAs({ groups: ['x', 'y'] });
+    process.stdout.write = write;
+  });
+  const line = lines.find(l => l.event === 'login-no-access');
+  assert.deepEqual([line.level, line.id, line.groups, line.claim], ['warn', 'ana-1', 2, 'presente']);
 });

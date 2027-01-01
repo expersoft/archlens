@@ -1,0 +1,25 @@
+{{- if .Values.gateway.enabled }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ include "archlens.fullname" . }}
+  labels: {{- include "archlens.labels" . | nindent 4 }}
+  {{- with .Values.gateway.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs: {{- toYaml .Values.gateway.parentRefs | nindent 4 }}
+  hostnames:
+    - {{ .Values.gateway.host }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      # Planejar leva minutos, e a resposta vai chegando: sem limite de tempo total.
+      timeouts:
+        request: 0s
+      backendRefs:
+        - name: {{ include "archlens.fullname" . }}
+          port: 80
+{{- end }}

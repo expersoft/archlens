@@ -20,7 +20,7 @@
     "setup-browser": "npx playwright install chromium",
     "vendor-font": "cp apps/gui/node_modules/@fontsource/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-[47]00-normal.woff2 scripts/lib/render/fonts/",
     "vendor-elk": "cp node_modules/elkjs/lib/elk.bundled.js scripts/vendor/ && cp node_modules/elkjs/LICENSE.md scripts/vendor/ELK-LICENSE.md",
-    "version": "node scripts/sync-plugin.mjs && git add .claude-plugin",
+    "version": "node scripts/sync-plugin.mjs && git add .claude-plugin deploy/helm/archlens/Chart.yaml",
     "check-plugin": "node scripts/sync-plugin.mjs --check",
     "ask": "node scripts/gen-ask.mjs",
     "check-ask": "node scripts/gen-ask.mjs --check",
@@ -50,6 +50,7 @@
     "@types/node": "22.20.8",
     "elkjs": "0.12.0",
     "esbuild": "0.25.12",
+    "js-yaml": "^5.6.1",
     "jsdom": "27.0.1",
     "json-schema-to-typescript": "17.0.2",
     "typescript": "5.9.3"

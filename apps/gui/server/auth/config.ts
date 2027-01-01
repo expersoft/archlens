@@ -1,5 +1,6 @@
 // The "auth" and "access" blocks of the config file. The file names the variables of the secrets; the values come from the
 // environment, or the .env, and never go into a message.
+import { isVariableName, shownName } from '../envfile.ts';
 import { CAPABILITIES } from './access.ts';
 import type { Access, Role } from './access.ts';
 import type { Env } from '../envfile.ts';
@@ -36,6 +37,8 @@ export function checkAuth(raw: unknown, env: Env): AuthConfig {
   if (!isObj(raw)) throw configError('auth deve ser um objeto, ou false para desligar o login');
   const unknown = Object.keys(raw).find(k => !FIELDS.includes(k));
   if (unknown) bad(`campo desconhecido "${unknown}"`);
+  const unfilled = Object.entries(raw).find(([, v]) => typeof v === 'string' && /<[^>]+>/.test(v)); // the blocks of deploy/login
+  if (unfilled) bad(`${unfilled[0]} ainda tem o texto a trocar: ${/<[^>]+>/.exec(unfilled[1] as string)![0]}`);
   const { issuer, clientId, publicUrl, scopes = 'openid profile email', groupsClaim = 'groups', sessionHours = 8, logoutUrl } = raw;
   if (!urlOf(issuer)) bad('issuer deve ser o endereço https:// do emissor (http:// só em localhost)');
   if (!isText(clientId)) bad('clientId é obrigatório');
@@ -48,7 +51,8 @@ export function checkAuth(raw: unknown, env: Env): AuthConfig {
   const secret = (field: 'clientSecretEnv' | 'sessionKeyEnv') => {
     const name = raw[field];
     if (!isText(name)) return bad(`${field} é obrigatório: o nome da variável de ambiente, nunca o valor`);
-    const value = env[name] || bad(`${field}: a variável ${name} não está no ambiente nem no .env`);
+    if (!isVariableName(name)) return bad(`${field} deve ser o nome de uma variável de ambiente, nunca o valor`);
+    const value = env[name] || bad(`${field}: a variável ${shownName(name) ?? 'citada ali'} não está no ambiente nem no .env`);
     if (EXAMPLE.has(value) && !isLocalUrl(site!) && !site!.hostname.endsWith('.localhost')) bad(`${field}: a variável ${name} está com o segredo do exemplo, que é público`);
     return value;
   };

@@ -8,21 +8,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { background, docker, IMAGE, LOCKED, must, once, scene, until, wait } from './docker.mjs';
+import { planned, post } from './plan.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const opts = { skip: !IMAGE && 'sem ARCHLENS_IMAGE', timeout: 180_000 };
-const post = (srv, path, body) => fetch(`${srv.url}/api/bases/loja/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const NEW = { bases: [{ id: 'loja', name: 'Loja', path: '/data/loja/architecture', create: 'json' }], auth: false, plan: true };
 const ready = srv => until(async () => await srv.status('/readyz') === 200, '/readyz 200');
-/** An open plan that makes `n` elements. */
-async function planned(srv, n) {
-  const elements = Array.from({ length: n }, (_, i) => ({ id: `sistema-${i}`, name: `Sistema ${i}`, type: 'application-component', description: 'x'.repeat(200) }));
-  const first = await (await post(srv, 'plan/edit', { edit: { op: 'create', names: ['Semente'], type: 'application-component' } })).json();
-  const draft = { ...first.draft, plan: null, edits: {}, delta: { 'archlens-delta': '1.0', source: { kind: 'prompt', ref: 'teste' }, model: { elements, relationships: [] } } };
-  const out = await (await post(srv, 'plan/open', { draft })).json();
-  assert.ok(out.opsHash, JSON.stringify(out).slice(0, 500));
-  return { draft: out.draft, confirm: out.opsHash };
-}
 const count = data => JSON.parse(once(data, 'extract', '/data/loja/architecture').out).model.elements.length;
 
 describe('imagem do servidor', { concurrency: 3 }, () => {

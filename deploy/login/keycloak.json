@@ -1,0 +1,12 @@
+{
+  "auth": {
+    "issuer": "https://<endereço do keycloak>/realms/<realm>",
+    "clientId": "<id do aplicativo>",
+    "clientSecretEnv": "ARCHLENS_CLIENT_SECRET",
+    "sessionKeyEnv": "ARCHLENS_SESSION_KEY",
+    "publicUrl": "https://<endereço do archlens>"
+  },
+  "access": {
+    "*": { "arquitetura": "editor", "tecnologia": "analista", "leitura": "leitor" }
+  }
+}

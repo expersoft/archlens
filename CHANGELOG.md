@@ -34,6 +34,11 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 - **Imagem do servidor** em `ghcr.io/expersoft/archlens`, para amd64 e arm64, sem privilégio e com a raiz só de leitura ([como usar](docs/servidor.md#a-imagem)).
 - **Docker Compose pronto.** Cada versão traz `archlens-compose.tar.gz`, com um exemplo que sobe o archlens com HTTPS, login e uma base num
   comando só, e a base para produção. O [guia do administrador](docs/servidor.md) vai da instalação à restauração ensaiada.
+- **Chart Helm para Kubernetes,** em `oci://ghcr.io/expersoft/charts/archlens`, com exemplos para EKS, AKS e clusters da empresa. Testado num cluster local; EKS e AKS ainda não
+  ([como instalar](docs/servidor.md#11-kubernetes)).
+- **`archlens login-check`** confere a configuração do login antes de abrir para o time: segredos, emissor, grupos e endereços de retorno.
+- **Blocos de login prontos** para Keycloak, Entra ID, Okta e Cognito em `deploy/login/`. O servidor recusa um bloco com campo por preencher.
+- **O log diz quando alguém entra e não vê base nenhuma,** e se o provedor mandou os grupos.
 - **O servidor recusa os segredos do exemplo** fora de `localhost`: eles são públicos.
 - **`archlens backup` e `archlens restore`** copiam uma base em uso e a trazem de volta.
 

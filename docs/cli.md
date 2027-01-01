@@ -56,6 +56,7 @@ Consultar (nunca grava a base)
             abre a GUI (navegador) sobre a base; padrão 127.0.0.1:5180; --llm liga a busca em texto (chave no ambiente ou .env); --plan liga o planejamento, para mudar a base pela tela e, com --llm, pela conversa
             --config archlens-gui.json [--port N] [--host H] [--open]   a GUI sobre várias bases, com login se o arquivo tiver "auth" e "access" (docs/login.md)
             --no-auth   sobe sem login fora de localhost (há um proxy com login na frente) ou desliga o login do arquivo
+  login-check --config archlens-gui.json [--env-file PATH]   confere o login da GUI sem entrar: emissor, segredos, "access" e o endereço a registrar no provedor
 
 Copiar e restaurar (base json ou markdown; a gbrain é guardada pelo repositório dela)
   backup    <base> --out <pasta> [--id ID] [--keep N] [--json]   copia a base em uso para <pasta>/<nome>-<data>/; --keep apaga as mais antigas dela

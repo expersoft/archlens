@@ -1,0 +1,45 @@
+# archlens num Kubernetes da empresa, com Ingress, cert-manager e login pelo Keycloak.
+# Documentação do cert-manager lida em 2027-01-01. Troque o que está entre < e >.
+#
+# Antes, no cluster:
+#   1. Um controlador de Ingress. O Ingress NGINX da comunidade foi aposentado em março de 2026: use outro, ou a Gateway API
+#      (bloco "gateway", como em values-aks.yaml). Ele não pode guardar a resposta nem derrubar uma conexão parada antes de 60 segundos.
+#   2. O cert-manager, com um ClusterIssuer.
+#   3. A autoridade da empresa num ConfigMap, se o login, o modelo ou o git usam certificados dela:
+#        kubectl create configmap empresa-ca --from-file=ca.crt
+#   4. O Secret (ou um cofre que o crie):
+#        kubectl create secret generic archlens-segredos --from-env-file=segredos.env
+#
+# https://cert-manager.io/docs/usage/ingress/
+
+config:
+  bases:
+    - { id: corporativo, name: Arquitetura corporativa, path: /data/corporativo/architecture, create: json }
+  auth:
+    issuer: https://<endereço do keycloak>/realms/<realm>
+    clientId: <id do aplicativo>
+    clientSecretEnv: ARCHLENS_CLIENT_SECRET
+    sessionKeyEnv: ARCHLENS_SESSION_KEY
+    publicUrl: https://<endereço do archlens>
+  access:
+    "*": { arquitetura: editor, tecnologia: analista, leitura: leitor }
+  plan: true
+
+existingSecret: archlens-segredos
+
+extraCa:
+  configMap: empresa-ca
+
+# Disco em bloco, da classe padrão do cluster. Evite NFS.
+data: { size: 10Gi }
+backups: { size: 20Gi }
+
+ingress:
+  enabled: true
+  className: <classe do cluster>
+  host: <endereço do archlens>
+  annotations:
+    cert-manager.io/cluster-issuer: <emissor do cert-manager>
+  tls:
+    - hosts: [<endereço do archlens>]
+      secretName: archlens-tls

@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from './config.ts';
 import { capabilitiesOf, createAuthorizer } from './auth/access.ts';
+import { checkAuth } from './auth/config.ts';
 
 const SECRET = 'segredo-do-cliente', KEY = 'k'.repeat(32);
 const AUTH = { issuer: 'https://login.exemplo.com/v2', clientId: 'archlens', clientSecretEnv: 'T_SECRET', sessionKeyEnv: 'T_KEY', publicUrl: 'https://archlens.exemplo.com' };
@@ -142,4 +143,47 @@ test('limite por pessoa: dailyTokens e usage só com login, e a linha de comando
   assert.equal(open.usage, undefined);
   assert.equal(open.llm.dailyTokens, undefined);
   assert.equal(load({ llm: { ...LLM, dailyTokens: 500 } }, { llm: { provider: 'openai', model: 'outro', auth: 'none' } }).llm.dailyTokens, 500);
+});
+
+const PROVIDERS = new URL('../../../deploy/login/', import.meta.url);
+const FILLED = {
+  'endereço do archlens': 'archlens.empresa.com.br', 'id do aplicativo': '6f3c-1', 'região': 'sa-east-1', 'id do user pool': 'sa-east-1_abc',
+  'domínio do user pool': 'empresa', 'id do diretório': '11111111-2222-3333-4444-555555555555', 'endereço do okta': 'empresa.okta.com', 'endereço do keycloak': 'login.empresa.com.br', realm: 'empresa',
+};
+const WANTED = {
+  keycloak: { groupsClaim: 'groups', scopes: 'openid profile email', logout: false },
+  entra: { groupsClaim: 'roles', scopes: 'openid profile email', logout: false },
+  okta: { groupsClaim: 'groups', scopes: 'openid profile email groups', logout: false },
+  cognito: { groupsClaim: 'cognito:groups', scopes: 'openid profile email', logout: true },
+};
+test('os blocos prontos por provedor: só falta trocar o que está entre < e >', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'archlens-login-'));
+  assert.deepEqual(readdirSync(PROVIDERS).sort(), Object.keys(WANTED).map(n => `${n}.json`).sort());
+  for (const [name, want] of Object.entries(WANTED)) {
+    const raw = readFileSync(new URL(`${name}.json`, PROVIDERS), 'utf8');
+    const load = text => {
+      const { auth, access, ...rest } = JSON.parse(text);
+      assert.deepEqual(rest, {}, name);
+      const file = join(dir, `${name}.json`);
+      writeFileSync(file, JSON.stringify({ bases: [{ id: 'corporativo', path: 'x' }], auth: { ...auth }, access, envFile: 'e' }));
+      writeFileSync(join(dir, 'e'), `ARCHLENS_CLIENT_SECRET=s\nARCHLENS_SESSION_KEY=${'k'.repeat(32)}\n`);
+      return loadConfig({ file });
+    };
+    assert.throws(() => load(raw), { code: 'E_GUI_CONFIG' }, name);
+    const filled = raw.replace(/<([^>]+)>/g, (_, k) => FILLED[k] ?? assert.fail(`${name}: <${k}>`));
+    const { auth, warnings } = load(filled);
+    assert.deepEqual({ groupsClaim: auth.groupsClaim, scopes: auth.scopes, logout: Boolean(auth.logoutUrl) }, want, name);
+    assert.deepEqual(warnings, [], name);
+    if (auth.logoutUrl) assert.equal(new URL(auth.logoutUrl).searchParams.get('logout_uri'), 'https://archlens.empresa.com.br/');
+    const { clientSecretEnv, sessionKeyEnv } = JSON.parse(raw).auth;
+    assert.deepEqual([clientSecretEnv, sessionKeyEnv], ['ARCHLENS_CLIENT_SECRET', 'ARCHLENS_SESSION_KEY']);
+  }
+});
+
+test('um campo de auth que ficou com o texto a trocar é dito pelo nome', () => {
+  const env = { S: 's', K: 'k'.repeat(32) };
+  const auth = { issuer: 'https://x.exemplo.com', clientId: 'a', clientSecretEnv: 'S', sessionKeyEnv: 'K', publicUrl: 'https://archlens.exemplo.com' };
+  for (const [field, value] of [['clientId', '<id do aplicativo>'], ['issuer', 'https://login.exemplo.com/<realm>'], ['publicUrl', 'https://<endereço do archlens>']]) {
+    assert.throws(() => checkAuth({ ...auth, [field]: value }, env), e => e.message.includes(field) && /<[^>]+>/.test(e.message));
+  }
 });
