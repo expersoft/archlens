@@ -24,6 +24,7 @@ export function project(dir, { files = [], ...vars } = {}) {
     let out = '', all = '';
     child.stdout.on('data', d => { out += d; all += d; });
     child.stderr.on('data', d => { all += d; });
+    child.on('error', e => ok({ code: -1, out: '', all: String(e) }));
     child.on('close', code => ok({ code, out: out.trim(), all }));
   });
   const must = async (...command) => {

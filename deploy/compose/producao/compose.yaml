@@ -1,0 +1,40 @@
+# O archlens para um time, numa máquina. Copie .env.exemplo para .env, preencha, ajuste archlens-gui.json e siga o guia
+# (docs/servidor.md). Falta um valor no .env? O Docker Compose diz qual e não sobe.
+name: archlens
+
+services:
+  caddy:
+    image: caddy:2.11.9
+    restart: unless-stopped
+    environment:
+      ARCHLENS_DOMAIN: ${ARCHLENS_DOMAIN:?preencha no .env}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # - ./certificados:/certificados:ro # certificado próprio: veja o Caddyfile
+      - caddy:/data
+    security_opt: [no-new-privileges]
+
+  archlens:
+    image: ${ARCHLENS_IMAGE:-ghcr.io/expersoft/archlens:dev}
+    restart: unless-stopped
+    env_file: .env # também as chaves do modelo de linguagem e do git que o archlens-gui.json citar
+    environment:
+      ARCHLENS_CLIENT_SECRET: ${ARCHLENS_CLIENT_SECRET:?preencha no .env}
+      ARCHLENS_SESSION_KEY: ${ARCHLENS_SESSION_KEY:?preencha no .env}
+      # NODE_EXTRA_CA_CERTS: /empresa/ca.crt # se o login, o modelo ou o git usam certificado de uma autoridade da empresa
+    volumes:
+      - ./archlens-gui.json:/config/archlens-gui.json:ro
+      # - ./ca.crt:/empresa/ca.crt:ro
+      - data:/data
+      - backups:/backups
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    stop_grace_period: 120s # a gravação em curso termina antes
+
+volumes:
+  caddy: # os certificados
+  data: # as bases
+  backups: # as cópias; leve-as também para fora desta máquina

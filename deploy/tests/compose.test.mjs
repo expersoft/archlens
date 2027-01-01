@@ -3,28 +3,29 @@
 //   ARCHLENS_IMAGE=archlens:teste node --test deploy/tests/compose.test.mjs
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { browser, bundle, enter, project } from './compose.mjs';
+import { docker, must } from './docker.mjs';
 
 const opts = { skip: !process.env.ARCHLENS_IMAGE && 'sem ARCHLENS_IMAGE', timeout: 300_000 };
 const skip = Boolean(opts.skip);
 const EDITOR = 'ver perguntar planejar aplicar';
-let chromium;
-before(async () => { if (!skip) chromium = await browser(); });
-after(() => chromium?.close());
 
-const names = async (p, service = 'archlens') => JSON.parse(await p.must('exec', '-T', service, 'node', '/app/scripts/archlens.mjs', 'extract', '/data/loja/architecture')).model.elements.map(e => e.name);
+const names = async (p, base = 'loja') => JSON.parse(await p.must('exec', '-T', 'archlens', 'archlens', 'extract', `/data/${base}/architecture`)).model.elements.map(e => e.name);
 
 // One thing after the other, and one file at a time (--test-concurrency=1): when a network comes or goes, as each `up` and
 // `down` makes, Chromium drops its requests with ERR_NETWORK_CHANGED.
 describe('exemplo com Docker Compose', { concurrency: 1 }, () => {
   const SITE = 'https://archlens.localhost';
-  let p, dir;
+  let p, dir, chromium;
   before(async () => {
     if (skip) return;
+    chromium = await browser();
     dir = `${bundle()}/exemplo`;
     p = project(dir);
   });
-  after(async () => { await p?.end(); }, { timeout: 120_000 });
+  after(async () => { await chromium?.close(); await p?.end(); }, { timeout: 120_000 });
   const sh = script => p.must('run', '--rm', '-T', '--no-deps', '--entrypoint', 'sh', 'semente', '-c', script);
   const seed = () => p.must('run', '--rm', '-T', '--no-deps', 'semente');
   /** One line per file of the volume, with its content. */
@@ -108,5 +109,49 @@ describe('exemplo com Docker Compose', { concurrency: 1 }, () => {
       assert.deepEqual(await s.can(), { loja: EDITOR });
       assert.ok(!(await names(p)).includes('Central de Frete'));
     } finally { await s.context.close(); }
+  });
+
+  // The Keycloak the last test left stands for the one of the company, by its network and its authority.
+  test('a base de produção sobe, grava, copia, e troca de versão nos dois sentidos', opts, async () => {
+    const prodDir = `${bundle()}/producao`, config = `${prodDir}/archlens-gui.json`;
+    const gui = JSON.parse(readFileSync(config, 'utf8'));
+    Object.assign(gui.auth, { issuer: 'https://login.localhost:8443/realms/archlens', publicUrl: SITE });
+    writeFileSync(config, JSON.stringify(gui));
+    writeFileSync(`${prodDir}/.env`, `ARCHLENS_DOMAIN=archlens.localhost\nARCHLENS_CLIENT_SECRET=segredo-de-exemplo\nARCHLENS_SESSION_KEY=${randomBytes(32).toString('base64')}\n`);
+    writeFileSync(`${prodDir}/teste.yaml`, `
+services:
+  archlens:
+    networks: [default, login]
+    environment: { NODE_EXTRA_CA_CERTS: /ca/root.crt }
+    volumes: ["ca:/ca:ro"]
+networks:
+  login: { external: true, name: ${p.name}_default }
+volumes:
+  ca: { external: true, name: ${p.name}_ca }
+`);
+    const image = process.env.ARCHLENS_IMAGE, other = `archlens:outra-${process.pid}`;
+    must('tag', image, other);
+    const files = ['compose.yaml', 'teste.yaml'];
+    const prod = project(prodDir, { files });
+    const next = project(prodDir, { files, COMPOSE_PROJECT_NAME: prod.name, ARCHLENS_IMAGE: other });
+    try {
+      await prod.up();
+      const s = await enter(chromium, SITE, 'edi');
+      try {
+        const change = await s.create('Primeiro Sistema');
+        await change.apply();
+        await change.done();
+      } finally { await s.context.close(); }
+      assert.deepEqual(await names(prod, 'corporativo'), ['Primeiro Sistema']);
+      assert.match(await prod.must('exec', '-T', 'archlens', 'ls', '/backups'), /^corporativo-/m);
+      for (const [version, tag] of [[next, other], [prod, image]]) {
+        await version.up();
+        assert.equal(JSON.parse(await version.must('ps', '--format', 'json', 'archlens')).Image, tag);
+        assert.deepEqual(await names(version, 'corporativo'), ['Primeiro Sistema']);
+      }
+    } finally {
+      await prod.end();
+      docker('rmi', other);
+    }
   });
 });

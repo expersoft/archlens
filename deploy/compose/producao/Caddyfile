@@ -1,0 +1,12 @@
+{$ARCHLENS_DOMAIN} {
+	# O certificado sai sozinho, do Let's Encrypt, se o nome aponta para esta máquina e as portas 80 e 443 são alcançadas
+	# da internet. Senão, ponha o seu em ./certificados, ligue a pasta no compose.yaml e use:
+	# tls /certificados/archlens.crt /certificados/archlens.key
+
+	request_body {
+		max_size 10MB
+	}
+	reverse_proxy archlens:5180 {
+		flush_interval -1 # cada linha da resposta sai na hora
+	}
+}

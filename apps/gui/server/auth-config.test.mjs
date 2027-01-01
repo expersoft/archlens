@@ -77,6 +77,16 @@ test('login: cada campo errado é recusado, com o nome dele e sem o segredo', ()
   refused({}, /T_KEY.*32 bytes.*openssl rand -base64 32/, { env: { T_SECRET: SECRET, T_KEY: 'k'.repeat(31) } });
 });
 
+test('os segredos do exemplo com Docker, que são públicos, só valem em *.localhost', () => {
+  const PUBLIC = { T_SECRET: 'segredo-de-exemplo', T_KEY: 'chave-de-exemplo-com-mais-de-32-bytes' };
+  const real = { T_SECRET: SECRET, T_KEY: KEY };
+  for (const name of Object.keys(PUBLIC)) refused({}, new RegExp(`${name}.*exemplo`), { env: { ...real, [name]: PUBLIC[name] } });
+  for (const publicUrl of ['http://localhost:5180', 'https://archlens.localhost', 'https://archlens.localhost:8443']) {
+    assert.ok(load({ auth: { ...AUTH, publicUrl } }, { env: PUBLIC }).auth);
+  }
+  refused({ auth: { ...AUTH, publicUrl: 'https://localhost.empresa.com' } }, /exemplo/, { env: PUBLIC });
+});
+
 test('permissões: precisam do login, de papel e de base que existam', () => {
   refused({ access: undefined }, /access/);
   refused({ auth: undefined }, /auth/);
