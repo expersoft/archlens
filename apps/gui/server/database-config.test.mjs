@@ -1,9 +1,11 @@
 // The databases of archlens-gui.json: where a base without a folder is, and the address of its database, which is never in the file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { loadConfig } from './config.ts';
 import { connectionOf } from './database/settings.ts';
 
@@ -101,4 +103,21 @@ test('uma base em pasta, sem databases, é lida como antes', () => {
 
 test('a pasta das cópias só é comparada com bases que têm pasta', () => {
   assert.equal(load({ databases: DB, backup: { dir: 'copias' }, bases: [{ id: 'a', store: store() }] }).backup.keep, 14);
+});
+
+test('quem não tem base em banco não carrega o driver', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'archlens-sem-banco-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const code = `
+    import { createRequire } from 'node:module';
+    import { initBase } from ${JSON.stringify(new URL('../../../scripts/lib/store/config.ts', import.meta.url).href)};
+    import { startServer } from ${JSON.stringify(new URL('index.ts', import.meta.url).href)};
+    initBase(${JSON.stringify(join(dir, 'b'))}, { name: 'B', store: { kind: 'json' } });
+    const srv = await startServer({ config: { port: 0, bases: [{ id: 'b', path: ${JSON.stringify(join(dir, 'b'))} }] } });
+    await srv.ready;
+    const res = await fetch(srv.url + '/api/bases/b/catalog');
+    console.log(res.status, Object.keys(createRequire(import.meta.url).cache).filter(f => /node_modules.pg/.test(f)).length);
+    await srv.close();`;
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', code]);
+  assert.equal(stdout.trim().split('\n').at(-1), '200 0', stderr);
 });
