@@ -15,9 +15,27 @@ services:
       - caddy:/data
     security_opt: [no-new-privileges]
 
+  # Só para quem guarda bases num PostgreSQL (COMPOSE_PROFILES=postgres no .env): deixa as tabelas em dia antes de o archlens subir.
+  banco-migrar:
+    profiles: [postgres]
+    image: ${ARCHLENS_IMAGE:-ghcr.io/expersoft/archlens:dev}
+    command: [db, migrate, --config, /config/archlens-gui.json]
+    env_file:
+      - .env
+      - .env.migrar # o endereço de quem administra o banco, que o archlens não recebe
+    volumes:
+      - ./archlens-gui.json:/config/archlens-gui.json:ro
+      # - ./banco-ca.crt:/config/banco-ca.crt:ro # se o certificado do banco é de uma autoridade própria ("caFile": "banco-ca.crt")
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+
   archlens:
     image: ${ARCHLENS_IMAGE:-ghcr.io/expersoft/archlens:dev}
     restart: unless-stopped
+    depends_on:
+      banco-migrar: { condition: service_completed_successfully, required: false }
     env_file: .env # também as chaves do modelo de linguagem e do git que o archlens-gui.json citar
     environment:
       ARCHLENS_CLIENT_SECRET: ${ARCHLENS_CLIENT_SECRET:?preencha no .env}
@@ -26,6 +44,7 @@ services:
     volumes:
       - ./archlens-gui.json:/config/archlens-gui.json:ro
       # - ./ca.crt:/empresa/ca.crt:ro
+      # - ./banco-ca.crt:/config/banco-ca.crt:ro
       - data:/data
       - backups:/backups
     read_only: true

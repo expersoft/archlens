@@ -60,6 +60,8 @@ export async function enter(chromium, url, user) {
   return {
     context, page, get,
     can: async () => Object.fromEntries((await get('/api/bases')).map(b => [b.id, b.can.join(' ')])),
+    /** Changes to another base, by its name. */
+    open: name => page.getByLabel('Base', { exact: true }).selectOption({ label: name }),
     /** Plans a component by the screen; `apply` is the last click. */
     async create(name) {
       const card = page.getByRole('dialog');

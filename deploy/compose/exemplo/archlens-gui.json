@@ -1,7 +1,11 @@
 {
   "bases": [
-    { "id": "loja", "name": "Loja Online", "path": "/data/loja/architecture" }
+    { "id": "loja", "name": "Loja Online", "path": "/data/loja/architecture" },
+    { "id": "financeiro", "name": "Financeiro (PostgreSQL)", "store": { "kind": "postgres", "database": "exemplo", "base": "financeiro" }, "create": true }
   ],
+  "databases": {
+    "exemplo": { "urlEnv": "ARCHLENS_DB_URL", "adminUrlEnv": "ARCHLENS_DB_ADMIN_URL", "tls": "off" }
+  },
   "auth": {
     "issuer": "https://login.localhost/realms/archlens",
     "clientId": "archlens",

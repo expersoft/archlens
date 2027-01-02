@@ -42,6 +42,30 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | 
 {{- end -}}
 {{- end -}}
 
+{{/* A database has only names of variables: said by the field, never by the value. */}}
+{{- define "archlens.checkDatabases" -}}
+{{- $c := .Values.config -}}
+{{- $d := .Values.database -}}
+{{- range $name, $db := $c.databases -}}
+{{- range $k, $v := $db -}}
+{{- if not (has $k (list "urlEnv" "adminUrlEnv" "caFile" "tls")) -}}
+{{- fail (printf "config.databases.%s.%s: o endereço do banco não entra nos valores. Use urlEnv, com o nome de uma variável do existingSecret" $name $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $d.migrate.enabled (not $db.adminUrlEnv) -}}
+{{- fail (printf "config.databases.%s.adminUrlEnv: com database.migrate.enabled, diga o nome da variável do database.adminSecret" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $c.databases (not .Values.existingSecret) (not .Values.extraEnv) -}}
+{{- fail "existingSecret: config.databases precisa de um Secret que já exista, com a variável citada em urlEnv" -}}
+{{- end -}}
+{{- if $d.migrate.enabled -}}
+{{- if not $c.databases -}}{{- fail "database.migrate.enabled: não há bancos em config.databases" -}}{{- end -}}
+{{- if not $d.adminSecret -}}{{- fail "database.adminSecret: o Job de migração precisa de um Secret que já exista, com a variável citada em adminUrlEnv" -}}{{- end -}}
+{{- if eq $d.adminSecret .Values.existingSecret -}}{{- fail "database.adminSecret: use um Secret só dele; o existingSecret vai inteiro para o servidor" -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "archlens.check" -}}
 {{- $c := .Values.config -}}
 {{- if not $c.bases -}}
@@ -51,6 +75,7 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | 
 {{- if hasKey $c $k -}}{{- fail (printf "config.%s: quem define é o chart; tire dos valores" $k) -}}{{- end -}}
 {{- end -}}
 {{- include "archlens.noSecrets" (dict "path" "config" "in" $c) -}}
+{{- include "archlens.checkDatabases" . -}}
 {{- if not (hasKey $c "auth") -}}
 {{- fail "config.auth: configure o login (docs/login.md), ou escreva auth: false se um proxy já faz o login na frente" -}}
 {{- end -}}
@@ -94,4 +119,50 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | 
 {{- $_ := set $c "backup" (merge ($c.backup | default dict) (dict "dir" "/backups" "everyHours" 24 "keep" 14)) -}}
 {{- end -}}
 {{- toPrettyJson $c -}}
+{{- end -}}
+
+{{/* What the pods of the server and of the migration share: no privilege, and where they may run. */}}
+{{- define "archlens.pod" -}}
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+{{- with .Values.image.pullSecrets }}
+imagePullSecrets:
+  {{- range . }}
+  - name: {{ . }}
+  {{- end }}
+{{- end }}
+{{- end -}}
+
+{{- define "archlens.image" -}}
+image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+imagePullPolicy: {{ .Values.image.pullPolicy }}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+{{- end -}}
+
+{{- define "archlens.where" -}}
+{{- with .Values.nodeSelector }}
+nodeSelector: {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.tolerations }}
+tolerations: {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.affinity }}
+affinity: {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end -}}
+
+{{/* Not the ones of the server: its Service and its Deployment would take the pod of the Job. */}}
+{{- define "archlens.migrateLabels" -}}
+app.kubernetes.io/name: {{ include "archlens.name" . }}-migrate
+app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}

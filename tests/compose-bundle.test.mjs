@@ -51,10 +51,10 @@ test('o pacote não cita nada fora dele', () => {
 
 test('o que quem mantém deixou na pasta (.env, certificados) fica de fora', t => {
   const here = join(ROOT, 'deploy/compose/producao');
-  const secret = ['.env', 'ca.crt'].map(f => join(here, f)).filter(f => !existsSync(f));
+  const secret = ['.env', '.env.migrar', 'ca.crt'].map(f => join(here, f)).filter(f => !existsSync(f));
   t.after(() => { for (const f of secret) rmSync(f); });
   for (const f of secret) writeFileSync(f, 'segredo');
-  assert.deepEqual(bundle().files.filter(f => f.startsWith('producao')).sort(), ['.env.exemplo', 'Caddyfile', 'archlens-gui.json', 'compose.yaml'].map(f => join('producao', f)));
+  assert.deepEqual(bundle().files.filter(f => f.startsWith('producao')).sort(), ['.env.exemplo', '.env.migrar.exemplo', 'Caddyfile', 'archlens-gui.json', 'compose.yaml'].map(f => join('producao', f)));
 });
 
 test('o realm é o de docs/login/keycloak, salvo os endereços de retorno', () => {

@@ -47,8 +47,7 @@
           "items": {
             "type": "object",
             "required": [
-              "id",
-              "path"
+              "id"
             ],
             "properties": {
               "id": {
@@ -58,7 +57,19 @@
                 "type": "string",
                 "pattern": "^/data/.+"
               }
-            }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "path"
+                ]
+              },
+              {
+                "required": [
+                  "store"
+                ]
+              }
+            ]
           }
         }
       }
@@ -79,6 +90,37 @@
         "key": {
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "migrate": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        },
+        "adminSecret": {
+          "type": "string"
+        },
+        "ca": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "configMap": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       }
     },

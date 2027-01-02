@@ -8,7 +8,8 @@ image:
   pullPolicy: IfNotPresent
   pullSecrets: [] # nomes de Secret, como [registro-interno]
 
-# O archlens-gui.json, escrito em YAML: bases, auth, access, llm, plan… As bases moram em /data/<id>/architecture.
+# O archlens-gui.json, escrito em YAML: bases, auth, access, llm, plan… As bases moram em /data/<id>/architecture, ou num
+# PostgreSQL (config.databases).
 # port, host, internal e log são do chart. Segredo nunca entra aqui: só o nome da variável (clientSecretEnv, apiKeyEnv).
 config: {}
 
@@ -22,6 +23,17 @@ configFiles: ""
 extraCa:
   configMap: ""
   key: ca.crt
+
+# Para quem usa config.databases. Em cada banco, urlEnv e adminUrlEnv são nomes de variáveis: a primeira, do existingSecret; a
+# segunda, do adminSecret, que só o Job recebe.
+database:
+  migrate:
+    enabled: false # um Job, antes de instalar e de atualizar, que deixa o esquema dos bancos em dia
+  adminSecret: ""
+  # A autoridade que assina o certificado do banco, num ConfigMap que já existe; em cada banco, caFile: /database-ca/<key>
+  ca:
+    configMap: ""
+    key: ca.crt
 
 # Os volumes ficam quando o chart é desinstalado. storageClass vazia: a padrão do cluster.
 data:

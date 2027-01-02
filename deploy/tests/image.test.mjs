@@ -101,6 +101,25 @@ describe('imagem do servidor', { concurrency: 3 }, () => {
     assert.equal(once(data, 'nada').code, 1);
   });
 
+  test('archlens db check e store copy rodam na imagem, com a raiz só de leitura', opts, async t => {
+    const s = scene(t);
+    const network = s.network(), data = s.volume('data');
+    s.container('banco', ['--network', network, '--network-alias', 'banco', '-e', 'POSTGRES_PASSWORD=x', '-v', `${join(ROOT, 'deploy/compose/exemplo/banco.sql')}:/docker-entrypoint-initdb.d/banco.sql:ro`], [], 'postgres:18');
+    const config = s.folder({ 'archlens-gui.json': { bases: [], auth: false, databases: { principal: { urlEnv: 'DB', adminUrlEnv: 'DB_ADMIN', tls: 'off' } } } });
+    const run = (...command) => docker('run', '--rm', ...LOCKED, '--network', network, '-v', `${data}:/data`, '-v', `${config}:/config:ro`,
+      '-e', 'DB=postgres://archlens_app:app-exemplo@banco/archlens', '-e', 'DB_ADMIN=postgres://archlens_dono:dono-exemplo@banco/archlens', IMAGE, ...command, '--config', '/config/archlens-gui.json');
+    const migrated = await until(() => { const r = run('db', 'migrate'); if (r.code) throw new Error(r.all); return r; }, 'db migrate');
+    assert.match(migrated.out, /✓ principal: esquema/);
+    const check = run('db', 'check');
+    assert.equal(check.code, 0, check.all);
+    assert.equal(once(data, 'init', '/data/loja/architecture', '--store', 'json', '--name', 'Loja').code, 0);
+    const copied = run('store', 'copy', '/data/loja/architecture', '--to', 'principal/loja');
+    assert.match(copied.out, /✓ conferido: o banco devolve a mesma base/, copied.all);
+    const back = run('store', 'copy', '--from', 'principal/loja', '/data/volta', '--as', 'markdown');
+    assert.equal(back.code, 0, back.all);
+    assert.equal(once(data, 'validate', '/data/volta').code, 0);
+  });
+
   test('a base na raiz do volume: o restore recusa e diz para usar uma subpasta', opts, t => {
     const s = scene(t);
     const data = s.volume('data');

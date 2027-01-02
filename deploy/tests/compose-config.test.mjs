@@ -34,6 +34,21 @@ describe('Docker Compose de produção, antes de subir', { concurrency: 4 }, () 
     assert.equal(ours.ports, undefined);
   });
 
+  test('produção: o serviço "banco-migrar" roda uma vez, antes do archlens, e só existe no perfil "postgres"', opts, async () => {
+    const dir = `${bundle()}/producao`;
+    const services = async vars => JSON.parse(await project(dir, vars).must('config', '--format', 'json')).services;
+    writeFileSync(`${dir}/.env`, envFile({ ...VARS, ARCHLENS_DB_URL: 'postgres://app@banco/x' }));
+    const without = await services();
+    assert.equal(without['banco-migrar'], undefined);
+    writeFileSync(`${dir}/.env.migrar`, 'ARCHLENS_DB_ADMIN_URL=postgres://dono@banco/x\n');
+    const { archlens, 'banco-migrar': job } = await services({ COMPOSE_PROFILES: 'postgres' });
+    assert.deepEqual([job.command, job.restart, job.ports], [['db', 'migrate', '--config', '/config/archlens-gui.json'], undefined, undefined]);
+    assert.equal(archlens.depends_on['banco-migrar'].condition, 'service_completed_successfully');
+    assert.ok(job.environment.ARCHLENS_DB_URL && job.environment.ARCHLENS_DB_ADMIN_URL);
+    assert.equal(archlens.environment.ARCHLENS_DB_ADMIN_URL, undefined, 'o servidor não recebe o endereço de administração');
+    for (const k of ['read_only', 'cap_drop', 'security_opt', 'tmpfs']) assert.deepEqual(job[k], archlens[k], k);
+  });
+
   // Only the service, so that Caddy does not ask for a certificate.
   test('com o segredo do exemplo, desiste no prazo e o log diz a variável', opts, async () => {
     const dir = `${bundle()}/producao`;

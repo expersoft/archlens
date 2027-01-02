@@ -21,29 +21,10 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false # senão um Service chamado "archlens" cria variáveis ARCHLENS_*
       terminationGracePeriodSeconds: 120
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
-        fsGroup: 10001
-        fsGroupChangePolicy: OnRootMismatch
-        seccompProfile:
-          type: RuntimeDefault
-      {{- with .Values.image.pullSecrets }}
-      imagePullSecrets:
-        {{- range . }}
-        - name: {{ . }}
-        {{- end }}
-      {{- end }}
+      {{- include "archlens.pod" . | nindent 6 }}
       containers:
         - name: archlens
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: [ALL]
+          {{- include "archlens.image" . | nindent 10 }}
           ports:
             - name: http
               containerPort: 5180
@@ -90,6 +71,9 @@ spec:
             {{- if .Values.extraCa.configMap }}
             - { name: ca, mountPath: /ca, readOnly: true }
             {{- end }}
+            {{- if .Values.database.ca.configMap }}
+            - { name: database-ca, mountPath: /database-ca, readOnly: true }
+            {{- end }}
       volumes:
         - name: config
           projected:
@@ -114,12 +98,9 @@ spec:
           configMap:
             name: {{ . }}
         {{- end }}
-      {{- with .Values.nodeSelector }}
-      nodeSelector: {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with .Values.tolerations }}
-      tolerations: {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with .Values.affinity }}
-      affinity: {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- with .Values.database.ca.configMap }}
+        - name: database-ca
+          configMap:
+            name: {{ . }}
+        {{- end }}
+      {{- with include "archlens.where" . | trim }}{{ . | nindent 6 }}{{ end }}

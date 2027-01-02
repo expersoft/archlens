@@ -57,6 +57,40 @@ services:
       retries: 5
       start_period: 120s
 
+  # Um PostgreSQL, para a segunda base. Só os outros serviços o veem: nenhuma porta dele abre nesta máquina.
+  banco:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: postgres-exemplo
+    volumes:
+      - ./banco.sql:/docker-entrypoint-initdb.d/banco.sql:ro
+      - banco:/var/lib/postgresql
+    security_opt: [no-new-privileges]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, archlens]
+      interval: 2s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  # Cria ou atualiza as tabelas e termina. Só ele recebe o endereço de quem administra o banco.
+  banco-migrar:
+    image: ${ARCHLENS_IMAGE:-ghcr.io/expersoft/archlens:dev}
+    command: [db, migrate, --config, /config/archlens-gui.json]
+    depends_on:
+      banco: { condition: service_healthy }
+      semente: { condition: service_completed_successfully }
+    environment:
+      ARCHLENS_DB_URL: postgres://archlens_app:app-exemplo@banco/archlens
+      ARCHLENS_DB_ADMIN_URL: postgres://archlens_dono:dono-exemplo@banco/archlens
+    volumes:
+      - config:/config:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+
   # Escreve a configuração e, se não há base nenhuma, traz a de exemplo. Como administrador do contêiner, e só com o que isso pede.
   semente:
     image: ${ARCHLENS_IMAGE:-ghcr.io/expersoft/archlens:dev}
@@ -82,10 +116,12 @@ services:
       ca: { condition: service_completed_successfully }
       semente: { condition: service_completed_successfully }
       keycloak: { condition: service_healthy }
+      banco-migrar: { condition: service_completed_successfully }
     environment:
       ARCHLENS_HTTPS_PORT: ${ARCHLENS_HTTPS_PORT:-443} # só para o Compose refazer o archlens quando a porta muda
       ARCHLENS_CLIENT_SECRET: segredo-de-exemplo
       ARCHLENS_SESSION_KEY: chave-de-exemplo-com-mais-de-32-bytes
+      ARCHLENS_DB_URL: postgres://archlens_app:app-exemplo@banco/archlens
       NODE_EXTRA_CA_CERTS: /ca/root.crt
     volumes:
       - config:/config:ro
@@ -98,6 +134,7 @@ services:
     stop_grace_period: 120s # a gravação em curso termina antes
 
 volumes:
+  banco:
   caddy:
   ca:
   config:
