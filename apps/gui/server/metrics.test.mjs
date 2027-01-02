@@ -20,6 +20,13 @@ const series = async m => new Map((await m.text()).split('\n').filter(l => l.sta
 const post = (url, body, cookie) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) }).then(async r => { await r.text(); return r; });
 const settle = () => new Promise(ok => setTimeout(ok, 30));
 
+test('a base sem contato: no ar se há cópia, e marcada', async () => {
+  const lost = '2027-01-02T10:00:00.000Z';
+  const s = await series(await create(() => [{ id: 'com', ok: true, lost }, { id: 'sem', ok: false, lost }, { id: 'boa', ok: true }]));
+  const of = id => [s.get(`archlens_base_up{base="${id}"}`), s.get(`archlens_base_stale{base="${id}"}`)];
+  assert.deepEqual([of('com'), of('sem'), of('boa')], [[1, 1], [0, 0], [1, 0]]);
+});
+
 test('os nomes e rótulos do desenho', async () => {
   const m = await create();
   m.request('GET', '/api/bases', 200, 0.2);

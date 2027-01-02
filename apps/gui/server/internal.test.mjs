@@ -32,6 +32,11 @@ test('/readyz acompanha as bases; o corpo só traz o código do erro', async () 
     i.loaded();
     bases = [{ id: 'a', name: 'A', ok: true }, { id: 'b', name: 'B', ok: false, error: 'E_STORE_JSON: /data/b/model.json não é JSON' }];
     assert.deepEqual(await ready(i), [200, { ready: true, bases: [{ id: 'a', ok: true }, { id: 'b', error: 'E_STORE_JSON' }] }]);
+    const lost = '2027-01-02T10:00:00.000Z';
+    bases = [{ id: 'a', name: 'A', ok: true, lost }, { id: 'b', name: 'B', ok: false, lost, error: 'Sem contato com a base' }];
+    assert.deepEqual(await ready(i), [200, { ready: true, bases: [{ id: 'a', ok: true, lost: true }, { id: 'b', lost: true }] }]);
+    bases = [bases[1]];
+    assert.equal((await ready(i))[0], 200, 'sem contato, e sem cópia');
     bases = [{ id: 'a', name: 'A', ok: false, error: 'deu errado em /data/a' }];
     assert.deepEqual(await ready(i), [503, { ready: false, bases: [{ id: 'a', error: 'erro' }] }]);
     bases = [{ id: 'a', name: 'A', ok: true }];

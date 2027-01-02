@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './app.ts';
+import { createBaseRegistry } from './bases.ts';
 import { scheduleBackups } from './backup-schedule.ts';
 import { loadConfig } from './config.ts';
 import { startupLines } from './startup.ts';
@@ -173,4 +174,23 @@ test('no servidor, com a CLI de verdade: a cópia aparece e a métrica tem a dat
     assert.match(names[0], /^loja-\d{8}T\d{6}Z$/);
     assert.ok(startupLines({ config, srv }).some(l => l.text === `cópia das bases: a cada 24 h em ${config.backup.dir}, guardando 2`));
   } finally { await srv.close(); }
+});
+
+test('a cópia agendada pula a base sem contato, e inclui a que saiu da memória', { timeout: 60000 }, async () => {
+  const top = temp();
+  const bases = ['longe', 'parada'].map(id => ({ id, path: join(top, id) }));
+  for (const { path } of bases) cpSync(example, path, { recursive: true });
+  const config = { port: 0, bases, backup: { dir: join(top, 'copias'), everyHours: 24, keep: 2 } };
+  const real = createBaseRegistry(config, { parkMs: 50 });
+  await real.ready;
+  for (let i = 0; i < 200; i++) { try { real.get('parada'); } catch { break; } await new Promise(ok => setTimeout(ok, 20)); }
+  assert.throws(() => real.get('parada'));
+  const registry = { ...real, list: () => real.list().map(b => (b.id === 'longe' ? { ...b, lost: new Date().toISOString() } : b)) };
+  const srv = await startServer({ config, registry });
+  try {
+    const made = () => { try { return readdirSync(config.backup.dir).filter(n => !n.startsWith('.')); } catch { return []; } };
+    for (let i = 0; i < 300 && !made().length; i++) await new Promise(ok => setTimeout(ok, 100));
+    await new Promise(ok => setTimeout(ok, 300));
+    assert.deepEqual(made().map(n => n.split('-')[0]), ['parada']);
+  } finally { await srv.close(real.close()); }
 });

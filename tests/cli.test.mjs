@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, spawnSync as sp } from 'node:child_process';
-import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, chmodSync, rmSync, statSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, chmodSync, renameSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1111,6 +1111,32 @@ test('serve com a porta interna: sem base que abra fica de pé, e a base consert
     assert.equal(child.exitCode, null);
     cpSync(join(ROOT, 'examples/telemedicina/architecture'), dir, { recursive: true });
     while ((await fetch(`${internal}/readyz`)).status !== 200) await new Promise(r => setTimeout(r, 200));
+  } finally { child.kill('SIGTERM'); }
+  assert.equal(await done, 0);
+});
+
+test('serve com a base sem contato ao subir: avisa, fica de pé, e ela abre sozinha', { timeout: 60000 }, async () => {
+  const top = mkdtempSync(join(tmpdir(), 'archlens-longe-'));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' };
+  const git = (...args) => { const r = spawnSync('git', args, { cwd: top, encoding: 'utf8', env }); assert.equal(r.status, 0, r.stderr); };
+  git('init', '-q', '--bare', '-b', 'main', 'remoto.git');
+  git('clone', '-q', join(top, 'remoto.git'), 'clone');
+  git('-C', 'clone', 'config', 'user.name', 'x');
+  git('-C', 'clone', 'config', 'user.email', 'x@example.com');
+  mkdirSync(join(top, 'base'));
+  writeFileSync(join(top, 'base/archlens.json'), JSON.stringify({ archlens: '2.0', name: 'Longe', store: { kind: 'gbrain', mode: 'git', repo: '../clone', branch: 'main' } }));
+  git('-C', 'clone', 'commit', '-q', '--allow-empty', '-m', 'início');
+  git('-C', 'clone', 'push', '-q', 'origin', 'HEAD:main');
+  renameSync(join(top, 'remoto.git'), join(top, 'fora.git'));
+  const { child, url, seen, done } = await serving([join(top, 'base')], { env });
+  try {
+    while (!/aviso: sem contato com a base "\S+"; o servidor continua tentando/.test(seen.out)) { assert.equal(child.exitCode, null, seen.out); await new Promise(r => setTimeout(r, 20)); }
+    const list = async () => (await (await fetch(`${url}/api/bases`)).json())[0];
+    const lost = await list();
+    assert.deepEqual([lost.ok, typeof lost.lost], [false, 'string']);
+    renameSync(join(top, 'fora.git'), join(top, 'remoto.git'));
+    while ((await list()).lost) await new Promise(r => setTimeout(r, 100));
+    assert.equal(child.exitCode, null);
   } finally { child.kill('SIGTERM'); }
   assert.equal(await done, 0);
 });

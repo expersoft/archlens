@@ -4,6 +4,7 @@ import { request } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './app.ts';
+import { createBaseRegistry } from './bases.ts';
 import { scripted } from './ask/scripted.ts';
 import { startWithLogin } from './test-login.ts';
 
@@ -151,4 +152,18 @@ test('sem login: a rede precisa de um sim, e o uso local não muda', async () =>
     assert.equal((await fetch(`${srv.url}/api/telemetry`)).status, 200);
     assert.equal(srv.publicUrl, srv.url);
   } finally { await srv.close(); }
+});
+
+test('quem não pode ver a base não fica sabendo que ela está sem contato', async () => {
+  const real = createBaseRegistry(config());
+  const registry = { ...real, staleSince: () => '2027-01-02T10:00:00.000Z' };
+  try {
+    await withLogin(async s => {
+      const cookie = await as(s, 'l');
+      const stale = async (path, who) => { const r = await s.call(path, { cookie: who }); await r.text(); return [r.status, r.headers.get('x-archlens-stale')]; };
+      assert.deepEqual(await stale('/api/bases/tele/catalog', cookie), [404, null]);
+      assert.deepEqual(await stale('/api/bases/loja/catalog'), [401, null]);
+      assert.deepEqual(await stale('/api/bases/loja/catalog', cookie), [200, '2027-01-02T10:00:00.000Z']);
+    }, { registry });
+  } finally { await real.close(); }
 });

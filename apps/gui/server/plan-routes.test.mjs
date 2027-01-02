@@ -298,7 +298,7 @@ test('base MCP → 409 E_GUI_PLAN_MCP', async () => {
   cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
   const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { checkMs: 100000 });
   await real.ready;
-  const registry = { list: () => real.list(), onPark: () => {}, close: () => real.close(), context: async id => ({ ...real.get(id), store: { ...real.get(id).store, mcp: true } }) };
+  const registry = { list: () => real.list(), onPark: () => {}, staleSince: id => real.staleSince(id), close: () => real.close(), context: async id => ({ ...real.get(id), store: { ...real.get(id).store, mcp: true } }) };
   return withPlan(async url => {
     for (const p of ['plan', 'plan/open', 'plan/preview', 'plan/actions', 'plan/flip', 'plan/apply', 'plan/notes', 'plan/outputs', 'plan/edit', 'plan/element', 'plan/find', 'plan/folder', 'plan/crossing', 'plan/catalog', 'plan/view']) {
       const r = await post(url, p, { draft: newDraft({ id: 'loja', version: '' }), message: 'x', history: [], confirm: 'x', notes: 'x', id: 'loja', spec: {} });

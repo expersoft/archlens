@@ -12,7 +12,7 @@ export interface FreshnessOptions {
   waitMs: number; retryMs: number; retryMaxMs: number;
 }
 export interface Freshness {
-  /** Somebody uses the base: checks if it is time to, and waits for it up to `waitMs`; `whole`: checks anyway and waits until it ends. Never rejects. */
+  /** Somebody uses the base: checks if it is time to, and waits for it until `waitMs` after it began; `whole`: checks anyway and waits until it ends. Never rejects. */
   use(opts?: { whole?: boolean }): Promise<void>;
   /** Checks now, sharing the one under way; resolves when it ends, and never rejects. */
   check(): Promise<void>;
@@ -21,6 +21,7 @@ export interface Freshness {
 
 export function createFreshness({ check, intervalMs, waits, failing, waitMs, retryMs, retryMaxMs }: FreshnessOptions): Freshness {
   let under: Promise<void> | null = null;
+  let beganAt = 0;
   let endedAt: number | undefined;
   let delay = retryMs;
   let retry: NodeJS.Timeout | undefined;
@@ -33,11 +34,15 @@ export function createFreshness({ check, intervalMs, waits, failing, waitMs, ret
     retry = setTimeout(() => { delay = Math.min(delay * 2, retryMaxMs); void now(); }, delay);
     retry.unref?.();
   }
-  const now = (): Promise<void> => (under ??= (closed ? Promise.resolve() : check()).catch(() => {}).finally(() => {
-    under = null;
-    endedAt = Date.now();
-    arm();
-  }));
+  function now(): Promise<void> {
+    if (under !== null) return under;
+    beganAt = Date.now();
+    return under = (closed ? Promise.resolve() : check()).catch(() => {}).finally(() => {
+      under = null;
+      endedAt = Date.now();
+      arm();
+    });
+  }
 
   return {
     check: now,
@@ -49,7 +54,8 @@ export function createFreshness({ check, intervalMs, waits, failing, waitMs, ret
       const checking = now();
       if (!waits()) return;
       let over: NodeJS.Timeout | undefined;
-      await Promise.race([checking, new Promise<void>(go => { over = setTimeout(go, waitMs); })]);
+      const left = Math.min(waitMs, Math.max(0, beganAt + waitMs - Date.now())); // from when it began: who uses the base twice in a row waits once
+      await Promise.race([checking, new Promise<void>(go => { over = setTimeout(go, left); })]);
       clearTimeout(over);
     },
     close() { closed = true; clearTimeout(retry); },

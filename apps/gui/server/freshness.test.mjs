@@ -48,8 +48,8 @@ test('conferência travada: o uso segue em 1 s, e o seguinte não começa outra'
   await f.pass(1);
   assert.equal(await f.done(use), true);
   const next = f.fresh.use();
-  await f.pass(1000);
-  assert.equal(await f.done(next), true);
+  await f.pass(0);
+  assert.equal(await f.done(next), true, 'o prazo conta do começo da conferência');
   assert.equal(f.checks.length, 1);
 });
 

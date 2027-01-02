@@ -292,6 +292,8 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
       slot.signature = undefined; // reads even if nothing seems to have changed
       await slot.fresh.check();
     },
+    /** Since when a base is answered from its last reading, without contact (ISO); undefined: it is not. */
+    staleSince(id: string): string | undefined { const s = slots.get(id); return s?.ctx && s.lost; },
     /** Calls `fn` when a base leaves the memory. */
     onPark(fn: (id: string) => void): void { onPark.push(fn); },
     list: (): BaseStatus[] => [...slots.values()].map(({ entry, ctx, name, parked, loading, error, lost }) => {

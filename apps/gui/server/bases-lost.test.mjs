@@ -259,3 +259,34 @@ test('volta com a base mudada por outra pessoa: aplicar mostra o plano novo', t 
   const s = openStore(resolveBase(g.dir));
   assert.equal((await s.read()).raw.model.elements[0].name, 'Mudado por ana');
 })));
+
+const STALE = 'x-archlens-stale';
+test('toda resposta sobre a base diz que sai da cópia, e desde quando; sem queda, nenhuma', t => withFiles(t, {}, async (f, reg) => {
+  const srv = await startServer({ config: { port: 0, bases: [{ id: 'g', path: f.dir }], plan: PLAN }, registry: reg });
+  t.after(() => srv.close());
+  const ask = async (path, body) => {
+    const r = await fetch(`${srv.url}/api/bases${path}`, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    await r.text();
+    return [r.status, r.headers.get(STALE)];
+  };
+  const spec = { notation: 'c4', level: 'landscape' };
+  const all = async () => [await ask('/g/catalog'), await ask('/g/view', { spec, mode: 'force' }), await ask('/g/elements/nao-existe/actions'), await ask('/g/view', {}), await ask('/g/plan/edit', { edit: { op: 'rename', id: 'loja', name: 'x' } })];
+  assert.deepEqual(await all(), [[200, null], [200, null], [400, null], [400, null], [200, null]]);
+  control(f.top, { failIn: 'readIfChanged', errno: 'EIO' });
+  f.touch();
+  await reg.refresh();
+  const since = reg.list()[0].lost;
+  assert.deepEqual(await all(), [[200, since], [200, since], [400, since], [400, since], [200, since]]);
+  assert.deepEqual(await ask(''), [200, null], 'a lista traz a hora no corpo');
+  assert.deepEqual(await ask('/outra/catalog'), [404, null]);
+}));
+
+test('listar as bases não é uso', t => withFiles(t, { checkMs: 0 }, async (f, reg) => {
+  const srv = await startServer({ config: { port: 0, bases: [{ id: 'g', path: f.dir }] }, registry: reg });
+  t.after(() => srv.close());
+  f.touch();
+  for (let i = 0; i < 5; i++) await (await fetch(`${srv.url}/api/bases`)).json();
+  assert.deepEqual(calls(f.top), ['read']);
+  await (await fetch(`${srv.url}/api/bases/g/catalog`)).json();
+  assert.deepEqual(calls(f.top), ['read', 'readIfChanged']);
+}));

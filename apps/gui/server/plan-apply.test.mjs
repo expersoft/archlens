@@ -832,7 +832,7 @@ async function rereadRegistry(dir) {
     stale,
     arm(fn) { change = fn; },
     current: () => real.get('loja'),
-    list: () => real.list(), onPark: fn => real.onPark(fn), close: () => real.close(), reload: id => real.reload(id),
+    list: () => real.list(), onPark: fn => real.onPark(fn), staleSince: id => real.staleSince(id), close: () => real.close(), reload: id => real.reload(id),
     context: async id => new Proxy(await real.context(id), { get(ctx, key) {
       if (real.get(id) !== ctx) stale.push(key);
       return Reflect.get(ctx, key);
