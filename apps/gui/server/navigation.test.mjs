@@ -11,7 +11,7 @@ import { actionsFor, flipSpec, folderView, titleFor } from './navigation.ts';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const ex = n => join(root, 'examples', n, 'architecture');
 const reg = createBaseRegistry({ port: 1, bases: [
-  { id: 'loja', path: ex('loja-online') }, { id: 'tele', path: ex('telemedicina') }] }, { pollMs: 100000 });
+  { id: 'loja', path: ex('loja-online') }, { id: 'tele', path: ex('telemedicina') }] }, { checkMs: 100000 });
 await reg.ready;
 const loja = reg.get('loja');
 const tele = reg.get('tele');

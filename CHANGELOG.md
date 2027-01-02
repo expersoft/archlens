@@ -36,6 +36,9 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   comando só, e a base para produção. O [guia do administrador](docs/servidor.md) vai da instalação à restauração ensaiada.
 - **Chart Helm para Kubernetes,** em `oci://ghcr.io/expersoft/charts/archlens`, com exemplos para EKS, AKS e clusters da empresa. Testado num cluster local; EKS e AKS ainda não
   ([como instalar](docs/servidor.md#11-kubernetes)).
+- **Queda de contato não tira mais a base do ar.** Sem a rede, o disco ou o remoto do gbrain, a GUI continua com a última leitura, diz desde quando, guarda o
+  rascunho e espera para aplicar; quando o contato volta, ela percebe sozinha. `/readyz` continua 200, e a métrica `archlens_base_stale` avisa quem opera
+  ([GUI](docs/GUI.md)).
 - **`archlens login-check`** confere a configuração do login antes de abrir para o time: segredos, emissor, grupos e endereços de retorno.
 - **Blocos de login prontos** para Keycloak, Entra ID, Okta e Cognito em `deploy/login/`. O servidor recusa um bloco com campo por preencher.
 - **O log diz quando alguém entra e não vê base nenhuma,** e se o provedor mandou os grupos.
@@ -71,6 +74,8 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 - **Uma gravação só mexe nos arquivos que a mudança toca.** Os commits, inclusive os do gbrain, trazem só as páginas afetadas. Uma página ou um JSON
   formatado à mão fica como está até uma mudança tocá-lo; antes, qualquer gravação o reescrevia. Um texto que alguém escreve durante um apply, numa
   página que ele não toca, não causa mais conflito.
+- **A GUI só confere a base quando alguém a usa,** e não mais a cada poucos segundos: uma base parada não é lida, e depois de 30 minutos sai da
+  memória. Uma mudança feita por fora aparece na primeira ação, se a última conferência tem mais de 2 segundos (30 num gbrain).
 - **A GUI não trava enquanto lê, planeja ou grava uma base grande.** Cada base tem uma thread própria: as outras bases, e as visões
   da mesma base, continuam respondendo. Refazer o plano não relê a base; Aplicar continua relendo antes de gravar.
 - **O `archlens serve` mostra o endereço na hora** e carrega as bases em segundo plano; a página avisa e abre sozinha. Uma base única

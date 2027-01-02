@@ -16,7 +16,7 @@ const drop = id => delta({ ops: [{ op: 'remove', id }] });
 async function withBase(fn) {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-after-')), 'arch');
   cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
-  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja-online', path: dir }] }, { pollMs: 100000 });
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja-online', path: dir }] }, { checkMs: 100000 });
   await reg.ready;
   try { await fn(reg.get('loja-online')); } finally { await reg.close(); }
 }

@@ -26,7 +26,7 @@ const NEW = {
 async function withBase(fn) {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-pagent-')), 'arch');
   cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
-  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja-online', path: dir }] }, { pollMs: 100000 });
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja-online', path: dir }] }, { checkMs: 100000 });
   await reg.ready;
   const ctx = reg.get('loja-online');
   return Promise.resolve(fn(ctx)).finally(() => reg.close());

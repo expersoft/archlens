@@ -14,6 +14,8 @@ export type DrawnView = Pick<BuiltView, 'data' | 'alertInfo'> & { html: string }
 export interface ViewRequest { kind: 'view'; baseId: string; version: string | null; raw?: RawModel; spec: SpecInput; force: boolean }
 export interface DrawRequest { kind: 'draw'; view: DrawableView; title: string; subtitle?: string }
 export interface LayoutRequest { kind: 'layout'; view: DrawableView }
+/** Without an answer. */
+export interface ForgetMessage { forget: string }
 export type JobRequest = ViewRequest | DrawRequest | LayoutRequest;
 /** An error as plain data. */
 export interface PlainError { name?: string; message: string; code?: string; hint?: string; stack?: string }
@@ -174,6 +176,10 @@ export function createViewPool({
   }
 
   return {
+    /** Nobody uses this base for now: its model leaves the workers, which get it again with the next request. */
+    forget(baseId: string): void {
+      for (const { slots } of Object.values(lanes)) for (const { worker, versions } of slots) if (versions.delete(baseId)) worker.postMessage({ forget: baseId } satisfies ForgetMessage);
+    },
     /**
      * Always pass `raw`: only the pool knows whether the worker that gets the job has this version. Equal requests share one
      * calculation, and get the same promises. `map`: the summary map, as soon as it is ready (null when the view is not heavy or the map failed); it

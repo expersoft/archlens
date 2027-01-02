@@ -11,8 +11,8 @@ export interface Orders {
   delayMs?: number; only?: string[];
   /** The method in which the worker ends with code 3 (an apply writes first), and how long after a call it ends by itself. */
   dieIn?: string; exitIdleMs?: number;
-  /** The method that fails. */
-  failIn?: string;
+  /** The method that fails, and the code of its error (EACCES). */
+  failIn?: string; errno?: string;
   /** A delta somebody else applies right before the next apply. */
   writeFirst?: Delta;
   /** Whether a folder takes the place of the document after an apply. */

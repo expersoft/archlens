@@ -43,7 +43,7 @@ export function requireObject(value: unknown, path: string): object {
 export function readJson(path: string): unknown {
   let text: string;
   try { text = readFileSync(path, 'utf8'); } catch (e) {
-    throw storeError('E_STORE_JSON', `${path}: JSON inválido: ${(e as Error).message}`, { file: path });
+    throw storeError('E_STORE_JSON', `${path}: JSON inválido: ${(e as Error).message}`, { file: path, cause: e });
   }
   return parseJson(text, path);
 }

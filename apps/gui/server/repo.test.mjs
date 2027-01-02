@@ -71,7 +71,7 @@ const post = (url, path, body) => fetch(`${url}/api/bases/loja/${path}`, { metho
 async function withBase(fn) {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-prepo-')), 'arch');
   cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
-  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000 });
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja', path: dir }] }, { checkMs: 100000 });
   await reg.ready;
   return Promise.resolve(fn(reg.get('loja'))).finally(() => reg.close());
 }

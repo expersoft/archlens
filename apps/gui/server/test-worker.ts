@@ -18,10 +18,10 @@ const counted = (store: OpenedStore) => new Proxy(store, { get(target, method) {
   const value = Reflect.get(target, method);
   if (typeof method !== 'string' || !COUNTED.has(method)) return value;
   return async (...args: unknown[]) => {
-    const { delayMs, only, dieIn, exitIdleMs, failIn, writeFirst, blockDocument, breakAfter } = orders();
+    const { delayMs, only, dieIn, exitIdleMs, failIn, errno = 'EACCES', writeFirst, blockDocument, breakAfter } = orders();
     log('start', method);
     if (delayMs && (!only || only.includes(method))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs); // blocks, as the synchronous git does
-    if (failIn === method) throw new Error(`EACCES: ${data.path}/x`);
+    if (failIn === method) throw Object.assign(new Error(`${errno}: ${data.path}/x`), { code: errno });
     if (dieIn === method && method !== 'apply') process.exit(3);
     if (method === 'apply' && writeFirst) {
       writeFileSync(join(top, 'controle.json'), '{}');

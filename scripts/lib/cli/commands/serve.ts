@@ -56,7 +56,9 @@ export const command: Command = {
     await srv.ready;
     if (stopping) return 0;
     const bases = registry.list();
-    const bad = args.config ? (bases.some(b => b.ok) ? null : bases[0]) : bases.find(b => !b.ok);
+    // One out of reach is not wrong: it opens by itself.
+    for (const b of bases) if (b.lost) gui.log.warn(`aviso: sem contato com a base "${b.id}"; o servidor continua tentando`);
+    const bad = args.config ? (bases.some(b => b.ok || b.lost) ? null : bases[0]) : bases.find(b => !b.ok && !b.lost);
     if (!bad) return 0;
     const why = bad.error ?? 'nenhuma base válida';
     // With the internal port, /readyz says it and whoever runs the server waits: the base is read again until it opens.

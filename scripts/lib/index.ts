@@ -18,7 +18,8 @@ export type { Model, ModelElement, ModelIssue, ModelRelationship } from './model
 export type { C4Kind, ElementType, Layer, RelationshipType, Status } from './registry.ts';
 export type { SpecInput } from './view-ir.ts';
 export type { OpenedStore } from './store/index.ts';
-export type { Connector, Locator, ObjectConflict } from './store/contract.ts';
+export type { Connector, Locator, ObjectConflict, Versioning } from './store/contract.ts';
+export { baseVersions } from './store/contract.ts';
 export type { StoreOp } from './store/ops.ts';
 export type { StoredSnapshot } from './store/snapshot.ts';
 export type { View } from './query.ts';
@@ -34,6 +35,7 @@ export { MANIFEST, openStore, resolveBase } from './store/index.ts';
 export { initBase } from './store/config.ts';
 export { backupsIn } from './backup.ts';
 export { readJson } from './store/folder.ts';
+export { isUnreachable, probeStore, unreachableError } from './store/contact.ts';
 export { docsUnsupported } from './store/errors.ts';
 
 // model

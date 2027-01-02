@@ -43,6 +43,10 @@ export async function createMetrics({ version, bases }: { version: string; bases
     name: 'archlens_base_up', help: '1 se a base está aberta', labelNames: ['base'], registers,
     collect() { for (const b of bases()) this.set({ base: b.id }, b.ok ? 1 : 0); },
   });
+  new Gauge({
+    name: 'archlens_base_stale', help: '1 enquanto a base responde pela última leitura, sem contato', labelNames: ['base'], registers,
+    collect() { for (const b of bases()) this.set({ base: b.id }, b.ok && b.lost ? 1 : 0); },
+  });
   new Gauge({ name: 'archlens_build_info', help: 'A versão que está no ar', labelNames: ['version'], registers }).set({ version }, 1);
   return {
     request(method, route, status, seconds) {

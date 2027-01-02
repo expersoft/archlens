@@ -85,7 +85,7 @@ test('Node 22: o servidor da GUI, no processo e num worker, também fica no cach
   const url = f => JSON.stringify(new URL(`../${f}`, import.meta.url).href);
   const code = `await import(${url('scripts/ts-cache.mjs')});
     const { createBaseRegistry } = await import(${url('apps/gui/server/bases.ts')});
-    const reg = createBaseRegistry({ bases: [{ id: 'x', path: ${JSON.stringify(fileURLToPath(new URL('../examples/loja-online/architecture', import.meta.url)))} }] }, { pollMs: 1e6 });
+    const reg = createBaseRegistry({ bases: [{ id: 'x', path: ${JSON.stringify(fileURLToPath(new URL('../examples/loja-online/architecture', import.meta.url)))} }] }, { checkMs: 1e6 });
     reg.close();
     const { Worker } = await import('node:worker_threads');
     const { CORE_WORKER_ARGV } = await import(${url('scripts/lib/index.ts')});

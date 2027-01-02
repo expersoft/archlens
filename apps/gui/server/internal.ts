@@ -16,7 +16,7 @@ export interface Internal {
 }
 
 /** The message of an error may name paths of this machine: only its code. */
-const told = ({ id, ok, loading, error }: BaseStatus) => ({ id, ...(ok ? { ok } : loading ? { loading } : { error: /^E_\w+/.exec(error ?? '')?.[0] ?? 'erro' }) });
+const told = ({ id, ok, loading, error, lost }: BaseStatus) => ({ id, ...(ok ? { ok } : {}), ...(lost ? { lost: true } : ok ? {} : loading ? { loading } : { error: /^E_\w+/.exec(error ?? '')?.[0] ?? 'erro' }) });
 
 export async function startInternal({ port: wanted, host, bases, metrics }: InternalOptions): Promise<Internal> {
   let serving = false;
@@ -24,7 +24,7 @@ export async function startInternal({ port: wanted, host, bases, metrics }: Inte
     '/healthz': async () => [200, 'application/json', '{"ok":true}'],
     '/readyz': async () => {
       const list = bases();
-      const ready = serving && list.some(b => b.ok);
+      const ready = serving && list.some(b => b.ok || b.lost); // starting this server again would not bring the contact back
       return [ready ? 200 : 503, 'application/json', JSON.stringify({ ready, bases: list.map(told) })];
     },
     '/metrics': async () => [200, metrics.contentType, await metrics.text()],

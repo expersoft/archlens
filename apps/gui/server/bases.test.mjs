@@ -20,7 +20,7 @@ const tmp = () => mkdtempSync(join(tmpdir(), 'archlens-gui-'));
 
 test('lista as duas bases de exemplo', async () => {
   const reg = createBaseRegistry({ port: 1, bases: [
-    { id: 'loja-online', path: ex('loja-online') }, { id: 'telemedicina', path: ex('telemedicina') }] }, { pollMs: 100000 });
+    { id: 'loja-online', path: ex('loja-online') }, { id: 'telemedicina', path: ex('telemedicina') }] }, { checkMs: 100000 });
   await reg.ready;
   try {
     const l = reg.list();
@@ -35,7 +35,7 @@ test('base 1.x aparece com erro e as outras seguem', async () => {
   const old = tmp();
   writeFileSync(join(old, 'archlens.json'), '{"name":"x","elements":[]}');
   const reg = createBaseRegistry({ port: 1, bases: [
-    { id: 'loja-online', path: ex('loja-online') }, { id: 'velha', path: old }, { id: 'sumiu', path: join(old, 'nao-existe') }] }, { pollMs: 100000 });
+    { id: 'loja-online', path: ex('loja-online') }, { id: 'velha', path: old }, { id: 'sumiu', path: join(old, 'nao-existe') }] }, { checkMs: 100000 });
   await reg.ready;
   try {
     const l = reg.list();
@@ -53,7 +53,7 @@ test('base 1.x aparece com erro e as outras seguem', async () => {
 test('refresh recarrega quando a base muda; systemOf e kind', async () => {
   const dir = join(tmp(), 'arch');
   cpSync(ex('loja-online'), dir, { recursive: true });
-  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'l', name: 'Minha', path: dir }] }, { pollMs: 100000 });
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'l', name: 'Minha', path: dir }] }, { checkMs: 100000 });
   await reg.ready;
   try {
     const before = reg.get('l');
@@ -136,7 +136,7 @@ test('base gbrain git: a conferência roda numa worker thread e recarrega quando
   const { user, write, raw } = gitSandbox();
   const ana = user('ana'), bia = user('bia');
   await write(ana.store(), raw('Vendas'));
-  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'g', path: bia.dir }] }, { pollMs: 100000, remotePollMs: 100000 });
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'g', path: bia.dir }] }, { checkMs: 100000, remoteCheckMs: 100000 });
   await reg.ready;
   try {
     const before = reg.get('g');
@@ -180,7 +180,7 @@ async function watching(dir, fn) {
   return seen;
 }
 
-const registryOf = (dir, options) => createBaseRegistry({ port: 1, bases: [{ id: 'b', path: dir }] }, { pollMs: 100000, worker: TEST_WORKER, ...options });
+const registryOf = (dir, options) => createBaseRegistry({ port: 1, bases: [{ id: 'b', path: dir }] }, { checkMs: 100000, worker: TEST_WORKER, ...options });
 const nameOf = (reg, id) => reg.get('b').model.elements.get(id)?.name;
 const edit = (path, from, to) => {
   const text = readFileSync(path, 'utf8');
@@ -271,16 +271,96 @@ test('atalho que volta para a própria base não impede a conferência', { skip:
   } finally { reg.close(); }
 });
 
-test('o ciclo periódico recarrega a base editada sem ninguém pedir', async () => {
+test('mudança feita por fora aparece na 1ª ação depois do intervalo, e sem uso nada é lido', async () => {
   const dir = await smallBase('markdown');
-  const reg = registryOf(dir, { pollMs: 50 });
+  const reg = registryOf(dir, { checkMs: 30, retryMs: 20 });
+  await reg.ready;
+  try {
+    const idle = await watching(dir, () => new Promise(done => setTimeout(done, 300)));
+    assert.deepEqual(idle, { reads: 0, mainReads: [] });
+    edit(join(dir, SALES), 'Vendas', 'Compra');
+    await new Promise(done => setTimeout(done, 300));
+    assert.equal(nameOf(reg, 'vendas'), 'Vendas', 'ninguém usou');
+    assert.equal((await reg.context('b')).model.elements.get('vendas').name, 'Compra');
+  } finally { reg.close(); }
+});
+
+test('dentro do intervalo, o uso não confere', async () => {
+  const dir = await smallBase('markdown');
+  const reg = registryOf(dir, { checkMs: 60_000 });
   await reg.ready;
   try {
     edit(join(dir, SALES), 'Vendas', 'Compra');
-    const limit = Date.now() + 10000;
-    while (nameOf(reg, 'vendas') !== 'Compra' && Date.now() < limit) await new Promise(done => setTimeout(done, 20));
-    assert.equal(nameOf(reg, 'vendas'), 'Compra');
+    assert.equal((await reg.context('b')).model.elements.get('vendas').name, 'Vendas');
   } finally { reg.close(); }
+});
+
+test('releitura que passa da espera: responde com a cópia e termina em segundo plano', async () => {
+  const dir = await smallBase('markdown');
+  const reg = registryOf(dir, { checkMs: 0, waitMs: 100 });
+  await reg.ready;
+  try {
+    control(dirname(dir), { delayMs: 1000, only: ['readIfChanged'] });
+    edit(join(dir, SALES), 'Vendas', 'Compra');
+    const since = performance.now();
+    assert.equal((await reg.context('b')).model.elements.get('vendas').name, 'Vendas');
+    assert.ok(performance.now() - since < 800);
+    await reg.refresh(); // a mesma que está em curso
+    assert.equal(nameOf(reg, 'vendas'), 'Compra');
+    assert.deepEqual(calls(dirname(dir)), ['read', 'readIfChanged']);
+  } finally { await reg.close(); }
+});
+
+test('conferir não espera a gravação em curso', async () => {
+  const dir = await smallBase('markdown');
+  const reg = registryOf(dir, { checkMs: 0, waitMs: 5000 });
+  await reg.ready;
+  try {
+    control(dirname(dir), { delayMs: 1500, only: ['read'] });
+    const before = calls(dirname(dir)).length;
+    const write = reg.write('b', 'writeNotes', { notes: { notes: 'x' } });
+    while (calls(dirname(dir)).length === before) await new Promise(done => setTimeout(done, 5)); // já está no conector
+    const since = performance.now();
+    await reg.context('b');
+    assert.ok(performance.now() - since < 1000, 'nada mudou ainda: não há o que reler');
+    await write;
+  } finally { await reg.close(); }
+});
+
+test('gbrain git: sem commit novo a base não é lida; com um, a ação seguinte mostra', async () => {
+  const { user, write, raw } = gitSandbox();
+  const ana = user('ana'), bia = user('bia');
+  await write(ana.store(), raw('Vendas'));
+  const reg = registryOf(bia.dir, { remoteCheckMs: 0 });
+  await reg.ready;
+  const top = dirname(bia.dir);
+  try {
+    for (let i = 0; i < 3; i++) await reg.refresh();
+    assert.deepEqual(calls(top), ['read']);
+    await write(ana.store(), raw('Compra'));
+    assert.equal((await reg.context('b')).model.elements.get('vendas').name, 'Vendas', 'não espera o git');
+    await reg.refresh();
+    assert.equal((await reg.context('b')).model.elements.get('vendas').name, 'Compra');
+    assert.deepEqual(calls(top), ['read', 'readIfChanged']);
+  } finally { await reg.close(); }
+});
+
+test('uma base com a pasta travada não segura outra, e cada uso dela espera no máximo o prazo', async () => {
+  const dir = await smallBase('markdown'), other = await smallBase('markdown');
+  let stuck = false, asked = 0;
+  const reach = p => { if (!stuck || p !== dir) return Promise.resolve(); asked++; return new Promise(() => {}); };
+  const reg = createBaseRegistry({ bases: [{ id: 'b', path: dir }, { id: 'outra', path: other }] }, { checkMs: 0, waitMs: 300, worker: TEST_WORKER, reach });
+  await reg.ready;
+  try {
+    stuck = true;
+    const since = performance.now();
+    const all = Promise.all(Array.from({ length: 10 }, () => reg.context('b')));
+    await reg.context('outra');
+    assert.ok(performance.now() - since < 250);
+    for (const ctx of await all) assert.equal(ctx.model.elements.get('vendas').name, 'Vendas');
+    assert.ok(performance.now() - since < 600);
+    assert.equal(asked, 1);
+  } finally { await reg.close(); }
 });
 
 test('edição feita durante a leitura entra no ciclo seguinte', async () => {
@@ -302,6 +382,18 @@ test('edição feita durante a leitura entra no ciclo seguinte', async () => {
   } finally { reg.close(); }
 });
 
+test('reload sem conferência em curso confere uma vez só: numa base grande, cada uma percorre todas as páginas', async () => {
+  const dir = await smallBase('json');
+  let asked = 0;
+  const reg = createBaseRegistry({ bases: [{ id: 'b', path: dir }] }, { checkMs: 60_000, worker: TEST_WORKER, reach: async () => { asked++; } });
+  try {
+    await reg.ready;
+    asked = 0;
+    await reg.reload('b');
+    assert.equal(asked, 1);
+  } finally { await reg.close(); }
+});
+
 test('reload depois de gravar continua lendo a versão nova', async () => {
   const dir = await smallBase('markdown');
   const reg = registryOf(dir);
@@ -319,7 +411,7 @@ test('reload depois de gravar continua lendo a versão nova', async () => {
 
 test('a leitura local espera a gravação da GUI, e o modelo antigo segue servindo', async () => {
   const dir = await smallBase('markdown'), other = await smallBase('markdown');
-  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'b', path: dir }, { id: 'outra', path: other }] }, { pollMs: 100000, worker: TEST_WORKER });
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'b', path: dir }, { id: 'outra', path: other }] }, { checkMs: 100000, worker: TEST_WORKER });
   await reg.ready;
   try {
     await reg.refresh();
@@ -346,7 +438,7 @@ test('a leitura local espera a gravação da GUI, e o modelo antigo segue servin
 
 test('percorrer os arquivos não segura a fila da base', async () => {
   const dir = await smallBase('markdown');
-  const reg = registryOf(dir);
+  const reg = registryOf(dir, { waitMs: 1 }); // quem usa não espera o percurso: só a fila interessa aqui
   await reg.ready;
   const { statSync: original } = fs;
   const order = [];
@@ -412,7 +504,7 @@ const pointTo = (dir, store) => writeFileSync(manifestOf(dir), JSON.stringify({ 
 
 test('base local que vai para o gbrain (mcp) e volta usa de novo o conector local', async () => {
   const dir = await smallBase('json');
-  const reg = registryOf(dir, { pollMs: 100000, remotePollMs: 100000 });
+  const reg = registryOf(dir, { checkMs: 100000, remoteCheckMs: 100000 });
   await reg.ready;
   try {
     await reg.refresh();
@@ -438,7 +530,7 @@ test('base local que vai para o gbrain (git) e volta, com o mesmo conteúdo, tro
   const gbrain = JSON.parse(readFileSync(manifestOf(dir), 'utf8')).store;
   pointTo(dir, { kind: 'json' });
   await write(openStore(resolveBase(dir)), raw('Vendas'));
-  const reg = registryOf(dir, { pollMs: 100000, remotePollMs: 100000 });
+  const reg = registryOf(dir, { checkMs: 100000, remoteCheckMs: 100000 });
   await reg.ready;
   try {
     await reg.refresh();
@@ -463,7 +555,7 @@ test('base gbrain que muda de branch com o mesmo conteúdo passa a gravar na bra
   await write(ana.store(), raw('Vendas'));
   pointTo(ana.dir, { ...main, branch: 'outra' });
   await write(ana.store(), raw('Vendas'));
-  const reg = registryOf(bia.dir, { pollMs: 100000, remotePollMs: 100000 });
+  const reg = registryOf(bia.dir, { checkMs: 100000, remoteCheckMs: 100000 });
   await reg.ready;
   try {
     const before = reg.get('b');
@@ -477,7 +569,7 @@ test('base gbrain que muda de branch com o mesmo conteúdo passa a gravar na bra
 
 test('primeira carga: ready espera todas; a base que falha não impede as outras nem rejeita', async () => {
   const good = await smallBase('json'), bad = join(tmp(), 'nada');
-  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'ruim', path: bad }, { id: 'boa', path: good }] }, { pollMs: 100000 });
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'ruim', path: bad }, { id: 'boa', path: good }] }, { checkMs: 100000 });
   try {
     assert.deepEqual(reg.list()[1], { id: 'boa', name: 'boa', ok: false, loading: true });
     assert.throws(() => reg.get('boa'), /ainda carregando/);
@@ -491,7 +583,7 @@ test('primeira carga: ready espera todas; a base que falha não impede as outras
 
 test('arquivo que se quebra entre duas conferências: a base sai do ar com o erro, sem rejeição solta, e volta quando consertado', async () => {
   const dir = await smallBase('markdown');
-  const reg = registryOf(dir, { pollMs: 20 });
+  const reg = registryOf(dir, { checkMs: 0, retryMs: 20 });
   const loose = [];
   const onLoose = e => loose.push(e);
   process.on('unhandledRejection', onLoose);
@@ -500,7 +592,7 @@ test('arquivo que se quebra entre duas conferências: a base sai do ar com o err
     await reg.ready;
     const manifest = readFileSync(manifestOf(dir), 'utf8');
     writeFileSync(manifestOf(dir), '{');
-    await until(false);
+    await assert.rejects(reg.context('b'), /archlens\.json/);
     assert.equal(reg.list()[0].ok, false);
     assert.match(reg.list()[0].error, /archlens\.json/);
     writeFileSync(manifestOf(dir), manifest);
@@ -541,7 +633,10 @@ test('edição só na documentação: quem lê depois recebe o texto novo', asyn
     const page = readFileSync(join(dir, SALES), 'utf8');
     writeFileSync(join(dir, SALES), `${page.trimEnd()}\n\nTexto escrito à mão.\n`);
     await reg.refresh();
+    const before = calls(dirname(dir)).length;
     assert.match(await reg.get('b').readDoc('vendas'), /Texto escrito à mão\./);
+    assert.equal(await reg.get('b').readDoc('toString'), null);
+    assert.equal(calls(dirname(dir)).length, before, 'da cópia, sem ir ao conector');
     const { ctx, out } = await reg.run('b', 'docs', null);
     assert.match(out.vendas, /Texto escrito à mão\./);
     assert.equal(ctx, reg.get('b'));
@@ -550,14 +645,14 @@ test('edição só na documentação: quem lê depois recebe o texto novo', asyn
 
 test('uma base lenta não segura outra', async () => {
   const slow = await smallBase('markdown'), other = await smallBase('markdown');
-  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'lenta', path: slow }, { id: 'outra', path: other }] }, { pollMs: 100000, worker: TEST_WORKER });
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'lenta', path: slow }, { id: 'outra', path: other }] }, { checkMs: 100000, worker: TEST_WORKER });
   await reg.ready;
   try {
     control(dirname(slow), { delayMs: 2000, only: ['readIfChanged'] });
     const reading = reg.reload('lenta');
     await new Promise(done => setTimeout(done, 100));
     const since = performance.now();
-    await reg.run('outra', 'doc', { id: 'vendas' });
+    await reg.run('outra', 'docs', null);
     assert.ok(performance.now() - since < 200);
     assert.equal(reg.get('lenta').model.elements.get('vendas').name, 'Vendas', 'o modelo em memória segue servindo');
     await reading;
@@ -578,4 +673,58 @@ test('building: um de cada vez por base, mesmo depois de uma falha', async () =>
     await Promise.all([assert.rejects(step('a', 30, true), /a/), step('b', 0)]);
     assert.deepEqual(order, ['+a', '-a', '+b', '-b']);
   } finally { await reg.close(); }
+});
+
+/** A base that leaves the memory soon; `parked` tells when. */
+async function parking(t, parkMs = 100) {
+  const dir = await smallBase('markdown');
+  const reg = registryOf(dir, { parkMs });
+  t.after(() => reg.close());
+  const parked = [];
+  reg.onPark(id => parked.push(id));
+  await reg.ready;
+  const gone = async n => { for (let i = 0; parked.length < n; i++) { assert.ok(i < 500, 'não saiu'); await new Promise(done => setTimeout(done, 10)); } };
+  return { dir, top: dirname(dir), reg, parked, gone };
+}
+
+test('sem uso, a base sai da memória e o worker fecha; continua na lista, com o nome, e volta inteira', async t => {
+  const { dir, top, reg, gone } = await parking(t);
+  const before = reg.list();
+  await gone(1);
+  assert.throws(() => reg.get('b'), { code: 'E_GUI_BASE' });
+  assert.deepEqual(reg.list(), before);
+  assert.equal(reg.storeOf('b').kind, 'markdown');
+  edit(join(dir, SALES), 'Vendas', 'Compra');
+  const [a, b] = await Promise.all([reg.context('b'), reg.context('b')]);
+  assert.equal(a, b);
+  assert.equal(a.model.elements.get('vendas').name, 'Compra');
+  assert.deepEqual(calls(top), ['read', 'read'], 'uma leitura só, num worker novo');
+});
+
+test('a base que saiu é esperada até o fim da leitura, e não só até o prazo do uso', async t => {
+  const dir = await smallBase('markdown');
+  const reg = registryOf(dir, { parkMs: 100, waitMs: 50 });
+  t.after(() => reg.close());
+  await reg.ready;
+  await new Promise(done => { const hold = setInterval(() => {}, 1000); reg.onPark(() => { clearInterval(hold); done(); }); }); // its own timer does not hold the process
+  control(dirname(dir), { delayMs: 500 });
+  assert.equal((await reg.context('b')).model.elements.get('vendas').name, 'Vendas');
+});
+
+test('pedido, gravação ou desenho das visões em curso a mantém', async t => {
+  const { top, reg, parked, gone } = await parking(t, 150);
+  control(top, { delayMs: 600 });
+  await reg.write('b', 'writeNotes', { notes: { notes: 'x' } });
+  assert.deepEqual(parked, []);
+  await reg.building('b', () => new Promise(done => setTimeout(done, 600)));
+  assert.deepEqual(parked, []);
+  assert.ok(reg.get('b'));
+  await gone(1);
+});
+
+test('cada uso adia a saída', async t => {
+  const { reg, parked, gone } = await parking(t, 400);
+  for (let i = 0; i < 8; i++) { await reg.context('b'); await new Promise(done => setTimeout(done, 100)); }
+  assert.deepEqual(parked, []);
+  await gone(1);
 });

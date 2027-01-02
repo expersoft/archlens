@@ -136,13 +136,13 @@ function checkAsked({ context, history, chosen }: Body): void {
 /**
  * What an error says to the client: `{ error, code? }`. An archlens error (code E_*) or an http one carries a message
  * written for people; absolute paths in it are cut to the file name. Anything else, system errors (ENOENT, EACCES…)
- * included, is unexpected: it goes to the server log only.
+ * included, is unexpected: it goes to the server log only. Of a base out of reach, also since when.
  */
-export function clientError(e: unknown): { error: string; code?: string } {
+export function clientError(e: unknown): { error: string; code?: string; since?: string } {
   const { status, code } = (e ?? {}) as Partial<HttpError>;
   const ours = /^E_/.test(code ?? '');
   if (ours) requests.getStore()?.onError(code!);
-  if (status || ours) return { error: hideMachinePaths((e as HttpError).message ?? String(e)), ...((e as HttpError).code ? { code: (e as HttpError).code } : {}) };
+  if (status || ours) return { error: hideMachinePaths((e as HttpError).message ?? String(e)), ...((e as HttpError).code ? { code: (e as HttpError).code } : {}), ...(code === 'E_GUI_UNREACHABLE' ? (e as { extra?: { since?: string } }).extra : {}) };
   requests.getStore()?.onError(INTERNAL_ERROR);
   const id = requests.getStore()?.id;
   log.error(id ? `archlens: erro interno (código ${id}):` : 'archlens: erro interno:', { error: e });
@@ -177,7 +177,8 @@ function send(res: ServerResponse, status: number, body: unknown, headers: Outgo
 /** Aborts when the client leaves before the answer. On res, not req: req 'close' also fires once the request body is read. */
 function abortOnClose(res: ServerResponse): AbortController {
   const ctl = new AbortController();
-  res.on('close', () => { if (!res.writableEnded) ctl.abort(); });
+  const left = () => { if (!res.writableEnded) ctl.abort(); };
+  if (res.destroyed) left(); else res.on('close', left); // it may have left while the base was checked
   return ctl;
 }
 
@@ -290,6 +291,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   // Last, as it starts reading the bases: nothing above has to end it when it throws.
   const ownRegistry = !registry;
   registry ??= createBaseRegistry(config!, { worker: baseWorker });
+  registry.onPark(id => pool.forget(id));
 
   // The question as an NDJSON stream: agent events, then result (or error), then done. A closed connection aborts.
   async function ask(req: IncomingMessage, res: ServerResponse, b: string) {
@@ -353,7 +355,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   /** Whether the base takes a plan. */
   const planOf = (base: string): { ok: boolean; reason?: string } => {
     if (!planOn) return { ok: false };
-    return registry.get(base).store.mcp ? { ok: false, reason: PLAN_MCP } : { ok: true };
+    return registry.storeOf(base)?.mcp ? { ok: false, reason: PLAN_MCP } : { ok: true };
   };
   const canIn = (user: User | undefined, base: string): readonly Capability[] => (!authorizer ? ALL_CAPABILITIES : user ? capabilitiesOf(authorizer, user, base) : []);
   const quotaOf = (req: IncomingMessage): { quota?: Quota } => {
@@ -476,8 +478,14 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   const sessions = auth && createSessions(auth);
   const checkPost = (req: IncomingMessage) => checkPostOrigin(req, auth?.publicUrl);
   const authRoutes = auth && createAuthRoutes({ issuer: createIssuer(auth, config?.access ?? {}), sessions: sessions!, audit: audit!, send, checkPost, opens: user => opensAny(authorizer!, user, registry.list().map(b => b.id)) });
+  /** Every answer about a base says whether it comes from the last reading, and since when. */
+  const markStale = (res: ServerResponse, base: string) => {
+    const since = registry.staleSince(base);
+    if (since) res.setHeader('x-archlens-stale', since); else res.removeHeader('x-archlens-stale');
+  };
   /** Answers a request; `named`: the route it turned out to be. */
   const answer = async (req: IncomingMessage, res: ServerResponse, named: (route: string) => void) => {
+    let base: string | undefined; // the one the request is about, once it may be seen
     try {
       if (!hostAllowed(req.headers.host, host, auth?.publicUrl)) throw httpError(403, `Host não permitido: ${req.headers.host ?? '(ausente)'}`);
       const url = new URL(req.url!, 'http://localhost');
@@ -506,8 +514,15 @@ export async function startServer({ config, staticDir, registry, provider, baseW
           try { params = m.slice(1).map(decodeURIComponent); } catch { throw httpError(400, 'URL com codificação inválida'); }
           const user = whoOf.get(req);
           if (user) authorize(need, user, params[0]);
+          if (pathname.startsWith('/api/bases/')) {
+            base = params[0]!;
+            await registry.context(base).catch(() => {}); // one use for the whole request; what is wrong with it is for the route to say
+            markStale(res, base);
+          }
           const out = await fn(req, params, url, res);
-          return out === STREAMED ? undefined : send(res, 200, out);
+          if (out === STREAMED) return;
+          if (base !== undefined) markStale(res, base);
+          return send(res, 200, out);
         }
         if (wrongMethod) throw httpError(405, `método ${req.method} não permitido`);
         throw httpError(404, 'rota desconhecida');
@@ -516,6 +531,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
       throw httpError(404, 'rota desconhecida');
     } catch (e) {
       if (res.headersSent) return void res.end();
+      if (base !== undefined) markStale(res, base);
       if ((e as HttpError).status) return send(res, (e as HttpError).status, { ...clientError(e), ...(e as HttpError).extra });
       if (/^E_/.test((e as CodedError).code ?? '')) return send(res, DRAW_STATUS[(e as CodedError).code!] ?? 400, clientError(e));
       send(res, 500, clientError(e));
@@ -554,7 +570,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     if (ownRegistry) await registry.close();
     throw e;
   }
-  const open = () => { const ok = new Set(registry.list().filter(b => b.ok).map(b => b.id)); return config!.bases.filter(b => ok.has(b.id)); };
+  const open = () => { const ok = new Set(registry.list().filter(b => b.ok && !b.lost).map(b => b.id)); return config!.bases.filter(b => ok.has(b.id)); };
   const backups = config?.backup && scheduleBackups({ backup: config.backup, ready: registry.ready, bases: open, copied: metrics?.backup });
   let internal: Internal | null = null;
   /** What people reach, and who works for it. */

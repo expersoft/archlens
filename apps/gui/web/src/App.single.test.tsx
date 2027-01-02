@@ -680,3 +680,126 @@ describe('nada do que a pessoa faz se perde', () => {
     } finally { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView'); }
   });
 });
+
+describe('a base sem contato', () => {
+  const SINCE = (() => { const d = new Date(); d.setHours(14, 32, 0, 0); return d.toISOString(); })();
+  const LOST = 'Sem contato com a base; ela abre sozinha quando o contato voltar';
+  const unreachable = (m2 = LOST) => new api.ApiError(m2, 'E_GUI_UNREACHABLE', 503, { since: SINCE });
+  const list = (...all: Partial<api.BaseInfo>[]) => m.getBases.mockResolvedValue(all.map((b) => ({ id: 'b', name: 'B', ok: true, can: cans.editor, plan: { ok: true }, ...b })));
+  const banner = () => screen.queryByTestId('lost-notice')?.textContent ?? null;
+  const FACE = 'Sem contato com a base desde 14:32. Você vê a última leitura; aplicar volta quando o contato voltar.';
+  /** An answer about the base said it: the contact is gone, and the list of the server says so too. */
+  const fall = async () => { list({ lost: SINCE }, { id: 'c', name: 'C' }); await act(async () => { api.sayStale('b', SINCE); }); await settle(); };
+  const tick = async (ms: number) => { await act(async () => { vi.advanceTimersByTime(ms); }); await settle(); };
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('mostra a faixa na primeira resposta depois da queda, e a tira sozinha quando o contato volta', async () => {
+    await boot();
+    expect(banner()).toBeNull();
+    await fall();
+    expect(banner()).toBe(FACE);
+    expect(home()).toBe(true);
+    const before = m.getBases.mock.calls.length;
+    await tick(9_000);
+    expect(m.getBases.mock.calls.length).toBe(before);
+    await tick(1_000);
+    expect(m.getBases.mock.calls.length).toBe(before + 1);
+    expect(banner()).toBe(FACE);
+    bases(cans.editor);
+    await tick(10_000);
+    expect(banner()).toBeNull();
+    const after = m.getBases.mock.calls.length;
+    await tick(60_000);
+    expect(m.getBases.mock.calls.length).toBe(after);
+  });
+  it('sem faixa, a tela não pergunta nada', async () => {
+    await boot();
+    const before = m.getBases.mock.calls.length;
+    await tick(60_000);
+    expect(m.getBases.mock.calls.length).toBe(before);
+  });
+  it('fala do rascunho quando há um, e Aplicar espera o contato', async () => {
+    store(DRAFT());
+    await boot();
+    await fall();
+    expect(banner()).toBe(`${FACE} Seu rascunho está guardado.`);
+    await openTab(/Mudanças/);
+    expect(btn('Aplicar')!.disabled).toBe(true);
+    expect(btn('Aplicar')!.title).toBe('Sem contato com a base desde 14:32; aplicar volta quando o contato voltar');
+    await act(async () => { api.sayStale('b', null); });
+    await settle();
+    expect(btn('Aplicar')!.disabled).toBe(false);
+  });
+  it('o contato cai ao aplicar: o erro traz a hora, e o rascunho fica', async () => {
+    store(DRAFT());
+    await boot();
+    await openTab(/Mudanças/);
+    for (const how of ['antes do fluxo', 'no fluxo']) {
+      m.planApplyStream.mockImplementationOnce(async (_b, _d, _h, on) => {
+        if (how === 'antes do fluxo') throw unreachable('Sem contato com a base; nada foi gravado');
+        on({ type: 'step', step: 'check', state: 'start' });
+        on({ type: 'error', error: 'Sem contato com a base; nada foi gravado', code: 'E_GUI_UNREACHABLE', since: SINCE, written: false });
+      });
+      await click('Aplicar');
+      await click(/Confirmar/);
+      expect(screen.getByRole('dialog').textContent, how).toContain('Sem contato com a base desde 14:32; nada foi gravado. Seu rascunho está guardado.');
+      await click('Cancelar');
+      expect(localStorage.getItem('archlens-gui-draft:b')).toBe(JSON.stringify(DRAFT()));
+    }
+  });
+  it('outra base aberta não mostra a faixa da primeira', async () => {
+    await boot();
+    await fall();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Base' }), { target: { value: 'c' } });
+    await settle();
+    expect(banner()).toBeNull();
+    await act(async () => { api.sayStale('b', SINCE); });
+    expect(banner()).toBeNull();
+  });
+  it('o servidor já não tem a cópia: a faixa fica, porque o que está na tela é antigo', async () => {
+    await boot();
+    await fall();
+    list({ ok: false, lost: SINCE, error: LOST });
+    await tick(10_000);
+    expect(banner()).toBe('Sem contato com a base desde 14:32. O que está na tela é de antes disso; o resto volta quando o contato voltar.');
+    bases(cans.editor);
+    await tick(10_000);
+    expect(banner()).toBeNull();
+  });
+  it('sem contato desde o começo: a mensagem no centro, sem faixa, e ela abre quando volta', async () => {
+    list({ ok: false, lost: SINCE, error: LOST });
+    render(<App />);
+    await settle();
+    expect(screen.getAllByText(LOST).length).toBeGreaterThan(0);
+    expect(banner()).toBeNull();
+    bases(cans.editor);
+    await tick(10_000);
+    expect(home()).toBe(true);
+    expect(screen.queryByText(LOST)).toBeNull();
+  });
+  it('a cópia já não existe: o que o servidor recusou abre quando o contato volta, com o rascunho', async () => {
+    store(DRAFT());
+    list({ ok: true, lost: undefined });
+    m.getCatalog.mockRejectedValue(unreachable());
+    m.planCatalog.mockRejectedValue(unreachable());
+    m.planPreview.mockRejectedValue(unreachable());
+    m.planOpen.mockRejectedValue(unreachable());
+    render(<App />);
+    await settle();
+    await act(async () => { api.sayStale('b', SINCE); }); // what the refusal of the catalog says
+    await settle();
+    expect(home()).toBe(false);
+    expect(document.body.textContent).toContain('Sem contato com a base; seu rascunho está guardado e abre quando o contato voltar');
+    m.getCatalog.mockImplementation(async (id) => saved(id));
+    m.planCatalog.mockImplementation(async (_b, d) => drafted(d as D));
+    m.planPreview.mockImplementation(async (_b, d) => preview(d as D));
+    m.planOpen.mockImplementation(async (_b, d) => ({ draft: d, screenConflicts: [] }));
+    bases(cans.editor);
+    await tick(10_000);
+    await settle();
+    expect(home()).toBe(true);
+    expect(picked()).toBe('Com mudanças');
+    expect(document.body.textContent).not.toContain('abre quando o contato voltar');
+  });
+});

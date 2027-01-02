@@ -9,6 +9,8 @@
 > primeiro caso. Segue em aberto só o gbrain em modo MCP, em que quem grava é um agente (ver decisões). No resto, onde o texto abaixo
 > divergir, vale esta nota.
 
+> **Regra (2027-01-02): fora do ar não é removido.** Primário que não responde nunca apaga nem esvazia réplica; ela espera e retoma sozinha.
+
 ## Objetivo
 
 Uma base tem um conector **primário**, onde se grava, e um ou mais conectores **complementares** mantidos em dia a

@@ -41,7 +41,7 @@ async function withPlan(fn, { provider = scripted([]), registry, config = {}, po
 const post = (url, path, body, headers = json) => fetch(`${url}/api/bases/loja/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
 const draftWith = async (url, delta) => (await (await post(url, 'plan/open', { draft: { ...newDraft({ id: 'loja', version: '' }), delta } })).json()).draft;
 const ctxOf = async dir => {
-  const reg = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000 });
+  const reg = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { checkMs: 100000 });
   await reg.ready;
   return { ctx: reg.get('loja'), close: () => reg.close() };
 };
@@ -296,9 +296,9 @@ test('POST sem Origin da própria GUI é recusado', () => withPlan(async url => 
 test('base MCP → 409 E_GUI_PLAN_MCP', async () => {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-proutes-')), 'arch');
   cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
-  const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000 });
+  const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { checkMs: 100000 });
   await real.ready;
-  const registry = { list: () => real.list(), close: () => real.close(), context: async id => ({ ...real.get(id), store: { ...real.get(id).store, mcp: true } }) };
+  const registry = { list: () => real.list(), onPark: () => {}, staleSince: id => real.staleSince(id), close: () => real.close(), context: async id => ({ ...real.get(id), store: { ...real.get(id).store, mcp: true } }) };
   return withPlan(async url => {
     for (const p of ['plan', 'plan/open', 'plan/preview', 'plan/actions', 'plan/flip', 'plan/apply', 'plan/notes', 'plan/outputs', 'plan/edit', 'plan/element', 'plan/find', 'plan/folder', 'plan/crossing', 'plan/catalog', 'plan/view']) {
       const r = await post(url, p, { draft: newDraft({ id: 'loja', version: '' }), message: 'x', history: [], confirm: 'x', notes: 'x', id: 'loja', spec: {} });
@@ -315,7 +315,7 @@ async function countedBase(options) {
   const top = mkdtempSync(join(tmpdir(), 'archlens-proutes-'));
   const dir = join(top, 'arch');
   cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
-  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 100000, worker: TEST_WORKER, ...options });
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { checkMs: 100000, worker: TEST_WORKER, ...options });
   await registry.ready;
   return { top, dir, registry };
 }
@@ -349,10 +349,11 @@ test('base que mudou com o worker fechado: o plano e a tela usam o conteúdo nov
       const model = JSON.parse(readFileSync(file, 'utf8'));
       model.elements.push({ id: 'por-fora', name: 'Feito Por Fora', type: 'application-component' });
       writeFileSync(file, JSON.stringify(model));
+      await registry.refresh();
       const out = await (await post(url, 'plan/open', { draft })).json();
       assert.match(out.warning, /^a base mudou desde este rascunho/);
       assert.notEqual(out.draft.base.version, draft.base.version);
-      assert.deepEqual(calls(top), ['read', 'read']);
+      assert.deepEqual(calls(top), ['read', 'readIfChanged']);
       assert.ok(JSON.stringify(await (await fetch(`${url}/api/bases/loja/catalog`)).json()).includes('Feito Por Fora'));
     }, { registry });
   } finally { await registry.close(); }

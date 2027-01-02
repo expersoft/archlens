@@ -523,6 +523,8 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .side.right.overlay{position:absolute;z-index:4;top:0;bottom:0;right:44px;max-width:calc(100% - 44px);box-shadow:-12px 0 32px rgba(34,38,43,.14)}
 .side.right.floating{position:absolute;z-index:2;top:calc(var(--bar-h) + 16px);right:60px;flex-basis:360px;width:360px;max-width:calc(100% - 76px);max-height:calc(100% - var(--bar-h) - 32px);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(34,38,43,.14)}
 .main:has(.shown-bar)>.side.right.floating{top:calc(var(--bar-h) + 60px);max-height:calc(100% - var(--bar-h) - 76px)}
+.main:has(.lost-notice)>.side.right.floating{top:calc(var(--bar-h) + 50px);max-height:calc(100% - var(--bar-h) - 66px)}
+.main:has(.lost-notice):has(.shown-bar)>.side.right.floating{top:calc(var(--bar-h) + 94px);max-height:calc(100% - var(--bar-h) - 110px)}
 /* a janela da documentação, aberta do cartão solto, cobre também a barra do diagrama */
 /* choosing whom to link: the card of the element would be over some of them */
 .main:has(.link-strip:not([hidden]))>.side.right.floating,.pulling .side.right.floating{visibility:hidden}
@@ -555,6 +557,7 @@ body{font:14px/1.45 'Atkinson Hyperlegible Next',system-ui,sans-serif;background
 .plan-dialog h2{flex:1;margin:0;font-size:15px}
 .plan-dialog .preview-report{min-height:0;padding:12px 18px}
 /* o centro: o que a tela mostra (âmbar com as mudanças do rascunho), a visão e, lado a lado, a gravada */
+.lost-notice{flex:none;margin:0;padding:7px 12px;border-bottom:1px solid var(--line);background:var(--warn-bg);color:var(--warn);font-size:13px;line-height:1.4}
 .shown-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:5px 10px;border-bottom:1px solid var(--line);background:var(--panel);font-size:13px}
 .shown-bar .seg button{border-radius:4px;padding:4px 10px;font-size:13px;white-space:nowrap}
 .shown-bar[data-shown]{background:var(--sel-soft);border-bottom-color:var(--sel-line);color:var(--sel-ink)}

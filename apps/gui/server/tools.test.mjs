@@ -12,7 +12,7 @@ import { chainBase, PANORAMA, PERTO, viewError } from './test-bases.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const open = async () => {
-  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] }, { pollMs: 1e6 });
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] }, { checkMs: 1e6 });
   await registry.ready;
   return { registry, ctx: registry.get('loja') };
 };
@@ -174,7 +174,7 @@ const vaultWith = async text => {
   const t = readFileSync(page, 'utf8');
   const end = '<!-- archlens:end -->';
   writeFileSync(page, `${t.slice(0, t.indexOf(end) + end.length)}\n\n${text}\n`);
-  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'v', path: dir }] }, { pollMs: 1e6 });
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'v', path: dir }] }, { checkMs: 1e6 });
   await registry.ready;
   return { registry, ctx: registry.get('v') };
 };
@@ -253,7 +253,7 @@ test('cancelar a busca solta o cartão que espera a documentação', async () =>
 });
 
 const chained = async () => {
-  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'c', path: await chainBase() }] }, { pollMs: 1e6 });
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'c', path: await chainBase() }] }, { checkMs: 1e6 });
   await registry.ready;
   return { registry, ctx: registry.get('c') };
 };

@@ -264,7 +264,7 @@ linha de manutenção das versões **0.x**. Tudo que entra em `develop-v2` tem d
 | [P09](P09-edicao-e-governanca-na-gui.md) | v1 | Propostas no servidor, revisão e aprovação, histórico e diff visual | P06, P12, P15-2 | G |
 | [P10](P10-visoes-que-faltam.md) | v0 (defeitos) e v1 (visões) | Deployment, capacidades, negócio no C4, fluxos de eventos | P01 | G |
 | [P11](P11-exportacoes.md) | v1 | Mermaid, PlantUML, Structurizr DSL, ArchiMate Open Exchange | P00 | M |
-| [P12](P12-conectores-remotos.md) | v1 | PostgreSQL, S3, neo4j (um ciclo por conector) | P04 | G |
+| [P12](P12-conectores-remotos.md) | v1 | PostgreSQL, S3, neo4j (um ciclo por conector). PostgreSQL em três entregas: a 1 (conferir só no uso) concluída em 2027-01-02 | P04 | G |
 | [P13](P13-app-desktop-electron.md) | v1 | App desktop, local ou ligado a um servidor | P02, P07, P17 | M |
 | [P14](P14-distribuicao-release-e-docs.md) | v0 e v1 | Release automatizado das duas linhas, roadmap vivo, documentação | P01 | P |
 | [P15](P15-edicao-grafica-do-modelo.md) | v1 | Criar, alterar e excluir nós e conexões pela tela | P03, P07, P22 | G |

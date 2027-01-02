@@ -191,7 +191,7 @@ test('o cartão sai do snapshot em memória, sem reler o conector', async () => 
   const dir = join(tmp(), 'arch');
   cpSync(ex('loja-online'), dir, { recursive: true });
   const cfg = { port: 0, bases: [{ id: 'l', path: dir }] };
-  const registry = createBaseRegistry(cfg, { pollMs: 100000, worker: TEST_WORKER });
+  const registry = createBaseRegistry(cfg, { checkMs: 100000, worker: TEST_WORKER });
   await registry.ready;
   const srv = await startServer({ config: cfg, registry });
   try {
@@ -217,10 +217,10 @@ async function withVault(fn) {
   cpSync(join(root, 'examples/loja-online-vault/architecture'), dir, { recursive: true });
   editPage(dir, `${MARK} com [[loja/pagamentos|Pagamentos]].`);
   const cfg = { port: 0, bases: [{ id: 'v', path: dir }] };
-  const registry = createBaseRegistry(cfg, { pollMs: 100000 });
+  const registry = createBaseRegistry(cfg, { checkMs: 100000 });
   await registry.ready;
   const srv = await startServer({ config: cfg, registry });
-  try { await fn(srv.url, dir); } finally { await srv.close(); registry.close(); }
+  try { await fn(srv.url, dir, registry); } finally { await srv.close(); registry.close(); }
 }
 const docUrl = (url, id = 'loja.pedidos', base = 'v') => `${url}/api/bases/${base}/elements/${encodeURIComponent(id)}/doc`;
 
@@ -241,8 +241,9 @@ test('o cartão e a visão não transportam a documentação', () => withVault(a
   assert.ok(!view.includes(MARK));
 }));
 
-test('edição direta aparece sem reiniciar', () => withVault(async (url, dir) => {
+test('edição direta aparece sem reiniciar', () => withVault(async (url, dir, registry) => {
   editPage(dir, 'Texto novo, escrito no editor.');
+  await registry.refresh();
   assert.deepEqual(await (await fetch(docUrl(url))).json(), { text: 'Texto novo, escrito no editor.' });
 }));
 
@@ -256,7 +257,7 @@ test('base gbrain git: a rota lê fora da thread principal e devolve o texto atu
   const put = async text => { const s = ana.store(); await s.apply([{ op: 'putDoc', id: 'vendas', text }], { baseVersion: await s.version() }); };
   await put('Primeiro texto');
   const cfg = { port: 0, bases: [{ id: 'g', path: bia.dir }] };
-  const registry = createBaseRegistry(cfg, { pollMs: 100000, remotePollMs: 100000 });
+  const registry = createBaseRegistry(cfg, { checkMs: 100000, remoteCheckMs: 100000 });
   await registry.ready;
   const srv = await startServer({ config: cfg, registry });
   try {
@@ -264,25 +265,27 @@ test('base gbrain git: a rota lê fora da thread principal e devolve o texto atu
     const route = async () => (await fetch(docUrl(srv.url, 'vendas', 'g'))).json();
     assert.deepEqual(await route(), { text: 'Primeiro texto' });
     await put('Texto mudou no remoto');
-    // The reads of one base share the worktree of the tip: alongside the check, none trips over another.
-    const [a, b] = await Promise.all([route(), route(), registry.refresh()]);
-    assert.deepEqual([a, b], [{ text: 'Texto mudou no remoto' }, { text: 'Texto mudou no remoto' }]);
+    await registry.refresh();
+    assert.deepEqual(await route(), { text: 'Texto mudou no remoto' });
     assert.equal(registry.list()[0].error, undefined);
     const card = await runTool(registry.get('g'), 'element_card', { id: 'vendas' });
     assert.ok(card.content.includes('Texto mudou no remoto'), card.content);
   } finally { await srv.close(); registry.close(); }
 });
 
-test('base gbrain git: sem o remoto, element_card traz o cartão e avisa que o texto não foi lido', async () => {
-  const { bia, remote } = await gbrainUsers();
-  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'g', path: bia.dir }] }, { pollMs: 100000, remotePollMs: 100000 });
+test('base gbrain git: sem o remoto, element_card traz o cartão com a documentação da última leitura', async () => {
+  const { ana, bia, remote } = await gbrainUsers();
+  const s = ana.store();
+  await s.apply([{ op: 'putDoc', id: 'vendas', text: 'Texto lido antes' }], { baseVersion: await s.version() });
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'g', path: bia.dir }] }, { checkMs: 100000, remoteCheckMs: 100000 });
   await registry.ready;
   try {
     rmSync(remote, { recursive: true });
     const r = await runTool(registry.get('g'), 'element_card', { id: 'vendas' });
     assert.ok(r.ok, r.content);
     assert.ok(r.content.startsWith('# Vendas\n'));
-    assert.match(r.content, /\n\[documentação indisponível: .+\]\n$/);
+    assert.match(r.content, /Texto lido antes/);
+    assert.doesNotMatch(r.content, /documentação indisponível/);
   } finally { registry.close(); }
 });
 
@@ -307,7 +310,7 @@ test('refresh invalida o cache', async () => {
   const dir = join(tmp(), 'arch');
   cpSync(ex('loja-online'), dir, { recursive: true });
   const cfg = { port: 0, bases: [{ id: 'l', path: dir }] };
-  const registry = createBaseRegistry(cfg, { pollMs: 100000 });
+  const registry = createBaseRegistry(cfg, { checkMs: 100000 });
   await registry.ready;
   const srv = await startServer({ config: cfg, registry });
   try {
@@ -824,7 +827,7 @@ test('context: espera a primeira carga, e depois é o mesmo que get; fechar a te
   const dir = join(tmp(), 'architecture');
   cpSync(ex('telemedicina'), dir, { recursive: true });
   control(dirname(dir), { delayMs: 300 });
-  const open = () => createBaseRegistry({ bases: [{ id: 't', path: dir }] }, { pollMs: 100000, worker: TEST_WORKER });
+  const open = () => createBaseRegistry({ bases: [{ id: 't', path: dir }] }, { checkMs: 100000, worker: TEST_WORKER });
   const reg = open();
   assert.throws(() => reg.get('t'), /carregando/);
   assert.equal(await reg.context('t'), reg.get('t'));

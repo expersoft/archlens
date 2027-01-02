@@ -6,6 +6,8 @@
 > leitura. A escrita por MCP (P17-4) vem depois. A organização entra no endereço desde já. Saem dos critérios destes ciclos, e vão para o P08-B e
 > o P18: duas organizações no mesmo servidor, segredos por organização, duas cópias do servidor e pontos de extensão para o pacote privado.
 
+> **Regra (2027-01-02): fora do ar não é removido.** A lista de ferramentas do MCP não muda quando a base cai; só a chamada responde erro temporário.
+
 ## Objetivo
 
 O conector principal é acessado num ponto só. CLI, GUI, app desktop e **assistentes de IA (por MCP)** falam com um

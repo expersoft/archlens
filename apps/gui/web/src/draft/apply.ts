@@ -1,7 +1,8 @@
 // Aplicar: writes the draft into the base, step by step, and brings the saved files up to date.
-import { ApiError, planApplyStream, planRefresh, type AppliedRound, type ApplyEvent, type ApplyStepId, type Draft, type PlanApplyResult, type RefreshEvent, type ScreenConflict } from '../api';
+import { ApiError, isUnreachable, planApplyStream, planRefresh, type AppliedRound, type ApplyEvent, type ApplyStepId, type Draft, type PlanApplyResult, type RefreshEvent, type ScreenConflict } from '../api';
 import { noteBehind, type Conversation } from './conversation';
 import type { ApplyDialogProps, ApplyStepView } from '../plan/ApplyDialog';
+import { lostWrite } from '../lost';
 import type { DraftSession } from './session';
 
 const NOTES_ASK = 'rascunhe as notas de interpretação desta rodada';
@@ -96,6 +97,8 @@ export function createApplying(session: DraftSession, conversation: Conversation
     let streamed = false;
     let written = false;
     let refused = false;
+    /** Since when there is no contact with the base, when that is why nothing was written. */
+    let since: string | undefined;
     // The base is written (the result came, or the stream says so): the draft goes and the base is read again.
     const writtenDone = () => {
       session.commit(null, session.get().chat, []); // the draft goes; the conversation stays saved
@@ -112,6 +115,7 @@ export function createApplying(session: DraftSession, conversation: Conversation
         if (r.entry) settle(run, r);
       } else if (e.type === 'error') {
         written ||= e.written;
+        if (!written && e.code === 'E_GUI_UNREACHABLE') since = e.since;
         if (!written && REPLANNABLE.has(e.code ?? '')) refused = true;
         run.steps = failStep(run.steps, e.error);
         run.phase = 'failed';
@@ -132,12 +136,14 @@ export function createApplying(session: DraftSession, conversation: Conversation
           set({ run: null, open: false });
           session.commit(e.extra.draft as Draft, session.get().chat, (e.extra.screenConflicts as ScreenConflict[] | undefined) ?? []);
           session.note({ text: '', warning: e.message });
-        } else set({ run: null, error: errMsg(e), replannable: e instanceof ApiError && REPLANNABLE.has(e.code ?? '') });
+        } else if (isUnreachable(e)) set({ run: null, error: lostWrite((e as ApiError).extra.since as string, true) });
+        else set({ run: null, error: errMsg(e), replannable: e instanceof ApiError && REPLANNABLE.has(e.code ?? '') });
         return;
       }
     } finally { end(); }
     const r = run.result;
-    if (refused) {
+    if (since) set({ run: null, error: lostWrite(since, true) }); // back to the confirmation, which waits for the contact
+    else if (refused) {
       // a refusal that planning again solves, nothing written: back to the confirmation with Replanejar
       set({ run: null, error: run.failure?.message ?? null, replannable: true });
     } else if (r && !r.entry) {

@@ -17,7 +17,9 @@ export type Capability = 'ver' | 'perguntar' | 'planejar' | 'aplicar';
 /** `can`: o que a pessoa pode fazer nela (sem login no servidor, tudo). Quem impõe é o servidor; a tela só esconde. */
 export interface BaseInfo { id: string; name: string; ok: boolean; loading?: boolean; error?: string; can?: Capability[];
   /** Se aceita planejamento e, se não, por quê. Ausente num servidor anterior. */
-  plan?: { ok: boolean; reason?: string } }
+  plan?: { ok: boolean; reason?: string };
+  /** Since when the server has no contact with it (ISO). With `ok`, it answers from the last reading. */
+  lost?: string }
 /** Quem entrou. `incomplete`: o provedor não enviou todos os grupos. */
 export interface Me { id: string; name: string; email?: string; groups: string[]; incomplete?: boolean }
 export interface ViewEntry { key: string; title: string; spec: ViewSpec; saved: boolean }
@@ -121,6 +123,19 @@ const back = new Set<() => void>();
 export function onSessionBack(fn: () => void): () => void { back.add(fn); return () => { back.delete(fn); }; }
 export const sessionBack = () => { for (const fn of back) fn(); };
 export const isSessionLost = (e: unknown) => e instanceof ApiError && e.code === 'E_GUI_LOGIN';
+export const isUnreachable = (e: unknown) => e instanceof ApiError && e.code === 'E_GUI_UNREACHABLE';
+const stale = new Set<(base: string, since: string | null) => void>();
+/** Told at each answer about a base: since when the server has no contact with it, or null. */
+export function onStale(fn: (base: string, since: string | null) => void): () => void { stale.add(fn); return () => { stale.delete(fn); }; }
+export const sayStale = (base: string, since: string | null) => { for (const fn of stale) fn(base, since); };
+/** What the answer to `path` says of the contact; a refusal that does not speak of it says nothing. `body`: its error, or an event of the stream. */
+function heardOf(path: string, res: Response, body?: unknown): void {
+  const base = /^\/api\/bases\/([^/]+)\//.exec(path)?.[1];
+  if (!base) return;
+  const { code, since } = (body ?? {}) as { code?: string; since?: string };
+  const told = code === 'E_GUI_UNREACHABLE' && since ? since : res.headers?.get('x-archlens-stale') ?? null;
+  if (told || (res.ok && !body)) sayStale(decodeURIComponent(base), told);
+}
 /** O erro de uma resposta recusada; sem sessão, avisa também a tela. */
 function refusal(status: number, data: unknown): ApiError {
   const { error, code, ...extra } = (data ?? {}) as { error?: string; code?: string };
@@ -138,6 +153,7 @@ async function call<T>(path: string, body?: unknown, signal?: AbortSignal): Prom
   let data: unknown = null;
   try { data = await res.json(); } catch { /* corpo não JSON */ }
   if (signal?.aborted) throw new DOMException('pedido cancelado', 'AbortError');
+  heardOf(path, res, res.ok ? undefined : data);
   if (!res.ok) throw refusal(res.status, data);
   return data as T;
 }
@@ -226,13 +242,20 @@ async function stream<E>(path: string, body: unknown, onEvent: (e: E) => void, s
   if (!res.ok) {
     let data: unknown = null;
     try { data = await res.json(); } catch { /* corpo não JSON */ }
+    heardOf(path, res, data);
     throw refusal(res.status, data);
   }
+  heardOf(path, res);
   if (!res.body) throw new ApiError('resposta sem corpo', undefined, res.status);
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = '';
-  const flush = (line: string) => { if (line.trim()) onEvent(JSON.parse(line) as E); };
+  const flush = (line: string) => {
+    if (!line.trim()) return;
+    const e = JSON.parse(line) as E & { type?: string };
+    if (e.type === 'error') heardOf(path, res, e);
+    onEvent(e);
+  };
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -474,7 +497,7 @@ export type ApplyEvent =
   | { type: 'step'; step: ApplyStepId; state: 'start' | 'done'; detail?: string }
   | { type: 'check'; done: number; total: number; key: string; viewport?: string }
   | ({ type: 'result' } & PlanApplyResult)
-  | { type: 'error'; error: string; code?: string; written: boolean };
+  | { type: 'error'; error: string; code?: string; written: boolean; /** Of a base out of reach. */ since?: string };
 /** Writes the confirmed plan telling its steps; a refusal before the stream (409, 400) is thrown. */
 export const planApplyStream = (base: string, draft: Draft, confirm: string, onEvent: (e: ApplyEvent) => void, signal: AbortSignal) =>
   stream<ApplyEvent>(`${b(base)}/plan/apply`, { draft, confirm, stream: true }, onEvent, signal);
