@@ -98,6 +98,20 @@ Num banco, "o mesmo passo" é a transação: conferir e gravar dentro dela, com 
 a base travada para outros, ninguém entra no meio e o recomeço não é preciso. Nos conectores de arquivo e de git, a regra é não ter `await` nenhum
 dentro de um método.
 
+O conector do PostgreSQL ([`apps/gui/server/database/connector.ts`](../apps/gui/server/database/connector.ts)) é o exemplo dessa segunda forma: trava a
+linha da base, atualiza o que tinha lido, confere e grava, tudo na mesma transação.
+
+### Uma linha por objeto
+
+Um store que guarda cada objeto em separado não precisa comparar duas bases: `prepareWrite(base, ops, opts)`, de
+[`prepare.ts`](../scripts/lib/store/prepare.ts), faz as conferências dos itens 1 a 3, aplica as operações e diz **só o que mudou**, objeto a objeto, com o
+antes, o depois e a versão. Ao conector resta gravar essas linhas. Dois cuidados:
+
+- **A sua cópia em memória sai das linhas,** não do resultado de `applyOps`: a ordem dos elementos pode ser outra, e quem gravou veria uma base
+  diferente de quem leu.
+- **O `stamp` pode ser seu,** se o store tem um número que muda a cada gravação. Inclua nele algo que identifique a gravação, e não só o número:
+  um banco restaurado de um backup volta o número e o repete.
+
 ## Leitura parcial
 
 Um store que sabe ler uma parte da base sem ler tudo declara `partial: { readSubgraph(query) }`. É opcional: quem precisa de um recorte chama
@@ -110,11 +124,14 @@ conector atual a tem.
 conector novo entra ali e em [`config.ts`](../scripts/lib/store/config.ts), que valida a configuração. Abrir é síncrono e sem rede: quem precisa de
 conexão a abre na primeira operação.
 
+**Um conector com dependência não entra ali:** o núcleo e o plugin não têm dependências. O do PostgreSQL mora em `apps/gui/server/database/`, com o driver
+nas dependências da GUI, e é aberto pelo servidor a partir do `archlens-gui.json`. Ele usa do núcleo só o que `scripts/lib/index.ts` exporta.
+
 O `context` é daquela abertura. Hoje tem só `env`, o ambiente que o git usa. Nada do conector deve vir de variável global.
 
 Ainda sem código, cada um com o seu item no [roadmap](superpowers/roadmap.md):
 
-- fechar conexões e receber organização e credencial no `context`: P12 e P17;
+- receber organização e credencial no `context`: P17;
 - acompanhar mudanças desde uma versão, para réplicas: P16;
 - conector por HTTP: P17. O servidor roda o `apply` do núcleo, porque `check` é uma função e não viaja pela rede.
 
@@ -132,7 +149,8 @@ const openMemory = options => async (base, { during } = {}) => {
 
 - `reopen()`: outro conector sobre a mesma base, como outra pessoa teria.
 - `during()`: precisa rodar dentro de cada `apply` de `store`, depois da leitura e antes da gravação. É por onde a suíte grava no meio do seu apply. Se
-  o seu conector espera, use `await during?.()`.
+  o seu conector espera, use `await during?.()`. Se ele trava a base para gravar, ninguém entra no meio: chame `during()` logo antes do `apply`, quando o
+  que o conector tem em memória já é velho.
 - `files()`, se o store é feito de arquivos: tudo o que uma gravação que falha poderia deixar para trás.
 
 Um conector só de leitura roda `readSuite(nome, abrir)`, a parte que lê.
