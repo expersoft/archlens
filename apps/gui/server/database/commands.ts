@@ -4,7 +4,7 @@ import { openDatabase } from './connect.ts';
 import { assertSchema, GRANTS, migrate, oldServer, roleProblem } from './schema.ts';
 import { connectionOf } from './settings.ts';
 import type { Env } from '../envfile.ts';
-import type { Query } from './connect.ts';
+import type { Database, Query } from './connect.ts';
 import type { DatabaseError } from './errors.ts';
 import type { Migrated } from './schema.ts';
 import type { Databases } from './settings.ts';
@@ -18,6 +18,13 @@ function databasesOf(file: string, envFile?: string): { databases: Databases; en
   const { databases, env } = loadConfig({ file, envFile, noAuth: true });
   if (!databases || !env || !Object.keys(databases).length) throw new Error(`${file} não tem bancos em "databases"`);
   return { databases, env };
+}
+
+/** The database `name` of the config file. */
+export function openNamed(file: string, name: string, envFile?: string): Database {
+  const { databases, env } = databasesOf(file, envFile);
+  if (!Object.hasOwn(databases, name)) throw new Error(`o banco "${name}" não está em "databases" de ${file}; há: ${Object.keys(databases).join(', ')}`);
+  return openDatabase(connectionOf(databases, name, env), { name });
 }
 
 /** Every database of the file, one after the other. */

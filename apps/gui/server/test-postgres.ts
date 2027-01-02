@@ -1,7 +1,7 @@
 // A PostgreSQL for the tests: the one of ARCHLENS_TEST_PG (the address of a superuser), or one made for this process with the
 // programs of this machine. Each test gets a database of its own, with the two roles of the guide.
 import { spawn, spawnSync } from 'node:child_process';
-import { chownSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chownSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,8 +27,9 @@ export const freePort = () => new Promise<number>((done, fail) => {
 const answers = (port: number) => new Promise<boolean>(done => {
   const s = connect(port, '127.0.0.1', () => { s.destroy(); done(true); }).once('error', () => done(false));
 });
-async function up(port: number, what: string) {
-  for (let n = 0; n < 200; n++) { if (await answers(port)) return; await new Promise(r => setTimeout(r, 50)); }
+/** `ready`: what else to wait for; PostgreSQL opens the port before it takes anyone in. */
+async function up(port: number, what: string, ready = () => true) {
+  for (let n = 0; n < 200; n++) { if (await answers(port) && ready()) return; await new Promise(r => setTimeout(r, 50)); }
   throw new Error(`${what} não subiu`);
 }
 
@@ -62,7 +63,8 @@ async function cluster(): Promise<Server | null> {
   const server = spawn(join(bin, 'postgres'), ['-D', data, '-p', String(port), '-c', 'listen_addresses=127.0.0.1', '-c', `unix_socket_directories=${dir}`, '-c', 'fsync=off', '-c', 'max_connections=60'], { ...owner, cwd: dir, stdio: 'ignore' });
   server.unref();
   ending.push(() => server.kill('SIGQUIT'));
-  await up(port, 'o PostgreSQL');
+  const pid = join(data, 'postmaster.pid');
+  await up(port, 'o PostgreSQL', () => existsSync(pid) && /^ready\s*$/m.test(readFileSync(pid, 'utf8')));
   return { host: '127.0.0.1', port, user: 'postgres', password: PASSWORD };
 }
 

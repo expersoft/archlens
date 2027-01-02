@@ -128,7 +128,7 @@ export const SCENES = [
     ['scan', 'src', '--delta', 'd.json'], ['scan', 'src', '--as', 'service', '--delta', 'd.json'], ['build', 'nada'], ['render', A, '--out', 'r.html'], ['build', A]] },
   // What it says of an issuer is in apps/gui/server/auth-check.test.mjs.
   { name: 'conferir o login', prepare: example('loja-online'), steps: [['login-check'], ['login-check', '--config', 'falta.json'], ['login-check', '--config', `${A}/archlens.json`]] },
-  { name: 'banco da GUI', prepare: example('loja-online'), steps: [['db'], ['db', 'check'], ['db', 'migrate', '--config', 'falta.json']] },
+  { name: 'banco da GUI', prepare: example('loja-online'), steps: [['db'], ['db', 'check'], ['db', 'migrate', '--config', 'falta.json'], ['store', 'copy'], ['store', 'copy', A, '--to', 'principal/loja', '--config', 'falta.json']] },
   // Only what they refuse: a copy has the time in its name and in its file. The rest is in tests/backup.test.mjs.
   { name: 'cópias', prepare: example('loja-online'), steps: [['backup', A], ['backup', A, '--out', `${A}/copias`], ['backup', 'nada', '--out', 'copias'], ['restore'], ['restore', 'falta', 'nova'], ['restore', A, 'nova']] },
 ];

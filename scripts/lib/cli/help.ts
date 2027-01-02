@@ -34,6 +34,8 @@ Aplicar (grava a base)
   store convert <base> --to markdown|json [--force]   grava a base em outro conector (mesma pasta; versão inalterada)
             <base> --to gbrain --mode git --repo R [--remote origin] [--branch main] [--prefix archlens]   leva a base para o gbrain (e de volta com --to json|markdown)
             <base> --to gbrain --mode mcp --server S [--source-id ID] [--prefix archlens]   idem pelo MCP: grava o pedido; o agente cria as páginas; conclui com apply --receipts
+  store copy <pasta> --to <banco>/<base> --config gui.json [--dry-run] [--replace [--yes]] | --verify   copia a base para um PostgreSQL da GUI; a pasta não muda
+            --from <banco>/<base> <pasta nova> --as json|markdown --config gui.json [--dry-run] [--force]   traz uma base do banco para uma pasta
 
 Consultar (nunca grava a base)
   views     <base>                           lista as visões definidas e sugere novas

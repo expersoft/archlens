@@ -6,8 +6,11 @@ import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { openStore, resolveBase } from './store/index.ts';
+import type { Docs } from './node-doc.ts';
 
 export const BACKUP_FILE = 'archlens-backup.json';
+/** Beside architecture/, in the copy of a base of a database: the documentation, which a json base has no place for ({ "<id>": "<text>" }). */
+export const DOCS_FILE = 'documentacao.json';
 const BASE = 'architecture';
 const TRIES = 5;
 const WAIT_MS = 200;
@@ -110,6 +113,19 @@ function readInfo(copy: string): BackupInfo {
   try { info = JSON.parse(readFileSync(join(copy, BACKUP_FILE), 'utf8')); } catch { /* told below */ }
   if (typeof info?.id !== 'string' || typeof info.version !== 'string' || Number.isNaN(Date.parse(info.at ?? ''))) throw backupError('E_BACKUP_INVALID', `${copy} não é uma cópia do archlens (falta ${BACKUP_FILE}, ou ele está danificado)`);
   return info as BackupInfo;
+}
+/** The base in `path`, and the documentation kept beside it (null: none): `path` may be a copy made here, or the architecture/ of one. */
+export function sourceParts(path: string): { base: string; docs: Docs | null } {
+  const at = resolve(path);
+  const copy = [at, basename(at) === BASE ? dirname(at) : at].find(p => existsSync(join(p, BACKUP_FILE)));
+  if (!copy) return { base: path, docs: null };
+  const file = join(copy, DOCS_FILE);
+  let docs: unknown = null;
+  if (existsSync(file)) {
+    try { docs = JSON.parse(readFileSync(file, 'utf8')); } catch { /* told below */ }
+    if (!docs || typeof docs !== 'object' || Object.values(docs).some(text => typeof text !== 'string')) throw backupError('E_BACKUP_INVALID', `a cópia ${path} está danificada: ${DOCS_FILE} não pode ser lido`);
+  }
+  return { base: join(copy, BASE), docs: docs as Docs | null };
 }
 const ownVersion = () => (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 

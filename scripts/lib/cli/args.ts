@@ -2,15 +2,15 @@
 import { fail } from './errors.ts';
 
 /** The options some command reads. parseArgs keeps the others too, and nothing looks at them. */
-export type Option = 'answers' | 'apply' | 'as' | 'author' | 'base' | 'branch' | 'config' | 'delta' | 'depth' | 'doc' | 'element' | 'endpoint' | 'env-file' | 'force'
+export type Option = 'answers' | 'apply' | 'as' | 'author' | 'base' | 'branch' | 'config' | 'delta' | 'depth' | 'doc' | 'dry-run' | 'element' | 'endpoint' | 'env-file' | 'force'
   | 'format' | 'from' | 'full' | 'helm-render' | 'help' | 'host' | 'id' | 'ingest' | 'json' | 'keep' | 'llm' | 'mode' | 'model' | 'name' | 'no-auth' | 'open' | 'out'
   | 'out-dir' | 'plan' | 'port' | 'prefix' | 'read-check' | 'receipts' | 'ref' | 'remote' | 'replace' | 'repo' | 'resume' | 'server' | 'shots' | 'source-id'
-  | 'spec' | 'store' | 'strict' | 'suggested' | 'system' | 'title' | 'to' | 'undo' | 'via' | 'view';
+  | 'spec' | 'store' | 'strict' | 'suggested' | 'system' | 'title' | 'to' | 'undo' | 'verify' | 'via' | 'view' | 'yes';
 /** The command line: `_` has the command and its arguments; an option without a value is true. */
 export type Args = { _: string[] } & { [K in Option]?: string | true };
 
 /** The ones that never take a value: what comes after them is an argument of the command. */
-const FLAGS: ReadonlySet<string> = new Set(['no-auth', 'open', 'replace']);
+const FLAGS: ReadonlySet<string> = new Set(['dry-run', 'force', 'no-auth', 'open', 'replace', 'verify', 'yes']);
 
 export function parseArgs(argv: string[]): Args {
   const args: Args = { _: [] };
