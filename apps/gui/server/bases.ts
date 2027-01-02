@@ -29,20 +29,23 @@ export interface BaseContext extends NavHelpers {
   /** What a job of the worker gives, for who has only the context; see `run` of the registry. */
   run<J extends JobName>(job: J, input: Jobs[J]['input']): Promise<Jobs[J]['output']>;
 }
-/** What the registry keeps of each base. While it cannot be read, there is `error` instead of `ctx`. */
+/** What the registry keeps of each base. While its store gives nothing that can be shown, there is `error` instead of `ctx`. */
 interface Slot {
   entry: BaseEntry; host: BaseHost; fresh: Freshness; loading: boolean; store?: StoreView; ctx?: BaseContext; error?: string;
   /** What `ctx` came from. */
   copy?: BaseCopy;
+  /** Since when its store cannot be reached (ISO): `ctx`, if there is one, is the last reading. */
+  lost?: string;
   /** The first load (`loading` until it ends), and the end of the line of `building`. */
   first?: Promise<void>; built?: Promise<unknown>;
   /** What the store looked like before the last reading; null: it cannot be told without reading. */
   signature?: string | null;
 }
+/** `lost`: since when its store cannot be reached (ISO). With `ok`, it is answered from the last reading; without, there is none. */
 export type BaseStatus = { id: string; name: string } & (
-  | { ok: true; loading?: undefined; error?: undefined }
-  | { ok: false; loading: true; error?: undefined }
-  | { ok: false; loading?: undefined; error?: string });
+  | { ok: true; lost?: string; loading?: undefined; error?: undefined }
+  | { ok: false; loading: true; lost?: undefined; error?: undefined }
+  | { ok: false; lost?: string; loading?: undefined; error?: string });
 export type Registry = ReturnType<typeof createBaseRegistry>;
 export interface RegistryOptions {
   /** How old the last check of a base may be when somebody uses it: a local one, and a remote one (gbrain). */
@@ -59,6 +62,10 @@ export interface RegistryOptions {
 /** 404, and nothing else: who may not open a base is told the same. */
 export const unknownBase = (id: string) => Object.assign(new Error(`base desconhecida: ${id}`), { code: 'E_GUI_BASE', status: 404 });
 const guiError = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_BASE' });
+export const LOST = 'Sem contato com a base; ela abre sozinha quando o contato voltar';
+export const LOST_WRITE = 'Sem contato com a base; nada foi gravado';
+/** `since` goes as it is: only who reads it knows its own time zone. */
+const lostError = (slot: Slot, message: string) => Object.assign(new Error(message), { code: 'E_GUI_UNREACHABLE', status: 503, extra: { since: slot.lost } });
 
 /** The C4 kind of an element and the system it belongs to (itself, if it is one), over one model. */
 export function navHelpers(model: Model): NavHelpers {
@@ -100,6 +107,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
     return slot;
   };
   const contextOf = (slot: Slot): BaseContext => {
+    if (!slot.ctx && slot.lost) throw lostError(slot, LOST);
     if (!slot.ctx) throw guiError(slot.loading ? `base "${slot.entry.id}" ainda carregando` : `base "${slot.entry.id}" com erro: ${slot.error}`);
     return slot.ctx;
   };
@@ -111,11 +119,26 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
     return contextOf(slot);
   };
   /** Only the code: the message may quote what the base holds. */
-  const tell = ({ entry: { id }, error }: Slot, what: string) => {
-    log.error(`archlens: a base "${id}" ${what} (${/^E\w+/.exec(error!)?.[0] ?? 'erro'}); ela volta sozinha quando puder ser aberta, e até lá não é copiada. "archlens validate" diz o que há`, { base: id });
+  const codeOf = (e: string | undefined) => /^E\w+/.exec(e ?? '')?.[0] ?? 'erro';
+  const tell = ({ entry: { id }, error, lost }: Slot, what: string) => {
+    if (!lost) log.error(`archlens: a base "${id}" ${what} (${codeOf(error)}); ela volta sozinha quando puder ser aberta, e até lá não é copiada. "archlens validate" diz o que há`, { base: id });
   };
+  /** No contact: what was read stays, and it is said once, until it is back. */
+  const lose = (slot: Slot, { code, message }: Pick<CodedError, 'code' | 'message'>) => {
+    if (!slot.ctx) slot.error = LOST;
+    if (slot.lost) return;
+    slot.lost = new Date().toISOString();
+    if (!closed) log.error(`archlens: sem contato com a base "${slot.entry.id}" (${code ?? codeOf(message)}); ${slot.ctx ? 'ela responde pela última leitura, sem gravar, e' : 'ela'} volta sozinha quando o contato voltar`, { base: slot.entry.id });
+  };
+  const back = (slot: Slot) => {
+    if (slot.error || slot.lost) log.info(`a base "${slot.entry.id}" voltou`, { base: slot.entry.id });
+    slot.error = slot.lost = undefined;
+  };
+  /** Every failure of a base comes here: either its store was not reached, or what it answered does not serve. */
   const fail = (slot: Slot, e: Pick<CodedError, 'code' | 'message'>) => {
-    const before = slot.error;
+    if (isUnreachable(e)) { lose(slot, e); return; }
+    const before = slot.error && !slot.lost;
+    slot.lost = undefined;
     slot.ctx = slot.copy = undefined;
     slot.error = describe(e);
     if (!slot.loading && !before && !closed) tell(slot, 'saiu do ar');
@@ -136,8 +159,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
         readDoc: async id => (docs && Object.hasOwn(docs, id) ? docs[id] : null),
       };
       slot.copy = update;
-      if (slot.error) log.info(`a base "${entry.id}" voltou`, { base: entry.id });
-      slot.error = undefined;
+      back(slot);
     } catch (e) { fail(slot, e as CodedError); }
   }
   for (const entry of config.bases) {
@@ -148,8 +170,8 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
       fresh: createFreshness({
         check: () => check(slot), waitMs, retryMs, retryMaxMs,
         intervalMs: () => (slot.store?.remote ? remoteCheckMs : checkMs),
-        waits: () => !slot.store?.remote || !slot.ctx, // without a copy there is nothing to answer with
-        failing: () => !!slot.error,
+        waits: () => !slot.ctx || (!slot.store?.remote && !slot.lost), // without a copy there is nothing to answer with
+        failing: () => !!slot.error || !!slot.lost,
       }),
     };
     slots.set(entry.id, slot);
@@ -175,9 +197,10 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
       // Taken before the read, so that what changes during it is seen in the next check, and out of the line of the base: a
       // write under way keeps nobody waiting. If it crosses a write of the GUI, the base is only read once more.
       const signature = await lookAt(slot);
-      if (slot.ctx && (closed || (signature !== null && signature === slot.signature))) return;
+      if (slot.ctx && (closed || (signature !== null && signature === slot.signature))) { if (slot.lost) back(slot); return; }
       await slot.host.run('refresh', null);
       slot.signature = signature;
+      if (slot.ctx && slot.lost) back(slot); // the same base as before: the worker had nothing to send
     } catch (e) { fail(slot, e as CodedError); }
   }
   const refresh = () => Promise.all([...slots.values()].map(s => s.fresh.check())).then(() => {});
@@ -192,21 +215,26 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
     const slot = slotOf(id);
     await context(id);
     return slot.host.run(job, input, opts).then(out => ({ ctx: contextOf(slot), out }), e => {
+      if (isUnreachable(e)) { lose(slot, e); throw lostError(slot, slot.ctx ? LOST_WRITE : LOST); } // over a copy, only who is about to write goes to the store
       contextOf(slot); // a base that can no longer be read says so in the words of the registry
       throw e;
     });
   }
   /**
    * The same for a job that writes. What it did is told whatever became of the base meanwhile: `store` instead of a
-   * context, which a base that cannot be read after the write does not have.
+   * context, which a base that cannot be read after the write does not have. Without contact it is refused, once a check
+   * made now says the same.
    */
   async function write<J extends WriteJob>(id: string, job: J, input: Jobs[J]['input'], opts?: JobOptions): Promise<{ store: StoreView; out: Jobs[J]['output'] }> {
     const slot = slotOf(id);
     await context(id);
+    if (slot.lost) await slot.fresh.check();
+    if (slot.lost) throw lostError(slot, LOST_WRITE);
     try {
       const out = await slot.host.run(job, input, opts);
       return { store: slot.store!, out };
     } catch (e) {
+      if (isUnreachable(e)) { lose(slot, e as CodedError); throw lostError(slot, LOST_WRITE); } // never after the swap of the files, nor of a push: those have errors of their own
       if ((e as CodedError).code !== 'E_GUI_APPLY_WORKER') contextOf(slot);
       throw e;
     }
@@ -232,9 +260,9 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
       slot.signature = undefined; // reads even if nothing seems to have changed
       await slot.fresh.check();
     },
-    list: (): BaseStatus[] => [...slots.values()].map(({ entry, ctx, loading, error }) => {
-      if (ctx) return { id: entry.id, name: ctx.name, ok: true };
-      return { id: entry.id, name: entry.name ?? entry.id, ok: false, ...(loading ? { loading } : { error }) };
+    list: (): BaseStatus[] => [...slots.values()].map(({ entry, ctx, loading, error, lost }) => {
+      if (ctx) return { id: entry.id, name: ctx.name, ok: true, ...(lost ? { lost } : {}) };
+      return { id: entry.id, name: entry.name ?? entry.id, ok: false, ...(loading ? { loading } : { error, ...(lost ? { lost } : {}) }) };
     }),
     /** What is known of the connector of a base, without using it. */
     storeOf: (id: string): StoreView | undefined => slotOf(id).store,

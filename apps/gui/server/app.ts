@@ -136,13 +136,13 @@ function checkAsked({ context, history, chosen }: Body): void {
 /**
  * What an error says to the client: `{ error, code? }`. An archlens error (code E_*) or an http one carries a message
  * written for people; absolute paths in it are cut to the file name. Anything else, system errors (ENOENT, EACCES…)
- * included, is unexpected: it goes to the server log only.
+ * included, is unexpected: it goes to the server log only. Of a base out of reach, also since when.
  */
-export function clientError(e: unknown): { error: string; code?: string } {
+export function clientError(e: unknown): { error: string; code?: string; since?: string } {
   const { status, code } = (e ?? {}) as Partial<HttpError>;
   const ours = /^E_/.test(code ?? '');
   if (ours) requests.getStore()?.onError(code!);
-  if (status || ours) return { error: hideMachinePaths((e as HttpError).message ?? String(e)), ...((e as HttpError).code ? { code: (e as HttpError).code } : {}) };
+  if (status || ours) return { error: hideMachinePaths((e as HttpError).message ?? String(e)), ...((e as HttpError).code ? { code: (e as HttpError).code } : {}), ...(code === 'E_GUI_UNREACHABLE' ? (e as { extra?: { since?: string } }).extra : {}) };
   requests.getStore()?.onError(INTERNAL_ERROR);
   const id = requests.getStore()?.id;
   log.error(id ? `archlens: erro interno (código ${id}):` : 'archlens: erro interno:', { error: e });
