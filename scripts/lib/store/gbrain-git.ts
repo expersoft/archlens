@@ -48,7 +48,8 @@ const RETRIES = 3; // pushes redone after a rejection
 // Variables that would point git at another repository than the one given with -C (set when run from a git hook).
 const FOREIGN = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_PREFIX'];
 
-function baseEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+/** The environment of any git of a base: never prompts, and is not led to another repository. */
+export function baseEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...from, GIT_TERMINAL_PROMPT: '0' };
   for (const k of FOREIGN) delete env[k];
   return env;
@@ -135,7 +136,9 @@ export function gbrainGitConnector(locator: Locator, store: GitStore, { describe
 
   // --refmap= keeps the remote-tracking branches of the clone as they are; --no-tags brings no tags into it.
   const FETCH = ['fetch', '--quiet', '--no-tags', '--refmap='];
-  const unreachable = (r: GitRun) => gitError(`não consegui buscar ${where} (sem rede, sem acesso ou remote inexistente?)`, r);
+  /** A remote that did not answer; git missing here, or a remote the clone does not have, is not that. */
+  const unreachable = (r: GitRun) => Object.assign(gitError(`não consegui buscar ${where} (sem rede, sem acesso ou remote inexistente?)`, r),
+    (r.error as CodedError | undefined)?.code !== 'ENOENT' && run(repo, ['remote', 'get-url', remote]).status === 0 ? { unreachable: true } : {});
 
   /**
    * The first time, makes the worktree at the remote tip from the clone, writing nothing of the clone but objects (not
