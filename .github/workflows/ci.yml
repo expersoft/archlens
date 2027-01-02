@@ -110,7 +110,43 @@ jobs:
       - name: Typecheck e build
         run: npm --prefix apps/gui run build
       - name: Testes do servidor e da interface
+        env:
+          ARCHLENS_TEST_PG: "off" # o job "PostgreSQL" os roda
         run: npm run gui:test
+
+  postgresql:
+    name: PostgreSQL (${{ matrix.versao }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        versao: [16, 18]
+    services:
+      postgres:
+        image: postgres:${{ matrix.versao }}
+        env:
+          POSTGRES_PASSWORD: teste
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/gui/package-lock.json
+      - run: npm ci
+      - run: npm --prefix apps/gui ci
+      - name: Instalar o PgBouncer
+        run: sudo apt-get update -q && sudo apt-get install -y -q pgbouncer
+      - name: Testes do conector, direto e por PgBouncer
+        env:
+          ARCHLENS_TEST_PG: postgres://postgres:teste@127.0.0.1:5432/postgres
+          ARCHLENS_TEST_PG_REQUIRED: "1"
+        run: node --test apps/gui/server/pg-*.test.mjs
 
   navegador:
     name: Testes com Chromium (e2e e checagem visual)

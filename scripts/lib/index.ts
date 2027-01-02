@@ -36,7 +36,8 @@ export { initBase } from './store/config.ts';
 export { backupsIn } from './backup.ts';
 export { readJson } from './store/folder.ts';
 export { isUnreachable, probeStore, unreachableError } from './store/contact.ts';
-export { docsUnsupported } from './store/errors.ts';
+export { docsUnsupported, storeError } from './store/errors.ts';
+export type { StoreError } from './store/errors.ts';
 
 // model
 export { c4KindOf, normalizeModel } from './model.ts';
