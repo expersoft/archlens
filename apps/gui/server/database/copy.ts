@@ -82,8 +82,9 @@ export async function copyIn({ source, db, name, base, replace = false, dryRun =
       const now = await contentOf(query, base);
       if (there ? now?.stamp !== there.stamp : !now?.empty) throw changed('a base do banco');
       await fillBase(query, base, from.snapshot, from.outputs);
-      const back = snapshotOf((await readRows(query, base))!);
-      if (back.version !== from.version || orderOf(back) !== orderOf(from.snapshot) || !sameDocs(back.docs, from.snapshot.docs)) {
+      const rows = await readRows(query, base).catch((e: DatabaseError) => { if (e.incomplete) return null; throw e; });
+      const back = rows && snapshotOf(rows);
+      if (!back || back.version !== from.version || orderOf(back) !== orderOf(from.snapshot) || !sameDocs(back.docs, from.snapshot.docs)) {
         throw storeError('E_STORE_CONVERT', 'a base lida do banco não reproduz a original; nada foi gravado');
       }
       if ((await readSource(source)).stamp !== from.stamp) throw changed('a pasta de origem');

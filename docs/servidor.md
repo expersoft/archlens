@@ -454,7 +454,7 @@ Você precisa do PostgreSQL **16 ou mais novo**, com um banco só para o archlen
    | `.env` | `ARCHLENS_DB_URL=postgres://archlens_app:<senha>@<servidor>:5432/archlens` |
    | `.env.migrar` | `ARCHLENS_DB_ADMIN_URL=postgres://archlens_dono:<senha>@<servidor>:5432/archlens` |
 
-   Uma senha com `@`, `/`, `:`, `%` ou `#` vai codificada, como na web: `@` vira `%40`.
+   Uma senha com `@`, `/`, `:`, `%`, `#`, `?` ou `$` vai codificada, como na web: `@` vira `%40`, e `$` vira `%24`.
 
 4. **Suba e confira:**
 
@@ -541,8 +541,8 @@ São duas, e uma não substitui a outra:
 
 **Uma cópia fora de hora** de todas as bases: `docker compose exec archlens archlens backup --config /config/archlens-gui.json --out /backups`.
 
-**Restaurar uma base** é copiá-la por cima. Pode ser com o servidor no ar: a tela mostra a base restaurada no uso seguinte, e um rascunho aberto precisa
-ser conferido de novo antes de aplicar.
+**Restaurar uma base** é copiá-la por cima. Pode ser com o servidor no ar: a tela mostra a base restaurada no uso seguinte. Um rascunho aberto
+que mexe no que mudou é recusado ao aplicar, com o plano refeito para conferir; um que só acrescenta entra.
 
 ```bash
 docker compose exec archlens archlens store copy /backups/<cópia> --to principal/corporativo \
@@ -552,6 +552,9 @@ docker compose exec archlens archlens store copy /backups/<cópia> --to principa
 Ele diz o que será trocado e pede o nome da base. O que estava lá **não fica guardado ao lado**, ao contrário do `restore`: tire uma cópia antes. O histórico
 volta a ser o da cópia, e o registro de mudanças do banco continua inteiro.
 
+**Ao restaurar o banco inteiro,** pare o servidor antes. Com ele no ar, o archlens percebe a base pela metade e mostra a última leitura, sem contato, até a
+restauração terminar.
+
 **Com `pg_dump`,** use um administrador do PostgreSQL (ou um usuário com `BYPASSRLS`). O dono das tabelas não enxerga as linhas de todos, e o `pg_dump` dele
 termina em erro.
 
@@ -559,6 +562,9 @@ termina em erro.
 
 A tela continua, com a última leitura, e diz desde quando. Aplicar espera, e o rascunho fica guardado. Quando o banco volta, ela percebe sozinha; nada precisa ser
 reiniciado, e nenhuma base é criada, apagada ou esvaziada. Se o servidor **sobe** com o banco fora do ar, a base aparece sem contato e abre quando ele voltar.
+
+No Docker Compose, `docker compose up -d` espera pelo `banco-migrar`, que com o banco fora do ar falha, e o archlens não sobe. Para subir mesmo assim, com as outras
+bases: `docker compose up -d --no-deps archlens`. Um reinício da máquina não passa por isso.
 
 | O que se vê | O que é | O que fazer |
 |---|---|---|

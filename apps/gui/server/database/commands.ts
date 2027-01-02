@@ -1,5 +1,5 @@
 // What "archlens db" does: the schema brought up to date, and what can be known of a database without opening a base.
-import { loadConfig } from '../config.ts';
+import { loadDatabases } from '../config.ts';
 import { openDatabase } from './connect.ts';
 import { assertSchema, GRANTS, migrate, oldServer, roleProblem } from './schema.ts';
 import { connectionOf } from './settings.ts';
@@ -13,10 +13,10 @@ export { oldServer } from './schema.ts';
 /** What was checked, for people, and what to do when it is not right; never an address or a user. */
 export interface DbCheck { ok: boolean; text: string; warn?: true }
 
-/** The databases of the config file `file`; the login and its secrets have no part in this. */
+/** The databases of the config file `file`; nothing else of it is looked at, as where these run there may be no logo, nor the secrets of the login. */
 function databasesOf(file: string, envFile?: string): { databases: Databases; env: Env } {
-  const { databases, env } = loadConfig({ file, envFile, noAuth: true });
-  if (!databases || !env || !Object.keys(databases).length) throw new Error(`${file} não tem bancos em "databases"`);
+  const { databases, env } = loadDatabases(file, envFile);
+  if (!databases || !Object.keys(databases).length) throw new Error(`${file} não tem bancos em "databases"`);
   return { databases, env };
 }
 

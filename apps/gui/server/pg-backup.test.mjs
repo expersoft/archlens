@@ -128,3 +128,15 @@ test('a cópia volta ao banco por store copy, com a documentação e o id app:lo
   await restoreBase(dry.path, join(d.dir, 'nova'));
   assert.equal(await openStore(resolveBase(join(d.dir, 'nova'))).version(), dry.info.version);
 });
+
+test('uma base restaurada pela metade não vira cópia, nem com --if-changed', async t => {
+  const d = await start(t);
+  if (!d) return;
+  const rows = await d.sql('select * from archlens.element');
+  await d.sql('delete from archlens.element');
+  await assert.rejects(backupOut({ ...d.there, out: d.out, id: 'tela', ifChanged: true }), e => e.unreachable === true);
+  assert.ok(!existsSync(d.out) || !readdirSync(d.out).length);
+  for (const row of rows) await d.sql('insert into archlens.element select * from json_populate_record(null::archlens.element, $1)', [JSON.stringify(row)]);
+  const made = await backupOut({ ...d.there, out: d.out, id: 'tela', ifChanged: true });
+  assert.ok(!made.renewed);
+});

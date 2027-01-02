@@ -1,12 +1,14 @@
 -- archlens: compatible=false
 -- The bases, one row for each object. `data` is what the base has; the other columns are taken from it, to look for. It is
 -- json and not jsonb: jsonb reorders the keys, and the properties of an element would come back in another order.
+-- `counts`: how many rows each table has of it, left by each write; a base restored by halves does not match, and is not read.
 -- Every key and index starts by org_id, and every table answers only for the organization declared in the transaction.
 
 create table archlens.base (
   org_id text not null, id text not null,
   name text, version text, seq bigint not null, apply_id uuid not null,
   manifest json, outputs json, updated_at timestamptz not null default now(),
+  counts json not null default '{"element":0,"relationship":0,"view":0,"doc":0,"note":0,"round":0}',
   primary key (org_id, id)
 );
 

@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { contentVersion, manifestOf, objectVersionsOf, relationshipsById, sortParentsFirst, storedSnapshot, storeError } from '../../../../scripts/lib/index.ts';
 import type { Manifest, Notes, ObjectChange, PreparedWrite, RawChangelogEntry, RawElement, RawModel, Snapshot, StoredRelationship, StoredSnapshot, ViewSpec } from '../../../../scripts/lib/index.ts';
+import { halfBase } from './errors.ts';
 import type { Query } from './connect.ts';
 
 interface Row<T> { position: number; data: T }
@@ -23,10 +24,16 @@ const MANY = 2_000;
 const BATCH = 1_000;
 
 export const stampOf = ({ seq, applyId }: Pick<Rows, 'seq' | 'applyId'>): string => `${seq}:${applyId}`;
-const HEAD = `select seq::float8 as seq, apply_id as "applyId" from archlens.base where id = $1`;
+const HEAD = `select seq::float8 as seq, apply_id as "applyId", counts from archlens.base where id = $1`;
+type Counts = Record<'element' | 'relationship' | 'view' | 'doc' | 'note' | 'round', number>;
+type Head = Pick<Rows, 'seq' | 'applyId'>;
+const countsOf = (r: Omit<Rows, 'seq' | 'applyId'>): Counts =>
+  ({ element: r.elements.size, relationship: r.relationships.size, view: r.views.size, doc: r.docs.size, note: r.notes.size, round: r.rounds.length });
+/** Whether `rows` is all there is: a database being restored brings the row of the base before the others, and each table apart. */
+const whole = (rows: Rows, counts: Counts): boolean => Object.entries(countsOf(rows)).every(([name, n]) => counts[name as keyof Counts] === n);
 /** The last write of a base; null when there is no such base. */
-export async function readHead(query: Query, base: string, { lock = false } = {}): Promise<Pick<Rows, 'seq' | 'applyId'> | null> {
-  return (await query<Pick<Rows, 'seq' | 'applyId'>>(lock ? `${HEAD} for update` : HEAD, [base]))[0] ?? null;
+export async function readHead(query: Query, base: string, { lock = false } = {}): Promise<Head & { counts: Counts } | null> {
+  return (await query<Head & { counts: Counts }>(lock ? `${HEAD} for update` : HEAD, [base]))[0] ?? null;
 }
 
 interface Data<T> { id: string; position: number; data: T }
@@ -39,12 +46,13 @@ const readRounds = async (query: Query, base: string, from = 0) =>
   (await query<{ data: RawChangelogEntry }>('select data from archlens.round where base_id = $1 and position >= $2 order by position', [base, from])).map(r => r.data);
 const readBase = async (query: Query, base: string) => (await query<{ manifest: Manifest | null; outputs: unknown }>('select manifest, outputs from archlens.base where id = $1', [base]))[0];
 
-/** The whole base, or null when the database says there is none. */
+/** The whole base, or null when the database says there is none. Refuses, as no contact, one that is there by halves. */
 export async function readRows(query: Query, base: string): Promise<Rows | null> {
-  const head = await readHead(query, base);
-  if (!head) return null;
+  const found = await readHead(query, base);
+  if (!found) return null;
+  const { counts, ...head } = found;
   const { manifest, outputs } = await readBase(query, base);
-  return {
+  const rows: Rows = {
     ...head, manifest: manifest ?? {} as Manifest, outputs,
     elements: table(await readObjects<RawElement>(query, 'element', 'id', base)),
     relationships: table(await readObjects<StoredRelationship>(query, 'relationship', 'id', base)),
@@ -53,6 +61,8 @@ export async function readRows(query: Query, base: string): Promise<Rows | null>
     notes: new Map((await readTexts(query, 'note', 'name', base)).map(n => [n.id, n.text])),
     rounds: await readRounds(query, base),
   };
+  if (!whole(rows, counts)) throw halfBase(base);
+  return rows;
 }
 
 /** `map` with the rows of `ids` as they are now: the ones that did not come are gone. */
@@ -69,8 +79,9 @@ function renewed<V>(map: ReadonlyMap<string, V>, ids: string[], now: Iterable<[s
  * whole: a number missing, the last write known not being there any more (the database came back from a backup), too much.
  */
 export async function readChanges(query: Query, base: string, known: Rows): Promise<Rows | null> {
-  const head = await readHead(query, base);
-  if (!head) return null;
+  const found = await readHead(query, base);
+  if (!found) return null;
+  const { counts, ...head } = found;
   if (stampOf(head) === stampOf(known)) return known;
   if (head.seq <= known.seq) return null;
   const links = await query<{ seq: number; applyId: string; ref: string }>(
@@ -86,7 +97,7 @@ export async function readChanges(query: Query, base: string, known: Rows): Prom
     (ids[kind].length ? renewed(map, ids[kind], table(await readObjects<T>(query, kind, key, base, ids[kind]))) : map);
   const texts = async (map: ReadonlyMap<string, string>, kind: 'doc' | 'note', key: string) =>
     (ids[kind].length ? renewed(map, ids[kind], (await readTexts(query, kind, key, base, ids[kind])).map((d): [string, string] => [d.id, d.text])) : map);
-  return {
+  const rows: Rows = {
     ...head, outputs: known.outputs,
     manifest: ids.manifest.length ? (await readBase(query, base)).manifest ?? {} as Manifest : known.manifest,
     elements: await objects(known.elements, 'element', 'id'),
@@ -96,6 +107,7 @@ export async function readChanges(query: Query, base: string, known: Rows): Prom
     notes: await texts(known.notes, 'note', 'name'),
     rounds: ids.round.length ? [...known.rounds, ...await readRounds(query, base, known.rounds.length)] : known.rounds,
   };
+  return whole(rows, counts) ? rows : null;
 }
 
 const inOrder = <T>(rows: Table<T>): T[] => [...rows.values()].sort((a, b) => a.position - b.position).map(r => r.data);
@@ -223,8 +235,8 @@ export async function writeRows(query: Query, base: string, known: Rows, write: 
       select current_setting('app.org_id'), $1, $2, ref, $3, $4, $5, op, before, after from json_to_recordset($6::json) as r(ref text, op text, before json, after json)`,
     [base, seq, applyId, round, who, JSON.stringify(said.slice(n, n + BATCH))]);
   }
-  await query('update archlens.base set seq = $2, apply_id = $3, version = $4, name = $5, manifest = $6::json, updated_at = now() where id = $1',
-    [base, seq, applyId, write.version, str(next.manifest.name), JSON.stringify(next.manifest)]);
+  await query('update archlens.base set seq = $2, apply_id = $3, version = $4, name = $5, manifest = $6::json, counts = $7::json, updated_at = now() where id = $1',
+    [base, seq, applyId, write.version, str(next.manifest.name), JSON.stringify(next.manifest), JSON.stringify(countsOf(next))]);
   return next;
 }
 
@@ -262,6 +274,7 @@ export async function fillBase(query: Query, base: string, snapshot: Snapshot, o
   for (const kind of Object.keys(objects) as ObjectKind[]) await put(query, kind, KEY[kind], base, objects[kind].map(([id, data], n) => rowOf(kind, id, n, data, versions.get(`${kind}:${id}`) ?? null)), TYPES);
   for (const [kind, key] of [['doc', 'element_id'], ['note', 'name']] as const) await put(query, kind, key, base, texts[kind].map(([id, text]) => ({ [key]: id, version: versions.get(`${kind}:${id}`) ?? null, text })));
   await putRounds(query, base, raw.changelog ?? [], 0);
-  await query('update archlens.base set seq = seq + 1, apply_id = $2, version = $3, name = $4, manifest = $5::json, outputs = $6::json, updated_at = now() where id = $1',
-    [base, randomUUID(), contentVersion(snapshot), str(manifest.name), JSON.stringify(manifest), outputs === undefined ? null : JSON.stringify(outputs)]);
+  const counts: Counts = { element: objects.element.length, relationship: objects.relationship.length, view: objects.view.length, doc: texts.doc.length, note: texts.note.length, round: raw.changelog?.length ?? 0 };
+  await query('update archlens.base set seq = seq + 1, apply_id = $2, version = $3, name = $4, manifest = $5::json, outputs = $6::json, counts = $7::json, updated_at = now() where id = $1',
+    [base, randomUUID(), contentVersion(snapshot), str(manifest.name), JSON.stringify(manifest), outputs === undefined ? null : JSON.stringify(outputs), JSON.stringify(counts)]);
 }

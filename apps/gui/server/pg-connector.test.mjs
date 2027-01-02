@@ -268,3 +268,43 @@ test('a base de 14 mil elementos grava, lê e muda', async t => {
   await write(store, rename(s, m.elementos[5].id, 'Mudou'));
   same(await store.read(), await d.open(name).read());
 });
+
+test('o banco é restaurado tabela por tabela: pela metade é sem contato, e inteiro é lido', async t => {
+  const d = await start(t);
+  if (!d) return;
+  const name = await d.fill(withDocs());
+  const before = d.open(name);
+  const old = await before.read();
+  await write(d.open(name), rename(old, 'loja', 'Depois'));
+  const whole = await d.open(name).read();
+  const TABLES = ['base', 'change', 'element', 'relationship', 'view', 'doc', 'note', 'round'];
+  const keep = [];
+  for (const table of TABLES) keep.push([table, await d.sql(`select * from archlens.${table}`)]);
+  await d.sql('delete from archlens.base');
+  const fresh = d.open(name);
+  const loaded = new Set();
+  for (const [table, rows] of keep) {
+    for (const row of rows) await d.sql(`insert into archlens.${table} select * from json_populate_record(null::archlens.${table}, $1)`, [JSON.stringify(row)]);
+    loaded.add(table);
+    if (keep.some(([other, left]) => !loaded.has(other) && left.length)) {
+      for (const store of [fresh, before]) { // one that never read it, and one that goes by the differences
+        await assert.rejects(store.read(), e => e.unreachable === true && /incompleta/.test(e.message) && /restaura/.test(e.admin), `depois de ${table}`);
+        await assert.rejects(store.apply([{ op: 'upsertElement', element: { id: 'loja', type: 'application-component', name: 'Por cima' } }], { expect: {} }), e => e.unreachable === true, `gravar depois de ${table}`);
+      }
+    }
+  }
+  for (const store of [fresh, before]) same(await store.read(), whole);
+});
+
+test('a tabela presa por outro, ao ler: sem contato, e não "nada foi gravado"', async t => {
+  const d = await start(t);
+  if (!d) return;
+  const name = await d.fill(sample());
+  const store = d.open(name, { lockMs: 200 });
+  await store.read();
+  const held = d.sql('begin; lock table archlens.base in access exclusive mode; select pg_sleep(1.5); commit');
+  await new Promise(done => setTimeout(done, 300));
+  await assert.rejects(store.read(), e => e.unreachable === true && e.sqlstate === '55P03' && !/gravado/.test(e.message));
+  await held;
+  assert.ok(await store.read());
+});

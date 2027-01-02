@@ -53,7 +53,7 @@ export function openDatabase(c: Connection, { name = c.database, max = 1, connec
     const query: Query = async (text, values) => {
       try { return (await client.query(text, values)).rows; }
       catch (e) {
-        const error = late ? noDatabase(name, 'ETIMEDOUT') : databaseError(e, name);
+        const error = late ? noDatabase(name, 'ETIMEDOUT') : databaseError(e, name, { reading: mode === 'read' });
         broken ||= error.unreachable === true;
         throw error;
       }
@@ -67,7 +67,7 @@ export function openDatabase(c: Connection, { name = c.database, max = 1, connec
       let command: string;
       try { ({ command } = await client.query('commit')); }
       catch (e) {
-        const error = late ? noDatabase(name, 'ETIMEDOUT') : databaseError(e, name);
+        const error = late ? noDatabase(name, 'ETIMEDOUT') : databaseError(e, name, { reading: mode === 'read' });
         broken ||= error.unreachable === true;
         throw error.unreachable && mode === 'write' ? uncertainError() : error;
       }

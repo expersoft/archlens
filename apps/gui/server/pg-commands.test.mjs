@@ -12,13 +12,13 @@ import { testDatabase } from './test-postgres.ts';
 
 const CLI = fileURLToPath(new URL('../../../scripts/cli.ts', import.meta.url));
 /** `cli(...args)` over a config file with the database `d`; nothing of its address may come out. */
-function commands(d, change = {}) {
+function commands(d, change = {}, more = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'archlens-db-'));
   const file = join(dir, 'archlens-gui.json');
-  writeFileSync(file, JSON.stringify({ databases: { principal: { urlEnv: 'T_APP', adminUrlEnv: 'T_ADMIN', ...change } }, bases: [] }));
+  writeFileSync(file, JSON.stringify({ databases: { principal: { urlEnv: 'T_APP', adminUrlEnv: 'T_ADMIN', ...change } }, bases: [], ...more }));
   const env = { PATH: process.env.PATH, T_APP: d.url('app'), T_ADMIN: d.url('admin') };
-  return (args, more = {}) => new Promise(ok => {
-    execFile(process.execPath, [CLI, ...args, '--config', file], { env: { ...env, ...more } }, (e, stdout, stderr) => {
+  return (args, vars = {}) => new Promise(ok => {
+    execFile(process.execPath, [CLI, ...args, '--config', file], { env: { ...env, ...vars } }, (e, stdout, stderr) => {
       for (const c of [d.app, d.admin]) for (const secret of [c.user, c.password, c.host]) assert.ok(!(stdout + stderr).includes(secret), `saiu "${secret}": ${stdout}${stderr}`);
       ok({ code: e ? e.code : 0, stdout, stderr });
     });
@@ -125,4 +125,12 @@ test('sem as dependências da GUI, diz como instalar', async () => {
   await assert.rejects(fromGui('um.ts', new URL(`file://${dir}/`)), { exitCode: 1, message: /npm --prefix apps\/gui ci/ });
   writeFileSync(join(dir, 'dois.ts'), `throw new Error('outro');`);
   await assert.rejects(fromGui('dois.ts', new URL(`file://${dir}/`)), /^Error: outro/);
+});
+
+test('os comandos do banco só leem o que é do banco: o logo que falta não os impede', async t => {
+  const d = await testDatabase(t, { migrated: false });
+  if (!d) return;
+  const cli = commands(d, {}, { brand: { logo: 'logo.svg' } });
+  const { code, stderr } = await cli(['db', 'migrate']);
+  assert.equal(code, 0, stderr);
 });

@@ -272,6 +272,18 @@ function authPart({ auth, access, audit, usage }: Unread, dailyTokens: number | 
   };
 }
 
+const envFileOf = (cfg: Unread, dir: string, given?: string): string | undefined => {
+  if (cfg.envFile !== undefined && typeof cfg.envFile !== 'string') throw configError('envFile deve ser texto');
+  return given ? resolve(given) : cfg.envFile ? resolve(dir, cfg.envFile) : undefined;
+};
+
+/** Only the databases of the config file, and the variables with their addresses. */
+export function loadDatabases(file: string, envFile?: string): { databases?: Databases; env: Env } {
+  const abs = resolve(file), dir = dirname(abs);
+  const cfg = JSON.parse(readFileSync(abs, 'utf8')) as Unread;
+  return { ...(cfg.databases === undefined ? {} : { databases: checkDatabases(cfg.databases, dir) }), env: loadEnv({ envFile: envFileOf(cfg, dir, envFile), dir }).env };
+}
+
 /** The configuration, from `file` or from the options of the command line, which win over it. */
 export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth }: ConfigOptions = {}): GuiConfig {
   if (file) {
@@ -290,8 +302,7 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth 
     if (cfg.port !== undefined && !inRange(cfg.port, 0, 65535)) throw configError('port deve ser um inteiro de 0 a 65535');
     if (cfg.host !== undefined && typeof cfg.host !== 'string') throw configError('host deve ser texto');
     const h = host ?? cfg.host;
-    if (cfg.envFile !== undefined && typeof cfg.envFile !== 'string') throw configError('envFile deve ser texto');
-    const ef = envFile ? resolve(envFile) : cfg.envFile ? resolve(dir, cfg.envFile) : undefined;
+    const ef = envFileOf(cfg, dir, envFile);
     // --llm takes the place of the block of the file, but not of the limit it sets
     const fileDaily = isObj(cfg.llm) && cfg.llm.dailyTokens !== undefined ? { dailyTokens: cfg.llm.dailyTokens } : {};
     const llmCfg = llmPart(llm ? { ...llm, ...fileDaily } : cfg.llm, ef, dir, llm ? 'cli' : 'file');
