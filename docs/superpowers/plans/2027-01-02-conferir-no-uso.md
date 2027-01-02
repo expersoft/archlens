@@ -117,7 +117,7 @@ test('probeStore muda com o remoto e com o ramo do manifesto, e não lê a base'
 
 ### Task 2: a cópia inteira, que fica e que semeia o processo da base
 
-**Files:** Modify `apps/gui/server/base-jobs.ts`, `base-host.ts`, `bases.ts`, `test-worker.ts`, `test-control.ts`; Test `base-host.test.mjs`, `bases.test.mjs`
+**Files:** Modify `apps/gui/server/base-jobs.ts`, `base-host.ts`, `bases.ts`, `test-worker.ts`, `test-control.ts`, `scripts/lib/index.ts`, `tests/core-boundary.test.mjs`; Test `base-host.test.mjs`, `bases.test.mjs`
 
 **Interfaces:**
 - Consumes: `isUnreachable`.
@@ -125,6 +125,7 @@ test('probeStore muda com o remoto e com o ramo do manifesto, e não lê a base'
 
 ```ts
 // base-jobs.ts
+export interface StoreView { /* as today, and */ versioning: Versioning }
 /** The base as last read, whole: what the thread that answers keeps, and what a worker that opens starts from. */
 export interface BaseCopy { store: StoreView; settings?: string; snapshot: StoredSnapshot | null }
 export type BaseUpdate = (BaseCopy & { error?: undefined }) | { store?: StoreView; error: PlainError };
@@ -155,6 +156,11 @@ test('sem contato, o worker guarda o que leu; com resposta que não serve, recom
   await host.run('docs', null);
   assert.equal(calls(top).at(-1), 'read');
 });
+test('o plano feito por um worker semeado é o mesmo de um que leu a base', async t => {
+  // em json e em markdown: mesma edição, antes e depois de o worker ser semeado
+  assert.equal(seeded.opsHash, read.opsHash);
+  assert.deepEqual(seeded.draft.plan.objects, read.draft.plan.objects); // as versões que Aplicar confere
+});
 // bases.test.mjs
 test('a documentação sai da cópia, sem ir ao conector', async () => {
   const ctx = await reg.context('b');
@@ -164,8 +170,8 @@ test('a documentação sai da cópia, sem ir ao conector', async () => {
 });
 ```
 
-- [ ] **Step 2:** `node --test server/base-host.test.mjs server/bases.test.mjs` — Expected: FAIL nos três novos.
-- [ ] **Step 3: implementar.** `serveBase` começa com `settings`, `snapshot` e `store` da cópia, sem abrir o conector: o que o plano pede dele (`StoreInfo`) sai de `copy.store`, com `objectVersions` por `objectVersionsOf`, a mesma dos conectores em que a GUI planeja. `connect()` só descarta o que tem se o `store` do manifesto for outro. Num erro de contato, `readBase` mantém tudo e manda só o erro. `plainError` preenche `unreachable` por `isUnreachable`, ainda no worker, porque a causa não atravessa a thread. No host, um worker semeado já nasce `loaded` e não ocupa vaga de carga.
+- [ ] **Step 2:** `node --test server/base-host.test.mjs server/bases.test.mjs` — Expected: FAIL nos quatro novos.
+- [ ] **Step 3: implementar.** `serveBase` começa com `settings`, `snapshot` e `store` da cópia, sem abrir o conector: o que o plano pede dele (`StoreInfo`) sai de `copy.store`. As versões seguem o `versioning` do conector: `objectVersionsOf` para `object` (markdown, gbrain git), `baseVersions` para `base` (json), que passa a ser exportada do núcleo. `connect()` só descarta o que tem se o `store` do manifesto for outro. Num erro de contato, `readBase` mantém tudo e manda só o erro. `plainError` preenche `unreachable` por `isUnreachable`, ainda no worker, porque a causa não atravessa a thread. No host, um worker semeado já nasce `loaded` e não ocupa vaga de carga.
 - [ ] **Step 4:** o teste "ler a documentação não espera a carga de outra base" passa a provar a mesma coisa pela cópia. Os que usam `known` passam a usar `copy`.
 - [ ] **Step 5:** `node --test server/*.test.mjs` e `npm run typecheck` — Expected: PASS.
 - [ ] **Step 6:** Commit: `feat(gui): a cópia da base traz a documentação e semeia o worker`
