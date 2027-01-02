@@ -10,7 +10,7 @@ import { log } from './log.ts';
 import { hideMachinePaths } from './redact.ts';
 import type { C4Kind, CodedError, Model, ModelElement, RawModel } from '../../../scripts/lib/index.ts';
 import type { BaseHost, JobOptions, WorkerSlots } from './base-host.ts';
-import type { BaseUpdate, JobName, Jobs, StoreView, WriteJob } from './base-jobs.ts';
+import type { BaseCopy, BaseUpdate, JobName, Jobs, StoreView, WriteJob } from './base-jobs.ts';
 import type { BaseEntry, GuiConfig } from './config.ts';
 
 /** The C4 kind of an element (null: none), and the id of the system it belongs to. */
@@ -23,14 +23,16 @@ export interface BaseContext extends NavHelpers {
   id: string; name: string; store: DataOnly<StoreView>; raw: RawModel; model: Model; version: string | null;
   /** Changes with anything of the base, the documentation included, which `version` leaves out. */
   stamp: string | null;
-  /** The current documentation of a node, read in the turn of the base. */
+  /** The documentation of a node, of this same reading. */
   readDoc(id: string): Promise<string | null>;
   /** What a job of the worker gives, for who has only the context; see `run` of the registry. */
   run<J extends JobName>(job: J, input: Jobs[J]['input']): Promise<Jobs[J]['output']>;
 }
 /** What the registry keeps of each base. While it cannot be read, there is `error` instead of `ctx`. */
 interface Slot {
-  entry: BaseEntry; host: BaseHost; loading: boolean; store?: StoreView; settings?: string; ctx?: BaseContext; error?: string;
+  entry: BaseEntry; host: BaseHost; loading: boolean; store?: StoreView; ctx?: BaseContext; error?: string;
+  /** What `ctx` came from. */
+  copy?: BaseCopy;
   /** The first load (`loading` until it ends), the check under way, and the end of the line of `building`. */
   first?: Promise<void>; busy?: Promise<void> | null; built?: Promise<unknown>;
   signature?: string | null;
@@ -137,7 +139,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
   };
   const fail = (slot: Slot, e: Pick<CodedError, 'code' | 'message'>) => {
     const before = slot.error;
-    slot.ctx = undefined;
+    slot.ctx = slot.copy = undefined;
     slot.error = describe(e);
     if (!slot.loading && !before && !closed) tell(slot, 'saiu do ar');
   };
@@ -147,15 +149,16 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
     slot.store = update.store ?? slot.store;
     if (update.error) { fail(slot, update.error); return; }
     const { entry } = slot;
-    const { settings, version, stamp, raw } = update;
+    const { snapshot } = update;
     try {
-      const model = modelOf(raw);
+      const model = modelOf(snapshot?.raw);
+      const { raw, version, stamp, docs } = snapshot!;
       slot.ctx = {
-        id: entry.id, name: entry.name ?? model.name ?? entry.id, store: update.store, raw: raw!, model, version, stamp, ...navHelpers(model),
+        id: entry.id, name: entry.name ?? model.name ?? entry.id, store: update.store, raw, model, version, stamp, ...navHelpers(model),
         run: async (job, input) => (await run(entry.id, job, input)).out,
-        readDoc: async id => (await run(entry.id, 'doc', { id })).out,
+        readDoc: async id => (docs && Object.hasOwn(docs, id) ? docs[id] : null),
       };
-      slot.settings = settings;
+      slot.copy = update;
       if (slot.error) log.info(`a base "${entry.id}" voltou`, { base: entry.id });
       slot.error = undefined;
     } catch (e) { fail(slot, e as CodedError); }
@@ -164,7 +167,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, { pollMs = 
     createMissing(entry);
     const slot: Slot = {
       entry, loading: true,
-      host: createBaseHost(entry, { onBase: u => onBase(slot, u), known: () => slot.ctx && { stamp: slot.ctx.stamp, settings: slot.settings }, worker, idleMs, slots: places }),
+      host: createBaseHost(entry, { onBase: u => onBase(slot, u), copy: () => slot.copy, worker, idleMs, slots: places }),
     };
     slots.set(entry.id, slot);
   }

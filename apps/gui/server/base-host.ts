@@ -5,7 +5,7 @@ import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
 import { CORE_WORKER_ARGV } from '../../../scripts/lib/index.ts';
 import { log } from './log.ts';
-import type { BaseUpdate, HostMessage, JobName, Jobs, WorkerData, WorkerMessage, WriteJob } from './base-jobs.ts';
+import type { BaseCopy, BaseUpdate, HostMessage, JobName, Jobs, WorkerData, WorkerMessage, WriteJob } from './base-jobs.ts';
 import type { JobStep } from './plan/jobs.ts';
 
 export interface JobOptions { onStep?: (step: JobStep) => void }
@@ -15,8 +15,10 @@ export interface BaseHost {
   close(): Promise<void>;
 }
 export interface BaseHostOptions {
-  /** Gets the base whenever it is not the one `known` tells of, before the promise of the job settles. */
-  onBase(update: BaseUpdate): void; known(): WorkerData['known'];
+  /** Gets the base whenever it is not the one `copy` gives, before the promise of the job settles. */
+  onBase(update: BaseUpdate): void;
+  /** The base as last read: a worker that opens starts from it, instead of reading. */
+  copy(): BaseCopy | undefined;
   worker?: URL; idleMs?: number; slots?: WorkerSlots;
 }
 
@@ -91,7 +93,7 @@ function crashError({ message: { job }, writing }: Item, code: number, cause: un
 }
 
 export function createBaseHost({ id, path }: { id: string; path: string }, {
-  onBase, known, worker: url = new URL('./base-worker.ts', import.meta.url), idleMs = 600_000, slots = createWorkerSlots(),
+  onBase, copy, worker: url = new URL('./base-worker.ts', import.meta.url), idleMs = 600_000, slots = createWorkerSlots(),
 }: BaseHostOptions): BaseHost {
   const queue: Item[] = [];
   const alive = new Set<Opened>(); // the ones being ended included
@@ -122,10 +124,11 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
   }
 
   function spawn(seat: Seat): Opened {
-    const worker = new Worker(url, { workerData: { id, path, known: known() } satisfies WorkerData, execArgv: CORE_WORKER_ARGV });
+    const from = copy();
+    const worker = new Worker(url, { workerData: { id, path, copy: from } satisfies WorkerData, execArgv: CORE_WORKER_ARGV });
     let cause: unknown;
     let ended = () => {};
-    const o: Opened = { worker, seat, started: false, loaded: false, exit: new Promise<void>(done => { ended = done; }) };
+    const o: Opened = { worker, seat, started: false, loaded: !!from, exit: new Promise<void>(done => { ended = done; }) };
     alive.add(o);
     worker.on('message', (m: WorkerMessage) => {
       if (opened !== o || !current) return;
@@ -136,8 +139,7 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
         return;
       }
       if (m.base) onBase(m.base);
-      if (m.base?.error) o.loaded = false;
-      else if (current.message.job !== 'doc') o.loaded = true;
+      o.loaded = !m.base?.error || (o.loaded && !!m.base.error.unreachable);
       if ('error' in m) {
         const { message, ...rest } = m.error;
         finish(Object.assign(new Error(message), rest));
@@ -193,7 +195,7 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
     slots.working(o.seat);
     clearTimeout(idleTimer);
     o.worker.ref(); // holds the process only while there is something to do
-    const loaded = o.loaded || item.message.job === 'doc' ? null : await slots.loading();
+    const loaded = o.loaded ? null : await slots.loading();
     try {
       if (closed) return;
       if (opened !== o) { // it ended while waiting

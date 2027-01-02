@@ -349,10 +349,11 @@ test('base que mudou com o worker fechado: o plano e a tela usam o conteúdo nov
       const model = JSON.parse(readFileSync(file, 'utf8'));
       model.elements.push({ id: 'por-fora', name: 'Feito Por Fora', type: 'application-component' });
       writeFileSync(file, JSON.stringify(model));
+      await registry.refresh();
       const out = await (await post(url, 'plan/open', { draft })).json();
       assert.match(out.warning, /^a base mudou desde este rascunho/);
       assert.notEqual(out.draft.base.version, draft.base.version);
-      assert.deepEqual(calls(top), ['read', 'read']);
+      assert.deepEqual(calls(top), ['read', 'readIfChanged']);
       assert.ok(JSON.stringify(await (await fetch(`${url}/api/bases/loja/catalog`)).json()).includes('Feito Por Fora'));
     }, { registry });
   } finally { await registry.close(); }

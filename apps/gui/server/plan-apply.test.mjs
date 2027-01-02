@@ -453,13 +453,13 @@ test('a gravação do plano e a das notas esperam a leitura na fila', () => with
   try {
     await withPlan(async url => {
       const { draft, opsHash } = await opened(url, NEW);
-      control(top, { delayMs: 300, only: ['readDoc'] });
-      const reading = [registry.run('loja', 'doc', { id: 'loja' }), registry.run('loja', 'doc', { id: 'loja' })];
+      control(top, { delayMs: 300, only: ['readIfChanged'] });
+      const reading = [registry.run('loja', 'refresh', null), registry.run('loja', 'refresh', null)];
       const writing = [post(url, 'plan/apply', { draft, confirm: opsHash }), post(url, 'plan/notes', { notes: 'Nota escrita na vez dela.\n' })];
       assert.deepEqual((await Promise.all(writing)).map(r => r.status), [200, 200]);
       await Promise.all(reading);
       const seen = spans(top);
-      const lastRead = seen.findLast(s => s.method === 'readDoc'), writes = seen.filter(s => s.method === 'apply');
+      const lastRead = seen.filter(s => s.method === 'readIfChanged')[1], writes = seen.filter(s => s.method === 'apply');
       assert.equal(writes.length, 2);
       assert.ok(writes.every(w => w.start >= lastRead.end), JSON.stringify(seen));
       assert.ok(elementOf(dir, 'sistema-novo'));
@@ -473,9 +473,9 @@ test('uma leitura que falha não trava a fila, e o que vem depois roda na ordem'
   const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6, worker: TEST_WORKER });
   await registry.ready;
   try {
-    control(top, { failIn: 'readDoc' });
+    control(top, { failIn: 'readIfChanged' });
     const order = [];
-    const failed = registry.run('loja', 'doc', { id: 'loja' }).finally(() => order.push('leitura'));
+    const failed = registry.run('loja', 'refresh', null).finally(() => order.push('leitura'));
     const after = registry.write('loja', 'writeNotes', { notes: { notes: 'x' } }).finally(() => order.push('gravação'));
     await assert.rejects(failed, /EACCES/);
     assert.equal((await after).out.doc, null);

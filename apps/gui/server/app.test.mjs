@@ -220,7 +220,7 @@ async function withVault(fn) {
   const registry = createBaseRegistry(cfg, { pollMs: 100000 });
   await registry.ready;
   const srv = await startServer({ config: cfg, registry });
-  try { await fn(srv.url, dir); } finally { await srv.close(); registry.close(); }
+  try { await fn(srv.url, dir, registry); } finally { await srv.close(); registry.close(); }
 }
 const docUrl = (url, id = 'loja.pedidos', base = 'v') => `${url}/api/bases/${base}/elements/${encodeURIComponent(id)}/doc`;
 
@@ -241,8 +241,9 @@ test('o cartão e a visão não transportam a documentação', () => withVault(a
   assert.ok(!view.includes(MARK));
 }));
 
-test('edição direta aparece sem reiniciar', () => withVault(async (url, dir) => {
+test('edição direta aparece sem reiniciar', () => withVault(async (url, dir, registry) => {
   editPage(dir, 'Texto novo, escrito no editor.');
+  await registry.refresh();
   assert.deepEqual(await (await fetch(docUrl(url))).json(), { text: 'Texto novo, escrito no editor.' });
 }));
 
@@ -264,17 +265,18 @@ test('base gbrain git: a rota lê fora da thread principal e devolve o texto atu
     const route = async () => (await fetch(docUrl(srv.url, 'vendas', 'g'))).json();
     assert.deepEqual(await route(), { text: 'Primeiro texto' });
     await put('Texto mudou no remoto');
-    // The reads of one base share the worktree of the tip: alongside the check, none trips over another.
-    const [a, b] = await Promise.all([route(), route(), registry.refresh()]);
-    assert.deepEqual([a, b], [{ text: 'Texto mudou no remoto' }, { text: 'Texto mudou no remoto' }]);
+    await registry.refresh();
+    assert.deepEqual(await route(), { text: 'Texto mudou no remoto' });
     assert.equal(registry.list()[0].error, undefined);
     const card = await runTool(registry.get('g'), 'element_card', { id: 'vendas' });
     assert.ok(card.content.includes('Texto mudou no remoto'), card.content);
   } finally { await srv.close(); registry.close(); }
 });
 
-test('base gbrain git: sem o remoto, element_card traz o cartão e avisa que o texto não foi lido', async () => {
-  const { bia, remote } = await gbrainUsers();
+test('base gbrain git: sem o remoto, element_card traz o cartão com a documentação da última leitura', async () => {
+  const { ana, bia, remote } = await gbrainUsers();
+  const s = ana.store();
+  await s.apply([{ op: 'putDoc', id: 'vendas', text: 'Texto lido antes' }], { baseVersion: await s.version() });
   const registry = createBaseRegistry({ port: 0, bases: [{ id: 'g', path: bia.dir }] }, { pollMs: 100000, remotePollMs: 100000 });
   await registry.ready;
   try {
@@ -282,7 +284,8 @@ test('base gbrain git: sem o remoto, element_card traz o cartão e avisa que o t
     const r = await runTool(registry.get('g'), 'element_card', { id: 'vendas' });
     assert.ok(r.ok, r.content);
     assert.ok(r.content.startsWith('# Vendas\n'));
-    assert.match(r.content, /\n\[documentação indisponível: .+\]\n$/);
+    assert.match(r.content, /Texto lido antes/);
+    assert.doesNotMatch(r.content, /documentação indisponível/);
   } finally { registry.close(); }
 });
 

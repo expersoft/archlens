@@ -541,7 +541,10 @@ test('edição só na documentação: quem lê depois recebe o texto novo', asyn
     const page = readFileSync(join(dir, SALES), 'utf8');
     writeFileSync(join(dir, SALES), `${page.trimEnd()}\n\nTexto escrito à mão.\n`);
     await reg.refresh();
+    const before = calls(dirname(dir)).length;
     assert.match(await reg.get('b').readDoc('vendas'), /Texto escrito à mão\./);
+    assert.equal(await reg.get('b').readDoc('toString'), null);
+    assert.equal(calls(dirname(dir)).length, before, 'da cópia, sem ir ao conector');
     const { ctx, out } = await reg.run('b', 'docs', null);
     assert.match(out.vendas, /Texto escrito à mão\./);
     assert.equal(ctx, reg.get('b'));
@@ -557,7 +560,7 @@ test('uma base lenta não segura outra', async () => {
     const reading = reg.reload('lenta');
     await new Promise(done => setTimeout(done, 100));
     const since = performance.now();
-    await reg.run('outra', 'doc', { id: 'vendas' });
+    await reg.run('outra', 'docs', null);
     assert.ok(performance.now() - since < 200);
     assert.equal(reg.get('lenta').model.elements.get('vendas').name, 'Vendas', 'o modelo em memória segue servindo');
     await reading;

@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createBaseHost, createWorkerSlots } from './base-host.ts';
+import { convertFolder } from '../../../scripts/lib/store/convert.ts';
+import { resolveBase } from '../../../scripts/lib/index.ts';
 import { calls, control, spans, TEST_WORKER } from './test-control.ts';
 
 const EXAMPLE = new URL('../../../examples/loja-online/architecture', import.meta.url).pathname;
@@ -18,8 +20,8 @@ function open(t, { orders = {}, ...opts } = {}) {
   cpSync(EXAMPLE, path, { recursive: true });
   control(top, orders);
   const updates = [];
-  const known = () => { const u = updates.at(-1); return u && !u.error ? { stamp: u.stamp, settings: u.settings } : undefined; };
-  const host = createBaseHost({ id: 'loja', path }, { onBase: u => updates.push(u), known, worker: TEST_WORKER, ...opts });
+  const copy = () => { const u = updates.at(-1); return u && !u.error ? u : undefined; };
+  const host = createBaseHost({ id: 'loja', path }, { onBase: u => updates.push(u), copy, worker: TEST_WORKER, ...opts });
   t.after(() => host.close());
   const edit = change => {
     const file = join(path, 'model.json');
@@ -29,41 +31,40 @@ function open(t, { orders = {}, ...opts } = {}) {
   };
   return { top, path, host, updates, edit };
 }
-const firstId = b => b.updates[0].raw.model.elements[0].id;
 
 test('refresh manda a base na primeira vez e depois só quando ela muda', async t => {
   const b = open(t);
   assert.equal(await b.host.run('refresh', null), null);
   assert.equal(b.updates.length, 1);
-  assert.equal(b.updates[0].raw.name, 'Loja Online');
+  assert.equal(b.updates[0].snapshot.raw.name, 'Loja Online');
   assert.deepEqual([b.updates[0].store.kind, b.updates[0].store.remote, b.updates[0].store.supportsDocs, b.updates[0].store.locator.path], ['json', false, false, b.path]);
   await b.host.run('refresh', null);
   assert.equal(b.updates.length, 1);
   b.edit(m => { m.elements[0].name = 'Mudou'; });
   await b.host.run('refresh', null);
   assert.equal(b.updates.length, 2);
-  assert.notEqual(b.updates[1].version, b.updates[0].version);
-  assert.equal(b.updates[1].raw.model.elements[0].name, 'Mudou');
+  assert.notEqual(b.updates[1].snapshot.version, b.updates[0].snapshot.version);
+  assert.equal(b.updates[1].snapshot.raw.model.elements[0].name, 'Mudou');
 });
 
 test('os trabalhos chegam ao conector um por vez, na ordem do pedido', async t => {
   const b = open(t, { orders: { delayMs: 100 } });
   const ends = [];
-  await Promise.all([b.host.run('refresh', null).then(() => ends.push('refresh')), b.host.run('doc', { id: 'x' }).then(() => ends.push('doc'))]);
-  assert.deepEqual(ends, ['refresh', 'doc']);
-  const [read, doc] = spans(b.top);
-  assert.deepEqual([read.method, doc.method], ['read', 'readDoc']);
-  assert.ok(doc.start >= read.end);
+  await Promise.all([b.host.run('refresh', null).then(() => ends.push('refresh')), b.host.run('refresh', null).then(() => ends.push('outra'))]);
+  assert.deepEqual(ends, ['refresh', 'outra']);
+  const [read, again] = spans(b.top);
+  assert.deepEqual([read.method, again.method], ['read', 'readIfChanged']);
+  assert.ok(again.start >= read.end);
 });
 
 test('o worker que cai perde só o trabalho em curso', async t => {
-  const b = open(t, { orders: { dieIn: 'readDoc' } });
+  const b = open(t, { orders: { dieIn: 'readIfChanged' } });
   await b.host.run('refresh', null);
-  const doc = b.host.run('doc', { id: firstId(b) });
-  const after = b.host.run('refresh', null);
-  await assert.rejects(doc, { code: 'E_GUI_BASE', message: 'a leitura da base parou (código 3)' });
-  assert.equal(await after, null);
-  assert.equal(b.updates.length, 1, 'a base reaberta é a mesma: nada a mandar');
+  const read = b.host.run('refresh', null);
+  const after = b.host.run('docs', null);
+  await assert.rejects(read, { code: 'E_GUI_BASE', message: 'a leitura da base parou (código 3)' });
+  assert.deepEqual(await after, {});
+  assert.equal(b.updates.length, 1, 'o worker reaberto parte da cópia: nada a mandar');
 });
 
 test('o worker que cai parado não aparece para quem pede depois', async t => {
@@ -72,17 +73,21 @@ test('o worker que cai parado não aparece para quem pede depois', async t => {
   await wait(200);
   control(b.top, {});
   assert.deepEqual(await b.host.run('docs', null), {});
-  assert.deepEqual(calls(b.top), ['read', 'read'], 'outro worker leu a base');
+  assert.deepEqual(calls(b.top), ['read'], 'outro worker partiu da cópia');
 });
 
 test('sem uso, o worker sai; no meio de um trabalho, não', async t => {
-  const b = open(t, { idleMs: 50, orders: { delayMs: 200, only: ['readDoc'] } });
+  const opened = [];
+  const count = w => { opened.push(w); };
+  process.on('worker', count);
+  t.after(() => process.off('worker', count));
+  const b = open(t, { idleMs: 50, orders: { delayMs: 200, only: ['readIfChanged'] } });
   await b.host.run('refresh', null);
-  await b.host.run('doc', { id: firstId(b) });
-  assert.deepEqual(calls(b.top), ['read', 'readDoc'], 'o trabalho de 200 ms acabou no mesmo worker');
+  await b.host.run('refresh', null);
+  assert.deepEqual([calls(b.top), opened.length], [['read', 'readIfChanged'], 1], 'o trabalho de 200 ms acabou no mesmo worker');
   await wait(300);
   await b.host.run('docs', null);
-  assert.deepEqual(calls(b.top), ['read', 'readDoc', 'read'], 'o worker tinha saído');
+  assert.equal(opened.length, 2, 'o worker tinha saído');
   assert.equal(b.updates.length, 1);
 });
 
@@ -92,10 +97,10 @@ test('sem vaga, o worker parado há mais tempo dá lugar; o que trabalha, não',
   await a.host.run('refresh', null);
   await b.host.run('refresh', null);
   control(a.top, { delayMs: 300 });
-  const busy = a.host.run('refresh', null); // reopens: the base is read whole again
+  const busy = a.host.run('refresh', null); // reopens: from the copy, and looks at what changed
   await wait(20);
   await Promise.all([busy, b.host.run('refresh', null)]);
-  assert.deepEqual([calls(a.top), calls(b.top)], [['read', 'read'], ['read', 'read']]);
+  assert.deepEqual([calls(a.top), calls(b.top)], [['read', 'readIfChanged'], ['read', 'readIfChanged']]);
   assert.ok(spans(b.top)[1].start >= spans(a.top)[1].end);
   assert.deepEqual([a.updates.length, b.updates.length], [1, 1], 'reabrir não muda o que a tela tem');
 });
@@ -143,7 +148,7 @@ test('o erro do conector chega como ele é, e a base volta quando o motivo some'
   assert.deepEqual([b.updates.length, b.updates[0].error.code, b.updates[0].error.message], [1, e.code, e.message]);
   writeFileSync(file, good);
   await b.host.run('refresh', null);
-  assert.equal(b.updates[1].raw.name, 'Loja Online');
+  assert.equal(b.updates[1].snapshot.raw.name, 'Loja Online');
 });
 
 test('a vaga que sai encerra só o próprio worker, não o que a base abriu depois', async t => {
@@ -181,12 +186,48 @@ test('o motivo da queda do worker vai para o log do servidor', async t => {
   assert.equal(logged.mock.calls[0].arguments[1].message, 'faltou memória');
 });
 
-test('ler a documentação não espera a carga de outra base', async t => {
+test('um worker aberto de novo parte da cópia: calcula sem ler a base, nem esperar a carga de outra', async t => {
   const slots = createWorkerSlots({ loading: 1 });
-  const [slow, b] = [open(t, { slots, orders: { delayMs: 2000 } }), open(t, { slots })];
+  const b = open(t, { slots, idleMs: 30 });
+  await b.host.run('refresh', null);
+  await wait(200);
+  const slow = open(t, { slots, orders: { delayMs: 2000 } });
   let loaded = false;
   const loading = slow.host.run('refresh', null).then(() => { loaded = true; });
-  await b.host.run('doc', { id: 'x' });
+  assert.deepEqual(await b.host.run('docs', null), {});
   assert.equal(loaded, false);
+  assert.deepEqual(calls(b.top), ['read']);
   await loading;
+});
+
+test('sem contato, o worker guarda o que leu; com resposta que não serve, recomeça', async t => {
+  const b = open(t);
+  await b.host.run('refresh', null);
+  control(b.top, { failIn: 'readIfChanged', errno: 'EIO' });
+  await assert.rejects(b.host.run('refresh', null), { unreachable: true });
+  assert.equal(b.updates.at(-1).error.unreachable, true);
+  await b.host.run('docs', null);
+  assert.deepEqual(calls(b.top), ['read', 'readIfChanged']);
+  control(b.top, { failIn: 'readIfChanged', errno: 'EACCES' });
+  await assert.rejects(b.host.run('refresh', null), e => !e.unreachable);
+  control(b.top, {});
+  await b.host.run('docs', null);
+  assert.deepEqual(calls(b.top), ['read', 'readIfChanged', 'readIfChanged', 'read']);
+});
+
+test('o plano feito por um worker semeado é o mesmo de um que leu a base', async t => {
+  for (const kind of ['json', 'markdown']) {
+    const b = open(t, { idleMs: 30 });
+    if (kind === 'markdown') await convertFolder(resolveBase(b.path), kind);
+    await b.host.run('refresh', null);
+    const id = b.updates[0].snapshot.raw.model.elements[0].id;
+    const edit = { op: 'rename', id, name: 'Outro nome' };
+    const read = await b.host.run('edit', { edit });
+    await wait(200);
+    control(b.top, { failIn: 'read' }); // it would say so
+    const seeded = await b.host.run('edit', { edit });
+    assert.ok(Object.keys(read.draft.plan.objects).length, kind);
+    assert.deepEqual(seeded.draft.plan.objects, read.draft.plan.objects, kind);
+    assert.equal(seeded.opsHash, read.opsHash, kind);
+  }
 });
