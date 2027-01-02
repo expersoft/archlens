@@ -7,6 +7,8 @@
 > inclusive o neo4j, que deixa de ser só destino. S3 e neo4j ficam para depois da 1.0.0. `org_id` e RLS entram no primeiro esquema; a prova com
 > várias organizações e o modo dedicado ficam para depois da 1.0.0. Onde o texto abaixo divergir, vale esta nota.
 
+> **Spec do PostgreSQL (2027-01-02, em aprovação):** [2027-01-02-postgresql-design.md](../specs/2027-01-02-postgresql-design.md).
+
 ## Objetivo
 
 A base pode morar num banco de grafos, num banco relacional ou num bucket, com as mesmas garantias dos conectores de
