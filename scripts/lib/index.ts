@@ -67,7 +67,7 @@ export { answersOf, isFinal, planOn, previewOn, queryOn, showOn } from './api.ts
 export { authorName } from './author.ts';
 export { applyAndDocument, refreshDocument, writeNotes } from './apply-flow.ts';
 export { objectVersionsOf } from './store/versions.ts';
-export { behindAfter, readOutputs, savedFiles } from './outputs.ts';
+export { behindAfter, keptOutputs, savedFiles } from './outputs.ts';
 export { describe, openQuestions, relationshipIds, resolutionKind, validResolution } from './merge.ts';
 export { describeItem } from './merge-report.ts';
 export { annotateView, previewSummary } from './preview.ts';

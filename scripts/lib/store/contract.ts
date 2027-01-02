@@ -21,8 +21,8 @@ export type { DuplicateConflict, ExpectedVersions, ObjectConflict };
 
 export type ConnectorKind = 'json' | 'markdown' | 'gbrain' | 'legacy';
 export type Versioning = 'object' | 'base';
-/** Where a base is: its folder, or the old single file. */
-export interface Locator { kind: 'folder' | 'legacy'; path: string; exists?: boolean; docPath?: string }
+/** Where a base is: its folder, the old single file, or a database, which has no files: its `path` is then only a name for people. */
+export interface Locator { kind: 'folder' | 'legacy' | 'database'; path: string; exists?: boolean; docPath?: string }
 /** With `anyFormat`, a base of the 1.x comes as written: its types, relationships and nested children are not the ones RawModel names. */
 export interface ReadOptions { anyFormat?: boolean }
 export interface SubgraphQuery { seeds?: string[]; depth?: number; via?: RawRelationship['type'][] }
@@ -109,6 +109,17 @@ export const objectConflictError = (conflicts: (ObjectConflict | DuplicateConfli
   `${conflicts.length} objeto(s) do plano mudaram depois que as mudanças foram calculadas (${conflicts.map(c => c.ref).join(', ')}); nada foi gravado. `
   + 'Gere o plano de novo com "archlens plan --answers"', { conflicts }), 'base', { value: base });
 
+/** Refuses (E_STORE_CONFLICT) when what the plan read, `expect` or else `baseVersion`, is no longer what `base` has. `versionsOf`: the objectVersions of the connector over `base`. */
+export function assertExpected(base: MaybeEmpty | null, versionsOf: (refs: string[]) => Map<string, string | null>, { expect, baseVersion = null }: Pick<ApplyOptions, 'expect' | 'baseVersion'>): void {
+  if (expect) {
+    const conflicts = checkExpect(versionsOf(Object.keys(expect)), expect);
+    if (conflicts.length) throw objectConflictError(conflicts, base);
+    return;
+  }
+  const now = contentVersion(base);
+  if (now !== baseVersion) throw conflictError(baseVersion, now);
+}
+
 /** The round the ops appended, as written (its id is the one given when written), or null. */
 export const appendedEntry = (next: Snapshot, ops: StoreOp[]): RawChangelogEntry | null => (ops.some(o => o?.op === 'appendHistory') ? next.raw.changelog?.at(-1) ?? null : null);
 
@@ -153,15 +164,7 @@ export function fileConnector<Ctx>({ kind, dir, locator, describe, load, content
     async history() { return load()?.raw.changelog ?? []; },
     async apply(ops, { expect, baseVersion = null, check } = {}) {
       if (!docs && Array.isArray(ops) && ops.some(o => o?.op === 'putDoc')) throw docsUnsupported();
-      const verify = (base: FolderBase<Ctx> | null) => {
-        if (expect) {
-          const conflicts = checkExpect(c.objectVersions(Object.keys(expect), base), expect);
-          if (conflicts.length) throw objectConflictError(conflicts, base);
-          return;
-        }
-        const now = contentVersion(base);
-        if (now !== baseVersion) throw conflictError(baseVersion, now);
-      };
+      const verify = (base: FolderBase<Ctx> | null) => assertExpected(base, refs => c.objectVersions(refs, base), { expect, baseVersion });
       /** The files of `cur` with nothing changed; none when the format refuses it as it is: these ops may be what repairs it. */
       const asItIs = (cur: FolderBase<Ctx>): FileChanges => {
         try { return new Map(contents(applyOps(cur, []), cur, [])); } catch (e) {

@@ -4,7 +4,7 @@ import { writeFileSync, existsSync, renameSync, mkdirSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { generateDoc, NOTE_NAMES } from './doc.ts';
 import { apply as applyPlan, isFinal } from './api.ts';
-import { docSource, ownsDocument, readOutputs } from './outputs.ts';
+import { docSource, keptOutputs, ownsDocument } from './outputs.ts';
 import { assertWritable, storeError } from './store/index.ts';
 import type { Author } from './author.ts';
 import type { OutputName } from './outputs.ts';
@@ -55,6 +55,7 @@ export function writeDocument(store: Connector, raw: RawModel, notes: Notes | un
 
 /** The document regenerated from what is on disk (a split model regroups items by file). */
 export async function refreshDocument(store: Connector): Promise<string> {
+  if (store.locator.kind === 'database') throw storeError('E_STORE_UNSUPPORTED', 'esta base mora num banco e não gera arquivos; copie-a para uma pasta com "archlens store copy"');
   const saved = await store.read();
   if (!saved) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${store.describe()}`);
   return writeDocument(store, saved.raw, saved.notes, { docs: saved.docs });
@@ -68,7 +69,7 @@ export async function refreshDocument(store: Connector): Promise<string> {
 export async function applyAndDocument(store: OpenedStore, plan: Plan, { onStep, author }: { onStep?: (step: ApplyStep) => void; author?: Author } = {}): Promise<Documented> {
   if (store.remote) throw storeError('E_STORE_UNSUPPORTED', `${store.describe()} é uma base gbrain no modo mcp; grave com "archlens apply"`);
   await assertWritable(store);
-  const outputs = isFinal(plan) && plan.ops?.length ? readOutputs(store.locator.path) : [];
+  const outputs = isFinal(plan) && plan.ops?.length ? keptOutputs(store) : [];
   const keepsDoc = outputs.includes('document');
   if (keepsDoc) assertDocOwned(store);
   if (plan?.ops?.length) onStep?.({ step: 'write', state: 'start' });
@@ -92,7 +93,7 @@ export async function applyAndDocument(store: OpenedStore, plan: Plan, { onStep,
 export async function writeNotes(store: OpenedStore, notes: Partial<Record<keyof Notes, unknown>> | null | undefined, { author }: { author?: Author } = {}): Promise<{ doc: string | null; docError?: unknown }> {
   if (store.remote) throw storeError('E_STORE_UNSUPPORTED', `${store.describe()} é uma base gbrain no modo mcp; as notas não são gravadas por aqui`);
   await assertWritable(store);
-  const keepsDoc = readOutputs(store.locator.path).includes('document');
+  const keepsDoc = keptOutputs(store).includes('document');
   if (keepsDoc) assertDocOwned(store);
   const loaded = await store.read();
   if (!loaded?.raw) throw storeError('E_STORE_NOT_FOUND', `base não encontrada: ${store.describe()}`);

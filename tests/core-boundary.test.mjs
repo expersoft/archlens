@@ -17,7 +17,7 @@ const NAMES = `
   formatViewAnswer suggestViews explainEdge
   layoutView renderHtml hostData CLIENT_SCRIPT_HASH buildView drawSummary drawWhole resolveFilled sizeAlerts
   viewAlertInfo fitsView isHeavy summarizeView tooLargeNote buildDiagrams
-  isUnreachable probeStore unreachableError baseVersions planOn previewOn showOn answersOf isFinal objectVersionsOf authorName applyAndDocument refreshDocument writeNotes behindAfter readOutputs savedFiles openQuestions relationshipIds resolutionKind
+  isUnreachable probeStore unreachableError baseVersions planOn previewOn showOn answersOf isFinal objectVersionsOf authorName applyAndDocument refreshDocument writeNotes behindAfter keptOutputs savedFiles openQuestions relationshipIds resolutionKind
   validResolution describeItem annotateView previewSummary
   scanDir normalizeRepoUrl summarize formatSummary toDelta
   checkDocText lineDiff plainWikilinks
