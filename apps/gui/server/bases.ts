@@ -96,7 +96,7 @@ const describe = (e: Pick<CodedError, 'code' | 'message'>) => hideMachinePaths(`
 
 /** Makes the base of an entry that asks for it, where there is nothing: a folder with anything in it is never touched. */
 function createMissing({ id, name, path, create }: BaseEntry): void {
-  if (!create) return;
+  if (!create || path === undefined) return;
   try {
     if (!existsSync(path) || !readdirSync(path).length) initBase(path, { name: name ?? id, store: { kind: create } });
   } catch (e) { log.error(`archlens: não consegui criar a base "${id}":`, { error: e, base: id }); }
@@ -200,7 +200,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
     createMissing(entry);
     const slot: Slot = {
       entry, loading: true, held: 0,
-      host: createBaseHost(entry, { onBase: u => onBase(slot, u), copy: () => slot.copy, worker, idleMs, slots: places }),
+      host: createBaseHost({ id: entry.id, path: entry.path! }, { onBase: u => onBase(slot, u), copy: () => slot.copy, worker, idleMs, slots: places }),
       fresh: createFreshness({
         check: () => check(slot), waitMs, retryMs, retryMaxMs,
         intervalMs: () => (slot.store?.remote ? remoteCheckMs : checkMs),
@@ -214,11 +214,11 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
   /** Where the files of the base are, before its worker has told. */
   const folderOf = (slot: Slot): string => {
     if (slot.store) return slot.store.locator.path;
-    try { return resolveBase(slot.entry.path).path; } catch { return slot.entry.path; }
+    try { return resolveBase(slot.entry.path).path; } catch { return slot.entry.path!; }
   };
   /** What the store of the base looks like, out of its line; null: only reading tells. */
   async function lookAt(slot: Slot): Promise<string | null> {
-    await reach(slot.entry.path);
+    await reach(slot.entry.path!);
     if (slot.store?.mcp) return null;
     const folder = folderOf(slot);
     try { return await probeStore(folder) ?? await signatureOf(folder); } catch (e) {

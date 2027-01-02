@@ -570,7 +570,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
     if (ownRegistry) await registry.close();
     throw e;
   }
-  const open = () => { const ok = new Set(registry.list().filter(b => b.ok && !b.lost).map(b => b.id)); return config!.bases.filter(b => ok.has(b.id)); };
+  const open = () => { const ok = new Set(registry.list().filter(b => b.ok && !b.lost).map(b => b.id)); return config!.bases.flatMap(b => (b.path !== undefined && ok.has(b.id) ? [b] : [])); };
   const backups = config?.backup && scheduleBackups({ backup: config.backup, ready: registry.ready, bases: open, copied: metrics?.backup });
   let internal: Internal | null = null;
   /** What people reach, and who works for it. */

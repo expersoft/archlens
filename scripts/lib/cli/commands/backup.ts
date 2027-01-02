@@ -26,7 +26,7 @@ export const command: Command = {
     // import() takes a URL; its type only takes a string
     const { loadConfig } = await import(new URL('../../../../apps/gui/server/config.ts', import.meta.url) as unknown as string) as typeof import('../../../../apps/gui/server/config.ts');
     let bases: { id: string; path: string }[];
-    try { ({ bases } = loadConfig({ file: config, noAuth: true })); } catch (e) { failFrom(e); } // the login and its secrets have no part in this
+    try { bases = loadConfig({ file: config, noAuth: true }).bases.flatMap(b => (b.path === undefined ? [] : [b])); } catch (e) { failFrom(e); } // the login and its secrets have no part in this
     if (!bases.length) fail(`${config} não tem bases`);
     const copies: BackupCopy[] = [];
     let failed = false;

@@ -3,21 +3,23 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { basename, dirname, extname, resolve, sep } from 'node:path';
 import { checkAccess, checkAuth } from './auth/config.ts';
+import { checkDatabases, connectionOf } from './database/settings.ts';
 import { isVariableName, loadEnv } from './envfile.ts';
 import { opsPart } from './ops-config.ts';
 import type { Access } from './auth/access.ts';
 import type { AuthConfig } from './auth/config.ts';
 import { checkRepoRules } from './plan/repo-access.ts';
+import type { DatabaseRef, Databases } from './database/settings.ts';
 import type { Env } from './envfile.ts';
 import type { OpsConfig } from './ops-config.ts';
 import type { RepoRules } from './plan/repo-access.ts';
 
 /** A base to serve: `id` names it in the routes. `name` comes from the config file unchecked, so it may not be text. */
-export interface BaseEntry {
-  id: string; name?: string; path: string;
-  /** The connector of the base to make when its folder is missing or empty. */
-  create?: 'json' | 'markdown';
-}
+export type BaseEntry = { id: string; name?: string } & (
+  /** `create`: the connector of the base to make when its folder is missing or empty. */
+  | { path: string; create?: 'json' | 'markdown'; at?: undefined }
+  /** In a database; `create`: makes it there, empty, when the database says there is none. */
+  | { at: DatabaseRef; create?: true; path?: undefined });
 export interface LlmConfig {
   provider: 'anthropic' | 'openai'; model?: string; endpoint?: string; apiKeyEnv?: string;
   auth?: 'x-api-key' | 'bearer' | 'none' | { header: string };
@@ -44,9 +46,15 @@ type Source = 'cli' | 'file';
 /** `llm` brings `llmSource` and `env`, and it or `auth` brings `envFile` (null: no .env file read); `plan` brings `planSource`. */
 interface LlmPart { llm?: LlmConfig; llmSource?: Source; env?: Env; envFile?: string | null }
 interface PlanPart { plan?: PlanConfig; planSource?: Source }
+/** With `databases`, `env` comes too: it has their addresses. */
+interface DatabasePart { databases?: Databases; env?: Env; envFile?: string | null }
 /** `auth`: false when the login was turned off on purpose, absent when nobody spoke of it. */
-interface AuthPart { envFile?: string | null; auth?: AuthConfig | false; access?: Access; audit?: AuditConfig; usage?: UsageConfig; /** What whoever starts the server should know. */ warnings?: string[] }
-export interface GuiConfig extends LlmPart, PlanPart, AuthPart, OpsConfig {
+interface AuthPart { envFile?: string | null; auth?: AuthConfig | false; access?: Access; audit?: AuditConfig; usage?: UsageConfig; warnings?: string[] }
+export interface GuiConfig extends LlmPart, PlanPart, AuthPart, DatabasePart, OpsConfig {
+  /** The config file, when there is one. */
+  file?: string;
+  /** What whoever starts the server should know. */
+  warnings?: string[];
   port: number; host?: string; bases: BaseEntry[]; brand?: BrandConfig; telemetry?: TelemetryConfig;
 }
 export interface ConfigOptions {
@@ -63,21 +71,54 @@ export const DEFAULT_PORT = 5180;
 
 export const configError = (message: string) => Object.assign(new Error(message), { code: 'E_GUI_CONFIG' });
 
-/** Each base needs a non-empty string id and path; ids are unique. */
-function checkBases(list: unknown, file: string) {
+/** Where a base in a database is; `id`: its name there when none is given. */
+function checkStore(store: unknown, id: string, databases: Databases | undefined, bad: (why: string) => Error): DatabaseRef {
+  if (!isObj(store)) throw bad('store deve ser um objeto com kind e database');
+  const unknown = Object.keys(store).find(k => !['kind', 'database', 'base'].includes(k));
+  if (unknown) throw bad(`store: campo desconhecido "${unknown}"`);
+  if (store.kind !== 'postgres') throw bad('store.kind deve ser "postgres"; uma base em pasta ou num gbrain se aponta com path');
+  const { database, base = id } = store;
+  if (typeof database !== 'string' || !database) throw bad('store.database é obrigatório: o nome de um banco de databases');
+  if (!databases || !Object.hasOwn(databases, database)) throw bad(`o banco "${database}" não está em databases`);
+  if (typeof base !== 'string' || !base.trim()) throw bad('store.base deve ser texto não vazio');
+  return { database, base };
+}
+
+/** Each base needs a non-empty string id, and a path or a store; ids are unique. */
+function checkBases(list: unknown, file: string, databases?: Databases) {
   if (!Array.isArray(list)) throw configError(`${file}: "bases" deve ser uma lista`);
   const seen = new Set();
   list.forEach((b, i) => {
     const id = b && typeof b === 'object' && typeof b.id === 'string' ? b.id : null;
     const who = `${file}: base ${i + 1}${id ? ` ("${id}")` : ''}`;
     if (!b || typeof b !== 'object' || Array.isArray(b)) throw configError(`${who} deve ser um objeto com id e path`);
+    const bad = (why: string) => configError(`${who}: ${why}`);
     if (!id || !id.trim()) throw configError(`${who} precisa de um id (texto não vazio)`);
-    if (typeof b.path !== 'string' || !b.path.trim()) throw configError(`${who} precisa de um path (texto não vazio)`);
+    if (b.store !== undefined) {
+      if (b.path !== undefined) throw bad('diga path ou store, não os dois');
+      checkStore(b.store, id, databases, bad);
+      if (b.create !== undefined && b.create !== true) throw bad('create deve ser true numa base de banco');
+    } else if (typeof b.path !== 'string' || !b.path.trim()) throw configError(`${who} precisa de um path (texto não vazio)`);
     if (b.name !== undefined && typeof b.name !== 'string') throw configError(`${who}: name deve ser texto`);
-    if (b.create !== undefined && b.create !== 'json' && b.create !== 'markdown') throw configError(`${who}: create deve ser "json" ou "markdown"`);
+    if (b.store === undefined && b.create !== undefined && b.create !== 'json' && b.create !== 'markdown') throw configError(`${who}: create deve ser "json" ou "markdown"`);
     if (seen.has(id)) throw configError(`${who}: id repetido`);
     seen.add(id);
   });
+}
+
+/** The databases a base uses have their address, and no base is opened twice: two processes would write it at once. */
+function checkPlaces(bases: BaseEntry[], databases: Databases, env: Env): string[] {
+  const seen = new Map<string, string>();
+  for (const { id, at } of bases) {
+    if (!at) continue;
+    const { host, port, database } = connectionOf(databases, at.database, env);
+    const key = JSON.stringify([host, port, database, at.base]);
+    const other = seen.get(key);
+    if (other !== undefined) throw configError(`as entradas "${other}" e "${id}" apontam para a mesma base do banco`);
+    seen.set(key, id);
+  }
+  const used = new Set(bases.flatMap(b => (b.at ? [b.at.database] : [])));
+  return Object.entries(databases).filter(([name, d]) => d.tls === 'off' && used.has(name)).map(([name]) => `o banco "${name}" sem TLS: o que passa entre ele e o servidor não é cifrado`);
 }
 
 // `as boolean`: it may give another falsy value, and every use only asks whether it holds
@@ -237,13 +278,14 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth 
     const abs = resolve(file);
     const dir = dirname(abs);
     const cfg = JSON.parse(readFileSync(abs, 'utf8')) as Unread;
-    checkBases(cfg.bases ?? [], file);
-    const bases = ((cfg.bases ?? []) as BaseEntry[]).map(b => ({
+    const databases = cfg.databases === undefined ? undefined : checkDatabases(cfg.databases, dir);
+    checkBases(cfg.bases ?? [], file, databases);
+    const bases = ((cfg.bases ?? []) as { id: string; name?: string; path?: string; store?: unknown; create?: unknown }[]).map(b => ({
       id: b.id,
       ...(b.name ? { name: b.name } : {}),
-      path: resolve(dir, b.path),
+      ...(b.store ? { at: checkStore(b.store, b.id, databases, configError) } : { path: resolve(dir, b.path!) }),
       ...(b.create ? { create: b.create } : {}),
-    }));
+    }) as BaseEntry); // checked above
     const ids = bases.map(b => b.id);
     if (cfg.port !== undefined && !inRange(cfg.port, 0, 65535)) throw configError('port deve ser um inteiro de 0 a 65535');
     if (cfg.host !== undefined && typeof cfg.host !== 'string') throw configError('host deve ser texto');
@@ -254,10 +296,16 @@ export function loadConfig({ file, base, port, host, llm, envFile, plan, noAuth 
     const fileDaily = isObj(cfg.llm) && cfg.llm.dailyTokens !== undefined ? { dailyTokens: cfg.llm.dailyTokens } : {};
     const llmCfg = llmPart(llm ? { ...llm, ...fileDaily } : cfg.llm, ef, dir, llm ? 'cli' : 'file');
     if (noAuth) delete llmCfg.llm?.dailyTokens; // nobody to count it for
+    const login = authPart(cfg, llmCfg.llm?.dailyTokens, noAuth, bases, ef, dir);
+    const own = databases && loadEnv({ envFile: ef, dir });
+    const warnings = [...(login.warnings ?? []), ...(own ? checkPlaces(bases, databases, own.env) : [])];
     return {
+      file: abs,
       port: port ?? (cfg.port as number | undefined) ?? DEFAULT_PORT, ...(h ? { host: h } : {}), bases,
       ...llmCfg,
-      ...authPart(cfg, llmCfg.llm?.dailyTokens, noAuth, bases, ef, dir),
+      ...login,
+      ...(own ? { databases, env: own.env, envFile: own.file } : {}),
+      ...(login.warnings || warnings.length ? { warnings } : {}),
       ...(plan ? planPart(isObj(cfg.plan) ? cfg.plan : true, 'cli', ids) : planPart(cfg.plan, 'file', ids)),
       ...(cfg.brand !== undefined ? { brand: checkBrand(cfg.brand, dir) } : {}),
       ...(cfg.telemetry !== undefined ? { telemetry: checkTelemetry(cfg.telemetry, dir) } : {}),
