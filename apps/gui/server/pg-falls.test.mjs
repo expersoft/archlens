@@ -32,7 +32,7 @@ test('cair em cada mensagem da gravação deixa a base como antes ou inteira, e 
   assert.ok(total >= 10, `${total} mensagens`);
   const ends = [];
   for (let n = 1; n <= total; n++) {
-    const s = d.far({ findMs: 500, idleMs: 20 });
+    const s = d.far({ findMs: 500 });
     await s.read();
     d.proxy.cutBefore(n);
     const [{ status, value, reason }] = await Promise.allSettled([s.apply(ops(`corte ${n}`), { baseVersion: before })]);
@@ -42,6 +42,7 @@ test('cair em cada mensagem da gravação deixa a base como antes ou inteira, e 
     else { assert.equal(now, before, `mensagem ${n}`); assert.ok(reason.unreachable || /nada foi gravado/.test(reason.message), `mensagem ${n}: ${reason.message}`); }
     before = now;
     assert.equal(await s.version(), now, 'o mesmo conector volta a ler');
+    d.proxy.down(); d.proxy.up(); // lets its connection go here: an idle one that closed by itself said goodbye, and that counted as a message
   }
   assert.ok(ends.slice(0, -1).every(e => e === 'rejected'), ends.join());
 });

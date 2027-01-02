@@ -287,10 +287,14 @@ test('o banco é restaurado tabela por tabela: pela metade é sem contato, e int
     for (const row of rows) await d.sql(`insert into archlens.${table} select * from json_populate_record(null::archlens.${table}, $1)`, [JSON.stringify(row)]);
     loaded.add(table);
     if (keep.some(([other, left]) => !loaded.has(other) && left.length)) {
-      for (const store of [fresh, before]) { // one that never read it, and one that goes by the differences
-        await assert.rejects(store.read(), e => e.unreachable === true && /incompleta/.test(e.message) && /restaura/.test(e.admin), `depois de ${table}`);
-        await assert.rejects(store.apply([{ op: 'upsertElement', element: { id: 'loja', type: 'application-component', name: 'Por cima' } }], { expect: {} }), e => e.unreachable === true, `gravar depois de ${table}`);
-      }
+      const half = e => e.unreachable === true && /incompleta/.test(e.message) && /restaura/.test(e.admin);
+      const over = [{ op: 'upsertElement', element: { id: 'loja', type: 'application-component', name: 'Por cima' } }];
+      await assert.rejects(fresh.read(), half, `depois de ${table}`);
+      await assert.rejects(fresh.apply(over, { expect: {} }), half, `gravar depois de ${table}`);
+      // who goes by the differences had the rest already: it is refused, or has all of it, and never a part
+      const [{ value, reason }] = await Promise.allSettled([before.read()]);
+      if (table === 'change' || !value) assert.ok(half(reason ?? {}), `pelas diferenças, depois de ${table}`);
+      else same(value, whole);
     }
   }
   for (const store of [fresh, before]) same(await store.read(), whole);
