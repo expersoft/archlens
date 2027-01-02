@@ -13,7 +13,9 @@ const HOUR_MS = 3600_000;
 
 export interface ScheduleOptions {
   /** The bases that are open now. */
-  bases: () => { id: string; path: string }[];
+  bases: () => { id: string; /** Its folder; a base of a database has none. */ path?: string }[];
+  /** Where the bases of a database are told: their copies are made from it, so that no secret is in the command line. */
+  config?: { file?: string; envFile?: string | null };
   backup: BackupConfig;
   ready: Promise<void>;
   /** A copy of `base` was made at `at`; when the server starts, of the last one there is. */
@@ -36,7 +38,7 @@ function runCli(args: string[], signal: AbortSignal): Promise<void> {
   });
 }
 
-export function scheduleBackups({ bases, backup: { dir, everyHours, keep }, ready, copied = () => {}, run = runCli }: ScheduleOptions): { close(): Promise<void> } {
+export function scheduleBackups({ bases, config: { file, envFile } = {}, backup: { dir, everyHours, keep }, ready, copied = () => {}, run = runCli }: ScheduleOptions): { close(): Promise<void> } {
   const every = everyHours * HOUR_MS;
   const due = new Map<string, number>(); // base → when its next copy is made; Infinity: never
   const stop = new AbortController();
@@ -53,10 +55,12 @@ export function scheduleBackups({ bases, backup: { dir, everyHours, keep }, read
     due.set(id, next);
     return next;
   };
-  async function copy(id: string, path: string): Promise<void> {
+  async function copy(id: string, path: string | undefined): Promise<void> {
     try {
       if (dueOf(id) > Date.now()) return;
-      await run(['backup', path, '--out', dir, '--id', id, '--keep', String(keep), '--json'], stop.signal);
+      const to = ['--out', dir];
+      const what = path !== undefined ? [path, ...to, '--id', id] : ['--config', file!, ...(envFile ? ['--env-file', envFile] : []), ...to, '--base', id, '--if-changed'];
+      await run(['backup', ...what, '--keep', String(keep), '--json'], stop.signal);
       due.set(id, Date.now() + every);
       copied(id, new Date());
     } catch (e) {

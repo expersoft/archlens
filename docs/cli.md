@@ -64,7 +64,7 @@ Consultar (nunca grava a base)
 
 Copiar e restaurar (base json ou markdown; a gbrain é guardada pelo repositório dela)
   backup    <base> --out <pasta> [--id ID] [--keep N] [--json]   copia a base em uso para <pasta>/<nome>-<data>/; --keep apaga as mais antigas dela
-            --config archlens-gui.json --out <pasta> [--keep N]   copia todas as bases da GUI
+            --config archlens-gui.json --out <pasta> [--base ID] [--if-changed] [--keep N]   copia todas as bases da GUI, as do banco também; com --if-changed, a do banco que não mudou só ganha data nova
   restore   <cópia> <pasta da base> [--replace]   traz uma cópia de volta; com --replace, a base que está lá fica guardada ao lado
 
 Atalhos

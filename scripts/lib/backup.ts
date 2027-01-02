@@ -6,7 +6,10 @@ import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { openStore, resolveBase } from './store/index.ts';
+import { writeWhole } from './store/convert.ts';
+import { contentVersion } from './store/ops.ts';
 import type { Docs } from './node-doc.ts';
+import type { Snapshot } from './store/ops.ts';
 
 export const BACKUP_FILE = 'archlens-backup.json';
 /** Beside architecture/, in the copy of a base of a database: the documentation, which a json base has no place for ({ "<id>": "<text>" }). */
@@ -20,8 +23,9 @@ const TEMP_MS = 60_000;
 const PARTIAL = '.parcial-';
 const PARTIAL_MS = 24 * 3600_000;
 
-export interface BackupInfo { archlens: string; id: string; /** The content version of the base. */ version: string; at: string }
+export interface BackupInfo { archlens: string; id: string; /** The content version of the base. */ version: string; at: string; /** Of a base of a database: what the store said of itself when it was copied. */ stamp?: string }
 export interface BackupCopy { path: string; info: BackupInfo }
+type Made = BackupCopy & { /** The old copies that went. */ removed: string[] };
 export interface BackupOptions { id?: string; keep?: number; now?: () => Date }
 export interface Restored {
   path: string; version: string;
@@ -129,8 +133,30 @@ export function sourceParts(path: string): { base: string; docs: Docs | null } {
 }
 const ownVersion = () => (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
+/** Makes <out>/<id>-20270101T120000Z/ with what `fill` puts in its architecture/ (and beside it), and BACKUP_FILE; it has that name only when it is whole. */
+async function make(out: string, name: string, { id, keep, now = () => new Date(), stamp: said }: BackupOptions & { id: string; stamp?: string }, fill: (base: string, copy: string) => Promise<string>): Promise<Made> {
+  const partial = join(out, `${partialPrefix()}${process.pid}-${randomBytes(4).toString('hex')}`);
+  try {
+    mkdirSync(out, { recursive: true });
+    sweep(out);
+    const version = await fill(join(partial, BASE), partial);
+    const at = now();
+    const info: BackupInfo = { archlens: ownVersion(), id, version, at: at.toISOString(), ...(said === undefined ? {} : { stamp: said }) };
+    writeInfo(partial, info);
+    const path = free(nameOf(out, id, at));
+    renameSync(partial, path);
+    return { path, info, removed: keep ? prune(out, id, keep, path) : [] };
+  } catch (e) {
+    rmSync(partial, { recursive: true, force: true });
+    const { syscall, message } = e as NodeJS.ErrnoException;
+    throw syscall || /^E(NOSPC|DQUOT|IO|ROFS)$/.test(codeOf(e)) ? backupError('E_BACKUP_WRITE', `não consegui fazer a cópia de ${name} em ${out}: ${message}`) : e;
+  }
+}
+const nameOf = (out: string, id: string, at: Date) => join(out, `${id.replace(/[^A-Za-z0-9._-]/g, '_')}-${stamp(at)}`);
+const writeInfo = (copy: string, info: BackupInfo) => writeFileSync(join(copy, BACKUP_FILE), `${JSON.stringify(info, null, 2)}\n`);
+
 /** Copies a base to <out>/<id>-20270101T120000Z/, with BACKUP_FILE and architecture/; then, with `keep`, only the newest stay. */
-export async function backupBase(base: string, out: string, { id, keep, now = () => new Date() }: BackupOptions = {}): Promise<BackupCopy & { removed: string[] }> {
+export async function backupBase(base: string, out: string, { id, ...rest }: BackupOptions = {}): Promise<Made> {
   const locator = resolveBase(base);
   const store = openStore(locator);
   if (store.kind === 'gbrain') throw backupError('E_BACKUP_REMOTE', `a base ${base} está num gbrain; quem guarda o histórico e as cópias dela é o repositório`);
@@ -138,21 +164,37 @@ export async function backupBase(base: string, out: string, { id, keep, now = ()
   const dir = realpathSync(locator.path);
   if (within(out, dir)) throw backupError('E_BACKUP_INVALID', 'a pasta das cópias não pode ficar dentro da base');
   id ??= basename(dir) === BASE ? basename(dirname(dir)) || BASE : basename(dir);
-  const partial = join(out, `${partialPrefix()}${process.pid}-${randomBytes(4).toString('hex')}`);
+  return make(out, base, { id, ...rest }, to => copyWhole(dir, to, base));
+}
+
+/** The same copy, made from a reading and not from a folder. `stamp`: what the store said of itself then. */
+export function backupSnapshot(snapshot: Snapshot, out: string, { outputs, ...rest }: BackupOptions & { id: string; stamp: string; outputs?: unknown }): Promise<Made> {
+  return make(out, `"${rest.id}"`, rest, async (to, copy) => {
+    writeWhole(to, snapshot, 'json', outputs);
+    if (Object.keys(snapshot.docs ?? {}).length) writeFileSync(join(copy, DOCS_FILE), `${JSON.stringify(snapshot.docs, null, 2)}\n`);
+    const version = await versionOf(to);
+    if (version === null || version !== contentVersion(snapshot)) throw backupError('E_BACKUP_INVALID', `a cópia de "${rest.id}", lida de volta, não é a base`);
+    return version;
+  });
+}
+
+/** The newest copy of `id` with today's date, when it has this `stamp` and still opens: nothing changed since. Null when there is none. */
+export async function renewBackup(out: string, { id, stamp: said, now = () => new Date() }: { id: string; stamp: string; now?: () => Date }): Promise<BackupCopy | null> {
+  const last = backupsIn(out).find(c => c.info.id === id);
+  if (!last || last.info.stamp !== said) return null;
+  try { if (await versionOf(sourceParts(last.path).base) !== last.info.version) return null; } catch { return null; }
+  const at = now();
+  const info = { ...last.info, at: at.toISOString() };
+  const beside = join(last.path, `${BACKUP_FILE}.tmp-${process.pid}`);
   try {
-    mkdirSync(out, { recursive: true });
-    sweep(out);
-    const version = await copyWhole(dir, join(partial, BASE), base);
-    const at = now();
-    const info: BackupInfo = { archlens: ownVersion(), id, version, at: at.toISOString() };
-    writeFileSync(join(partial, BACKUP_FILE), `${JSON.stringify(info, null, 2)}\n`);
-    const path = free(join(out, `${id.replace(/[^A-Za-z0-9._-]/g, '_')}-${stamp(at)}`));
-    renameSync(partial, path);
-    return { path, info, removed: keep ? prune(out, id, keep, path) : [] };
+    writeFileSync(beside, `${JSON.stringify(info, null, 2)}\n`);
+    renameSync(beside, join(last.path, BACKUP_FILE));
+    const path = nameOf(out, id, at) === last.path ? last.path : free(nameOf(out, id, at));
+    if (path !== last.path) renameSync(last.path, path);
+    return { path, info };
   } catch (e) {
-    rmSync(partial, { recursive: true, force: true });
-    const { syscall, message } = e as NodeJS.ErrnoException;
-    throw syscall || /^E(NOSPC|DQUOT|IO|ROFS)$/.test(codeOf(e)) ? backupError('E_BACKUP_WRITE', `não consegui fazer a cópia de ${base} em ${out}: ${message}`) : e;
+    rmSync(beside, { force: true });
+    throw backupError('E_BACKUP_WRITE', `não consegui renovar a cópia de "${id}" em ${out}: ${(e as Error).message}`);
   }
 }
 
@@ -203,6 +245,9 @@ const mountError = (dest: string) => backupError('E_RESTORE_MOUNT', `${dest} é 
 export async function restoreBase(copy: string, dest: string, { replace = false, now = () => new Date() }: { replace?: boolean; now?: () => Date } = {}): Promise<Restored> {
   const info = readInfo(resolve(copy));
   const from = join(resolve(copy), BASE);
+  if (existsSync(join(resolve(copy), DOCS_FILE))) {
+    throw backupError('E_BACKUP_INVALID', `esta cópia é de uma base do banco e traz a documentação à parte, que uma pasta json não guarda. Para devolvê-la ao banco: archlens store copy ${copy} --to <banco>/<base> --config archlens-gui.json --replace`);
+  }
   const check = async (dir: string) => {
     let version: string | null = null, why = 'o conteúdo não é o que foi copiado';
     try { version = await versionOf(dir); } catch (e) { why = (e as Error).message; }

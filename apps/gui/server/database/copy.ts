@@ -3,10 +3,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { filesOutsideBase, MANIFEST, manifestOf, objectVersionsOf, openStore, readJson, relationshipsById, resolveBase, sortParentsFirst, sourceParts, storeError, writeWhole } from '../../../../scripts/lib/index.ts';
+import { backupSnapshot, filesOutsideBase, MANIFEST, manifestOf, objectVersionsOf, openStore, readJson, relationshipsById, renewBackup, resolveBase, sortParentsFirst, sourceParts, storeError, writeWhole } from '../../../../scripts/lib/index.ts';
 import { fillBase, insertBase, readHead, readRows, snapshotOf, stampOf } from './rows.ts';
 import { assertSchema } from './schema.ts';
-import type { Docs, Snapshot, StoredSnapshot } from '../../../../scripts/lib/index.ts';
+import type { BackupCopy, Docs, Snapshot, StoredSnapshot } from '../../../../scripts/lib/index.ts';
 import type { Database, Query } from './connect.ts';
 import type { DatabaseError } from './errors.ts';
 
@@ -96,12 +96,12 @@ export async function copyIn({ source, db, name, base, replace = false, dryRun =
   return result;
 }
 
-const readThere = async ({ db, name, base }: There): Promise<{ snapshot: StoredSnapshot; outputs?: unknown }> => db.withOrg(ORG, 'read', async query => {
+const readThere = async ({ db, name, base }: There): Promise<{ snapshot: StoredSnapshot; stamp: string; outputs?: unknown }> => db.withOrg(ORG, 'read', async query => {
   await assertSchema(query);
   const rows = await readRows(query, base);
   if (!rows) throw storeError('E_STORE_NOT_FOUND', `a base "${base}" não existe no banco "${name}"`);
   const [{ outputs }] = await query<{ outputs: unknown }>('select outputs from archlens.base where id = $1', [base]) as [{ outputs: unknown }];
-  return { snapshot: snapshotOf(rows), ...(outputs == null ? {} : { outputs }) };
+  return { snapshot: snapshotOf(rows), stamp: stampOf(rows), ...(outputs == null ? {} : { outputs }) };
 }, LONG);
 
 /** `dest` must not be there, or be an empty folder. `force`: in json, the documentation is left out. */
@@ -126,6 +126,17 @@ export async function copyOut({ db, name, base, dest, as, dryRun = false, force 
     }
   } finally { rmSync(made, { recursive: true, force: true }); }
   return { counts: as === 'json' ? { ...counts, docs: 0 } : counts, version: snapshot.version!, outside: [], dryRun };
+}
+
+/** A copy of the base in the folder `out`, as "backup" makes them. `ifChanged`: when nothing did since the last one, that one gets today's date, and the base is not read. */
+export async function backupOut({ out, id, keep, ifChanged = false, now, ...there }: There & { out: string; id: string; keep?: number; ifChanged?: boolean; now?: () => Date }): Promise<BackupCopy & { removed: string[]; renewed?: true }> {
+  if (ifChanged) {
+    const head = await there.db.withOrg(ORG, 'read', async query => { await assertSchema(query); return readHead(query, there.base); });
+    const same = head && await renewBackup(out, { id, stamp: stampOf(head), now });
+    if (same) return { ...same, removed: [], renewed: true };
+  }
+  const { snapshot, stamp, outputs } = await readThere(there);
+  return backupSnapshot(snapshot, out, { id, keep, now, stamp, outputs });
 }
 
 /** What differs between a folder and a base, as refs ("element:<id>", "round:<position>", "manifest"); [] when they are the same. */

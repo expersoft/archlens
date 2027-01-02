@@ -24,12 +24,13 @@ function madeBefore(dir, id, hours) {
   return at;
 }
 /** The schedule with the clock stopped; `pass(ms)` moves it a minute at a time. */
-function scheduled(t, { ids = ['a'], dir = temp(), run = async () => {}, everyHours = 24, bases } = {}) {
+function scheduled(t, { ids = ['a'], dir = temp(), run = async () => {}, everyHours = 24, bases, config } = {}) {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: START });
   const ran = [], copied = [], said = [];
   for (const k of ['error', 'warn']) t.mock.method(console, k, (...a) => { said.push([k, ...a]); });
   let open;
   const s = scheduleBackups({
+    config,
     bases: bases ?? (() => ids.map(id => ({ id, path: `/bases/${id}` }))), backup: { dir, everyHours, keep: 3 }, ready: new Promise(ok => { open = ok; }),
     copied: (base, at) => copied.push([base, at.toISOString()]),
     run: (args, signal) => { ran.push(args); return run(args, signal); },
@@ -54,6 +55,17 @@ test('sem cópia nenhuma, a primeira sai assim que as bases carregam, e as outra
   await c.s.close();
   await c.pass(5 * HOUR);
   assert.equal(c.ran.length, 2);
+});
+
+test('a base do banco é copiada pelo arquivo de configuração; se falhar, de novo em 15 min', async t => {
+  const c = scheduled(t, { bases: () => [{ id: 'b', at: { database: 'd', base: 'x' } }], config: { file: '/c/gui.json', envFile: '/c/.env' }, run: async () => { throw Object.assign(new Error('fora'), { code: 'E_STORE_UNREACHABLE' }); } });
+  await c.start();
+  assert.deepEqual(c.ran, [['backup', '--config', '/c/gui.json', '--env-file', '/c/.env', '--out', c.dir, '--base', 'b', '--if-changed', '--keep', '3', '--json']]);
+  await c.pass(14 * 60_000);
+  assert.equal(c.ran.length, 1);
+  await c.pass(60_000);
+  assert.equal(c.ran.length, 2);
+  await c.s.close();
 });
 
 test('com uma de 1 h atrás, espera 23; a data dela é dita ao subir', async t => {
