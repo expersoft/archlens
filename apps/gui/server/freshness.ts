@@ -16,6 +16,8 @@ export interface Freshness {
   use(opts?: { whole?: boolean }): Promise<void>;
   /** Checks now, sharing the one under way; resolves when it ends, and never rejects. */
   check(): Promise<void>;
+  /** Waits for the check under way, if there is one; never rejects. */
+  settled(): Promise<void>;
   close(): void;
 }
 
@@ -46,6 +48,7 @@ export function createFreshness({ check, intervalMs, waits, failing, waitMs, ret
 
   return {
     check: now,
+    settled: () => under ?? Promise.resolve(),
     async use({ whole } = {}) {
       if (closed) return;
       if (failing()) { delay = retryMs; if (!under) arm(); }

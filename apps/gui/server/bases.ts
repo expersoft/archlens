@@ -288,7 +288,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
     /** Reads one base again now (after the GUI wrote it), after any check already under way. */
     async reload(id: string) {
       const slot = slotOf(id);
-      await slot.fresh.check();
+      await slot.fresh.settled();
       slot.signature = undefined; // reads even if nothing seems to have changed
       await slot.fresh.check();
     },

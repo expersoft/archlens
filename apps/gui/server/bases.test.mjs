@@ -382,6 +382,18 @@ test('edição feita durante a leitura entra no ciclo seguinte', async () => {
   } finally { reg.close(); }
 });
 
+test('reload sem conferência em curso confere uma vez só: numa base grande, cada uma percorre todas as páginas', async () => {
+  const dir = await smallBase('json');
+  let asked = 0;
+  const reg = createBaseRegistry({ bases: [{ id: 'b', path: dir }] }, { checkMs: 60_000, worker: TEST_WORKER, reach: async () => { asked++; } });
+  try {
+    await reg.ready;
+    asked = 0;
+    await reg.reload('b');
+    assert.equal(asked, 1);
+  } finally { await reg.close(); }
+});
+
 test('reload depois de gravar continua lendo a versão nova', async () => {
   const dir = await smallBase('markdown');
   const reg = registryOf(dir);
