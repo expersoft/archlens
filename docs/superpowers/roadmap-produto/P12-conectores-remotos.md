@@ -7,7 +7,8 @@
 > inclusive o neo4j, que deixa de ser só destino. S3 e neo4j ficam para depois da 1.0.0. `org_id` e RLS entram no primeiro esquema; a prova com
 > várias organizações e o modo dedicado ficam para depois da 1.0.0. Onde o texto abaixo divergir, vale esta nota.
 
-> **Spec do PostgreSQL (2027-01-02, em aprovação):** [2027-01-02-postgresql-design.md](../specs/2027-01-02-postgresql-design.md).
+> **Spec do PostgreSQL (2027-01-02, aprovado):** [2027-01-02-postgresql-design.md](../specs/2027-01-02-postgresql-design.md).
+> Plano da entrega 1, em aprovação: [2027-01-02-conferir-no-uso.md](../plans/2027-01-02-conferir-no-uso.md).
 
 ## Objetivo
 
