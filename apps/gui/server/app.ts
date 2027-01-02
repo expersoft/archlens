@@ -353,7 +353,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   /** Whether the base takes a plan. */
   const planOf = (base: string): { ok: boolean; reason?: string } => {
     if (!planOn) return { ok: false };
-    return registry.get(base).store.mcp ? { ok: false, reason: PLAN_MCP } : { ok: true };
+    return registry.storeOf(base)?.mcp ? { ok: false, reason: PLAN_MCP } : { ok: true };
   };
   const canIn = (user: User | undefined, base: string): readonly Capability[] => (!authorizer ? ALL_CAPABILITIES : user ? capabilitiesOf(authorizer, user, base) : []);
   const quotaOf = (req: IncomingMessage): { quota?: Quota } => {

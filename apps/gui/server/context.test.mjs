@@ -10,7 +10,7 @@ import { runTool } from './ask/tools.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const open = async () => {
-  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] }, { pollMs: 1e6 });
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] }, { checkMs: 1e6 });
   await registry.ready;
   return { registry, ctx: registry.get('loja') };
 };
@@ -73,7 +73,7 @@ test('o contexto inicial não contém a documentação', async () => {
   cpSync(join(root, 'examples/loja-online-vault/architecture'), dir, { recursive: true });
   const page = join(dir, 'application-component/loja.pedidos.md');
   writeFileSync(page, `${readFileSync(page, 'utf8').trimEnd()}\n\nMARCADOR-DA-DOCUMENTACAO\n`);
-  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'v', path: dir }] }, { pollMs: 1e6 });
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'v', path: dir }] }, { checkMs: 1e6 });
   await registry.ready;
   try {
     const ctx = registry.get('v');

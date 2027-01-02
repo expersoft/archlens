@@ -35,7 +35,7 @@ export { MANIFEST, openStore, resolveBase } from './store/index.ts';
 export { initBase } from './store/config.ts';
 export { backupsIn } from './backup.ts';
 export { readJson } from './store/folder.ts';
-export { isUnreachable } from './store/contact.ts';
+export { isUnreachable, probeStore, unreachableError } from './store/contact.ts';
 export { docsUnsupported } from './store/errors.ts';
 
 // model

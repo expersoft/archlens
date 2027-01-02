@@ -448,7 +448,7 @@ test('documento que falha depois da gravação: sucesso com doc.error sem caminh
 
 test('a gravação do plano e a das notas esperam a leitura na fila', () => withoutChromium(async () => {
   const { top, dir } = lojaCopy();
-  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6, worker: TEST_WORKER });
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { checkMs: 1e6, worker: TEST_WORKER });
   await registry.ready;
   try {
     await withPlan(async url => {
@@ -470,7 +470,7 @@ test('a gravação do plano e a das notas esperam a leitura na fila', () => with
 
 test('uma leitura que falha não trava a fila, e o que vem depois roda na ordem', async () => {
   const { top, dir } = lojaCopy();
-  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6, worker: TEST_WORKER });
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { checkMs: 1e6, worker: TEST_WORKER });
   await registry.ready;
   try {
     control(top, { failIn: 'readIfChanged' });
@@ -489,7 +489,7 @@ test('uma leitura que falha não trava a fila, e o que vem depois roda na ordem'
 test('outra base responde durante carga, plano e gravação', () => withoutChromium(async () => {
   const slow = lojaCopy(), quick = lojaCopy();
   const bases = [{ id: 'loja', path: slow.dir }, { id: 'outra', path: quick.dir }];
-  const registry = createBaseRegistry({ port: 0, bases }, { pollMs: 1e6, idleMs: 50, worker: TEST_WORKER });
+  const registry = createBaseRegistry({ port: 0, bases }, { checkMs: 1e6, idleMs: 50, worker: TEST_WORKER });
   await registry.ready;
   try {
     await withPlan(async url => {
@@ -565,7 +565,7 @@ test('duas gravações seguidas com diagramas: a página final é a da segunda',
 
 test('a releitura do fim que falha não perde a rodada: ela volta gravada e a base mostra o erro', () => withoutChromium(async () => {
   const { top, dir } = lojaCopy();
-  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6, worker: TEST_WORKER });
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { checkMs: 1e6, worker: TEST_WORKER });
   await registry.ready;
   try {
     await withPlan(async url => {
@@ -819,7 +819,7 @@ test('rebuild cancelado: o resultado diz que os diagramas não foram refeitos', 
  * `change()`. `stale` junta o que foi lido de um contexto que já não era o da base.
  */
 async function rereadRegistry(dir) {
-  const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { pollMs: 1e6 });
+  const real = createBaseRegistry({ port: 0, bases: [{ id: 'loja', path: dir }] }, { checkMs: 1e6 });
   await real.ready;
   const stale = [];
   let change;

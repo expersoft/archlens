@@ -9,7 +9,7 @@ import { createViews, WAIT_MS } from './views.ts';
 import { chainBase, viewError } from './test-bases.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] }, { pollMs: 100000 });
+const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja', path: join(root, 'examples/loja-online/architecture') }] }, { checkMs: 100000 });
 await reg.ready;
 const loja = reg.get('loja');
 test.after(() => reg.close());
@@ -24,7 +24,7 @@ const isPending = async p => Promise.race([p.then(() => false, () => false), set
 
 /** O contexto de uma base com duas unidades, cujo panorama tem mapa. */
 async function chained(t) {
-  const own = createBaseRegistry({ port: 1, bases: [{ id: 'c', path: await chainBase({ n: 6 }) }] }, { pollMs: 100000 });
+  const own = createBaseRegistry({ port: 1, bases: [{ id: 'c', path: await chainBase({ n: 6 }) }] }, { checkMs: 100000 });
   await own.ready;
   t.after(() => own.close());
   return own.get('c');

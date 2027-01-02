@@ -16,7 +16,7 @@ const delta = (name) => ({ 'archlens-delta': '1.0', source: { kind: 'prompt', re
 async function withDrafts(fn, max, example = 'loja-online') {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-opened-')), 'arch');
   cpSync(join(root, 'examples', example, 'architecture'), dir, { recursive: true });
-  const reg = createBaseRegistry({ port: 1, bases: [{ id: ID, path: dir }] }, { pollMs: 100000 });
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: ID, path: dir }] }, { checkMs: 100000 });
   await reg.ready;
   const jobs = [];
   const run = (id, job, input) => { jobs.push(job); return reg.run(id, job, input); };

@@ -7,7 +7,7 @@ import { nestState } from './nesting.ts';
 import { renderSpec, createViewCache } from './views.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja', path: join(root, 'examples', 'loja-online', 'architecture') }] }, { pollMs: 100000 });
+const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja', path: join(root, 'examples', 'loja-online', 'architecture') }] }, { checkMs: 100000 });
 await reg.ready;
 const loja = reg.get('loja');
 test.after(() => reg.close());

@@ -191,7 +191,7 @@ test('o cartão sai do snapshot em memória, sem reler o conector', async () => 
   const dir = join(tmp(), 'arch');
   cpSync(ex('loja-online'), dir, { recursive: true });
   const cfg = { port: 0, bases: [{ id: 'l', path: dir }] };
-  const registry = createBaseRegistry(cfg, { pollMs: 100000, worker: TEST_WORKER });
+  const registry = createBaseRegistry(cfg, { checkMs: 100000, worker: TEST_WORKER });
   await registry.ready;
   const srv = await startServer({ config: cfg, registry });
   try {
@@ -217,7 +217,7 @@ async function withVault(fn) {
   cpSync(join(root, 'examples/loja-online-vault/architecture'), dir, { recursive: true });
   editPage(dir, `${MARK} com [[loja/pagamentos|Pagamentos]].`);
   const cfg = { port: 0, bases: [{ id: 'v', path: dir }] };
-  const registry = createBaseRegistry(cfg, { pollMs: 100000 });
+  const registry = createBaseRegistry(cfg, { checkMs: 100000 });
   await registry.ready;
   const srv = await startServer({ config: cfg, registry });
   try { await fn(srv.url, dir, registry); } finally { await srv.close(); registry.close(); }
@@ -257,7 +257,7 @@ test('base gbrain git: a rota lê fora da thread principal e devolve o texto atu
   const put = async text => { const s = ana.store(); await s.apply([{ op: 'putDoc', id: 'vendas', text }], { baseVersion: await s.version() }); };
   await put('Primeiro texto');
   const cfg = { port: 0, bases: [{ id: 'g', path: bia.dir }] };
-  const registry = createBaseRegistry(cfg, { pollMs: 100000, remotePollMs: 100000 });
+  const registry = createBaseRegistry(cfg, { checkMs: 100000, remoteCheckMs: 100000 });
   await registry.ready;
   const srv = await startServer({ config: cfg, registry });
   try {
@@ -277,7 +277,7 @@ test('base gbrain git: sem o remoto, element_card traz o cartão com a documenta
   const { ana, bia, remote } = await gbrainUsers();
   const s = ana.store();
   await s.apply([{ op: 'putDoc', id: 'vendas', text: 'Texto lido antes' }], { baseVersion: await s.version() });
-  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'g', path: bia.dir }] }, { pollMs: 100000, remotePollMs: 100000 });
+  const registry = createBaseRegistry({ port: 0, bases: [{ id: 'g', path: bia.dir }] }, { checkMs: 100000, remoteCheckMs: 100000 });
   await registry.ready;
   try {
     rmSync(remote, { recursive: true });
@@ -310,7 +310,7 @@ test('refresh invalida o cache', async () => {
   const dir = join(tmp(), 'arch');
   cpSync(ex('loja-online'), dir, { recursive: true });
   const cfg = { port: 0, bases: [{ id: 'l', path: dir }] };
-  const registry = createBaseRegistry(cfg, { pollMs: 100000 });
+  const registry = createBaseRegistry(cfg, { checkMs: 100000 });
   await registry.ready;
   const srv = await startServer({ config: cfg, registry });
   try {
@@ -827,7 +827,7 @@ test('context: espera a primeira carga, e depois é o mesmo que get; fechar a te
   const dir = join(tmp(), 'architecture');
   cpSync(ex('telemedicina'), dir, { recursive: true });
   control(dirname(dir), { delayMs: 300 });
-  const open = () => createBaseRegistry({ bases: [{ id: 't', path: dir }] }, { pollMs: 100000, worker: TEST_WORKER });
+  const open = () => createBaseRegistry({ bases: [{ id: 't', path: dir }] }, { checkMs: 100000, worker: TEST_WORKER });
   const reg = open();
   assert.throws(() => reg.get('t'), /carregando/);
   assert.equal(await reg.context('t'), reg.get('t'));

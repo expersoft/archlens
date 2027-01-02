@@ -101,7 +101,7 @@ test('uma base consertada fica pronta sem ninguém a pedir', async () => {
   mkdirSync(dir);
   writeFileSync(join(dir, 'model.json'), '{ nada');
   const config = { port: 0, bases: [{ id: 'a', path: dir }], internal };
-  const registry = createBaseRegistry(config, { pollMs: 50 });
+  const registry = createBaseRegistry(config, { retryMs: 50 });
   const srv = await startServer({ config, registry });
   await srv.ready;
   try {

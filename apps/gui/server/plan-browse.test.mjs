@@ -34,7 +34,7 @@ async function planned(opened, ctx, d) {
   return { ...draft, plan: { ...draft.plan, items: draft.plan.items.map(i => (i.resolution === null ? { ...i, resolution: i.class === 'possible-duplicate' ? 'different' : 'yes' } : i)) } };
 }
 async function withDraft(d, fn, path = small) {
-  const reg = createBaseRegistry({ port: 1, bases: [{ id: ID, path }] }, { pollMs: 100000 });
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: ID, path }] }, { checkMs: 100000 });
   await reg.ready;
   try {
     const opened = createOpenedDrafts(reg), ctx = reg.get(ID);
@@ -129,14 +129,14 @@ test('rotas: busca, pasta, cruzamento, ações e catálogo do rascunho', () => w
 test('a lista diz se a base aceita plano', async () => {
   const list = async srv => { await srv.ready; return (await (await fetch(`${srv.url}/api/bases`)).json()).find(b => b.id === ID); };
   await withServer(async (_post, srv) => assert.deepEqual((await list(srv)).plan, { ok: true }));
-  const real = createBaseRegistry({ port: 1, bases: [{ id: ID, path: small }] }, { pollMs: 100000 });
+  const real = createBaseRegistry({ port: 1, bases: [{ id: ID, path: small }] }, { checkMs: 100000 });
   await real.ready;
   const mcp = ctx => ({ ...ctx, store: { ...ctx.store, mcp: true } });
   await withServer(async (_post, srv) => {
     const { plan } = await list(srv);
     assert.equal(plan.ok, false);
     assert.match(plan.reason, /modo MCP; use a skill archlens-plan/);
-  }, { registry: { ...real, get: id => mcp(real.get(id)), context: async id => mcp(await real.context(id)) } });
+  }, { registry: { ...real, storeOf: id => mcp(real.get(id)).store, get: id => mcp(real.get(id)), context: async id => mcp(await real.context(id)) } });
   await withServer(async (_post, srv) => assert.deepEqual((await list(srv)).plan, { ok: true }, 'editar pela tela não pede modelo'), { provider: scripted([], { tools: false }) });
 });
 

@@ -20,7 +20,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 async function withBase(fn) {
   const dir = join(mkdtempSync(join(tmpdir(), 'archlens-draft-')), 'arch');
   cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
-  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja-online', path: dir }] }, { pollMs: 100000 });
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: 'loja-online', path: dir }] }, { checkMs: 100000 });
   await reg.ready;
   try { return await fn(reg.get('loja-online')); } finally { reg.close(); }
 }

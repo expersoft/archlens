@@ -258,7 +258,7 @@ test('com o servidor no ar: ele mostra a base restaurada, e recusa o que foi pre
   await describeIt(base, 'depois');
   const plan = { maxRounds: 4, timeoutMs: 60000, maxTokens: 1e6, gitUser: 'x', cloneTimeoutMs: 1000, cloneMaxMb: 1, allowFileUrls: false };
   const config = { port: 0, bases: [{ id: 'loja', path: base }], plan };
-  const registry = createBaseRegistry(config, { pollMs: 50 });
+  const registry = createBaseRegistry(config, { checkMs: 0 });
   const srv = await startServer({ config, registry });
   await srv.ready;
   try {
@@ -267,8 +267,7 @@ test('com o servidor no ar: ele mostra a base restaurada, e recusa o que foi pre
     const edited = await post('edit', { edit: { op: 'properties', id: first, properties: { dono: 'ana' } } });
     assert.ok(edited.opsHash, JSON.stringify(edited));
     await restoreBase(path, base, { replace: true });
-    for (let i = 0; i < 200 && registry.get('loja').version !== info.version; i++) await new Promise(ok => setTimeout(ok, 20));
-    assert.equal(registry.get('loja').version, info.version);
+    assert.equal((await registry.context('loja')).version, info.version);
     const applied = await post('apply', { draft: edited.draft, confirm: edited.opsHash });
     assert.equal(applied.status, 409, JSON.stringify(applied));
     assert.equal(await versionOf(base), info.version);
