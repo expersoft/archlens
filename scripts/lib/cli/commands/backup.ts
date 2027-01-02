@@ -2,8 +2,10 @@
 import { backupBase } from '../../backup.ts';
 import { fail, failFrom } from '../errors.ts';
 import { relPath } from '../files.ts';
+import { fromGui } from '../gui.ts';
 import type { BackupCopy } from '../../backup.ts';
 import type { Command } from '../command.ts';
+import type * as Config from '../../../../apps/gui/server/config.ts';
 
 const USAGE = 'uso: archlens backup <base> --out <pasta> [--id ID] [--keep N] [--json]\n     archlens backup --config archlens-gui.json --out <pasta> [--keep N] [--json]';
 
@@ -23,8 +25,7 @@ export const command: Command = {
       if (args.json) console.log(JSON.stringify(copy)); else told(copy);
       return 0;
     }
-    // import() takes a URL; its type only takes a string
-    const { loadConfig } = await import(new URL('../../../../apps/gui/server/config.ts', import.meta.url) as unknown as string) as typeof import('../../../../apps/gui/server/config.ts');
+    const { loadConfig } = await fromGui<typeof Config>('config.ts');
     let bases: { id: string; path: string }[];
     try { bases = loadConfig({ file: config, noAuth: true }).bases.flatMap(b => (b.path === undefined ? [] : [b])); } catch (e) { failFrom(e); } // the login and its secrets have no part in this
     if (!bases.length) fail(`${config} não tem bases`);

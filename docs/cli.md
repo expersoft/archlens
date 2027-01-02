@@ -57,6 +57,8 @@ Consultar (nunca grava a base)
             --config archlens-gui.json [--port N] [--host H] [--open]   a GUI sobre várias bases, com login se o arquivo tiver "auth" e "access" (docs/login.md)
             --no-auth   sobe sem login fora de localhost (há um proxy com login na frente) ou desliga o login do arquivo
   login-check --config archlens-gui.json [--env-file PATH]   confere o login da GUI sem entrar: emissor, segredos, "access" e o endereço a registrar no provedor
+  db        migrate --config archlens-gui.json [--env-file PATH]   cria ou atualiza o esquema dos bancos PostgreSQL da GUI, pela conexão de administração
+            check --config archlens-gui.json [--env-file PATH]   confere contato, TLS, versões, permissões e isolamento, sem mostrar o endereço
 
 Copiar e restaurar (base json ou markdown; a gbrain é guardada pelo repositório dela)
   backup    <base> --out <pasta> [--id ID] [--keep N] [--json]   copia a base em uso para <pasta>/<nome>-<data>/; --keep apaga as mais antigas dela

@@ -1,6 +1,7 @@
 // The schema of the database: numbered SQL files, each in its own transaction, and what a server asks of it before anything.
 import { readdirSync, readFileSync } from 'node:fs';
 import { openDatabase } from './connect.ts';
+import { storeError } from '../../../../scripts/lib/index.ts';
 import { schemaError } from './errors.ts';
 import type { Query } from './connect.ts';
 import type { Connection } from './settings.ts';
@@ -27,6 +28,21 @@ export const GRANTS: Record<string, string> = {
   ...Object.fromEntries(['element', 'relationship', 'view', 'doc', 'note', 'round'].map(t => [t, 'select, insert, update, delete'])),
 };
 
+/** What to say of a PostgreSQL of before 16; `version`: its server_version_num. */
+export const oldServer = (version: number): string | null =>
+  (version < 160_000 ? `o servidor é um PostgreSQL ${Math.floor(version / 10_000)}; o archlens precisa do 16 ou mais novo` : null);
+
+/** Why the isolation would not hold for `role` (absent: who is asking): the owner of the tables and a superuser pass over it. `owner`: who the tables are of, before they exist. */
+export async function roleProblem(query: Query, role?: string, owner?: string): Promise<string | null> {
+  const [who] = await query<{ above: boolean }>(`
+    select r.rolsuper or r.rolbypassrls or exists (
+      select 1 from pg_roles o where pg_has_role(r.oid, o.oid, 'member')
+        and (o.rolname = $2 or o.oid in (select relowner from pg_class where relnamespace = to_regnamespace('archlens')))) as above
+    from pg_roles r where r.rolname = coalesce($1, current_user)`, [role ?? null, owner ?? null]);
+  if (!who) return 'o usuário da aplicação (o de urlEnv) não existe neste servidor; crie-o antes (docs/servidor.md, "PostgreSQL")';
+  return who.above ? 'o usuário da aplicação (o de urlEnv) passa por cima do isolamento entre organizações: é o dono das tabelas ou tem poder de administrador; crie um usuário só para a aplicação' : null;
+}
+
 /** Brings the schema up to date, through the connection of who owns it, and lets the user of the application in. Doing it again does nothing. */
 export async function migrate(admin: Connection, app: { user: string }, { name, steps = STEPS }: { name?: string; steps?: readonly Step[] } = {}): Promise<Migrated> {
   const db = openDatabase(admin, { name, lockMs: 60_000, totalMs: 600_000 });
@@ -37,6 +53,9 @@ export async function migrate(admin: Connection, app: { user: string }, { name, 
   const done = (query: Query) => query<{ number: number }>('select number from archlens.migration order by number');
   try {
     const from = await inTurn(async query => {
+      const [{ version, me }] = await query<{ version: number; me: string }>(`select current_setting('server_version_num')::int as version, current_user::text as me`);
+      const problem = oldServer(version) ?? await roleProblem(query, app.user, me);
+      if (problem) throw storeError('E_STORE_DATABASE', problem);
       const [{ there }] = await query<{ there: boolean }>(`select to_regclass('archlens.migration') is not null as there`);
       if (!there) {
         await query('create schema if not exists archlens');

@@ -20,11 +20,12 @@ import { command as check } from './check.ts';
 import { command as extract } from './extract.ts';
 import { command as serve } from './serve.ts';
 import { command as loginCheck } from './login-check.ts';
+import { command as db } from './db.ts';
 import { command as backup } from './backup.ts';
 import { command as restore } from './restore.ts';
 import { command as merge } from './merge.ts';
 
 export const COMMANDS: readonly Command[] = [
   plan, show, scan, init, apply, doc, build, migrate, remote, store,
-  views, query, resolve, render, deliver, validate, check, extract, serve, loginCheck, backup, restore, merge,
+  views, query, resolve, render, deliver, validate, check, extract, serve, loginCheck, db, backup, restore, merge,
 ];

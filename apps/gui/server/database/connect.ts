@@ -69,7 +69,7 @@ export function openDatabase(c: Connection, { name = c.database, max = 1, connec
         broken ||= error.unreachable === true;
         throw error.unreachable && mode === 'write' ? uncertainError() : error;
       }
-      if (command !== 'COMMIT') throw storeError('E_STORE_DATABASE', 'o banco desfez a operação'); // a failure that `work` swallowed
+      if (command !== 'COMMIT' && mode === 'write') throw storeError('E_STORE_DATABASE', 'o banco desfez a operação'); // a failure that `work` swallowed
       return result;
     } catch (e) {
       if (!broken && !committing) await query('rollback').catch(() => { broken = true; });

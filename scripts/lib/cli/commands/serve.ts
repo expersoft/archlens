@@ -3,18 +3,20 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fail, failFrom } from '../errors.ts';
 import { openFile } from '../files.ts';
+import { fromGui } from '../gui.ts';
 import type { GuiServer } from '../../../../apps/gui/server/app.ts';
 import type { GuiConfig } from '../../../../apps/gui/server/config.ts';
 import type { Command } from '../command.ts';
+import type * as Bases from '../../../../apps/gui/server/bases.ts';
+import type * as Gui from '../../../../apps/gui/server/index.ts';
 
 interface LlmArgs { provider?: string; model?: string; endpoint?: string }
 
 export const command: Command = {
   name: 'serve', base: 'none',
   async run({ args, file }) {
-    // import() takes a URL; its type only takes a string
-    const gui = await import(new URL('../../../../apps/gui/server/index.ts', import.meta.url) as unknown as string) as typeof import('../../../../apps/gui/server/index.ts');
-    const { createBaseRegistry } = await import(new URL('../../../../apps/gui/server/bases.ts', import.meta.url) as unknown as string) as typeof import('../../../../apps/gui/server/bases.ts');
+    const gui = await fromGui<typeof Gui>('index.ts');
+    const { createBaseRegistry } = await fromGui<typeof Bases>('bases.ts');
     const dist = process.env.ARCHLENS_GUI_DIST ?? gui.DIST_DIR;
     if (!existsSync(join(dist, 'index.html'))) fail('a GUI não está construída; rode "npm run gui:build" na raiz do archlens');
     const str = (v: string | true | undefined) => (v && v !== true ? v : undefined);
