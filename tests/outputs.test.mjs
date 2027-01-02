@@ -9,7 +9,9 @@ import { openStore, resolveBase } from '../scripts/lib/store/index.ts';
 import { convertFolder } from '../scripts/lib/store/convert.ts';
 import { apply, plan as planOf } from '../scripts/lib/api.ts';
 import { renderViews } from '../scripts/lib/build.ts';
-import { head, outputStates, pageVersion, readOutputs, savedFiles } from '../scripts/lib/outputs.ts';
+import { head, keptOutputs, outputStates, pageVersion, readOutputs, savedFiles } from '../scripts/lib/outputs.ts';
+import { applyAndDocument, refreshDocument, writeNotes } from '../scripts/lib/apply-flow.ts';
+import { memoryConnector } from './memory-connector.mjs';
 import { setOutputs } from './helpers.mjs';
 
 const EXAMPLES = fileURLToPath(new URL('../examples/', import.meta.url));
@@ -174,4 +176,15 @@ test('outputStates: a página com só parte das visões salvas não está em dia
   assert.notEqual(partial.revision, null, 'a revisão continua dita');
   // a view that fails to draw is not a choice: rebuilding would give the same page
   assert.equal((await current([few.views[0], { ...few.views[1], scope: 'nao-existe', level: 'container' }])).current, true);
+});
+
+test('base sem pasta: nada a manter, nada salvo, e o documento é recusado', async () => {
+  const kept = storeAt(copy('loja-online', ['document']));
+  const store = { ...memoryConnector(await kept.read()), locator: { kind: 'database', path: 'principal/x' } };
+  assert.deepEqual([keptOutputs(store), savedFiles(store)], [[], []]);
+  await assert.rejects(refreshDocument(store), { code: 'E_STORE_UNSUPPORTED', message: /não gera arquivos/ });
+  const r = await applyAndDocument(store, await finalPlan(store));
+  assert.deepEqual([r.doc, r.outputs, r.docError, r.entry.summary], [null, [], undefined, 'xisto']);
+  assert.deepEqual(await writeNotes(store, { notes: 'x' }), { doc: null });
+  assert.deepEqual(keptOutputs(kept), ['document']);
 });

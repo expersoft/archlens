@@ -89,7 +89,7 @@ test('Node 22: o servidor da GUI, no processo e num worker, também fica no cach
     reg.close();
     const { Worker } = await import('node:worker_threads');
     const { CORE_WORKER_ARGV } = await import(${url('scripts/lib/index.ts')});
-    const worker = new Worker(new URL(${url('apps/gui/server/base-worker.ts')}), { workerData: { id: 'x', path: 'nao-existe' }, execArgv: CORE_WORKER_ARGV });
+    const worker = new Worker(new URL(${url('apps/gui/server/base-worker.ts')}), { workerData: { id: 'x', place: { path: 'nao-existe' } }, execArgv: CORE_WORKER_ARGV });
     worker.postMessage({ job: 'refresh', input: null });
     await new Promise(ok => worker.once('message', ok));
     await worker.terminate();`;

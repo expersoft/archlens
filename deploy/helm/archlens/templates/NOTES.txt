@@ -19,10 +19,25 @@ Confira o login antes de abrir para o time:
 O pod não fica pronto? O log diz por quê:
   kubectl -n {{ .Release.Namespace }} logs deploy/{{ $name }}
 
+{{- if .Values.config.databases }}
+
+Conferir o banco:
+  {{ $exec }} db check --config /config/archlens-gui.json
+{{- end }}
 {{- if .Values.backups.enabled }}
 
 Restaurar uma cópia (as que existem estão em /backups):
-  {{ $exec }} restore /backups/<cópia> {{ (first .Values.config.bases).path }} --replace
+{{- $path := "" }}{{ $at := dict }}
+{{- range .Values.config.bases }}
+{{- if and .path (not $path) }}{{ $path = .path }}{{ end }}
+{{- if and .store (not $at) }}{{ $at = .store }}{{ end }}
+{{- end }}
+{{- if $path }}
+  {{ $exec }} restore /backups/<cópia> {{ $path }} --replace
+{{- end }}
+{{- if $at }}
+  {{ $exec }} store copy /backups/<cópia> --to {{ $at.database }}/{{ $at.base }} --config /config/archlens-gui.json --replace --yes
+{{- end }}
 {{- end }}
 
 Desinstalar o chart não apaga os volumes. Guia: https://github.com/expersoft/archlens/blob/main/docs/servidor.md

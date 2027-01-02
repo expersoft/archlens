@@ -44,7 +44,7 @@ const json = (v: unknown) => JSON.stringify(v, null, 2) + '\n';
 const FILE_SAFE = /^[^/\\:*?"<>|\0[\]#^]+$/;
 // Where the human text of the page of a removed element goes (never read as base content nor removed).
 export const REMOVED = 'notes/removidos/';
-const LINT_FILE = '.markdownlint.json';
+export const LINT_FILE = '.markdownlint.json';
 const typeFolders = (dir: string) => readdirSync(dir).filter(n => ELEMENT_TYPES[n as ElementType] && statSync(join(dir, n)).isDirectory()).sort();
 
 /** `pages`: the pages parsed before; what comes from them is shared with the next readings. */

@@ -34,6 +34,8 @@ Aplicar (grava a base)
   store convert <base> --to markdown|json [--force]   grava a base em outro conector (mesma pasta; versão inalterada)
             <base> --to gbrain --mode git --repo R [--remote origin] [--branch main] [--prefix archlens]   leva a base para o gbrain (e de volta com --to json|markdown)
             <base> --to gbrain --mode mcp --server S [--source-id ID] [--prefix archlens]   idem pelo MCP: grava o pedido; o agente cria as páginas; conclui com apply --receipts
+  store copy <pasta> --to <banco>/<base> --config gui.json [--dry-run] [--replace [--yes]] | --verify   copia a base para um PostgreSQL da GUI; a pasta não muda
+            --from <banco>/<base> <pasta nova> --as json|markdown --config gui.json [--dry-run] [--force]   traz uma base do banco para uma pasta
 
 Consultar (nunca grava a base)
   views     <base>                           lista as visões definidas e sugere novas
@@ -51,10 +53,12 @@ Consultar (nunca grava a base)
             --config archlens-gui.json [--port N] [--host H] [--open]   a GUI sobre várias bases, com login se o arquivo tiver "auth" e "access" (docs/login.md)
             --no-auth   sobe sem login fora de localhost (há um proxy com login na frente) ou desliga o login do arquivo
   login-check --config archlens-gui.json [--env-file PATH]   confere o login da GUI sem entrar: emissor, segredos, "access" e o endereço a registrar no provedor
+  db        migrate --config archlens-gui.json [--env-file PATH]   cria ou atualiza o esquema dos bancos PostgreSQL da GUI, pela conexão de administração
+            check --config archlens-gui.json [--env-file PATH]   confere contato, TLS, versões, permissões e isolamento, sem mostrar o endereço
 
 Copiar e restaurar (base json ou markdown; a gbrain é guardada pelo repositório dela)
   backup    <base> --out <pasta> [--id ID] [--keep N] [--json]   copia a base em uso para <pasta>/<nome>-<data>/; --keep apaga as mais antigas dela
-            --config archlens-gui.json --out <pasta> [--keep N]   copia todas as bases da GUI
+            --config archlens-gui.json --out <pasta> [--base ID] [--if-changed] [--keep N]   copia todas as bases da GUI, as do banco também; com --if-changed, a do banco que não mudou só ganha data nova
   restore   <cópia> <pasta da base> [--replace]   traz uma cópia de volta; com --replace, a base que está lá fica guardada ao lado
 
 Atalhos

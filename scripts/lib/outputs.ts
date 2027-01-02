@@ -29,6 +29,9 @@ export function readOutputs(dir: string): OutputName[] {
   return OUTPUT_NAMES.filter(o => outputs.includes(o));
 }
 
+/** What the base keeps up to date; nothing, for one in a database: it has no folder to keep it in. Throws like readOutputs. */
+export const keptOutputs = ({ locator }: Pick<Connector, 'locator'>): OutputName[] => (locator.kind === 'database' ? [] : readOutputs(locator.path));
+
 /** In the mark of a page made with only some of the saved views: it never matches a version, so the page is not up to date. */
 export const PARTIAL = 'partial';
 
@@ -71,6 +74,7 @@ const revisionIn = (match: RegExpExecArray | null) => (match ? Number(match[1]) 
 
 /** The saved files that exist, in OUTPUT_NAMES order. A document this base does not own, or that cannot be read, is left out. */
 export function savedFiles(store: Pick<Connector, 'locator'>): SavedFile[] {
+  if (store.locator.kind === 'database') return [];
   return OUTPUT_NAMES.flatMap((output): SavedFile[] => {
     const path = pathOf(store.locator, output);
     if (!statSync(path, { throwIfNoEntry: false })?.isFile() || (output === 'document' && !readable(() => ownsDocument(store, path), false))) return [];
@@ -86,7 +90,7 @@ export function behindAfter(store: Pick<Connector, 'locator'>, fresh: OutputName
 export interface OutputState extends SavedFile { kept: boolean; missing: boolean; current: boolean }
 /** Each output the base keeps or that exists, compared with it: the document by its text, the diagrams by their mark. */
 export function outputStates(store: Pick<Connector, 'locator'>, base: Snapshot): OutputState[] {
-  const kept = readOutputs(store.locator.path);
+  const kept = keptOutputs(store);
   const saved = savedFiles(store);
   const lf = (t: string) => t.replace(/\r\n/g, '\n');
   const current = ({ output, path }: SavedFile) => (output === 'document'

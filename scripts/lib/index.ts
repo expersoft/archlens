@@ -13,14 +13,18 @@ export type { Notes } from './doc.ts';
 export type { OutputName, SavedFile } from './outputs.ts';
 export type { BuildError, DeliverOptions, Delivery } from './build.ts';
 export type { Inventory } from './scan/index.ts';
-export type { Delta, DeltaElement, DeltaRelationship, MergePlan, RawElement, RawModel, RawRelationship, RawSource, ViewSpec } from './formats.ts';
+export type { Delta, DeltaElement, DeltaRelationship, MergePlan, RawChangelogEntry, RawElement, RawModel, RawRelationship, RawSource, ViewSpec } from './formats.ts';
 export type { Model, ModelElement, ModelIssue, ModelRelationship } from './model.ts';
 export type { C4Kind, ElementType, Layer, RelationshipType, Status } from './registry.ts';
 export type { SpecInput } from './view-ir.ts';
 export type { OpenedStore } from './store/index.ts';
-export type { Connector, Locator, ObjectConflict, Versioning } from './store/contract.ts';
+export type { ApplyOptions, ApplyResult, Connector, Locator, ObjectConflict, Versioning } from './store/contract.ts';
 export { baseVersions } from './store/contract.ts';
-export type { StoreOp } from './store/ops.ts';
+export type { Manifest, Snapshot, StoredRelationship, StoreOp } from './store/ops.ts';
+export { contentVersion, manifestOf, relationshipsById } from './store/ops.ts';
+export { prepareWrite } from './store/prepare.ts';
+export type { ObjectChange, PreparedWrite } from './store/prepare.ts';
+export { storedSnapshot } from './store/snapshot.ts';
 export type { StoredSnapshot } from './store/snapshot.ts';
 export type { View } from './query.ts';
 export type { ArchimateView, MatrixRow } from './query-archimate.ts';
@@ -33,16 +37,19 @@ export type { LaidView } from './layout.ts';
 // base and store
 export { MANIFEST, openStore, resolveBase } from './store/index.ts';
 export { initBase } from './store/config.ts';
-export { backupsIn } from './backup.ts';
+export { backupsIn, backupSnapshot, renewBackup, sourceParts } from './backup.ts';
+export type { BackupCopy } from './backup.ts';
+export { filesOutsideBase, writeWhole } from './store/convert.ts';
 export { readJson } from './store/folder.ts';
 export { isUnreachable, probeStore, unreachableError } from './store/contact.ts';
-export { docsUnsupported } from './store/errors.ts';
+export { docsUnsupported, storeError } from './store/errors.ts';
+export type { StoreError } from './store/errors.ts';
 
 // model
 export { c4KindOf, normalizeModel } from './model.ts';
 export { C4_LABELS, checkRelationship, ELEMENT_TYPES, LAYER_LABELS, RELATIONSHIP_TYPES, supportDirection } from './registry.ts';
 export { aliasKey, findCandidates, similarity } from './match.ts';
-export { canonicalRelationship, inferKind } from './canonical.ts';
+export { canonicalRelationship, inferKind, sortParentsFirst } from './canonical.ts';
 export { ICONS } from './icons.ts';
 
 // query
@@ -67,7 +74,7 @@ export { answersOf, isFinal, planOn, previewOn, queryOn, showOn } from './api.ts
 export { authorName } from './author.ts';
 export { applyAndDocument, refreshDocument, writeNotes } from './apply-flow.ts';
 export { objectVersionsOf } from './store/versions.ts';
-export { behindAfter, readOutputs, savedFiles } from './outputs.ts';
+export { behindAfter, keptOutputs, savedFiles } from './outputs.ts';
 export { describe, openQuestions, relationshipIds, resolutionKind, validResolution } from './merge.ts';
 export { describeItem } from './merge-report.ts';
 export { annotateView, previewSummary } from './preview.ts';

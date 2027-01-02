@@ -274,3 +274,13 @@ test('ci.yml: núcleo e GUI rodam no Node 22.18 exato, no 24 e no 26, com o rót
   }
   for (const s of steps(wf)) assert.doesNotMatch(String(s.with?.['node-version'] ?? ''), /^(18|20)/);
 });
+
+test('ci.yml: os testes do banco rodam no PostgreSQL 16 e no 18, e lá não podem ser pulados', () => {
+  const { postgresql, gui } = load('ci.yml').jobs;
+  assert.equal(postgresql.name, 'PostgreSQL (${{ matrix.versao }})');
+  assert.deepEqual(postgresql.strategy.matrix.versao.map(Number), [16, 18]);
+  const step = postgresql.steps.find(s => (s.run ?? '').includes('pg-*.test.mjs'));
+  assert.equal(String(step.env.ARCHLENS_TEST_PG_REQUIRED), '1');
+  assert.ok(postgresql.steps.some(s => (s.run ?? '').includes('pgbouncer')));
+  assert.equal(gui.steps.find(s => (s.run ?? '').includes('gui:test')).env.ARCHLENS_TEST_PG, 'off');
+});

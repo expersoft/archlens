@@ -1,6 +1,6 @@
 // The jobs of planning in the worker of a base (see ../base-jobs.ts). Those of planJobs are functions over the base as last
 // read, which they never change; those of writeJobs write it, and read it again before and after.
-import { applyAndDocument, checkDocText, describeItem, docsUnsupported, openQuestions, planOn, previewOn, readOutputs, refreshDocument, showOn, writeNotes } from '../../../../scripts/lib/index.ts';
+import { applyAndDocument, checkDocText, describeItem, docsUnsupported, openQuestions, planOn, previewOn, keptOutputs, refreshDocument, showOn, writeNotes } from '../../../../scripts/lib/index.ts';
 import { checkDraft, conflictsOf, draftBytes, draftOpsHash, newDraft, replanDraft, DRAFT_MAX_BYTES, TOO_BIG } from './draft.ts';
 import { changeDraft, isWayOut } from './change.ts';
 import { assertEditable, knownOf } from './create.ts';
@@ -197,7 +197,7 @@ export const writeJobs: { [J in keyof WriteJobs]: (base: BaseAccess, input: Writ
     }
     const store = base.store();
     const plan = planned.plan!;
-    if (plan.ops?.length) readOutputs(store.locator.path); // an invalid option is refused before anything is said to be under way
+    if (plan.ops?.length) keptOutputs(store); // an invalid option is refused before anything is said to be under way
     onStep({ step: 'check', state: 'done' });
     return thenRead(base, async () => {
       const { docError, ...round } = await applyAndDocument(store, plan, { onStep, author });

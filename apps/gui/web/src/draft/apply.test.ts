@@ -80,6 +80,18 @@ describe('Aplicar', () => {
     expect(applied).not.toHaveBeenCalled();
   });
 
+  it.each(['E_STORE_UNCERTAIN', 'E_STORE_BUSY'])('%s: a mensagem inteira, o rascunho fica e Aplicar volta a valer', async (code) => {
+    stream({ type: 'step', step: 'check', state: 'done' }, { type: 'step', step: 'write', state: 'start' }, { type: 'error', error: 'Não consegui confirmar.', code, written: false } as api.ApplyEvent);
+    applying.start();
+    await applying.apply(GO);
+    expect(applying.get()).toMatchObject({ open: true, busy: false, run: null, error: 'Não consegui confirmar.', replannable: false });
+    expect(load('b')?.draft).toEqual(draft(1));
+    expect(applied).not.toHaveBeenCalled();
+    stream(...written, { type: 'result', ...RESULT });
+    await applying.apply(GO);
+    expect(applied).toHaveBeenCalledTimes(1);
+  });
+
   it('plano que não muda nada: fecha, e o rascunho fica', async () => {
     stream({ type: 'result', ...RESULT, entry: null } as api.ApplyEvent);
     applying.start();

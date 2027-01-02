@@ -13,6 +13,9 @@ const BASES = [{ id: 'corp', name: 'Corporativo', path: '/data/corp/architecture
 const OPEN = { config: { bases: BASES, auth: false } };
 const AUTH = { issuer: 'https://login.empresa.com.br/realms/empresa', clientId: 'archlens', clientSecretEnv: 'ARCHLENS_CLIENT_SECRET', sessionKeyEnv: 'ARCHLENS_SESSION_KEY', publicUrl: 'https://archlens.empresa.com.br' };
 const LOGIN = { existingSecret: 'archlens-segredos', config: { bases: BASES, auth: AUTH, access: { '*': { arquitetura: 'editor' } } } };
+const PG_BASE = { id: 'corp', store: { kind: 'postgres', database: 'principal', base: 'corp' } };
+const PG = { existingSecret: 'archlens-segredos', database: { migrate: { enabled: true }, adminSecret: 'banco-admin' },
+  config: { auth: false, databases: { principal: { urlEnv: 'DB_URL', adminUrlEnv: 'DB_ADMIN_URL' } }, bases: [PG_BASE] } };
 const pod = r => r.one('Deployment').spec.template;
 const main = r => pod(r).spec.containers[0];
 
@@ -134,6 +137,57 @@ describe('chart', { skip: noHelm }, () => {
     assert.match(withLogin, /https:\/\/archlens\.exemplo\.com.*Service archlens, porta 80/s);
   });
 
+  test('o Job de migração roda antes de instalar e de atualizar, e só ele recebe o segredo de administração', () => {
+    const r = render({ ...PG, database: { ...PG.database, ca: { configMap: 'banco-ca', key: 'raiz.pem' } }, nodeSelector: { zona: 'a' } });
+    const job = r.one('Job');
+    assert.equal(job.metadata.annotations['helm.sh/hook'], 'pre-install,pre-upgrade');
+    assert.equal(job.spec.backoffLimit, 2);
+    const { spec, metadata } = job.spec.template, [c] = spec.containers, server = pod(r).spec;
+    assert.deepEqual(c.args, ['db', 'migrate', '--config', '/config/archlens-gui.json']);
+    assert.deepEqual(c.envFrom.map(e => e.secretRef.name), ['archlens-segredos', 'banco-admin']);
+    assert.ok(!JSON.stringify(r.one('Deployment')).includes('banco-admin'));
+    for (const k of ['securityContext', 'automountServiceAccountToken', 'enableServiceLinks', 'nodeSelector']) assert.deepEqual(spec[k], server[k], k);
+    assert.deepEqual([c.image, c.securityContext], [main(r).image, main(r).securityContext]);
+    assert.equal(spec.serviceAccountName, undefined, 'na primeira instalação, a do chart ainda não existe');
+    // its own configuration, for the same reason, and made before it
+    const own = r.one('ConfigMap', job.metadata.name);
+    assert.deepEqual(spec.volumes.find(v => v.name === 'config').projected.sources, [{ configMap: { name: own.metadata.name } }]);
+    assert.ok(Number(own.metadata.annotations['helm.sh/hook-weight']) < 0);
+    assert.equal(own.data['archlens-gui.json'], r.one('ConfigMap', 'archlens').data['archlens-gui.json']);
+    // neither the Service nor the Deployment takes its pod
+    for (const s of r.of('Service')) assert.ok(Object.entries(s.spec.selector).some(([k, v]) => metadata.labels[k] !== v));
+    for (const containers of [spec.containers, server.containers]) assert.deepEqual(containers[0].volumeMounts.find(m => m.mountPath === '/database-ca'), { name: 'database-ca', mountPath: '/database-ca', readOnly: true });
+    for (const volumes of [spec.volumes, server.volumes]) assert.equal(volumes.find(v => v.name === 'database-ca').configMap.name, 'banco-ca');
+  });
+
+  test('sem database.migrate, não há Job; com ele e sem adminSecret, recusa dizendo o campo', () => {
+    const { database: _, ...off } = PG;
+    assert.equal(render(off).of('Job').length, 0);
+    for (const [values, said] of [
+      [{ ...PG, database: { migrate: { enabled: true } } }, /database\.adminSecret/],
+      [{ ...PG, database: { migrate: { enabled: true }, adminSecret: 'archlens-segredos' } }, /database\.adminSecret.*só dele/],
+      [{ ...PG, config: OPEN.config }, /database\.migrate\.enabled.*config\.databases/],
+      [{ ...PG, config: { ...PG.config, databases: { principal: { urlEnv: 'A' } } } }, /databases\.principal\.adminUrlEnv/],
+      [{ ...PG, existingSecret: '' }, /existingSecret/],
+    ]) assert.throws(() => render(values), said);
+  });
+
+  test('endereço do banco escrito em config.databases é recusado, sem repeti-lo', () => {
+    const address = 'postgres://app:senha@servidor/banco';
+    for (const [field, value] of [['url', address], ['urlEnv', address], ['adminUrlEnv', address], ['password', 'senha']]) {
+      let message = '';
+      try { render({ ...PG, config: { ...PG.config, databases: { principal: { ...PG.config.databases.principal, [field]: value } } } }); } catch (e) { ({ message } = e); }
+      assert.match(message, new RegExp(`config\\.databases\\.principal\\.${field}`));
+      assert.doesNotMatch(message, /senha|servidor/);
+    }
+  });
+
+  test('a nota de uma base do banco ensina a conferir o banco e a devolver a cópia', () => {
+    const r = helm('install', 'archlens', CHART, '--dry-run=client', '-f', valuesFile(PG));
+    assert.match(r.out, /archlens db check --config[^]*store copy \/backups\/<cópia> --to principal\/corp /, r.err);
+    assert.doesNotMatch(r.out.split('NOTES:')[1], /nil|restore/);
+  });
+
   test('recusa, dizendo o campo', () => {
     const c = extra => ({ config: { ...OPEN.config, ...extra } });
     for (const [values, said] of [
@@ -169,7 +223,7 @@ describe('chart', { skip: noHelm }, () => {
   });
 
   test('helm lint e os esquemas do Kubernetes', () => {
-    const files = [OPEN, { ...LOGIN, ingress: { enabled: true, host: 'archlens.empresa.com.br' }, extraCa: { configMap: 'x' }, configFiles: 'marca', serviceMonitor: { enabled: true } }].map(valuesFile);
+    const files = [OPEN, { ...LOGIN, ingress: { enabled: true, host: 'archlens.empresa.com.br' }, extraCa: { configMap: 'x' }, configFiles: 'marca', serviceMonitor: { enabled: true } }, PG].map(valuesFile);
     for (const f of files) {
       const r = helm('lint', '--strict', CHART, '-f', f);
       assert.equal(r.code, 0, r.out + r.err);

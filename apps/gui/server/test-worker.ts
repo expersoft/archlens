@@ -9,7 +9,8 @@ import type { WorkerData } from './base-jobs.ts';
 import type { Orders } from './test-control.ts';
 
 const data = workerData as WorkerData;
-const top = dirname(data.path);
+const { path } = data.place as { path: string };
+const top = dirname(path);
 const orders = (): Orders => { const p = join(top, 'controle.json'); return existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : {}; };
 const log = (what: string, method: string) => appendFileSync(join(top, 'chamadas.log'), `${what} ${method} ${Date.now()}\n`);
 const COUNTED = new Set(['read', 'readIfChanged', 'readDoc', 'version', 'history', 'apply']);
@@ -21,7 +22,7 @@ const counted = (store: OpenedStore) => new Proxy(store, { get(target, method) {
     const { delayMs, only, dieIn, exitIdleMs, failIn, errno = 'EACCES', writeFirst, blockDocument, breakAfter } = orders();
     log('start', method);
     if (delayMs && (!only || only.includes(method))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs); // blocks, as the synchronous git does
-    if (failIn === method) throw Object.assign(new Error(`${errno}: ${data.path}/x`), { code: errno });
+    if (failIn === method) throw Object.assign(new Error(`${errno}: ${path}/x`), { code: errno });
     if (dieIn === method && method !== 'apply') process.exit(3);
     if (method === 'apply' && writeFirst) {
       writeFileSync(join(top, 'controle.json'), '{}');

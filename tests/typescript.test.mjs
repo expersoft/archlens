@@ -26,9 +26,9 @@ test('não há .mjs em scripts/lib', () => {
   assert.deepEqual(old, [], `o núcleo é TypeScript (um forward-merge da 0.x traz .mjs novo): ${old.map(oldModule).join('; ')}`);
 });
 
-// The server of the GUI, except its tests (.mjs) and the prompts (.md).
+// The server of the GUI, except its tests (.mjs), the prompts (.md) and the schema of the database (.sql).
 const SERVER = readdirSync(join(ROOT, 'apps/gui/server'), { recursive: true, withFileTypes: true }).filter(f => f.isFile())
-  .map(f => relative(ROOT, join(f.parentPath, f.name)).split(sep).join('/')).filter(f => !/\.(test\.mjs|md)$/.test(f)).sort();
+  .map(f => relative(ROOT, join(f.parentPath, f.name)).split(sep).join('/')).filter(f => !/\.(test\.mjs|md|sql)$/.test(f)).sort();
 
 test('no servidor da GUI, todo código que não é teste é .ts', () => {
   const old = SERVER.filter(f => !f.endsWith('.ts'));

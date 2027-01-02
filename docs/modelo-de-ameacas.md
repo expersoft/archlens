@@ -6,9 +6,10 @@ Vale para a linha v1 (o login não existe na 0.x). Cada barreira cita o teste qu
 
 | Ativo | Onde fica |
 |---|---|
-| A base de arquitetura (modelo, visões, notas, documentação dos nós) | pasta `architecture/`, ou o gbrain; e as cópias dela, na pasta de `backup.dir`, com o mesmo conteúdo |
+| A base de arquitetura (modelo, visões, notas, documentação dos nós) | pasta `architecture/`, o gbrain ou um PostgreSQL; e as cópias dela, na pasta de `backup.dir`, com o mesmo conteúdo |
 | Credenciais do git (token, chaves ssh, credential helper) | ambiente e máquina do servidor da GUI |
 | Chave do provedor de LLM e a cota dela | ambiente ou `.env` do servidor da GUI |
+| Endereço e senha do PostgreSQL | ambiente ou `.env` do servidor da GUI; os do dono das tabelas, só onde roda `archlens db migrate` |
 | Segredo do login e chave de sessão | ambiente ou `.env` do servidor da GUI |
 | A rede em que o servidor da GUI está | o que ele alcança e o usuário não |
 | A máquina de quem abre um HTML gerado | navegador de quem recebeu o arquivo |
@@ -80,6 +81,19 @@ Só existe com `auth` na configuração ([login.md](login.md)).
 
 Um host listado em `plan.gitHosts` ou em `plan.gitTokenHosts` é clonado mesmo em rede interna: foi declarado pelo
 administrador (um Git local, por exemplo).
+
+### Servidor da GUI → PostgreSQL
+
+| Barreira | Prova |
+|---|---|
+| O `archlens-gui.json` só traz nomes de variáveis; um endereço escrito nele é recusado sem ser repetido. Nenhuma mensagem, log ou resposta traz endereço, usuário, senha ou o texto do driver: vai só o código do erro | `apps/gui/server/database-config.test.mjs`, `apps/gui/server/pg-commands.test.mjs`, `apps/gui/server/pg-server.test.mjs` |
+| O certificado do banco é conferido, e nada no endereço desliga isso (`sslmode` é recusado). Sem TLS, só pedindo `"tls": "off"`, ou num banco na própria máquina | `apps/gui/server/database-config.test.mjs`, `apps/gui/server/pg-isolation.test.mjs` |
+| Dois usuários: o do servidor não é dono das tabelas, não cria nem apaga tabela e não apaga base nem o registro de mudanças. `db migrate` recusa, e `db check` reprova, um usuário que passe por cima do isolamento | `apps/gui/server/pg-isolation.test.mjs`, `apps/gui/server/pg-schema.test.mjs`, `apps/gui/server/pg-commands.test.mjs` |
+| Toda linha é de uma organização, e o PostgreSQL só mostra as da organização declarada na transação (RLS ligada e forçada); sem declarar, vêm zero linhas. Hoje existe uma organização só: é a preparação para várias, não a permissão entre pessoas, que continua no servidor | `apps/gui/server/pg-isolation.test.mjs` |
+| Banco que não responde nunca é lido como base que não existe: nada é criado, apagado nem esvaziado | `apps/gui/server/pg-server.test.mjs`, `apps/gui/server/pg-falls.test.mjs` |
+
+Quem tem `ARCHLENS_DB_URL` lê e muda todas as bases daquele banco, sem passar pelo login do archlens: trate-a como a chave da base. O registro de
+mudanças (`change`) só recebe linhas novas por esse usuário, mas o dono das tabelas pode alterá-lo.
 
 ### Operação (porta interna, log, cópias e imagem)
 

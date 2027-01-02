@@ -89,10 +89,11 @@ test('copiar durante gravações seguidas dá uma cópia que abre e é de uma ve
   const { base, out } = setup();
   const seen = new Set([await versionOf(base)]);
   let done = false;
-  const writer = (async () => { for (let i = 0; !done; i++) { seen.add(await describeIt(base, `n${i}`)); await new Promise(ok => setTimeout(ok, i % 5 ? 2 : 150)); } })();
-  const { path, info } = await backupBase(base, out);
-  done = true;
-  await writer;
+  // the pauses grow: one of them is long enough for a copy, whatever else the machine is doing
+  const writer = (async () => { for (let i = 0; !done; i++) { seen.add(await describeIt(base, `n${i}`)); await new Promise(ok => setTimeout(ok, i % 5 ? 2 : 150 + 40 * i)); } })();
+  let copy;
+  try { copy = await backupBase(base, out); } finally { done = true; await writer; }
+  const { path, info } = copy;
   assert.ok(seen.size > 1);
   assert.ok(seen.has(info.version));
   assert.equal(await versionOf(join(path, 'architecture')), info.version);

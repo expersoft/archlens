@@ -46,12 +46,34 @@ describe('exemplo com Docker Compose', { concurrency: 1 }, () => {
 
   test('sobe com um comando', opts, () => p.up());
 
-  for (const [user, can] of [['edi', { loja: EDITOR }], ['ana', { loja: 'ver perguntar' }], ['leo', { loja: 'ver' }]]) {
+  for (const [user, can] of [['edi', { loja: EDITOR, financeiro: EDITOR }], ['ana', { loja: 'ver perguntar' }], ['leo', { loja: 'ver' }]]) {
     test(`${user} entra pelo https e recebe o seu papel`, opts, async () => {
       const s = await enter(chromium, SITE, user);
       try { assert.deepEqual(await s.can(), can); } finally { await s.context.close(); }
     });
   }
+
+  test('o exemplo sobe com uma segunda base no PostgreSQL; edi grava nela, e ela continua depois de parar e subir', opts, async () => {
+    const shown = async s => { const spec = { notation: 'archimate', viewpoint: 'application' }; return (await s.page.evaluate(body => fetch('/api/bases/financeiro/view', { method: 'POST', headers: { 'content-type': 'application/json' }, body }).then(r => r.json()), JSON.stringify({ spec }))).html ?? ''; };
+    const s = await enter(chromium, SITE, 'edi');
+    try {
+      await s.open('Financeiro (PostgreSQL)');
+      const change = await s.create('Contas a Pagar');
+      await change.apply();
+      await change.done();
+      assert.match(await shown(s), /Contas a Pagar/);
+    } finally { await s.context.close(); }
+    await p.must('down');
+    await p.up();
+    const again = await enter(chromium, SITE, 'edi');
+    try { assert.match(await shown(again), /Contas a Pagar/); } finally { await again.context.close(); }
+  });
+
+  test('o banco do exemplo não abre porta na máquina', opts, async () => {
+    const services = (await p.must('ps', '--format', 'json')).split('\n').map(l => JSON.parse(l));
+    assert.deepEqual((services.find(s => s.Service === 'banco').Publishers ?? []).filter(x => x.PublishedPort), []);
+    assert.doesNotMatch(await p.logs('archlens'), /app-exemplo|dono-exemplo/);
+  });
 
   test('login-check aprova o exemplo, pelo mesmo endereço do navegador', opts, async () => {
     const out = await p.must('exec', '-T', 'archlens', 'archlens', 'login-check', '--config', '/config/archlens-gui.json');
@@ -113,7 +135,7 @@ describe('exemplo com Docker Compose', { concurrency: 1 }, () => {
     await p.up();
     const s = await enter(chromium, `${SITE}:8443`, 'edi');
     try {
-      assert.deepEqual(await s.can(), { loja: EDITOR });
+      assert.deepEqual(await s.can(), { loja: EDITOR, financeiro: EDITOR });
       assert.ok(!(await names(p)).includes('Central de Frete'));
     } finally { await s.context.close(); }
   });

@@ -4,13 +4,15 @@ import { existsSync, readdirSync } from 'node:fs';
 import { c4KindOf, initBase, isUnreachable, probeStore, resolveBase } from '../../../scripts/lib/index.ts';
 import { createBaseHost, createWorkerSlots } from './base-host.ts';
 import { modelOf } from './base-jobs.ts';
+import { createProbes } from './database/probe.ts';
+import { connectionOf } from './database/settings.ts';
 import { createFreshness } from './freshness.ts';
 import { log } from './log.ts';
 import { createReach, signatureOf } from './reach.ts';
 import { hideMachinePaths } from './redact.ts';
 import type { C4Kind, CodedError, Model, ModelElement, RawModel } from '../../../scripts/lib/index.ts';
 import type { BaseHost, JobOptions, WorkerSlots } from './base-host.ts';
-import type { BaseCopy, BaseUpdate, JobName, Jobs, StoreView, WriteJob } from './base-jobs.ts';
+import type { BaseCopy, BasePlace, BaseUpdate, DatabaseTimes, PlainError, JobName, Jobs, StoreView, WriteJob } from './base-jobs.ts';
 import type { BaseEntry, GuiConfig } from './config.ts';
 import type { Freshness } from './freshness.ts';
 
@@ -44,6 +46,10 @@ interface Slot {
   lost?: string;
   /** The first load (`loading` until it ends), and the end of the line of `building`. */
   first?: Promise<void>; built?: Promise<unknown>;
+  /** Who runs the server, and not who looks at the screen, has to know this of the error. */
+  admin?: string;
+  /** Its database had it: from here on, one that is not there was taken away, and is not made again. */
+  met?: boolean;
   /** What the store looked like before the last reading; null: it cannot be told without reading. */
   signature?: string | null;
 }
@@ -65,6 +71,8 @@ export interface RegistryOptions {
   /** See createBaseHost; the bases of a registry share the slots. */
   idleMs?: number; worker?: URL; slots?: WorkerSlots;
   reach?: (path: string) => Promise<void>;
+  /** Of the connections to a database. */
+  times?: DatabaseTimes;
 }
 
 /** 404, and nothing else: who may not open a base is told the same. */
@@ -91,24 +99,29 @@ export function navHelpers(model: Model): NavHelpers {
   return { kind, systemOf };
 }
 
+type Failure = Pick<PlainError, 'code' | 'message' | 'admin' | 'sqlstate'>;
 // Shown in the GUI (GET /api/bases): which file, never where the server keeps it.
-const describe = (e: Pick<CodedError, 'code' | 'message'>) => hideMachinePaths(`${e.code ? `${e.code}: ` : ''}${e.message}`);
+const describe = (e: Pick<CodedError, 'code' | 'message'>) => hideMachinePaths(e.code && !e.message.startsWith(`${e.code}: `) ? `${e.code}: ${e.message}` : e.message);
 
 /** Makes the base of an entry that asks for it, where there is nothing: a folder with anything in it is never touched. */
 function createMissing({ id, name, path, create }: BaseEntry): void {
-  if (!create) return;
+  if (!create || path === undefined) return;
   try {
     if (!existsSync(path) || !readdirSync(path).length) initBase(path, { name: name ?? id, store: { kind: create } });
   } catch (e) { log.error(`archlens: não consegui criar a base "${id}":`, { error: e, base: id }); }
 }
 
 /** Until a reading ends, the model in memory goes on answering. */
-export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
-  checkMs = 2000, remoteCheckMs = 30_000, waitMs = 1000, retryMs = 5000, retryMaxMs = 300_000, parkMs = 1_800_000, idleMs, worker, slots: places = createWorkerSlots(), reach = createReach(),
+export function createBaseRegistry(config: Pick<GuiConfig, 'bases' | 'databases' | 'env'>, {
+  checkMs = 2000, remoteCheckMs = 30_000, waitMs = 1000, retryMs = 5000, retryMaxMs = 300_000, parkMs = 1_800_000, idleMs, worker, slots: places = createWorkerSlots(), reach = createReach(), times,
 }: RegistryOptions = {}) {
   const slots = new Map<string, Slot>(); // by id
   const onPark: ((id: string) => void)[] = [];
   let closed = false;
+  const connection = (database: string) => connectionOf(config.databases!, database, config.env ?? {});
+  const { findMs: _, ...probing } = times ?? {};
+  const probes = createProbes(connection, probing);
+  const placeOf = ({ path, at }: BaseEntry): BasePlace => (at ? { at, connection: connection(at.database), ...(times ? { times } : {}) } : { path });
 
   const slotOf = (id: string): Slot => {
     const slot = slots.get(id);
@@ -148,29 +161,30 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
   }
   /** Only the code: the message may quote what the base holds. */
   const codeOf = (e: string | undefined) => /^E\w+/.exec(e ?? '')?.[0] ?? 'erro';
-  const tell = ({ entry: { id }, error, lost }: Slot, what: string) => {
-    if (!lost) log.error(`archlens: a base "${id}" ${what} (${codeOf(error)}); ela volta sozinha quando puder ser aberta, e até lá não é copiada. "archlens validate" diz o que há`, { base: id });
+  const tell = ({ entry: { id, at }, error, lost, admin }: Slot, what: string) => {
+    if (!lost) log.error(`archlens: a base "${id}" ${what} (${codeOf(error)}); ela volta sozinha quando puder ser aberta, e até lá não é copiada. ${admin ?? (at ? '"archlens db check" diz o que há' : '"archlens validate" diz o que há')}`, { base: id });
   };
   /** No contact: what was read stays, and it is said once, until it is back. */
-  const lose = (slot: Slot, { code, message }: Pick<CodedError, 'code' | 'message'>) => {
+  const lose = (slot: Slot, { code, message, sqlstate }: Failure) => {
     if (!slot.ctx) { slot.error = LOST; slot.parked = false; }
     if (slot.lost) return;
     slot.lost = new Date().toISOString();
     slot.fresh.failed();
-    if (!closed) log.error(`archlens: sem contato com a base "${slot.entry.id}" (${code ?? codeOf(message)}); ${slot.ctx ? 'ela responde pela última leitura, sem gravar, e' : 'ela'} volta sozinha quando o contato voltar. Uma chave vencida ou um endereço errado aparecem assim também: "archlens validate" diz o motivo`, { base: slot.entry.id });
+    if (!closed) log.error(`archlens: sem contato com a base "${slot.entry.id}" (${sqlstate ?? code ?? codeOf(message)}); ${slot.ctx ? 'ela responde pela última leitura, sem gravar, e' : 'ela'} volta sozinha quando o contato voltar. Uma ${slot.entry.at ? 'senha' : 'chave'} vencida ou um endereço errado aparecem assim também: "archlens ${slot.entry.at ? 'db check' : 'validate'}" diz o motivo`, { base: slot.entry.id });
   };
   const back = (slot: Slot) => {
     if (slot.error || slot.lost) log.info(`a base "${slot.entry.id}" voltou`, { base: slot.entry.id });
-    slot.error = slot.lost = undefined;
+    slot.error = slot.lost = slot.admin = undefined;
   };
   /** Every failure of a base comes here: either its store was not reached, or what it answered does not serve. */
-  const fail = (slot: Slot, e: Pick<CodedError, 'code' | 'message'>) => {
+  const fail = (slot: Slot, e: Failure) => {
     if (isUnreachable(e)) { lose(slot, e); return; }
     const before = slot.error && !slot.lost;
     slot.lost = undefined;
     slot.parked = false;
     slot.ctx = slot.copy = undefined;
     slot.error = describe(e);
+    slot.admin = e.admin;
     slot.fresh.failed();
     if (!slot.loading && !before && !closed) tell(slot, 'saiu do ar');
   };
@@ -200,7 +214,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
     createMissing(entry);
     const slot: Slot = {
       entry, loading: true, held: 0,
-      host: createBaseHost(entry, { onBase: u => onBase(slot, u), copy: () => slot.copy, worker, idleMs, slots: places }),
+      host: createBaseHost({ id: entry.id, place: placeOf(entry) }, { onBase: u => onBase(slot, u), copy: () => slot.copy, worker, idleMs, slots: places }),
       fresh: createFreshness({
         check: () => check(slot), waitMs, retryMs, retryMaxMs,
         intervalMs: () => (slot.store?.remote ? remoteCheckMs : checkMs),
@@ -214,11 +228,26 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
   /** Where the files of the base are, before its worker has told. */
   const folderOf = (slot: Slot): string => {
     if (slot.store) return slot.store.locator.path;
-    try { return resolveBase(slot.entry.path).path; } catch { return slot.entry.path; }
+    try { return resolveBase(slot.entry.path).path; } catch { return slot.entry.path!; }
   };
   /** What the store of the base looks like, out of its line; null: only reading tells. */
   async function lookAt(slot: Slot): Promise<string | null> {
-    await reach(slot.entry.path);
+    const { at, create, name, id } = slot.entry;
+    if (at) {
+      try {
+        let stamp = await probes.stamp(at);
+        if (stamp === null && create && !slot.met) {
+          await probes.create(at, name ?? id);
+          stamp = await probes.stamp(at);
+        }
+        slot.met ||= stamp !== null;
+        return stamp;
+      } catch (e) {
+        if (isUnreachable(e)) throw e;
+        return null; // as below
+      }
+    }
+    await reach(slot.entry.path!);
     if (slot.store?.mcp) return null;
     const folder = folderOf(slot);
     try { return await probeStore(folder) ?? await signatureOf(folder); } catch (e) {
@@ -231,7 +260,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
       // Taken before the read, so that what changes during it is seen in the next check, and out of the line of the base: a
       // write under way keeps nobody waiting. If it crosses a write of the GUI, the base is only read once more.
       const signature = await lookAt(slot);
-      if (slot.ctx && (closed || (signature !== null && signature === slot.signature))) { if (slot.lost) back(slot); return; }
+      if (slot.ctx && (closed || (signature !== null && signature === (slot.entry.at ? slot.ctx.stamp : slot.signature)))) { if (slot.lost) back(slot); return; }
       await slot.host.run('refresh', null);
       slot.signature = signature;
       if (slot.ctx && slot.lost) back(slot); // the same base as before: the worker had nothing to send
@@ -241,7 +270,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
   for (const slot of slots.values()) slot.first = slot.fresh.check().then(() => { slot.loading = false; });
   const ready = Promise.all([...slots.values()].map(s => s.first)).then(() => {
     const all = [...slots.values()];
-    if (!closed && all.some(s => !s.error)) for (const s of all) if (s.error) tell(s, 'não abriu'); // none at all: whoever started the server says it
+    if (!closed) for (const s of all) if (s.error && (s.admin || all.some(o => !o.error))) tell(s, 'não abriu'); // none at all: whoever started the server says it, but not what is only for the log
   });
 
   /** Runs a job of base-jobs.ts in the line of the base; `ctx` is the context the job ran over. */
@@ -270,7 +299,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
       return { store: slot.store!, out };
     } catch (e) {
       if (isUnreachable(e)) { lose(slot, e as CodedError); throw lostError(slot, LOST_WRITE); } // never after the swap of the files, nor of a push: those have errors of their own
-      if ((e as CodedError).code !== 'E_GUI_APPLY_WORKER') contextOf(slot);
+      if ((e as CodedError).code !== 'E_GUI_APPLY_WORKER' && !(e as PlainError).uncertain) contextOf(slot);
       throw e;
     }
   }
@@ -310,7 +339,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
     async close(): Promise<void> {
       closed = true;
       for (const s of slots.values()) { s.fresh.close(); clearTimeout(s.leave); }
-      await Promise.all([...slots.values()].map(s => s.host.close()));
+      await Promise.all([...slots.values()].map(s => s.host.close()).concat(probes.close()));
     },
   };
 }

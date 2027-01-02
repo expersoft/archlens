@@ -9,7 +9,8 @@ cd exemplo
 docker compose up -d --wait
 ```
 
-Abra <https://archlens.localhost>, aceite o aviso do certificado e entre como `edi`, com a senha `edi-exemplo`. Para parar,
+Abra <https://archlens.localhost>, aceite o aviso do certificado e entre como `edi`, com a senha `edi-exemplo`. Uma base mora num volume e a outra, num
+PostgreSQL. Para parar,
 `docker compose down`; com `-v`, as mudanças feitas também somem.
 
 **Para o seu time,** siga o guia, que usa a pasta `producao`:

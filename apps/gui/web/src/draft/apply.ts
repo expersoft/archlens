@@ -8,6 +8,8 @@ import type { DraftSession } from './session';
 const NOTES_ASK = 'rascunhe as notas de interpretação desta rodada';
 const REPLANNED = 'o plano foi refeito sobre a base atual; revise e aplique de novo';
 const REPLANNABLE = new Set(['E_STORE_CONFLICT', 'E_PLAN_STALE']);
+/** Of a base in a database: who waited gave up, or nobody knows whether it was written. The message says what to do, and then it is to apply again. */
+const AGAIN = new Set(['E_STORE_BUSY', 'E_STORE_UNCERTAIN']);
 const NO_VISUAL_CHECK = 'checagem visual indisponível';
 const CUT = 'a conexão com o servidor terminou antes do fim do Aplicar; recarregue a base para ver o que foi gravado';
 const CUT_REFRESH = 'a conexão com o servidor terminou antes do fim da atualização; tente de novo';
@@ -97,6 +99,7 @@ export function createApplying(session: DraftSession, conversation: Conversation
     let streamed = false;
     let written = false;
     let refused = false;
+    let again = false;
     /** Since when there is no contact with the base, when that is why nothing was written. */
     let since: string | undefined;
     // The base is written (the result came, or the stream says so): the draft goes and the base is read again.
@@ -117,6 +120,7 @@ export function createApplying(session: DraftSession, conversation: Conversation
         written ||= e.written;
         if (!written && e.code === 'E_GUI_UNREACHABLE') since = e.since;
         if (!written && REPLANNABLE.has(e.code ?? '')) refused = true;
+        if (!written && AGAIN.has(e.code ?? '')) again = true;
         run.steps = failStep(run.steps, e.error);
         run.phase = 'failed';
         run.failure = { message: e.error, written };
@@ -146,7 +150,8 @@ export function createApplying(session: DraftSession, conversation: Conversation
     else if (refused) {
       // a refusal that planning again solves, nothing written: back to the confirmation with Replanejar
       set({ run: null, error: run.failure?.message ?? null, replannable: true });
-    } else if (r && !r.entry) {
+    } else if (again) set({ run: null, error: run.failure?.message ?? null });
+    else if (r && !r.entry) {
       set({ run: null, open: false });
       session.note({ text: 'O plano não muda nada na base; nada foi gravado.' });
     } else if (r?.entry) {

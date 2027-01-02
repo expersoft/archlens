@@ -1,4 +1,4 @@
-// store: convert: the base in another store.
+// store: convert: the base in another store; copy: a copy of it in a database of the GUI, or from one (../store-copy.ts).
 import { join, relative, resolve } from 'node:path';
 import { convertFolder, convertToGbrain } from '../../store/convert.ts';
 import { openStore, resolveBase } from '../../store/index.ts';
@@ -6,6 +6,7 @@ import { outputsToKeep } from '../base.ts';
 import { fail, failFrom } from '../errors.ts';
 import { atomicWrite, relPath } from '../files.ts';
 import { afterConvert } from '../receipts.ts';
+import { storeCopy } from '../store-copy.ts';
 import type { ConvertRequested, Converted } from '../../store/convert.ts';
 import type { Option } from '../args.ts';
 import type { Command } from '../command.ts';
@@ -14,7 +15,9 @@ export const command: Command = {
   name: 'store', base: 'none',
   async run({ args, file }) {
     const usage = 'uso: archlens store convert <base> --to markdown|json [--force] | --to gbrain --mode git --repo R [--remote origin] [--branch main] [--prefix archlens]\n'
-      + '  | --to gbrain --mode mcp --server S [--source-id ID] [--prefix archlens]   (o agente faz as gravações; veja "archlens remote <base> check --server S")';
+      + '  | --to gbrain --mode mcp --server S [--source-id ID] [--prefix archlens]   (o agente faz as gravações; veja "archlens remote <base> check --server S")\n'
+      + '     archlens store copy …   (entre uma pasta e um banco da GUI)';
+    if (file === 'copy') return storeCopy(args);
     if (file !== 'convert' || !args.to || args.to === true) fail(usage);
     const target = args._[2];
     let loc: ReturnType<typeof resolveBase>;

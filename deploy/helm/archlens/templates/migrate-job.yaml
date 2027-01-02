@@ -1,0 +1,75 @@
+{{- if .Values.database.migrate.enabled }}
+{{- include "archlens.check" . -}}
+{{- $name := printf "%s-migrate" (include "archlens.fullname" .) }}
+# A configuração de novo, só para o Job: na primeira instalação ele roda antes de tudo o que é do chart.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels: {{- include "archlens.migrateLabels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-1"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+data:
+  archlens-gui.json: |
+    {{- include "archlens.config" . | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels: {{- include "archlens.migrateLabels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels: {{- include "archlens.migrateLabels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- include "archlens.pod" . | nindent 6 }}
+      containers:
+        - name: migrate
+          {{- include "archlens.image" . | nindent 10 }}
+          args: [db, migrate, --config, /config/archlens-gui.json]
+          envFrom: # o do servidor também: as permissões são dadas ao usuário dele
+            {{- with .Values.existingSecret }}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
+            - secretRef:
+                name: {{ .Values.database.adminSecret }}
+          {{- with .Values.extraEnv }}
+          env: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.resources }}
+          resources: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            {{- if .Values.database.ca.configMap }}
+            - { name: database-ca, mountPath: /database-ca, readOnly: true }
+            {{- end }}
+      volumes:
+        - name: config
+          projected:
+            sources:
+              {{- with .Values.configFiles }}
+              - configMap: { name: {{ . | quote }} }
+              {{- end }}
+              - configMap: { name: {{ $name | quote }} }
+        - name: tmp
+          emptyDir: {}
+        {{- with .Values.database.ca.configMap }}
+        - name: database-ca
+          configMap:
+            name: {{ . }}
+        {{- end }}
+      {{- with include "archlens.where" . | trim }}{{ . | nindent 6 }}{{ end }}
+{{- end }}

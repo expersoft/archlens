@@ -1,6 +1,8 @@
 // login-check: the login of the GUI, checked without going in.
 import { fail } from '../errors.ts';
+import { fromGui } from '../gui.ts';
 import type { Command } from '../command.ts';
+import type * as Check from '../../../../apps/gui/server/auth/check.ts';
 
 const USAGE = 'uso: archlens login-check --config archlens-gui.json [--env-file PATH]';
 
@@ -9,8 +11,7 @@ export const command: Command = {
   async run({ args, file }) {
     const { config, 'env-file': envFile } = args;
     if (file || typeof config !== 'string' || envFile === true) fail(USAGE);
-    // import() takes a URL; its type only takes a string
-    const { checkLogin } = await import(new URL('../../../../apps/gui/server/auth/check.ts', import.meta.url) as unknown as string) as typeof import('../../../../apps/gui/server/auth/check.ts');
+    const { checkLogin } = await fromGui<typeof Check>('auth/check.ts');
     const checks = await checkLogin(config, envFile);
     for (const { ok, warn, text } of checks) {
       if (!ok) console.error(`✗ ${text}`);

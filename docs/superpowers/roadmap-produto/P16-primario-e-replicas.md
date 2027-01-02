@@ -10,6 +10,9 @@
 > divergir, vale esta nota.
 
 > **Regra (2027-01-02): fora do ar não é removido.** Primário que não responde nunca apaga nem esvazia réplica; ela espera e retoma sozinha.
+>
+> **Já pronto (P12, entrega 2):** no PostgreSQL, a tabela `change` guarda cada mudança, objeto a objeto, numerada por `seq`: é a fila que o sincronizador
+> consome. `archlens store copy` faz a carga inicial de uma réplica.
 
 ## Objetivo
 

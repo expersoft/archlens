@@ -4,6 +4,7 @@
 import { after, afterEach, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { docker, until, wait } from './docker.mjs';
 import { CHART, helm, valuesFile } from './helm.mjs';
 import { planned, post } from './plan.mjs';
@@ -30,7 +31,7 @@ const chart = (verb, release, v, ...args) => {
 };
 const WAIT = ['--wait', '--timeout', '4m'];
 const uninstall = release => { const r = helm('uninstall', release, '--kube-context', `kind-${CLUSTER}`, '-n', NS, '--wait', '--timeout', '3m'); assert.equal(r.code, 0, r.out + r.err); };
-const podOf = (release = 'archlens') => JSON.parse(kubectl('get', 'pods', '-l', `app.kubernetes.io/instance=${release}`, '-o', 'json')).items.find(p => !p.metadata.deletionTimestamp);
+const podOf = (release = 'archlens') => JSON.parse(kubectl('get', 'pods', '-l', `app.kubernetes.io/instance=${release}`, '-o', 'json')).items.find(p => !p.metadata.deletionTimestamp && !p.metadata.labels['app.kubernetes.io/name'].endsWith('-migrate'));
 const isReady = p => Boolean(p?.status.conditions?.some(c => c.type === 'Ready' && c.status === 'True'));
 const archlens = (...args) => kubectl('exec', 'deploy/archlens', '--', 'archlens', ...args);
 const names = () => JSON.parse(archlens('extract', BASE)).model.elements.map(e => e.name);
@@ -59,7 +60,7 @@ describe('chart no Kubernetes', { concurrency: 1 }, () => {
   });
   afterEach(t => {
     if (t.passed !== false) return;
-    for (const args of [['get', 'pods,pvc,events'], ['describe', 'pods'], ['logs', '-l', 'app.kubernetes.io/name=archlens', '--tail', '60', '--prefix']]) console.log(`--- kubectl ${args.join(' ')}\n${run(args).all.slice(-12_000)}`);
+    for (const args of [['get', 'pods,jobs,pvc,events'], ['describe', 'pods'], ['logs', '-l', 'app.kubernetes.io/name=archlens', '--tail', '60', '--prefix']]) console.log(`--- kubectl ${args.join(' ')}\n${run(args).all.slice(-12_000)}`);
   });
   after(() => { if (!opts.skip) run(['delete', 'namespace', NS, '--wait=false']); });
 
@@ -133,6 +134,69 @@ describe('chart no Kubernetes', { concurrency: 1 }, () => {
     chart('install', 'archlens', values(), ...WAIT);
     assert.equal(names().length, was);
     assert.ok(names().includes('Portal'));
+  });
+
+  // What docs/servidor.md tells to do: the server stopped, a pod for the copy, the entry of the base changed.
+  describe('com um PostgreSQL', { concurrency: 1 }, () => {
+    const SECRETS = { existingSecret: 'archlens-segredos-banco', database: { migrate: { enabled: true }, adminSecret: 'archlens-banco-admin' } };
+    const databases = { principal: { urlEnv: 'DB_URL', adminUrlEnv: 'DB_ADMIN_URL', tls: 'off' } };
+    const withBank = bases => { const v = values(); return { ...v, ...SECRETS, config: { ...v.config, databases, ...(bases ? { bases } : {}) } }; };
+    const INBANK = [{ id: 'loja', name: 'Loja', store: { kind: 'postgres', database: 'principal', base: 'loja' } }];
+    const listed = () => through('archlens', 80, async srv => (await (await post(srv, 'view', { spec: { notation: 'archimate', viewpoint: 'application' } })).json()).html);
+    const secret = (name, data) => ({ apiVersion: 'v1', kind: 'Secret', metadata: { name, namespace: NS }, stringData: data });
+
+    test('migrar uma base do volume para o PostgreSQL: zero réplicas, pod temporário, troca da entrada, e a tela mostra a mesma base', opts, async () => {
+      const sql = readFileSync(new URL('../compose/exemplo/banco.sql', import.meta.url), 'utf8');
+      const safe = { allowPrivilegeEscalation: false, runAsNonRoot: true, runAsUser: 999, capabilities: { drop: ['ALL'] }, seccompProfile: { type: 'RuntimeDefault' } };
+      apply([
+        { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'banco-sql', namespace: NS }, data: { 'banco.sql': sql } },
+        { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'banco', namespace: NS, labels: { app: 'banco' } }, spec: { securityContext: { fsGroup: 999 }, volumes: [{ name: 'sql', configMap: { name: 'banco-sql' } }, { name: 'dados', emptyDir: {} }], containers: [{ name: 'banco', image: 'postgres:18', imagePullPolicy: 'IfNotPresent', securityContext: safe,
+          env: [{ name: 'POSTGRES_PASSWORD', value: 'x' }], volumeMounts: [{ name: 'sql', mountPath: '/docker-entrypoint-initdb.d' }, { name: 'dados', mountPath: '/var/lib/postgresql' }], readinessProbe: { exec: { command: ['pg_isready', '-h', '127.0.0.1', '-U', 'postgres'] }, periodSeconds: 2 } }] } },
+        { apiVersion: 'v1', kind: 'Service', metadata: { name: 'banco', namespace: NS }, spec: { selector: { app: 'banco' }, ports: [{ port: 5432 }] } },
+        secret('archlens-segredos-banco', { DB_URL: 'postgres://archlens_app:app-exemplo@banco/archlens' }),
+        secret('archlens-banco-admin', { DB_ADMIN_URL: 'postgres://archlens_dono:dono-exemplo@banco/archlens' }),
+      ]);
+      kubectl('wait', '--for=condition=Ready', 'pod/banco', '--timeout=180s');
+      const was = names();
+      assert.ok(was.includes('Portal'));
+      // the database is made known, and its tables made, with the base still in the volume
+      chart('upgrade', 'archlens', withBank(), ...WAIT);
+      assert.match(archlens('db', 'check', '--config', '/config/archlens-gui.json'), /✓ principal/);
+      assert.equal(run(['get', 'job', 'archlens-migrate']).code, 1, 'o Job sai quando termina bem');
+      const env = JSON.stringify(podOf().spec.containers[0]);
+      assert.ok(!env.includes('archlens-banco-admin'));
+      kubectl('scale', 'deploy/archlens', '--replicas=0');
+      await until(() => !JSON.parse(kubectl('get', 'pods', '-l', 'app.kubernetes.io/name=archlens', '-o', 'json')).items.length, 'o servidor parado', 150_000);
+      const { spec } = JSON.parse(kubectl('get', 'deploy', 'archlens', '-o', 'json')).spec.template;
+      const [c] = spec.containers;
+      for (const k of ['livenessProbe', 'readinessProbe', 'startupProbe', 'ports']) delete c[k];
+      c.args = ['store', 'copy', BASE, '--to', 'principal/loja', '--config', '/config/archlens-gui.json'];
+      apply([{ apiVersion: 'v1', kind: 'Pod', metadata: { name: 'copiar', namespace: NS }, spec: { ...spec, restartPolicy: 'Never' } }]);
+      await until(() => ['Succeeded', 'Failed'].includes(kubectl('get', 'pod', 'copiar', '-o', 'jsonpath={.status.phase}')), 'a cópia', 120_000);
+      assert.match(run(['logs', 'copiar']).all, /✓ conferido: o banco devolve a mesma base/);
+      kubectl('delete', 'pod', 'copiar');
+      chart('upgrade', 'archlens', withBank(INBANK), ...WAIT);
+      const html = await listed();
+      assert.match(html, /Portal/);
+      await create('Do Banco');
+      assert.match(await listed(), /Do Banco/);
+      assert.deepEqual(names(), was, 'a pasta ficou como estava');
+    });
+
+    test('um Job que falha não troca a versão que está no ar', opts, async () => {
+      const was = podOf().metadata.name;
+      apply([secret('archlens-banco-errado', { DB_ADMIN_URL: 'postgres://archlens_dono:senha-errada@banco/archlens' })]);
+      const bad = { ...withBank([{ ...INBANK[0], name: 'Outro nome' }]), database: { migrate: { enabled: true }, adminSecret: 'archlens-banco-errado' } };
+      const r = helm('upgrade', 'archlens', CHART, '--kube-context', `kind-${CLUSTER}`, '-n', NS, '-f', valuesFile(bad), '--timeout', '3m');
+      assert.notEqual(r.code, 0);
+      const said = run(['logs', '-l', 'app.kubernetes.io/name=archlens-migrate']).all;
+      assert.match(said, /principal/);
+      assert.doesNotMatch(said, /senha-errada|archlens_dono/);
+      assert.equal(podOf().metadata.name, was);
+      assert.ok(isReady(podOf()));
+      await through('archlens', 80, async ({ url }) => assert.equal((await (await fetch(`${url}/api/bases`)).json())[0].name, 'Loja'));
+      chart('upgrade', 'archlens', withBank(INBANK), ...WAIT);
+    });
   });
 
   test('num volume que é do root, o servidor consegue gravar', opts, () => {

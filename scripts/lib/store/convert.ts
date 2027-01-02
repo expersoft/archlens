@@ -1,15 +1,16 @@
 // store convert: the same base written by another connector in the same folder. The folder is copied, the source
 // connector's files are taken out of the copy, the target connector writes the base into it, the copy is read back and
 // checked, then swapped in. Files the base does not own stay.
-import { cpSync, renameSync, rmSync, existsSync, readdirSync, writeFileSync, mkdirSync, copyFileSync, readFileSync } from 'node:fs';
+import { cpSync, renameSync, rmSync, existsSync, readdirSync, writeFileSync, mkdirSync, copyFileSync, readFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { join, dirname, resolve, relative } from 'node:path';
+import { join, dirname, resolve, relative, sep } from 'node:path';
 import { storeError } from './errors.ts';
 import { contentVersion, diffRaw } from './ops.ts';
 import { writeSetOf } from './versions.ts';
 import { FORMAT } from '../canonical.ts';
-import { MANIFEST, readJson, loadFolder, jsonConnector } from './folder.ts';
-import { readVault, markdownConnector, vaultFiles, REMOVED } from './markdown.ts';
+import { folderContents, MANIFEST, readJson, loadFolder, jsonConnector } from './folder.ts';
+import { LINT_FILE, readVault, markdownConnector, vaultContents, vaultFiles, REMOVED } from './markdown.ts';
+import { NOTE_NAMES } from '../doc.ts';
 import { PACK_FILE } from './gbrain-pack.ts';
 import { openStore } from './index.ts';
 import { validateStore, probeGitRepo, ignoreMirror } from './config.ts';
@@ -50,6 +51,25 @@ function ownFiles(dir: string, kind: string): string[] {
   if (!model.endsWith('/')) return [model];
   return [...new Set([...origins.elements.values(), ...origins.relationships.values()])]
     .concat(readdirSync(join(dir, model)).filter(f => f.endsWith('.json')).map(f => model + f));
+}
+
+/** The files in the folder of a base that are not of it: the saved diagrams, the text kept of removed elements, whatever people put there. Not what this machine keeps to itself (.archlens/, .git/). */
+export function filesOutsideBase(locator: Locator): string[] {
+  const dir = locator.path;
+  const { kind } = openStore(locator);
+  const own = new Set([MANIFEST, 'views.json', 'changelog.json', ...NOTE_NAMES.map(n => `notes/${n}.md`), ...(kind === 'markdown' ? [LINT_FILE] : []), ...(kind === 'gbrain' ? ['.gitignore'] : ownFiles(dir, kind))]);
+  return readdirSync(dir).filter(name => name !== '.archlens' && name !== '.git').flatMap(name => (statSync(join(dir, name)).isDirectory() ? filesUnder(dir, name) : [name]))
+    .map(rel => rel.split(sep).join('/')).filter(rel => !own.has(rel)).sort();
+}
+
+/** Writes a whole base in the empty folder `dir`, as a connector keeps it, without applying one operation at a time. For "json", the documentation stays out: it has nowhere to go. */
+export function writeWhole(dir: string, { raw, notes, docs }: Snapshot, kind: 'json' | 'markdown', outputs?: unknown): void {
+  const files = kind === 'json' ? folderContents(dir, raw, { notes: notes ?? {}, outputs }) : vaultContents(dir, { raw, notes, docChanges: docs }, { ctx: { pages: new Map(), outputs } });
+  for (const [rel, text] of files) {
+    if (text === null) continue;
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
 }
 
 /** Pages of the vault with text people wrote after the archlens block (the json connector has nowhere to keep it). */

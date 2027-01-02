@@ -3,17 +3,19 @@
 // when that is not the one it already has.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { baseVersions, isUnreachable, MANIFEST, normalizeModel, objectVersionsOf, openStore, readJson, resolveBase } from '../../../scripts/lib/index.ts';
+import { baseVersions, isUnreachable, MANIFEST, normalizeModel, objectVersionsOf, openStore, readJson, resolveBase, storeError } from '../../../scripts/lib/index.ts';
 import { planJobs, writeJobs } from './plan/jobs.ts';
 import type { MessagePort } from 'node:worker_threads';
 import type { CodedError, Docs, Locator, Model, OpenedStore, RawModel, StoredSnapshot, StoreInfo, Versioning } from '../../../scripts/lib/index.ts';
+import type { DatabaseOptions } from './database/connect.ts';
+import type { Connection, DatabaseRef } from './database/settings.ts';
 import type { JobStep, PlanJobs, WriteJobs } from './plan/jobs.ts';
 
 /** What the thread that answers knows of the connector: data, no method at all. `remote`: it goes to a remote on every read;
  * `mcp`: a gbrain only the agent can write (planning is off). */
 export interface StoreView { kind: string; locator: Locator; supportsDocs: boolean; versioning: Versioning; remote: boolean; mcp: boolean }
-/** An error as plain data, with what the routes answer (`status`, `extra`); `unreachable`: the store could not be reached; `stack`: only of an unexpected one, for the log. */
-export interface PlainError { message: string; code?: string; unreachable?: true; status?: number; extra?: object; stack?: string }
+/** An error as plain data, with what the routes answer (`status`, `extra`); `unreachable`: the store could not be reached; `uncertain`: nobody knows whether a write went in; `admin` and `sqlstate`: of a database, for the log; `stack`: only of an unexpected one, for the log. */
+export interface PlainError { message: string; code?: string; unreachable?: true; uncertain?: true; admin?: string; sqlstate?: string; status?: number; extra?: object; stack?: string }
 /** The base as last read, whole: what the thread that answers keeps, and what a worker that opens starts from. `settings`: the "store" of the manifest. */
 export interface BaseCopy { store: StoreView; settings?: string; snapshot: StoredSnapshot | null }
 /** The base as the worker has it, sent when it is not the one the thread got before; with an `unreachable` error, the worker still has the one it had. */
@@ -28,8 +30,11 @@ export interface Jobs extends PlanJobs, WriteJobs {
 }
 export type JobName = keyof Jobs;
 export type WriteJob = keyof WriteJobs;
+/** Where a base is: in a folder, or in a database (`times`: other than the usual, for the tests). */
+export type BasePlace = { path: string } | { at: DatabaseRef; connection: Connection; times?: DatabaseTimes };
+export type DatabaseTimes = DatabaseOptions & { findMs?: number };
 /** `copy`: the base the thread already has, when a worker is opened again. */
-export interface WorkerData { id: string; path: string; copy?: BaseCopy }
+export interface WorkerData { id: string; place: BasePlace; copy?: BaseCopy }
 export interface HostMessage { job: JobName; input: unknown }
 /** `started` comes first in every job; a job that ended without it never reached the worker. */
 export type WorkerMessage = { started: true } | { step: JobStep } | { base?: BaseUpdate; result: unknown } | { base?: BaseUpdate; error: PlainError };
@@ -60,8 +65,14 @@ export function modelOf(raw: RawModel | null | undefined): Model {
 }
 
 const plainError = (e: unknown): PlainError => {
-  const { message, code, status, extra, stack } = e as CodedError & Partial<PlainError>;
-  return { message: message ?? String(e), code, status, extra, ...(isUnreachable(e) ? { unreachable: true } : {}), ...(code || status ? {} : { stack }) };
+  const { message, code, status, extra, stack, uncertain, admin, sqlstate } = e as CodedError & Partial<PlainError>;
+  return { message: message ?? String(e), code, status, extra, ...(isUnreachable(e) ? { unreachable: true } : {}), ...(uncertain ? { uncertain } : {}), ...(admin ? { admin } : {}), ...(sqlstate ? { sqlstate } : {}), ...(code || status ? {} : { stack }) };
+};
+
+/** A base its database says it does not have. */
+const notThere = ({ database, base }: DatabaseRef) => {
+  const message = `a base "${base}" não existe no banco "${database}"`;
+  return storeError('E_STORE_NOT_FOUND', message, { admin: `${message.slice(2)}; crie com "create": true ou traga com "archlens store copy"` });
 };
 
 const connectorJobs: { [J in JobName]?: ConnectorJob<J> } = {
@@ -78,8 +89,8 @@ const snapshotJobs: { [J in JobName]?: SnapshotJob<J> } = {
 const unusable = new WeakSet<object>();
 const isUnusable = (e: unknown) => unusable.has(e as object);
 
-/** Answers the jobs that come through `port` about the base in `data.path`. */
-export function serveBase(port: MessagePort, { id, path, copy }: WorkerData, { open = openStore }: { open?: (locator: Locator) => OpenedStore } = {}): void {
+/** Answers the jobs that come through `port` about the base in `data.place`; `connector`: of one in a database, the same until the end. */
+export function serveBase(port: MessagePort, { id, place, copy }: WorkerData, { open = openStore, connector }: { open?: (locator: Locator) => OpenedStore; connector?: OpenedStore } = {}): void {
   let locator: Locator | undefined;
   let store: OpenedStore | undefined;
   let settings = copy?.settings;
@@ -95,10 +106,10 @@ export function serveBase(port: MessagePort, { id, path, copy }: WorkerData, { o
     return existsSync(manifest) ? JSON.stringify((readJson(manifest) as { store?: unknown }).store) : undefined;
   };
   const connect = () => {
-    locator ??= resolveBase(path);
-    const now = settingsNow(locator);
+    if ('path' in place) locator ??= resolveBase(place.path);
+    const now = 'path' in place ? settingsNow(locator!) : JSON.stringify(place.at);
     if (store && now === settings) return store;
-    store = open(locator);
+    store = connector ?? open(locator!);
     if (now !== settings) [settings, snapshot, model] = [now, undefined, undefined];
     return store;
   };
@@ -117,6 +128,7 @@ export function serveBase(port: MessagePort, { id, path, copy }: WorkerData, { o
         const change = await from.readIfChanged(snapshot?.stamp ?? null);
         if (change.changed) [snapshot, model] = [change.snapshot, undefined];
       }
+      if (!snapshot && 'at' in place) throw notThere(place.at); // a folder that is empty is another matter: it is shown as such
       const stamp = snapshot?.stamp ?? null;
       if (!sent || stamp !== sent.stamp || settings !== sent.settings) {
         update = { store: describeStore(from), settings, snapshot };

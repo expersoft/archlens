@@ -9,7 +9,8 @@
 
 > **Spec do PostgreSQL (2027-01-02, aprovado):** [2027-01-02-postgresql-design.md](../specs/2027-01-02-postgresql-design.md).
 > **Entrega 1, conferir só no uso: concluída em 2027-01-02** ([plano](../plans/2027-01-02-conferir-no-uso.md),
-> [medição 6](../../desempenho/medicao-6.md)). Faltam a 2, conector PostgreSQL e migração entre conectores, e a 3, visões SQL e usuário de leitura.
+> [medição 6](../../desempenho/medicao-6.md)). **Entrega 2, conector PostgreSQL e migração entre conectores: concluída em
+> 2027-01-02** ([plano](../plans/2027-01-02-postgresql-conector-e-migracao.md), [medição 7](../../desempenho/medicao-7.md), [guia](../../servidor.md#12-postgresql)). Falta a 3, visões SQL e usuário de leitura.
 
 ## Objetivo
 

@@ -34,7 +34,7 @@ function internalPart(raw: unknown): OpsConfig {
   return { internal: { port: port as number, host } };
 }
 
-function backupPart(raw: unknown, dir: string, bases: { id: string; path: string }[]): OpsConfig {
+function backupPart(raw: unknown, dir: string, bases: { id: string; path?: string }[]): OpsConfig {
   if (raw === undefined) return {};
   const given = block(raw, 'backup', ['dir', 'everyHours', 'keep']);
   if (typeof given.dir !== 'string' || !given.dir) throw configError('backup.dir é obrigatório: a pasta das cópias');
@@ -44,13 +44,13 @@ function backupPart(raw: unknown, dir: string, bases: { id: string; path: string
     return v as number;
   };
   const to = resolve(dir, given.dir);
-  const inside = bases.find(b => `${to}${sep}`.startsWith(`${b.path}${sep}`));
+  const inside = bases.find(b => b.path && `${to}${sep}`.startsWith(`${b.path}${sep}`));
   if (inside) throw configError(`backup.dir não pode ficar dentro da base "${inside.id}"`);
   return { backup: { dir: to, everyHours: number('everyHours', 24, 168), keep: number('keep', 14, 1000) } };
 }
 
 /** `dir`: the folder of the config file. */
-export function opsPart(raw: { log?: unknown; internal?: unknown; backup?: unknown } = {}, dir = '.', bases: { id: string; path: string }[] = []): OpsConfig {
+export function opsPart(raw: { log?: unknown; internal?: unknown; backup?: unknown } = {}, dir = '.', bases: { id: string; path?: string }[] = []): OpsConfig {
   const { format: inFile } = block(raw.log, 'log', ['format']);
   const fromEnv = process.env.ARCHLENS_LOG_FORMAT || undefined;
   const format = fromEnv ?? inFile;
