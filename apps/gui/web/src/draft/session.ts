@@ -1,5 +1,5 @@
 // The draft of a base and its conversation, in memory and in the browser's storage: the one owner every screen goes through.
-import { isSessionLost, onSessionBack, planEdit, planOpen, type Draft, type Held, type OtherElement, type ScreenConflict, type ScreenEdit } from '../api';
+import { isSessionLost, isUnreachable, onSessionBack, planEdit, planOpen, type Draft, type Held, type OtherElement, type ScreenConflict, type ScreenEdit } from '../api';
 import { clear, load, save, unreadable, type ChatMsg } from '../plan/draftStore';
 import { lockText } from '../plan/lock';
 
@@ -8,6 +8,7 @@ export const CHANGED = 'O rascunho mudou enquanto a edição era gravada; tente 
 /** The saved draft cannot be read: no edit writes over it. */
 export const UNREADABLE = 'O rascunho salvo está ilegível; descarte-o em Mudanças para começar outro';
 export const KEPT = 'sua sessão venceu; o rascunho continua guardado neste navegador e abre quando você entrar de novo';
+export const AWAY = 'Sem contato com a base; seu rascunho está guardado e abre quando o contato voltar';
 const BROKEN = 'o rascunho salvo não abre; descarte-o ("Descartar rascunho") ou suba outro';
 const NOT_A_DRAFT = 'o arquivo não é um rascunho do archlens';
 const TOO_BIG = 'o rascunho não cabe no navegador';
@@ -78,7 +79,7 @@ export function createDraftSession(base: string): DraftSession {
   let opened = false;
   let reopening: Promise<void> | null = null;
   let waiting = false; // to reopen, for the write under way
-  /** The message of the draft that did not open for want of a session. */
+  /** The message of the draft that did not open for want of a session, or of contact with the base. */
   let unopened: number | null = null;
   let chatting: symbol | null = null, saving: symbol | null = null;
   const heard = new Set<() => void>();
@@ -159,8 +160,9 @@ export function createDraftSession(base: string): DraftSession {
       if (r.warning) note({ text: '', warning: r.warning });
     } catch (e) {
       if (stale()) return;
-      const id = note({ text: '', error: isSessionLost(e) ? KEPT : `${errMsg(e)}; ${BROKEN}` });
-      if (isSessionLost(e)) unopened = id;
+      const later = isSessionLost(e) ? KEPT : isUnreachable(e) ? AWAY : null;
+      const id = note({ text: '', error: later ?? `${errMsg(e)}; ${BROKEN}` });
+      if (later) unopened = id;
     }
   }
 

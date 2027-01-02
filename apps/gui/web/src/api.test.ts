@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, getView, planApplyStream, planPreview, type ApplyEvent } from './api';
+import { ApiError, getBases, getCatalog, getView, onStale, planApplyStream, planPreview, type ApplyEvent } from './api';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -70,5 +70,35 @@ describe('planPreview', () => {
     await expect(planPreview('b', {}, undefined, 'c4', ctl.signal)).rejects.toMatchObject({ name: 'AbortError' });
     expect(f.mock.calls[0][1].signal).toBe(ctl.signal);
     expect(JSON.parse(f.mock.calls[0][1].body as string)).toEqual({ draft: {}, notation: 'c4' });
+  });
+});
+
+describe('onStale', () => {
+  const T = '2027-01-02T17:32:00.000Z';
+  const heard = async (res: Response, run: () => Promise<unknown>) => {
+    vi.stubGlobal('fetch', vi.fn(async () => res));
+    const told: [string, string | null][] = [];
+    const stop = onStale((b, s) => told.push([b, s]));
+    await run().catch(() => {});
+    stop();
+    return told;
+  };
+  const lost = JSON.stringify({ error: 'Sem contato', code: 'E_GUI_UNREACHABLE', since: T });
+  const stream = () => planApplyStream('b', {}, 'h', () => {}, new AbortController().signal);
+
+  it('cada resposta sobre uma base diz se sai da última leitura', async () => {
+    expect(await heard(new Response('{}', { headers: { 'x-archlens-stale': T } }), () => getCatalog('a b'))).toEqual([['a b', T]]);
+    expect(await heard(new Response('{}'), () => getCatalog('b'))).toEqual([['b', null]]);
+    expect(await heard(new Response('{}'), () => getBases())).toEqual([]);
+  });
+  it('uma recusa só fala do contato quando é por ele, ou traz o cabeçalho', async () => {
+    expect(await heard(new Response(lost, { status: 503 }), () => getCatalog('b'))).toEqual([['b', T]]);
+    expect(await heard(new Response('{"error":"x"}', { status: 400, headers: { 'x-archlens-stale': T } }), () => getCatalog('b'))).toEqual([['b', T]]);
+    expect(await heard(new Response('{"error":"x","code":"E_GUI_LOGIN"}', { status: 401 }), () => getCatalog('b'))).toEqual([]);
+  });
+  it('no fluxo: o cabeçalho, a recusa antes dele e o erro no meio', async () => {
+    expect(await heard(new Response('', { headers: { 'x-archlens-stale': T } }), stream)).toEqual([['b', T]]);
+    expect(await heard(new Response(lost, { status: 503 }), stream)).toEqual([['b', T]]);
+    expect(await heard(new Response(`${JSON.stringify({ type: 'error', written: false, ...JSON.parse(lost) })}\n`), stream)).toEqual([['b', null], ['b', T]]);
   });
 });

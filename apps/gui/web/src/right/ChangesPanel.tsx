@@ -8,6 +8,7 @@ import type { DraftSession } from '../draft/session';
 import { useStore } from '../draft/useStore';
 import { HeldList } from '../edit/Held';
 import { ChangesIcon, CheckIcon, DownloadIcon, ListIcon, OpenIcon, TrashIcon } from '../icons';
+import { lostApply } from '../lost';
 import { ApplyDialog } from '../plan/ApplyDialog';
 import { DeltaPanel } from '../plan/DeltaPanel';
 import { hasChanges } from '../plan/draftStore';
@@ -24,6 +25,8 @@ export interface ChangesPanelProps {
   error: string | null;
   lock: Lock;
   mayApply: boolean;
+  /** Since when there is no contact with the base: nothing is written until it is back. */
+  lost?: string;
   selected: string | null;
   onPick(id: string): void;
   /** Before a creation is undone; false: not now. */
@@ -62,7 +65,7 @@ export function download(base: string, draft: Draft): void {
 }
 
 /** What the draft changes, with what is done to the whole of it: open, save, discard, apply. */
-export function ChangesPanel({ base, session, applying, result, error, lock, mayApply, selected, onPick, mayUncreate, onOpenView }: ChangesPanelProps) {
+export function ChangesPanel({ base, session, applying, result, error, lock, mayApply, lost, selected, onPick, mayUncreate, onOpenView }: ChangesPanelProps) {
   const { draft, chat, conflicts, stored, unreadable } = useStore(session);
   const { open, run, error: applyError, replannable } = useStore(applying);
   const [plan, setPlan] = useState(false);
@@ -77,7 +80,7 @@ export function ChangesPanel({ base, session, applying, result, error, lock, may
   const listed = last.current;
   const writing = lock === 'save';
 
-  const reason = lock === 'chat' || lock === true ? ROUND_RUNNING : writing ? WRITING : conflicts.length ? CONFLICT
+  const reason = lost ? lostApply(lost) : lock === 'chat' || lock === true ? ROUND_RUNNING : writing ? WRITING : conflicts.length ? CONFLICT
     : !changed || !result ? (error ? 'a prévia falhou; tente de novo' : 'nada planejado para aplicar')
       : result.questions.length ? 'responda as perguntas abertas antes de aplicar' : result.opsHash ? undefined : 'o plano ainda não está final';
 

@@ -22,6 +22,8 @@ export interface CenterProps {
   nav: Navigation; source: Source | null; catalog: Catalog | null; big: BigView;
   /** What is on screen now. */
   shown: Shown;
+  /** What is said over everything, the home page too. */
+  notice?: ReactNode;
   /** The draft changes something: there is a choice of what to show. */
   changes: boolean;
   /** It waits for the other version: what is on screen stays, dimmed. */
@@ -158,6 +160,7 @@ export function Center(p: CenterProps) {
   const amber = draft && !p.presenting ? 'draft' : undefined;
   return (
     <>
+      {!p.presenting && p.notice}
       {p.changes && !p.presenting && (
         <div className="shown-bar" data-testid="shown-bar" data-shown={amber}>
           <ShownPicker shown={shown} busy={p.busy} onPick={p.onShown} />

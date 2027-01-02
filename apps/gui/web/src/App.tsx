@@ -16,6 +16,7 @@ import { useEditor } from './edit/useEditor';
 import { History } from './History';
 import { CloseIcon, PinIcon } from './icons';
 import { go } from './login/go';
+import { LostNotice } from './LostNotice';
 import { NoAccess } from './login/LoginPage';
 import { IncompleteNotice } from './login/SessionNotice';
 import { tell as tellTabs } from './login/tabs';
@@ -46,7 +47,7 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function App({ user }: { user?: Me }) {
   const [theme, setTheme] = useTheme();
   const [diagramTheme, setDiagramTheme] = useDiagramTheme(theme);
-  const { bases, none: noBase, base, shown: shownBase, status, open: openBase, info: baseInfo } = useBases();
+  const { bases, none: noBase, base, shown: shownBase, status, open: openBase, info: baseInfo, lost: staleSince } = useBases();
   /** Null: not known yet. */
   const [info, setInfo] = useState<Partial<Info> | null>(null);
   const [quota, setQuota] = useState<Quota>();
@@ -320,14 +321,14 @@ export function App({ user }: { user?: Me }) {
             details, chat: talk,
             changes: session && owner && editing && (
               <ChangesPanel key={session.base} base={session.base} session={editing} applying={owner.applying} result={read.result} error={ws.blocked ?? read.error} lock={lock}
-                mayApply={may('aplicar')} selected={selected} onPick={(id) => { if (id === selected || leave()) withDraft(() => showDetails(id)); }} mayUncreate={editor.mayUncreate} onOpenView={openOfDraft} />
+                mayApply={may('aplicar')} lost={baseInfo?.lost} selected={selected} onPick={(id) => { if (id === selected || leave()) withDraft(() => showDetails(id)); }} mayUncreate={editor.mayUncreate} onOpenView={openOfDraft} />
             ),
           }}
         />
       )}
     >
       <Center
-        nav={nav} source={source} catalog={catalog} big={big} shown={ws.showing} changes={changes} busy={moving} blocked={ws.blocked}
+        nav={nav} source={source} catalog={catalog} big={big} notice={staleSince && <LostNotice since={staleSince} draft={changes} />} shown={ws.showing} changes={changes} busy={moving} blocked={ws.blocked}
         onShown={showViews} leftOut={editor.making ? 0 : read.leftOut} onSeeChange={() => openOfDraft(CHANGE, CHANGE.title)} onCloseLeftOut={read.dismiss}
         status={shownStatus} theme={diagramTheme} onTheme={setDiagramTheme} frame={sel.frame} onEvent={onEvent} onCut={openCut} onMap={() => sel.setFromTree(false)}
         overlay={editor.layer}
