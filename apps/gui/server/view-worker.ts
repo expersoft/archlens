@@ -1,6 +1,7 @@
 // Calculates views off the GUI's main thread, one job at a time (view-pool.ts is the other side).
 // Receives { id, kind: 'view', baseId, version, raw?, spec, force } (`raw` only when this worker does not have that version of
 // the base yet), { id, kind: 'draw', view, title, subtitle } or { id, kind: 'layout', view }.
+// { forget } drops a base.
 // Posts { id, result } or { id, error }; a 'view' posts { id, map, mapError? } before drawing (null when the view is not heavy,
 // or when the map failed, with the error).
 import { parentPort } from 'node:worker_threads';
@@ -10,7 +11,7 @@ import {
 } from '../../../scripts/lib/index.ts';
 import { ranOut } from './view-pool.ts';
 import type { BuiltView, CodedError, Model, RawModel } from '../../../scripts/lib/index.ts';
-import type { DrawnView, DrawRequest, JobMessage, JobRequest, JobResult, LayoutRequest, MapMessage, PlainError, ViewRequest } from './view-pool.ts';
+import type { DrawnView, DrawRequest, ForgetMessage, JobMessage, JobRequest, JobResult, LayoutRequest, MapMessage, PlainError, ViewRequest } from './view-pool.ts';
 
 type SendMap = (message: MapMessage) => void;
 
@@ -56,7 +57,8 @@ const RUN = {
   layout: ({ view }: LayoutRequest) => layoutView(view),
 };
 
-parentPort!.on('message', async (job: JobRequest & { id: number }) => {
+parentPort!.on('message', async (job: (JobRequest & { id: number }) | ForgetMessage) => {
+  if ('forget' in job) { bases.delete(job.forget); return; }
   const { id } = job;
   try {
     // the compiler does not see that the function picked by `kind` takes the job of that kind

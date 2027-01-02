@@ -662,3 +662,57 @@ test('building: um de cada vez por base, mesmo depois de uma falha', async () =>
     assert.deepEqual(order, ['+a', '-a', '+b', '-b']);
   } finally { await reg.close(); }
 });
+
+/** A base that leaves the memory soon; `parked` tells when. */
+async function parking(t, parkMs = 100) {
+  const dir = await smallBase('markdown');
+  const reg = registryOf(dir, { parkMs });
+  t.after(() => reg.close());
+  const parked = [];
+  reg.onPark(id => parked.push(id));
+  await reg.ready;
+  const gone = async n => { for (let i = 0; parked.length < n; i++) { assert.ok(i < 500, 'não saiu'); await new Promise(done => setTimeout(done, 10)); } };
+  return { dir, top: dirname(dir), reg, parked, gone };
+}
+
+test('sem uso, a base sai da memória e o worker fecha; continua na lista, com o nome, e volta inteira', async t => {
+  const { dir, top, reg, gone } = await parking(t);
+  const before = reg.list();
+  await gone(1);
+  assert.throws(() => reg.get('b'), { code: 'E_GUI_BASE' });
+  assert.deepEqual(reg.list(), before);
+  assert.equal(reg.storeOf('b').kind, 'markdown');
+  edit(join(dir, SALES), 'Vendas', 'Compra');
+  const [a, b] = await Promise.all([reg.context('b'), reg.context('b')]);
+  assert.equal(a, b);
+  assert.equal(a.model.elements.get('vendas').name, 'Compra');
+  assert.deepEqual(calls(top), ['read', 'read'], 'uma leitura só, num worker novo');
+});
+
+test('a base que saiu é esperada até o fim da leitura, e não só até o prazo do uso', async t => {
+  const dir = await smallBase('markdown');
+  const reg = registryOf(dir, { parkMs: 100, waitMs: 50 });
+  t.after(() => reg.close());
+  await reg.ready;
+  await new Promise(done => { const hold = setInterval(() => {}, 1000); reg.onPark(() => { clearInterval(hold); done(); }); }); // its own timer does not hold the process
+  control(dirname(dir), { delayMs: 500 });
+  assert.equal((await reg.context('b')).model.elements.get('vendas').name, 'Vendas');
+});
+
+test('pedido, gravação ou desenho das visões em curso a mantém', async t => {
+  const { top, reg, parked, gone } = await parking(t, 150);
+  control(top, { delayMs: 600 });
+  await reg.write('b', 'writeNotes', { notes: { notes: 'x' } });
+  assert.deepEqual(parked, []);
+  await reg.building('b', () => new Promise(done => setTimeout(done, 600)));
+  assert.deepEqual(parked, []);
+  assert.ok(reg.get('b'));
+  await gone(1);
+});
+
+test('cada uso adia a saída', async t => {
+  const { reg, parked, gone } = await parking(t, 400);
+  for (let i = 0; i < 8; i++) { await reg.context('b'); await new Promise(done => setTimeout(done, 100)); }
+  assert.deepEqual(parked, []);
+  await gone(1);
+});

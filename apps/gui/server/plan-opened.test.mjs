@@ -92,3 +92,29 @@ test('a entrada menos usada sai', () => withDrafts(async (opened, ran, ctx) => {
   for (const n of ['A', 'B', 'A', 'C', 'A', 'B']) await opened.open(ID, { draft: draftOf(ctx, n) });
   assert.equal(ran('open'), 4); // A, B, C, and B again, which C put out
 }, 2));
+
+test('a base que saiu da memória é esquecida; o rascunho feito antes continua valendo', () => withDrafts(async (opened, ran, ctx) => {
+  const a = await opened.open(ID, { draft: draftOf(ctx, 'A') });
+  opened.forget('outra');
+  assert.equal(await opened.open(ID, { draft: draftOf(ctx, 'A') }), a);
+  opened.forget(ID);
+  const again = await opened.open(ID, { draft: a.draft });
+  assert.equal(ran('open'), 2);
+  assert.equal(again.warning, undefined);
+  assert.deepEqual(again.draft.delta, a.draft.delta);
+}));
+
+test('a base sai da memória com um rascunho aberto: a edição seguinte vale sobre ele, sem aviso', async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'archlens-opened-')), 'arch');
+  cpSync(join(root, 'examples/loja-online/architecture'), dir, { recursive: true });
+  const reg = createBaseRegistry({ port: 1, bases: [{ id: ID, path: dir }] }, { parkMs: 100 });
+  try {
+    await reg.ready;
+    const { out } = await reg.run(ID, 'open', { draft: draftOf(reg.get(ID), 'A') });
+    await new Promise(done => { const hold = setInterval(() => {}, 1000); reg.onPark(() => { clearInterval(hold); done(); }); }); // its own timer does not hold the process
+    const next = (await reg.run(ID, 'edit', { draft: out.draft, edit: { op: 'rename', id: 'loja', name: 'Outro nome' } })).out.draft;
+    assert.equal(next.edits.loja.name, 'Outro nome');
+    assert.equal(next.base.version, out.draft.base.version);
+    assert.equal((await reg.run(ID, 'open', { draft: next })).out.warning, undefined);
+  } finally { await reg.close(); }
+});

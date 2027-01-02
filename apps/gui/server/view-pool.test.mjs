@@ -28,6 +28,7 @@ wire.onmessage = ({ data }) => {
   if (data.flag) { const f = new Int32Array(data.flag); Atomics.store(f, 0, 1); Atomics.notify(f, 0); }
 };
 parentPort.on('message', m => {
+  if (m.forget) { wire.postMessage({ forgot: m.forget }); return; }
   job = m; key = (m.spec ?? m.view).key;
   wire.postMessage({ key, kind: m.kind, version: m.version, force: m.force, raw: m.raw, thread: threadId });
 });
@@ -57,6 +58,7 @@ function fakePool(t, opts) {
     ask: (key, more) => pool.view({ baseId: 'b', version: 'v1', raw: { r: 1 }, spec: { key }, ...more }),
     /** O n-ésimo cálculo desta chave que começou. */
     started: (key, n = 1) => seen(m => m.key === key, n),
+    forgot: id => seen(m => m.forgot === id, 1),
     looping: key => seen(m => m.looping === key, 1),
     starts: key => log.filter(m => m.key === key).length,
     tell: (key, what, more) => wire.postMessage({ key, do: what, ...more }),
@@ -314,6 +316,20 @@ test('a base só vai ao worker quando a versão muda', async t => {
   assert.equal((await works(f, 'd')).raw, undefined, 'a outra base não apaga esta');
   assert.deepEqual((await works(f, 'e', { version: 'v2', raw: { r: 2 } })).raw, { r: 2 });
   assert.deepEqual((await works(f, 'f')).raw, { r: 1 }, 'voltar à versão antiga manda de novo');
+});
+
+test('a base esquecida sai dos workers e volta inteira no pedido seguinte; as outras ficam', async t => {
+  const f = fakePool(t, { interactive: 1 });
+  await works(f, 'a');
+  await works(f, 'b', { baseId: 'outra', raw: { r: 9 } });
+  const running = f.ask('c');
+  await f.started('c');
+  f.pool.forget('b');
+  await f.forgot('b');
+  f.tell('c', 'finish');
+  assert.equal((await running.full).of, 'c', 'o cálculo em curso termina');
+  assert.deepEqual((await works(f, 'd')).raw, { r: 1 });
+  assert.equal((await works(f, 'e', { baseId: 'outra', raw: { r: 9 } })).raw, undefined);
 });
 
 test('versão nova sem raw falha só aquele pedido, sem marcar o worker', async t => {

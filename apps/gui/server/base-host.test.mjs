@@ -231,3 +231,15 @@ test('o plano feito por um worker semeado é o mesmo de um que leu a base', asyn
     assert.equal(seeded.opsHash, read.opsHash, kind);
   }
 });
+
+test('rest fecha o worker parado, e não o que trabalha; o próximo trabalho abre outro', async t => {
+  const b = open(t, { orders: { delayMs: 200 } });
+  const first = b.host.run('refresh', null);
+  assert.equal(b.host.rest(), false);
+  await first;
+  await wait(0); // the line of the base ends right after the answer
+  assert.equal(b.host.rest(), true);
+  b.updates.length = 0; // nobody has it any more
+  await b.host.run('refresh', null);
+  assert.deepEqual(calls(b.top), ['read', 'read']);
+});

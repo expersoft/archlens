@@ -11,6 +11,8 @@ import type { JobStep } from './plan/jobs.ts';
 export interface JobOptions { onStep?: (step: JobStep) => void }
 export interface BaseHost {
   run<J extends JobName>(job: J, input: Jobs[J]['input'], opts?: JobOptions): Promise<Jobs[J]['output']>;
+  /** Ends the worker, unless there is a job queued or under way: false then. The next job opens another. */
+  rest(): boolean;
   /** Refuses what is queued, waits for the job under way if it is one that writes, and ends the worker. */
   close(): Promise<void>;
 }
@@ -235,6 +237,11 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
         queue.push({ message: { job, input }, onStep, resolve: resolve as (value: unknown) => void, reject });
         start();
       });
+    },
+    rest() {
+      if (line !== null) return false;
+      end();
+      return true;
     },
     async close() {
       closed = true;

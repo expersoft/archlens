@@ -290,6 +290,7 @@ export async function startServer({ config, staticDir, registry, provider, baseW
   // Last, as it starts reading the bases: nothing above has to end it when it throws.
   const ownRegistry = !registry;
   registry ??= createBaseRegistry(config!, { worker: baseWorker });
+  registry.onPark(id => pool.forget(id));
 
   // The question as an NDJSON stream: agent events, then result (or error), then done. A closed connection aborts.
   async function ask(req: IncomingMessage, res: ServerResponse, b: string) {

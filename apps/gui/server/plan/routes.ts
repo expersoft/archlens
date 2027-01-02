@@ -222,6 +222,7 @@ export function planRoutes({ registry, provider, chatOff, config, telemetry, h, 
   }
   const read = (req: IncomingMessage, limit = BODY_MAX) => bodyOf(readJson, req, httpError, limit);
   const opened = createOpenedDrafts(registry);
+  registry.onPark(b => opened.forget(b));
   /** The draft planned again (a new one when `input` has none), over the base as it is. */
   const open = async (b: string, input: { draft?: unknown }) => {
     assertLocal(await registry.context(b));

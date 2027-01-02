@@ -36,6 +36,10 @@ export function createOpenedDrafts(registry: Pick<Registry, 'context' | 'run'>, 
   }
 
   return {
+    /** The base left the memory: what was calculated over it holds it there. */
+    forget(base: string): void {
+      for (const key of kept.keys()) if (key.startsWith(`${base}\n`)) kept.delete(key);
+    },
     /** Shares the calculation of equal drafts over the base as last read, documentation included. The whole draft tells them apart: it comes back in the answer. */
     async open(base: string, input: { draft?: unknown }): Promise<OpenedDraft> {
       const { version, stamp } = await registry.context(base);

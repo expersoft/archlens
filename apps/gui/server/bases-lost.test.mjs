@@ -190,6 +190,33 @@ test('o log diz uma vez que perdeu e uma que voltou, com a base e o código, sem
   });
 });
 
+test('sem contato, a base não sai da memória; quando o contato volta, sai', t => withGbrain(t, { parkMs: 200 }, async (g, reg) => {
+  const parked = [];
+  reg.onPark(id => parked.push(id));
+  g.away();
+  await reg.refresh();
+  await wait(600);
+  assert.deepEqual(parked, []);
+  assert.equal(await (await works(reg)).readDoc('vendas'), 'Texto de vendas');
+  g.back();
+  await reg.refresh();
+  await until(() => parked.length);
+}));
+
+test('saiu da memória e o contato caiu: não há o que mostrar, e ela abre sozinha quando ele volta', t => withGbrain(t, { parkMs: 100, retryMs: 50, retryMaxMs: 50 }, async (g, reg) => {
+  const parked = [];
+  reg.onPark(id => parked.push(id));
+  await until(() => parked.length);
+  assert.deepEqual(reg.list(), [{ id: 'g', name: 'Empresa', ok: true }]);
+  g.away();
+  await assert.rejects(reg.context('g'), e => isLost(e) && /abre sozinha/.test(e.message));
+  const [b] = reg.list();
+  assert.deepEqual([b.ok, b.name], [false, 'Empresa']);
+  assert.ok(b.lost);
+  g.back();
+  await until(() => reg.list()[0].ok);
+}));
+
 // --- Over the routes: what Aplicar says. ---
 const PLAN = { maxRounds: 4, timeoutMs: 60000, maxTokens: 1e6 };
 async function withRoutes(t, base, reg, fn) {

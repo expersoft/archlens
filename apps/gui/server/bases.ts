@@ -34,6 +34,12 @@ interface Slot {
   entry: BaseEntry; host: BaseHost; fresh: Freshness; loading: boolean; store?: StoreView; ctx?: BaseContext; error?: string;
   /** What `ctx` came from. */
   copy?: BaseCopy;
+  /** It left the memory for lack of use: nothing of the above, but the base is all right, and the next use reads it. */
+  parked?: boolean;
+  /** How many things under way need it in memory, and when it leaves it. */
+  held: number; leave?: NodeJS.Timeout;
+  /** As `ctx` has it, which may be gone. */
+  name?: string;
   /** Since when its store cannot be reached (ISO): `ctx`, if there is one, is the last reading. */
   lost?: string;
   /** The first load (`loading` until it ends), and the end of the line of `building`. */
@@ -54,6 +60,8 @@ export interface RegistryOptions {
   waitMs?: number;
   /** When a base that could not be read is tried again, by itself: at first, and at most. */
   retryMs?: number; retryMaxMs?: number;
+  /** How long a base nobody uses stays in memory. */
+  parkMs?: number;
   /** See createBaseHost; the bases of a registry share the slots. */
   idleMs?: number; worker?: URL; slots?: WorkerSlots;
   reach?: (path: string) => Promise<void>;
@@ -96,9 +104,10 @@ function createMissing({ id, name, path, create }: BaseEntry): void {
 
 /** Until a reading ends, the model in memory goes on answering. */
 export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
-  checkMs = 2000, remoteCheckMs = 30_000, waitMs = 1000, retryMs = 5000, retryMaxMs = 300_000, idleMs, worker, slots: places = createWorkerSlots(), reach = createReach(),
+  checkMs = 2000, remoteCheckMs = 30_000, waitMs = 1000, retryMs = 5000, retryMaxMs = 300_000, parkMs = 1_800_000, idleMs, worker, slots: places = createWorkerSlots(), reach = createReach(),
 }: RegistryOptions = {}) {
   const slots = new Map<string, Slot>(); // by id
+  const onPark: ((id: string) => void)[] = [];
   let closed = false;
 
   const slotOf = (id: string): Slot => {
@@ -108,16 +117,35 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
   };
   const contextOf = (slot: Slot): BaseContext => {
     if (!slot.ctx && slot.lost) throw lostError(slot, LOST);
-    if (!slot.ctx) throw guiError(slot.loading ? `base "${slot.entry.id}" ainda carregando` : `base "${slot.entry.id}" com erro: ${slot.error}`);
+    if (!slot.ctx) throw guiError(slot.loading || slot.parked ? `base "${slot.entry.id}" ainda carregando` : `base "${slot.entry.id}" com erro: ${slot.error}`);
     return slot.ctx;
   };
   /** The base for somebody who uses it: once its first load ended, and checked if it is time to. */
   const context = async (id: string): Promise<BaseContext> => {
     const slot = slotOf(id);
     await slot.first;
-    await slot.fresh.use();
+    stay(slot);
+    await slot.fresh.use({ whole: slot.parked });
     return contextOf(slot);
   };
+  /** Somebody uses the base: the time it stays in memory starts again. Without contact it does not leave, as it could not come back. */
+  function stay(slot: Slot): void {
+    clearTimeout(slot.leave);
+    if (closed) return;
+    slot.leave = setTimeout(() => {
+      if (!slot.ctx) return;
+      if (slot.held || slot.lost || !slot.host.rest()) { stay(slot); return; }
+      slot.ctx = slot.copy = slot.signature = undefined;
+      slot.parked = true;
+      for (const fn of onPark) fn(slot.entry.id);
+    }, parkMs);
+    slot.leave.unref();
+  }
+  /** Keeps the base in memory until what it returns is called. */
+  function hold(slot: Slot): () => void {
+    slot.held++;
+    return () => { slot.held--; stay(slot); };
+  }
   /** Only the code: the message may quote what the base holds. */
   const codeOf = (e: string | undefined) => /^E\w+/.exec(e ?? '')?.[0] ?? 'erro';
   const tell = ({ entry: { id }, error, lost }: Slot, what: string) => {
@@ -125,7 +153,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
   };
   /** No contact: what was read stays, and it is said once, until it is back. */
   const lose = (slot: Slot, { code, message }: Pick<CodedError, 'code' | 'message'>) => {
-    if (!slot.ctx) slot.error = LOST;
+    if (!slot.ctx) { slot.error = LOST; slot.parked = false; }
     if (slot.lost) return;
     slot.lost = new Date().toISOString();
     if (!closed) log.error(`archlens: sem contato com a base "${slot.entry.id}" (${code ?? codeOf(message)}); ${slot.ctx ? 'ela responde pela última leitura, sem gravar, e' : 'ela'} volta sozinha quando o contato voltar`, { base: slot.entry.id });
@@ -139,6 +167,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
     if (isUnreachable(e)) { lose(slot, e); return; }
     const before = slot.error && !slot.lost;
     slot.lost = undefined;
+    slot.parked = false;
     slot.ctx = slot.copy = undefined;
     slot.error = describe(e);
     if (!slot.loading && !before && !closed) tell(slot, 'saiu do ar');
@@ -159,13 +188,16 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
         readDoc: async id => (docs && Object.hasOwn(docs, id) ? docs[id] : null),
       };
       slot.copy = update;
+      slot.name = slot.ctx.name;
+      if (slot.parked || !slot.leave) stay(slot);
+      slot.parked = false;
       back(slot);
     } catch (e) { fail(slot, e as CodedError); }
   }
   for (const entry of config.bases) {
     createMissing(entry);
     const slot: Slot = {
-      entry, loading: true,
+      entry, loading: true, held: 0,
       host: createBaseHost(entry, { onBase: u => onBase(slot, u), copy: () => slot.copy, worker, idleMs, slots: places }),
       fresh: createFreshness({
         check: () => check(slot), waitMs, retryMs, retryMaxMs,
@@ -214,7 +246,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
   async function run<J extends JobName>(id: string, job: J, input: Jobs[J]['input'], opts?: JobOptions): Promise<{ ctx: BaseContext; out: Jobs[J]['output'] }> {
     const slot = slotOf(id);
     await context(id);
-    return slot.host.run(job, input, opts).then(out => ({ ctx: contextOf(slot), out }), e => {
+    return slot.host.run(job, input, opts).finally(hold(slot)).then(out => ({ ctx: contextOf(slot), out }), e => {
       if (isUnreachable(e)) { lose(slot, e); throw lostError(slot, slot.ctx ? LOST_WRITE : LOST); } // over a copy, only who is about to write goes to the store
       contextOf(slot); // a base that can no longer be read says so in the words of the registry
       throw e;
@@ -231,7 +263,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
     if (slot.lost) await slot.fresh.check();
     if (slot.lost) throw lostError(slot, LOST_WRITE);
     try {
-      const out = await slot.host.run(job, input, opts);
+      const out = await slot.host.run(job, input, opts).finally(hold(slot));
       return { store: slot.store!, out };
     } catch (e) {
       if (isUnreachable(e)) { lose(slot, e as CodedError); throw lostError(slot, LOST_WRITE); } // never after the swap of the files, nor of a push: those have errors of their own
@@ -249,7 +281,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
     /** One at a time for each base, out of its line: who writes the diagrams, which take longer than anybody should wait. */
     async building<T>(id: string, fn: () => Promise<T>): Promise<T> {
       const slot = slotOf(id);
-      const mine = (slot.built ?? Promise.resolve()).then(fn, fn);
+      const mine = (slot.built ?? Promise.resolve()).then(fn, fn).finally(hold(slot));
       slot.built = mine;
       return mine;
     },
@@ -260,9 +292,11 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
       slot.signature = undefined; // reads even if nothing seems to have changed
       await slot.fresh.check();
     },
-    list: (): BaseStatus[] => [...slots.values()].map(({ entry, ctx, loading, error, lost }) => {
-      if (ctx) return { id: entry.id, name: ctx.name, ok: true, ...(lost ? { lost } : {}) };
-      return { id: entry.id, name: entry.name ?? entry.id, ok: false, ...(loading ? { loading } : { error, ...(lost ? { lost } : {}) }) };
+    /** Calls `fn` when a base leaves the memory. */
+    onPark(fn: (id: string) => void): void { onPark.push(fn); },
+    list: (): BaseStatus[] => [...slots.values()].map(({ entry, ctx, name, parked, loading, error, lost }) => {
+      if (ctx || parked) return { id: entry.id, name: name!, ok: true, ...(lost ? { lost } : {}) };
+      return { id: entry.id, name: entry.name ?? (lost ? name : undefined) ?? entry.id, ok: false, ...(loading ? { loading } : { error, ...(lost ? { lost } : {}) }) };
     }),
     /** What is known of the connector of a base, without using it. */
     storeOf: (id: string): StoreView | undefined => slotOf(id).store,
@@ -270,7 +304,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
     get: (id: string): BaseContext => contextOf(slotOf(id)),
     async close(): Promise<void> {
       closed = true;
-      for (const s of slots.values()) s.fresh.close();
+      for (const s of slots.values()) { s.fresh.close(); clearTimeout(s.leave); }
       await Promise.all([...slots.values()].map(s => s.host.close()));
     },
   };
