@@ -272,7 +272,7 @@ test('a base de 14 mil elementos grava, lê e muda', async t => {
 test('o banco é restaurado tabela por tabela: pela metade é sem contato, e inteiro é lido', async t => {
   const d = await start(t);
   if (!d) return;
-  const name = await d.fill(withDocs());
+  const name = await d.make([...diffRaw(null, sample()), { op: 'putDoc', id: 'loja', text: 'texto' }]); // its writes are in `change`
   const before = d.open(name);
   const old = await before.read();
   await write(d.open(name), rename(old, 'loja', 'Depois'));
