@@ -7,6 +7,14 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Base num PostgreSQL.** Uma base da GUI pode morar num PostgreSQL 16 ou mais novo: cada gravação entra inteira ou não entra, e quem edita partes diferentes ao mesmo
+  tempo não se atrapalha. A tela é a mesma. As skills e a CLI ainda não abrem uma base do banco; para elas, exporte uma cópia
+  ([como preparar e migrar](docs/servidor.md#12-postgresql)).
+- **`archlens store copy`** leva uma base de uma pasta ou de um gbrain para o banco, e a traz de volta em json ou markdown, com o histórico. Ela confere a cópia antes de
+  concluir, e a origem não muda. `--dry-run` ensaia e `--verify` compara.
+- **`archlens db migrate` e `archlens db check`** criam ou atualizam as tabelas e conferem contato, TLS, versões, permissões e isolamento. No Docker Compose e no Kubernetes, a
+  atualização roda sozinha antes de o servidor subir.
+- **`archlens backup --config`** copia todas as bases da GUI de uma vez, as do banco também. A cópia agendada já as inclui.
 - **Uma tela só para consultar e mudar.** A GUI deixa de ter os modos Navegar e Planejar. A conversa, à direita, responde perguntas e planeja mudanças; o
   diagrama, a árvore, a busca e os detalhes mostram a base **Gravada**, **Com mudanças** ou as duas **Lado a lado**; e propriedades e documentação se editam
   onde você está. `Enter` passa a enviar a mensagem. Rascunhos e conversas já guardados no navegador continuam valendo

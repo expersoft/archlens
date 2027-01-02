@@ -1,0 +1,374 @@
+{
+  "versao": 1,
+  "commit": "12adb4d",
+  "data": "2027-01-02T06:32:22.492Z",
+  "maquina": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "memoriaGb": 15.7,
+    "so": "Linux 6.18.44-fc-v5796"
+  },
+  "node": "v22.24.0",
+  "raiz": ".",
+  "opcoes": {
+    "repeticoes": 7,
+    "aquecimento": 1,
+    "limiteMs": 600000,
+    "excluir": [
+      "visao-central",
+      "aplicacao-mapa",
+      "aplicacao-unidade",
+      "interseccao",
+      "paisagem-mapa",
+      "paisagem",
+      "matriz-mapa",
+      "matriz-central",
+      "concorrencia",
+      "cli-validate",
+      "cli-resolve",
+      "cli-render",
+      "cli-build",
+      "cli-plan",
+      "cli-apply"
+    ]
+  },
+  "execucoes": [
+    {
+      "faixa": "grande",
+      "conector": "json",
+      "nivel": 1,
+      "cli": {
+        "base": "leve",
+        "visao": "contexto-comum"
+      },
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "mediana": 489.7,
+            "p95": 578.7,
+            "n": 7,
+            "amostras": [
+              569.6,
+              578.7,
+              489.7,
+              493.4,
+              465.1,
+              471.3,
+              466.2
+            ]
+          },
+          "orcamento": 1000,
+          "memoriaMb": 502,
+          "passou": true
+        },
+        {
+          "gesto": "buscar",
+          "frio": {
+            "mediana": 55.2,
+            "p95": 66.4,
+            "n": 7,
+            "amostras": [
+              61.3,
+              55.2,
+              54.8,
+              54.8,
+              55.2,
+              55.7,
+              66.4
+            ]
+          },
+          "orcamento": 300,
+          "memoriaMb": 287,
+          "passou": true
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 72.2,
+            "p95": 92,
+            "n": 7,
+            "amostras": [
+              79.6,
+              92,
+              72.2,
+              79.9,
+              64.8,
+              56.7,
+              56.6
+            ]
+          },
+          "quente": {
+            "mediana": 2.4,
+            "p95": 3.1,
+            "n": 7,
+            "amostras": [
+              3.1,
+              2.5,
+              2.4,
+              2.3,
+              2.3,
+              3.1,
+              2.3
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 426,
+          "passou": true
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 553.6,
+            "p95": 696.3,
+            "n": 7,
+            "amostras": [
+              696.3,
+              615.4,
+              546,
+              531.4,
+              629.2,
+              521.4,
+              553.6
+            ]
+          },
+          "quente": {
+            "mediana": 8.3,
+            "p95": 9.8,
+            "n": 7,
+            "amostras": [
+              9.1,
+              8.3,
+              9.8,
+              8,
+              7.6,
+              8.3,
+              9.4
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 608,
+          "passou": true
+        },
+        {
+          "gesto": "editar-aplicar",
+          "frio": {
+            "mediana": 2157.2,
+            "p95": 2391.8,
+            "n": 7,
+            "amostras": [
+              2391.8,
+              2173.1,
+              2120.7,
+              2160.1,
+              2157.2,
+              1935.1,
+              2149.8
+            ]
+          },
+          "orcamento": null,
+          "passos": {
+            "check": 630.6,
+            "write": 459.8
+          },
+          "visoes": {
+            "mapa": 0,
+            "falhou": 0
+          },
+          "memoriaMb": 531,
+          "passou": null
+        },
+        {
+          "gesto": "editar-gravar",
+          "frio": {
+            "mediana": 1106.7,
+            "p95": 1163.1,
+            "n": 7,
+            "amostras": [
+              1145.8,
+              1080.8,
+              1104.4,
+              1145.3,
+              1106.7,
+              1005.1,
+              1163.1
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 531,
+          "passou": true
+        }
+      ],
+      "memoriaMb": 608,
+      "memoriaGesto": "unidade"
+    },
+    {
+      "faixa": "grande",
+      "conector": "markdown",
+      "nivel": 1,
+      "cli": {
+        "base": "leve",
+        "visao": "contexto-comum"
+      },
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "mediana": 2500.2,
+            "p95": 2890.7,
+            "n": 7,
+            "amostras": [
+              2524.2,
+              2436.9,
+              2890.7,
+              2500.2,
+              2456,
+              2506.8,
+              2499.5
+            ]
+          },
+          "orcamento": 1000,
+          "memoriaMb": 558,
+          "passou": false
+        },
+        {
+          "gesto": "buscar",
+          "frio": {
+            "mediana": 73.7,
+            "p95": 98.1,
+            "n": 7,
+            "amostras": [
+              97.4,
+              98.1,
+              74.1,
+              70.3,
+              73.7,
+              62.3,
+              61.5
+            ]
+          },
+          "orcamento": 300,
+          "memoriaMb": 528,
+          "passou": true
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 72.1,
+            "p95": 121,
+            "n": 7,
+            "amostras": [
+              121,
+              83.7,
+              79.2,
+              59.6,
+              67.7,
+              72.1,
+              61.9
+            ]
+          },
+          "quente": {
+            "mediana": 2.8,
+            "p95": 7.8,
+            "n": 7,
+            "amostras": [
+              4,
+              2.8,
+              2.8,
+              2.5,
+              2.7,
+              7.8,
+              2.3
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 679,
+          "passou": true
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 633.6,
+            "p95": 827.2,
+            "n": 7,
+            "amostras": [
+              827.2,
+              712.8,
+              589.3,
+              612.5,
+              606.9,
+              633.6,
+              726.1
+            ]
+          },
+          "quente": {
+            "mediana": 12.3,
+            "p95": 16,
+            "n": 7,
+            "amostras": [
+              16,
+              12.3,
+              12.5,
+              12.6,
+              9.4,
+              9.3,
+              10.6
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 832,
+          "passou": true
+        },
+        {
+          "gesto": "editar-aplicar",
+          "frio": {
+            "mediana": 3209,
+            "p95": 3545.5,
+            "n": 7,
+            "amostras": [
+              3419.8,
+              3444.3,
+              3209,
+              3545.5,
+              3164.5,
+              2883.8,
+              3205.5
+            ]
+          },
+          "orcamento": null,
+          "passos": {
+            "check": 892.9,
+            "write": 847.2
+          },
+          "visoes": {
+            "mapa": 0,
+            "falhou": 0
+          },
+          "memoriaMb": 764,
+          "passou": null
+        },
+        {
+          "gesto": "editar-gravar",
+          "frio": {
+            "mediana": 1759.6,
+            "p95": 1849.8,
+            "n": 7,
+            "amostras": [
+              1759.6,
+              1796.8,
+              1712.6,
+              1849.8,
+              1745.2,
+              1451.7,
+              1840.1
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 764,
+          "passou": true
+        }
+      ],
+      "memoriaMb": 832,
+      "memoriaGesto": "unidade"
+    }
+  ]
+}

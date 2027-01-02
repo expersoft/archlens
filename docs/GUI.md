@@ -83,6 +83,25 @@ ter um servidor só.
 
 - **`create`** (`json` ou `markdown`): se a pasta da base não existe ou está vazia, o servidor cria a base ao subir. Uma pasta com qualquer
   coisa dentro nunca é tocada.
+- **`databases` e `store`**: uma base num PostgreSQL, sem pasta ([como preparar e migrar](servidor.md#12-postgresql)):
+
+  ```json
+  {
+    "databases": { "principal": { "urlEnv": "ARCHLENS_DB_URL", "adminUrlEnv": "ARCHLENS_DB_ADMIN_URL", "caFile": "banco-ca.crt" } },
+    "bases": [{ "id": "loja", "name": "Loja online", "store": { "kind": "postgres", "database": "principal", "base": "loja" }, "create": true }]
+  }
+  ```
+
+  | Campo | O que é |
+  |---|---|
+  | `urlEnv` | O **nome** da variável com o endereço, `postgres://usuario:senha@servidor:5432/banco`. O endereço escrito aqui é recusado |
+  | `adminUrlEnv` | Idem, para o dono das tabelas. Só os comandos `archlens db` o leem; não é preciso defini-la no servidor |
+  | `caFile` | O certificado da autoridade que assina o do banco, se ela não for pública |
+  | `tls: "off"` | Desliga a cifra. Sem ele, o certificado é conferido, menos num banco na própria máquina |
+  | `store.base` | O nome da base no banco. Sem ele, vale o `id` |
+  | `create: true` | Se a base não existe no banco, nasce vazia quando o servidor a encontra pela primeira vez |
+
+  A tela é a mesma; só o `ARCHITECTURE.md` e os diagramas gerados não existem numa base do banco.
 - **`log.format: "json"`** (ou `ARCHLENS_LOG_FORMAT=json`): uma linha JSON por mensagem e por pedido, para quem coleta a saída de contêineres.
   Só um erro que impede o servidor de subir continua em texto. Quando a tela diz "informe o código X a quem administra", procure
   esse código no campo `request`. Nenhuma linha traz token, cookie, email, pergunta nem conteúdo da base.
@@ -107,6 +126,9 @@ ter um servidor só.
 archlens backup architecture --out copias --keep 14
 archlens restore copias/<nome>-<data> architecture --replace
 ```
+
+`archlens backup --config archlens-gui.json --out copias` copia todas as bases da configuração, as do banco também; `--base` escolhe uma. Uma cópia volta para o
+banco com [`archlens store copy`](servidor.md#cópias-de-uma-base-do-banco).
 
 `--replace` guarda ao lado a base que estava lá. O servidor percebe a troca no uso seguinte. Uma cópia tem tudo que a base tem: guarde-a com o
 mesmo cuidado.

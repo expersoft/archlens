@@ -5,7 +5,8 @@ Plugin para Claude Code com três skills (`archlens-plan`, `archlens-apply`, `ar
 - **Uma base de arquitetura perene** em `architecture/` (ArchiMate 3.2 com perfil C4 por cima), de onde se gera o
   `ARCHITECTURE.md` e se extraem visões C4 e ArchiMate sob demanda, em HTML animado para apresentação.
 - **Evolui por deltas:** texto livre, DSL JSON ou leitura de repositórios viram um plano revisado item a item antes de gravar.
-- **Base local ou compartilhada:** `model.json`, vault markdown (Obsidian) ou [gbrain](https://github.com/garrytan/gbrain).
+- **Base local ou compartilhada:** `model.json`, vault markdown (Obsidian) ou [gbrain](https://github.com/garrytan/gbrain); na GUI,
+  também [PostgreSQL](docs/servidor.md#12-postgresql).
 - **GUI web** (`archlens serve`) para navegar, perguntar e planejar no navegador.
 
 A lista completa do que o archlens faz está no [guia](docs/GUIA.md#o-que-o-archlens-faz).

@@ -7,7 +7,7 @@ campos do `archlens-gui.json` estão em [GUI.md](GUI.md), e o login em [login.md
 4. [Segredos](#4-segredos) · 5. [Modelo de linguagem e repositórios](#5-modelo-de-linguagem-e-repositórios) ·
 6. [Saúde, métricas e logs](#6-saúde-métricas-e-logs) · 7. [Copiar e restaurar](#7-copiar-restaurar-e-ensaiar) ·
 8. [Atualizar e voltar atrás](#8-atualizar-e-voltar-atrás) · 9. [Rede](#9-rede) · 10. [Quando algo dá errado](#10-quando-algo-dá-errado) ·
-11. [Kubernetes](#11-kubernetes) · 12. [Antes de abrir para o time](#12-antes-de-abrir-para-o-time)
+11. [Kubernetes](#11-kubernetes) · 12. [PostgreSQL](#12-postgresql) · 13. [Antes de abrir para o time](#13-antes-de-abrir-para-o-time)
 
 Os comandos das partes 2 a 10 são os do Docker Compose. Os do Kubernetes estão na [parte 11](#11-kubernetes).
 
@@ -135,6 +135,8 @@ Depois, acrescente a base e reinicie:
 
 Use `run`, como acima, e não `docker compose cp`: este deixa os arquivos com outro dono, e o archlens não consegue gravar.
 
+A base também pode morar num [PostgreSQL](#12-postgresql).
+
 A partir daí, **quem grava é o servidor**. Para usar as skills ou a CLI sobre a base, trabalhe numa [cópia](#7-copiar-restaurar-e-ensaiar).
 
 ## 4. Segredos
@@ -147,6 +149,7 @@ Ficam no `.env` (ou no cofre que preencha o ambiente), nunca no `archlens-gui.js
 | `ARCHLENS_CLIENT_SECRET` | Crie o novo no provedor, troque aqui e só depois apague o antigo | Nada, se os dois valerem por um tempo |
 | Chave do modelo de linguagem | Idem | A pergunta em curso |
 | Token do git | Idem | O clone em curso |
+| `ARCHLENS_DB_URL` (e o do dono, no `.env.migrar`) | Troque a senha no PostgreSQL e aqui | As bases do banco ficam sem contato até o servidor reiniciar |
 
 Para valer, `docker compose up -d`. Um valor com `$` precisa de aspas simples no `.env`. Com `docker run --env-file` é o contrário: as aspas iriam junto
 com o segredo.
@@ -209,6 +212,7 @@ Nenhuma linha traz token, cookie, email, pergunta nem conteúdo da base. Entrada
 **Copiar.** O servidor copia cada base para `/backups` a cada 24 horas e guarda as 14 últimas (`backup` no `archlens-gui.json`). A primeira sai logo ao
 subir. Se uma cópia falha, ele avisa no log e tenta de novo em 15 minutos. Uma base em gbrain não entra: quem a guarda é o repositório dela.
 (O gbrain dentro do contêiner não foi preparado nem testado.)
+Uma base no PostgreSQL entra, e [volta de outro jeito](#cópias-de-uma-base-do-banco).
 
 Esse volume está na **mesma máquina**. Leve as cópias para fora dela, todo dia:
 
@@ -259,7 +263,8 @@ A tela sai do ar por alguns segundos: o servidor espera a gravação em curso te
 não perde o rascunho; uma conversa em curso precisa ser pedida de novo.
 
 **Para voltar,** ponha a versão anterior no mesmo lugar e rode o mesmo comando. Dentro da v1 a base abre nos dois sentidos. Se o CHANGELOG avisar que não, restaure
-a cópia do passo 2.
+a cópia do passo 2. Com bases no PostgreSQL, a versão nova pode atualizar as tabelas: se a anterior não servir mais para elas, o archlens diz
+"O banco é de uma versão mais nova do archlens", e o caminho de volta é a cópia do banco tirada antes.
 
 **O Caddy** e as proteções vêm do `compose.yaml`, que não muda sozinho. De tempos em tempos, compare o seu com o do pacote novo e traga as mudanças.
 
@@ -404,7 +409,255 @@ apague os dois PersistentVolumeClaims à mão.
 
 **Use disco em bloco,** como o EBS e o Azure Disk, e não NFS, EFS ou Azure Files: eles não foram testados, e a proteção contra duas gravações ao mesmo tempo depende do disco.
 
-## 12. Antes de abrir para o time
+## 12. PostgreSQL
+
+Uma base pode morar num PostgreSQL, em vez de numa pasta do volume. Cada gravação entra inteira ou não entra, mesmo com muita gente editando, e o banco da
+empresa já tem quem cuide dele. Para quem usa a tela, nada muda.
+
+**O que você perde, por enquanto:** as skills e a CLI não abrem uma base do banco. Para elas, [exporte uma cópia](#consultar-pelas-skills). Se o time
+grava pelas skills, deixe a base na pasta.
+
+### Preparar o banco
+
+Você precisa do PostgreSQL **16 ou mais novo**, com um banco só para o archlens. Nenhuma extensão.
+
+1. **Dois usuários.** Um é dono das tabelas e só serve para criá-las e atualizá-las; o outro é o que o servidor usa, e só lê e grava. Quem administra o
+   PostgreSQL roda isto, com senhas fortes no lugar:
+
+   ```sql
+   create role archlens_dono login password '<senha do dono>';
+   create role archlens_app login password '<senha da aplicação>';
+   create database archlens owner archlens_dono;
+   revoke connect on database archlens from public;
+   grant connect on database archlens to archlens_app;
+   ```
+
+   Não use o dono nem um administrador no servidor: eles passam por cima do isolamento entre organizações, e o archlens os recusa.
+
+2. **Diga onde ele está,** no `archlens-gui.json`, só com os nomes das variáveis:
+
+   ```json
+   "databases": {
+     "principal": { "urlEnv": "ARCHLENS_DB_URL", "adminUrlEnv": "ARCHLENS_DB_ADMIN_URL" }
+   }
+   ```
+
+3. **Os endereços,** cada um no seu lugar. O servidor nunca recebe o do dono.
+
+   ```bash
+   cp .env.migrar.exemplo .env.migrar && chmod 600 .env.migrar
+   ```
+
+   | Arquivo | Linha |
+   |---|---|
+   | `.env` | `COMPOSE_PROFILES=postgres` |
+   | `.env` | `ARCHLENS_DB_URL=postgres://archlens_app:<senha>@<servidor>:5432/archlens` |
+   | `.env.migrar` | `ARCHLENS_DB_ADMIN_URL=postgres://archlens_dono:<senha>@<servidor>:5432/archlens` |
+
+   Uma senha com `@`, `/`, `:`, `%` ou `#` vai codificada, como na web: `@` vira `%40`.
+
+4. **Suba e confira:**
+
+   ```bash
+   docker compose up -d --wait --wait-timeout 180
+   docker compose exec archlens archlens db check --config /config/archlens-gui.json
+   ```
+
+   O serviço `banco-migrar` cria as tabelas antes de o archlens subir, e as atualiza a cada versão nova. Se ele falhar,
+   `docker compose logs banco-migrar` diz por quê. O `db check`, rodado no servidor, confere o que ele usa; nenhum dos dois mostra o endereço.
+
+**TLS.** A conexão é cifrada e o certificado do banco, conferido. Se quem o assina é uma autoridade da empresa ou da nuvem (é o caso do RDS), ponha o
+certificado dela em `banco-ca.crt`, tire o comentário das duas linhas do `compose.yaml` que o citam e acrescente `"caFile": "banco-ca.crt"` ao banco. `"tls": "off"`
+desliga a cifra: só numa rede que é sua de ponta a ponta. `sslmode` no endereço é recusado.
+
+**PgBouncer na frente** funciona, no modo `transaction` também. O endereço do dono vai direto ao banco, sem passar por ele.
+
+### Levar uma base para o banco
+
+Com a base `corporativo` na pasta do volume, e o banco já conferido. A tela fica fora do ar do passo 2 ao 4; a pasta não é mexida em momento nenhum.
+
+1. **Ensaie,** com o servidor no ar. Nada é gravado:
+
+   ```bash
+   docker compose exec archlens archlens store copy /data/corporativo/architecture \
+     --to principal/corporativo --config /config/archlens-gui.json --dry-run
+   ```
+
+   Ele diz quantos elementos, relações e visões iriam, e o que há na pasta que não é da base e ficaria lá.
+
+2. **Pare o servidor,** para ninguém gravar na pasta durante a cópia, **e copie:**
+
+   ```bash
+   docker compose stop archlens
+   docker compose run --rm --no-deps archlens store copy /data/corporativo/architecture \
+     --to principal/corporativo --config /config/archlens-gui.json
+   ```
+
+   Ele lê de volta o que gravou e compara: tem de dizer "conferido".
+
+3. **Troque a entrada** no `archlens-gui.json`. Mantenha o `id`: as permissões, os endereços e os rascunhos das pessoas dependem dele.
+
+   ```json
+   { "id": "corporativo", "name": "Arquitetura corporativa", "store": { "kind": "postgres", "database": "principal", "base": "corporativo" } }
+   ```
+
+4. **Suba** com `docker compose up -d --wait --wait-timeout 180` e abra a base na tela.
+
+5. **Arquive a pasta,** para ninguém editar a errada. Antes de alguém gravar no banco, dá para conferir de novo:
+
+   ```bash
+   docker compose exec archlens archlens store copy /data/corporativo/architecture \
+     --to principal/corporativo --config /config/archlens-gui.json --verify
+   docker compose exec archlens mv /data/corporativo/architecture /data/corporativo/architecture-antes-do-banco
+   ```
+
+**Vai todo o conteúdo:** elementos, relações, visões, documentação, notas e histórico. **Não vão** o `ARCHITECTURE.md` e os diagramas gerados, que no banco não
+existem. Uma base em gbrain também pode ser a origem.
+
+**Uma base nova,** sem pasta de origem: acrescente `"create": true` à entrada, e ela nasce vazia na primeira vez que o servidor sobe.
+
+### Voltar para a pasta
+
+Antes de alguém gravar no banco, basta desfazer o passo 3: a pasta está como era. Depois disso, traga o que o banco tem, com o servidor parado:
+
+```bash
+docker compose stop archlens
+docker compose run --rm --no-deps archlens store copy --from principal/corporativo /data/corporativo/architecture-do-banco \
+  --as json --config /config/archlens-gui.json
+```
+
+Use `--as markdown` para páginas. Depois troque a entrada para `"path": "/data/corporativo/architecture-do-banco"` e suba. A base continua no banco, sem uso.
+
+### Cópias de uma base do banco
+
+São duas, e uma não substitui a outra:
+
+| | Do archlens | Do banco |
+|---|---|---|
+| O que traz | Cada base, numa pasta que abre em qualquer lugar | O banco inteiro, a qualquer ponto no tempo |
+| O que só ela tem | | O registro de cada mudança, objeto a objeto, com o antes e o depois |
+| Quem faz | O servidor, sozinho, como nas [outras bases](#7-copiar-restaurar-e-ensaiar) | Quem administra o PostgreSQL |
+| Serve para | Voltar uma base só, ou levá-la para outro servidor | Um desastre no banco |
+
+**Uma cópia fora de hora** de todas as bases: `docker compose exec archlens archlens backup --config /config/archlens-gui.json --out /backups`.
+
+**Restaurar uma base** é copiá-la por cima. Pode ser com o servidor no ar: a tela mostra a base restaurada no uso seguinte, e um rascunho aberto precisa
+ser conferido de novo antes de aplicar.
+
+```bash
+docker compose exec archlens archlens store copy /backups/<cópia> --to principal/corporativo \
+  --config /config/archlens-gui.json --replace
+```
+
+Ele diz o que será trocado e pede o nome da base. O que estava lá **não fica guardado ao lado**, ao contrário do `restore`: tire uma cópia antes. O histórico
+volta a ser o da cópia, e o registro de mudanças do banco continua inteiro.
+
+**Com `pg_dump`,** use um administrador do PostgreSQL (ou um usuário com `BYPASSRLS`). O dono das tabelas não enxerga as linhas de todos, e o `pg_dump` dele
+termina em erro.
+
+### Quando o banco sai do ar
+
+A tela continua, com a última leitura, e diz desde quando. Aplicar espera, e o rascunho fica guardado. Quando o banco volta, ela percebe sozinha; nada precisa ser
+reiniciado, e nenhuma base é criada, apagada ou esvaziada. Se o servidor **sobe** com o banco fora do ar, a base aparece sem contato e abre quando ele voltar.
+
+| O que se vê | O que é | O que fazer |
+|---|---|---|
+| "Sem contato com a base desde…", numa base do banco | O banco não respondeu, ou recusou a entrada. O código no log diz qual: `ECONNREFUSED` e `ETIMEDOUT` são rede; `28P01`, a senha; `3D000`, o nome do banco | `archlens db check` explica. Senha nova: mude o `.env` e rode `docker compose up -d` |
+| "Não consegui confirmar se a mudança entrou." | A conexão caiu bem na hora de gravar | Quando o contato voltar, olhe o **Histórico** da base. Se a mudança não está lá, aplique de novo: o rascunho continua |
+| "O banco precisa ser atualizado por quem administra o servidor." | As tabelas são de uma versão anterior | `docker compose run --rm banco-migrar`. No Kubernetes, `database.migrate.enabled: true` e `helm upgrade` |
+| No log, `base "x" não existe no banco` | O nome em `store.base` está errado, ou a base nunca foi copiada | Corrija o nome, [copie-a](#levar-uma-base-para-o-banco) ou use `"create": true` |
+| `db check` diz que o usuário "passa por cima do isolamento" | `ARCHLENS_DB_URL` traz o dono ou um administrador | Use o outro usuário |
+
+### Consultar pelas skills
+
+As skills e a CLI leem uma pasta. Exporte uma, traga-a para o seu computador e use-a **só para consultar**: o que for gravado nela não volta ao banco.
+
+```bash
+docker compose exec archlens archlens store copy --from principal/corporativo /data/consulta --as markdown --config /config/archlens-gui.json
+docker compose cp archlens:/data/consulta ./consulta
+docker compose exec archlens rm -rf /data/consulta
+```
+
+Ela é o retrato daquele momento. Repita quando precisar de dados novos, numa pasta nova.
+
+### No Kubernetes
+
+A preparação do banco é a mesma. Mudam os endereços e a cópia.
+
+1. **Dois Secrets.** O `archlens-segredos`, que já existe, ganha a linha `ARCHLENS_DB_URL`. O do dono é outro, que só o Job de migração recebe:
+
+   ```bash
+   kubectl create secret generic archlens-banco-admin --from-env-file=banco-admin.env
+   ```
+
+2. **Nos valores:**
+
+   ```yaml
+   config:
+     databases:
+       principal: { urlEnv: ARCHLENS_DB_URL, adminUrlEnv: ARCHLENS_DB_ADMIN_URL }
+   database:
+     migrate: { enabled: true }
+     adminSecret: archlens-banco-admin
+   ```
+
+   Um Job cria ou atualiza as tabelas antes de cada `helm install` e `helm upgrade`. Se ele falha, o `helm` termina em erro e **a versão que está no ar continua**;
+   `kubectl logs -l app.kubernetes.io/name=archlens-migrate` diz por quê.
+
+   Com uma autoridade própria: `kubectl create configmap banco-ca --from-file=ca.crt`, e nos valores `database.ca.configMap: banco-ca` e
+   `caFile: /database-ca/ca.crt` no banco.
+
+3. **Rode o `helm upgrade` e confira,** com a base ainda no volume:
+
+   ```bash
+   kubectl exec deploy/archlens -- archlens db check --config /config/archlens-gui.json
+   ```
+
+4. **Copie com o servidor parado.** Salve como `copiar.yaml`, com a versão que está no ar:
+
+   ```yaml
+   apiVersion: v1
+   kind: Pod
+   metadata: { name: archlens-copiar }
+   spec:
+     restartPolicy: Never
+     enableServiceLinks: false
+     securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+     containers:
+       - name: copiar
+         image: ghcr.io/expersoft/archlens:<versão>
+         args: [store, copy, /data/corporativo/architecture, --to, principal/corporativo, --config, /config/archlens-gui.json]
+         envFrom: [{ secretRef: { name: archlens-segredos } }]
+         securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+         volumeMounts:
+           - { name: data, mountPath: /data }
+           - { name: config, mountPath: /config, readOnly: true }
+           - { name: tmp, mountPath: /tmp }
+           # - { name: banco-ca, mountPath: /database-ca, readOnly: true } # com autoridade própria
+     volumes:
+       - { name: data, persistentVolumeClaim: { claimName: archlens-data } }
+       - { name: config, configMap: { name: archlens } }
+       - { name: tmp, emptyDir: {} }
+       # - { name: banco-ca, configMap: { name: banco-ca } }
+   ```
+
+   ```bash
+   kubectl scale deploy/archlens --replicas=0
+   kubectl wait --for=delete pod -l app.kubernetes.io/name=archlens --timeout=150s
+   kubectl apply -f copiar.yaml
+   kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/archlens-copiar --timeout=300s
+   kubectl logs archlens-copiar
+   kubectl delete pod archlens-copiar
+   ```
+
+   O log tem de dizer "conferido". Senão, nada mudou: `kubectl scale deploy/archlens --replicas=1` põe de volta o que estava no ar.
+
+5. **Troque a entrada** em `config.bases`, como no passo 3 do Compose, e rode o `helm upgrade`. Ele também volta o servidor ao ar.
+
+O resto é igual: troque `docker compose exec archlens` por `kubectl exec deploy/archlens --`. Num comando que pergunta o nome da base, use `kubectl exec -it`.
+Para trazer a pasta exportada, use `kubectl cp`.
+
+## 13. Antes de abrir para o time
 
 Cinco passos, no ambiente de verdade. São também o que falta para dizer que um provedor ou uma nuvem foi testado:
 

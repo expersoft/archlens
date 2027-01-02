@@ -9,7 +9,7 @@
 > **Revisto em 2027-01-01.** O chart Helm, com uma cópia do servidor, e os exemplos para EKS, AKS e on-premises passam para a parte A. A B fica com
 > várias cópias. Desenho da parte A, em três entregas: [empacotamento e operação](../specs/2027-01-01-empacotamento-e-operacao-design.md), aprovado, com um plano por entrega.
 > Parte A feita: servidor operável e imagem no PR #116, Docker Compose e [guia do administrador](../../servidor.md) no #118, e chart Helm com `login-check` na entrega 3.
-> Falta o que depende de contas reais: o login num provedor da empresa e a instalação em EKS ou AKS ([passos](../../servidor.md#12-antes-de-abrir-para-o-time)).
+> Falta o que depende de contas reais: o login num provedor da empresa e a instalação em EKS ou AKS ([passos](../../servidor.md#13-antes-de-abrir-para-o-time)).
 
 ## Objetivo
 
