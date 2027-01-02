@@ -72,6 +72,5 @@ export function useBases() {
   }, [away, shown, take]);
 
   const open = useCallback((id: string) => { waiting.current = false; setStatus('Carregando…'); setBase(id); }, []);
-  /** `lost`: since when what is on screen is the last reading of a base out of reach. */
-  return { bases, none, base, shown, status, open, info, lost: (info?.ok && info.lost) || null };
+  return { bases, none, base, shown, status, open, info };
 }

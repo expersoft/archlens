@@ -25,13 +25,14 @@ sozinha assim que puder; com várias bases, as que já carregaram podem ser usad
 não abre encerra o servidor com o erro (código 1); com `--config`, ele só encerra se nenhuma abrir. Falta de contato não encerra: o servidor avisa e
 continua tentando.
 
-**Mudanças feitas por fora** (num editor, pela CLI, por outra pessoa) aparecem sem reiniciar, na primeira ação depois dela: ao usar uma base, a GUI confere se
+**Mudanças feitas por fora** (num editor, pela CLI, por outra pessoa) aparecem sem reiniciar, na primeira ação depois delas: ao usar uma base, a GUI confere se
 ela mudou, se a última conferência tem mais de 2 segundos (30 num gbrain no modo git, e aí quem mostra a mudança é a ação seguinte). Recarregue a
 página, ou navegue, para ver a versão nova. Uma base que ninguém usa não é conferida, e depois de 30 minutos sai da memória; o uso seguinte a lê de
 novo, o que numa base grande leva alguns segundos.
 
 **Sem contato com a base** (a rede, o disco ou o remoto do gbrain caiu): a GUI continua com a última leitura. Uma faixa acima do diagrama diz desde
-quando. Ver, buscar e editar o rascunho funcionam; **Aplicar** espera. Quando o contato volta, a faixa some sozinha. Se o contato já faltava quando a
+quando. Ver, buscar e editar o rascunho funcionam; **Aplicar** espera. Quando o contato volta, a faixa some sozinha. Uma chave vencida
+ou um endereço errado do gbrain aparecem do mesmo jeito: se não voltar, `archlens validate` diz o motivo. Se o contato já faltava quando a
 base ia ser aberta, não há leitura para mostrar: a tela diz isso, e a base abre sozinha depois. Uma base que responde, mas não serve (um arquivo
 quebrado, a pasta errada), sai do ar com o erro, como sempre.
 

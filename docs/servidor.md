@@ -317,7 +317,7 @@ Comece por `docker compose ps` e `docker compose logs --no-log-prefix --tail 50 
 | A pessoa entra e não vê base | Nenhum grupo dela está no `access` | [Quando algo dá errado no login](login.md#quando-algo-dá-errado) |
 | A resposta da conversa é cortada | O proxy derruba a conexão parada ou guarda a resposta. Se a tela fala em teto de 45 s, é o tempo do archlens | Os tempos da parte [Rede](#9-rede), ou [`llm.timeoutMs`](#5-modelo-de-linguagem-e-repositórios) |
 | `docker compose ps` diz `healthy`, mas a base não aparece | O servidor está de pé e a base não abriu: `/readyz` diz 503 e o motivo | Confira o `path`. Ele volta sozinho quando a base abre |
-| A tela diz "Sem contato com a base desde…", e Aplicar não liga | O servidor não alcança a pasta, o disco de rede ou o remoto do gbrain. Ver e editar o rascunho continuam | O log diz `sem contato com a base` e o código. Restabeleça o acesso: a tela volta sozinha, sem reiniciar |
+| A tela diz "Sem contato com a base desde…", e Aplicar não liga | O servidor não alcança a pasta, o disco de rede ou o remoto do gbrain; ou a chave do remoto venceu, ou o endereço dele está errado. Ver e editar o rascunho continuam | `archlens validate <base>`, dentro do contêiner, diz o motivo. Restabeleça o acesso: a tela volta sozinha, sem reiniciar |
 | Ver funciona, gravar dá erro de permissão | Os arquivos da base são de outro usuário | `docker run --rm --user 0 --entrypoint chown -v archlens_data:/data ghcr.io/expersoft/archlens:<versão> -R 10001:10001 /data` |
 | O archlens não lê o `archlens-gui.json` | O arquivo é fechado para outros usuários | `chmod 644 archlens-gui.json`. Ele não tem segredo |
 | A cópia não sai | Disco cheio, ou `/backups` sem permissão | O log diz, e o servidor tenta de novo em 15 minutos |

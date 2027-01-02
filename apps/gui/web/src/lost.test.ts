@@ -14,6 +14,7 @@ describe('a hora da queda', () => {
     const since = at(0).toISOString();
     expect(lostText(since, false)).toBe('Sem contato com a base desde 14:32. Você vê a última leitura; aplicar volta quando o contato voltar.');
     expect(lostText(since, true)).toBe('Sem contato com a base desde 14:32. Você vê a última leitura; aplicar volta quando o contato voltar. Seu rascunho está guardado.');
+    expect(lostText(since, true, false)).toBe('Sem contato com a base desde 14:32. O que está na tela é de antes disso; o resto volta quando o contato voltar. Seu rascunho está guardado.');
     expect(lostWrite(since, true)).toBe('Sem contato com a base desde 14:32; nada foi gravado. Seu rascunho está guardado.');
     expect(lostApply(since)).toBe('Sem contato com a base desde 14:32; aplicar volta quando o contato voltar');
   });

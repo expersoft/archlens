@@ -757,6 +757,16 @@ describe('a base sem contato', () => {
     await act(async () => { api.sayStale('b', SINCE); });
     expect(banner()).toBeNull();
   });
+  it('o servidor já não tem a cópia: a faixa fica, porque o que está na tela é antigo', async () => {
+    await boot();
+    await fall();
+    list({ ok: false, lost: SINCE, error: LOST });
+    await tick(10_000);
+    expect(banner()).toBe('Sem contato com a base desde 14:32. O que está na tela é de antes disso; o resto volta quando o contato voltar.');
+    bases(cans.editor);
+    await tick(10_000);
+    expect(banner()).toBeNull();
+  });
   it('sem contato desde o começo: a mensagem no centro, sem faixa, e ela abre quando volta', async () => {
     list({ ok: false, lost: SINCE, error: LOST });
     render(<App />);

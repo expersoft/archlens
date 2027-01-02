@@ -156,7 +156,8 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
     if (!slot.ctx) { slot.error = LOST; slot.parked = false; }
     if (slot.lost) return;
     slot.lost = new Date().toISOString();
-    if (!closed) log.error(`archlens: sem contato com a base "${slot.entry.id}" (${code ?? codeOf(message)}); ${slot.ctx ? 'ela responde pela última leitura, sem gravar, e' : 'ela'} volta sozinha quando o contato voltar`, { base: slot.entry.id });
+    slot.fresh.failed();
+    if (!closed) log.error(`archlens: sem contato com a base "${slot.entry.id}" (${code ?? codeOf(message)}); ${slot.ctx ? 'ela responde pela última leitura, sem gravar, e' : 'ela'} volta sozinha quando o contato voltar. Uma chave vencida ou um endereço errado aparecem assim também: "archlens validate" diz o motivo`, { base: slot.entry.id });
   };
   const back = (slot: Slot) => {
     if (slot.error || slot.lost) log.info(`a base "${slot.entry.id}" voltou`, { base: slot.entry.id });
@@ -170,6 +171,7 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
     slot.parked = false;
     slot.ctx = slot.copy = undefined;
     slot.error = describe(e);
+    slot.fresh.failed();
     if (!slot.loading && !before && !closed) tell(slot, 'saiu do ar');
   };
 
@@ -255,12 +257,13 @@ export function createBaseRegistry(config: Pick<GuiConfig, 'bases'>, {
   /**
    * The same for a job that writes. What it did is told whatever became of the base meanwhile: `store` instead of a
    * context, which a base that cannot be read after the write does not have. Without contact it is refused, once a check
-   * made now says the same.
+   * made now says the same; and it waits for what a check has to say, as one sent to a disk or a remote that hangs would
+   * keep every draft of the base waiting behind it. A remote is always asked first: its last check may be 30 s old.
    */
   async function write<J extends WriteJob>(id: string, job: J, input: Jobs[J]['input'], opts?: JobOptions): Promise<{ store: StoreView; out: Jobs[J]['output'] }> {
     const slot = slotOf(id);
     await context(id);
-    if (slot.lost) await slot.fresh.check();
+    await (slot.lost || (slot.store?.remote && !slot.store.mcp) ? slot.fresh.check() : slot.fresh.settled());
     if (slot.lost) throw lostError(slot, LOST_WRITE);
     try {
       const out = await slot.host.run(job, input, opts).finally(hold(slot));

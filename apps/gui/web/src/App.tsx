@@ -47,7 +47,7 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function App({ user }: { user?: Me }) {
   const [theme, setTheme] = useTheme();
   const [diagramTheme, setDiagramTheme] = useDiagramTheme(theme);
-  const { bases, none: noBase, base, shown: shownBase, status, open: openBase, info: baseInfo, lost: staleSince } = useBases();
+  const { bases, none: noBase, base, shown: shownBase, status, open: openBase, info: baseInfo } = useBases();
   /** Null: not known yet. */
   const [info, setInfo] = useState<Partial<Info> | null>(null);
   const [quota, setQuota] = useState<Quota>();
@@ -328,7 +328,7 @@ export function App({ user }: { user?: Me }) {
       )}
     >
       <Center
-        nav={nav} source={source} catalog={catalog} big={big} notice={staleSince && <LostNotice since={staleSince} draft={changes} />} shown={ws.showing} changes={changes} busy={moving} blocked={ws.blocked}
+        nav={nav} source={source} catalog={catalog} big={big} notice={catalog && baseInfo?.lost && <LostNotice since={baseInfo.lost} draft={changes} copy={baseInfo.ok} />} shown={ws.showing} changes={changes} busy={moving} blocked={ws.blocked}
         onShown={showViews} leftOut={editor.making ? 0 : read.leftOut} onSeeChange={() => openOfDraft(CHANGE, CHANGE.title)} onCloseLeftOut={read.dismiss}
         status={shownStatus} theme={diagramTheme} onTheme={setDiagramTheme} frame={sel.frame} onEvent={onEvent} onCut={openCut} onMap={() => sel.setFromTree(false)}
         overlay={editor.layer}

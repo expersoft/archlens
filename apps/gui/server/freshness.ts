@@ -18,6 +18,8 @@ export interface Freshness {
   check(): Promise<void>;
   /** Waits for the check under way, if there is one; never rejects. */
   settled(): Promise<void>;
+  /** Something other than a check found the base cannot be read: from here on it is tried again alone. */
+  failed(): void;
   close(): void;
 }
 
@@ -31,9 +33,10 @@ export function createFreshness({ check, intervalMs, waits, failing, waitMs, ret
 
   function arm() {
     clearTimeout(retry);
+    retry = undefined;
     if (closed) return;
     if (!failing()) { delay = retryMs; return; }
-    retry = setTimeout(() => { delay = Math.min(delay * 2, retryMaxMs); void now(); }, delay);
+    retry = setTimeout(() => { retry = undefined; delay = Math.min(delay * 2, retryMaxMs); void now(); }, delay);
     retry.unref?.();
   }
   function now(): Promise<void> {
@@ -49,6 +52,7 @@ export function createFreshness({ check, intervalMs, waits, failing, waitMs, ret
   return {
     check: now,
     settled: () => under ?? Promise.resolve(),
+    failed() { if (under === null && retry === undefined) arm(); }, // a check under way arms it when it ends
     async use({ whole } = {}) {
       if (closed) return;
       if (failing()) { delay = retryMs; if (!under) arm(); }

@@ -126,6 +126,43 @@ test('gravar sem contato é recusado, e volta a gravar sem esperar o relógio', 
   assert.equal(reg.list()[0].lost, undefined);
 }));
 
+test('quem descobre a queda é a gravação: a base volta sozinha, sem ninguém usar nada', t => withFiles(t, { retryMs: 50, retryMaxMs: 50 }, async (f, reg) => {
+  control(f.top, { failIn: 'apply', errno: 'EIO' });
+  await assert.rejects(reg.write('g', 'writeNotes', NOTES), isLost);
+  assert.ok(reg.list()[0].lost);
+  control(f.top, {});
+  await until(() => !reg.list()[0].lost); // listing is not a use
+}));
+
+test('quem descobre a base quebrada é a gravação: consertada, ela volta sozinha', t => withFiles(t, { retryMs: 50, retryMaxMs: 50 }, async (f, reg) => {
+  const file = join(f.dir, 'model.json'), good = readFileSync(file);
+  writeFileSync(file, '{');
+  await assert.rejects(reg.write('g', 'writeNotes', NOTES));
+  assert.equal(reg.list()[0].ok, false);
+  writeFileSync(file, good);
+  await until(() => reg.list()[0].ok);
+}));
+
+test('gravar com a conferência travada espera por ela, e não prende a base atrás de um disco que não responde', async t => {
+  let hang = false;
+  const reach = () => (hang ? wait(400).then(() => { throw Object.assign(new Error('ETIMEDOUT'), { code: 'ETIMEDOUT' }); }) : Promise.resolve());
+  await withFiles(t, { checkMs: 0, waitMs: 30, reach }, async (f, reg) => {
+    hang = true;
+    control(f.top, { delayMs: 3000 });
+    const before = calls(f.top).length;
+    await assert.rejects(reg.write('g', 'writeNotes', NOTES), isLost);
+    assert.equal(calls(f.top).length, before, 'a gravação não foi para a fila da base');
+    await works(reg, 'loja');
+  });
+});
+
+test('gravar num gbrain pergunta ao remoto antes, mesmo com a última conferência recente', t => withGbrain(t, {}, async (g, reg) => {
+  g.away();
+  const before = calls(g.top).length;
+  await assert.rejects(reg.write('g', 'writeNotes', NOTES), isLost);
+  assert.equal(calls(g.top).length, before);
+}));
+
 test('o envio que falha mantém a mensagem de hoje, sem dizer que não há contato', { skip: process.platform === 'win32' }, t => withGbrain(t, {}, async (g, reg) => {
   const hook = join(g.remote, 'hooks/pre-receive');
   mkdirSync(dirname(hook), { recursive: true });
@@ -184,6 +221,7 @@ test('o log diz uma vez que perdeu e uma que voltou, com a base e o código, sem
     assert.deepEqual([said[0][0], said[0][2]], ['error', { base: 'g' }]);
     assert.match(said[0][1], /sem contato com a base "g" \(E_STORE_\w+\)/);
     assert.doesNotMatch(said[0][1], /remote|origin|main/);
+    assert.match(said[0][1], /"archlens validate" diz o motivo/); // an expired key or a wrong address looks like this too
     g.back();
     for (let i = 0; i < 3; i++) await reg.refresh();
     assert.deepEqual(said.slice(1).map(([level, msg]) => [level, msg]), [['info', 'a base "g" voltou']]);
