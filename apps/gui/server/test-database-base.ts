@@ -9,7 +9,7 @@ import type { Connection } from './database/settings.ts';
 
 export interface TestBases {
   /** Another connector, with a connection of its own, as another process has. */
-  open(base: string, opts?: DatabaseOptions & { at?: Connection; through?: (db: Database) => Database }): Connector;
+  open(base: string, opts?: DatabaseOptions & { at?: Connection; through?: (db: Database) => Database; findMs?: number }): Connector;
   /** An empty base with `ops` applied; the name of it. */
   make(ops: StoreOp[], base?: string): Promise<string>;
   /** The whole of a base, as a copy puts it. */
@@ -21,7 +21,7 @@ export function testBases(t: { after(fn: () => Promise<void>): void }, app: Conn
   const track = (c: Connection, opts: DatabaseOptions = {}) => { const db = openDatabase(c, { name: 'principal', ...opts }); all.push(db); return db; };
   t.after(async () => { await Promise.all(all.map(db => db.close())); });
   const db = track(app);
-  const open: TestBases['open'] = (base, { at = app, through = (d: Database) => d, ...opts } = {}) => postgresConnector({ db: through(track(at, opts)), base });
+  const open: TestBases['open'] = (base, { at = app, through = (d: Database) => d, findMs, ...opts } = {}) => postgresConnector({ db: through(track(at, opts)), base, ...(findMs === undefined ? {} : { findMs }) });
   return {
     db, open,
     async fill(snapshot, base = `b-${randomUUID().slice(0, 8)}`) {

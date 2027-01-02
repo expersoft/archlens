@@ -13,10 +13,12 @@ export interface Database {
    * One transaction for `org`. `read`: one instant of the base, and nothing can be written. Undone on any failure; the error
    * is then one of ours (see errors.ts), and E_STORE_UNCERTAIN when the answer to the commit of a `write` was lost.
    */
-  withOrg<T>(org: string, mode: 'read' | 'write', work: (query: Query) => Promise<T>): Promise<T>;
+  withOrg<T>(org: string, mode: 'read' | 'write', work: (query: Query) => Promise<T>, limits?: Limits): Promise<T>;
   close(): Promise<void>;
 }
-export interface DatabaseOptions { name?: string; max?: number; connectMs?: number; lockMs?: number; totalMs?: number; idleMs?: number }
+/** How long to wait for a row somebody holds, and for the whole transaction. */
+export interface Limits { lockMs?: number; totalMs?: number }
+export interface DatabaseOptions extends Limits { name?: string; max?: number; connectMs?: number; idleMs?: number }
 
 const nothing = () => {};
 /** Drops the socket of a client, which the types of the driver do not show: the only way out of one that does not answer. */
@@ -30,7 +32,7 @@ class Client extends pg.Client {
   }
 }
 
-export function openDatabase(c: Connection, { name = c.database, max = 1, connectMs = 5_000, lockMs = 10_000, totalMs = 60_000, idleMs = 60_000 }: DatabaseOptions = {}): Database {
+export function openDatabase(c: Connection, { name = c.database, max = 1, connectMs = 5_000, lockMs: lockLimit = 10_000, totalMs: totalLimit = 60_000, idleMs = 60_000 }: DatabaseOptions = {}): Database {
   const options: pg.PoolConfig & { Client: typeof Client } = {
     Client,
     host: c.host, port: c.port, database: c.database, user: c.user,
@@ -41,7 +43,7 @@ export function openDatabase(c: Connection, { name = c.database, max = 1, connec
   const pool = new pg.Pool(options);
   pool.on('error', nothing); // one that was idle fell: the next asks for another. Without this it would end the process
 
-  async function withOrg<T>(org: string, mode: 'read' | 'write', work: (query: Query) => Promise<T>): Promise<T> {
+  async function withOrg<T>(org: string, mode: 'read' | 'write', work: (query: Query) => Promise<T>, { lockMs = lockLimit, totalMs = totalLimit }: Limits = {}): Promise<T> {
     if (!org) throw storeError('E_STORE_DATABASE', 'nenhuma organização foi declarada');
     let client: pg.PoolClient;
     try { client = await pool.connect(); } catch (e) { throw databaseError(e, name, { connecting: true }); }
