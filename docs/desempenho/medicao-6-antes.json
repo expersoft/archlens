@@ -1,0 +1,374 @@
+{
+  "versao": 1,
+  "commit": "49e1369",
+  "data": "2027-01-02T02:57:09.324Z",
+  "maquina": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "memoriaGb": 15.7,
+    "so": "Linux 6.18.44-fc-v5796"
+  },
+  "node": "v22.24.0",
+  "raiz": "antes",
+  "opcoes": {
+    "repeticoes": 7,
+    "aquecimento": 1,
+    "limiteMs": 600000,
+    "excluir": [
+      "visao-central",
+      "aplicacao-mapa",
+      "aplicacao-unidade",
+      "interseccao",
+      "paisagem-mapa",
+      "paisagem",
+      "matriz-mapa",
+      "matriz-central",
+      "concorrencia",
+      "cli-validate",
+      "cli-resolve",
+      "cli-render",
+      "cli-build",
+      "cli-plan",
+      "cli-apply"
+    ]
+  },
+  "execucoes": [
+    {
+      "faixa": "grande",
+      "conector": "json",
+      "nivel": 1,
+      "cli": {
+        "base": "leve",
+        "visao": "contexto-comum"
+      },
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "mediana": 407.4,
+            "p95": 452.7,
+            "n": 7,
+            "amostras": [
+              452.7,
+              416.8,
+              418,
+              407.4,
+              391.3,
+              388.1,
+              387.9
+            ]
+          },
+          "orcamento": 1000,
+          "memoriaMb": 501,
+          "passou": true
+        },
+        {
+          "gesto": "buscar",
+          "frio": {
+            "mediana": 51.3,
+            "p95": 54.7,
+            "n": 7,
+            "amostras": [
+              54.7,
+              51.9,
+              51,
+              50.6,
+              50.7,
+              51.3,
+              51.9
+            ]
+          },
+          "orcamento": 300,
+          "memoriaMb": 276,
+          "passou": true
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 45.9,
+            "p95": 63.6,
+            "n": 7,
+            "amostras": [
+              63.6,
+              62.4,
+              44.2,
+              49.1,
+              45.9,
+              40.6,
+              40.2
+            ]
+          },
+          "quente": {
+            "mediana": 2.3,
+            "p95": 4.4,
+            "n": 7,
+            "amostras": [
+              2.8,
+              2.4,
+              2.3,
+              2.3,
+              2.1,
+              2.2,
+              4.4
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 419,
+          "passou": true
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 456.2,
+            "p95": 539.1,
+            "n": 7,
+            "amostras": [
+              539.1,
+              478.4,
+              465.6,
+              456.2,
+              453.4,
+              447.5,
+              452.3
+            ]
+          },
+          "quente": {
+            "mediana": 8.5,
+            "p95": 11,
+            "n": 7,
+            "amostras": [
+              9,
+              8.5,
+              9.9,
+              7.6,
+              7.7,
+              8,
+              11
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 634,
+          "passou": true
+        },
+        {
+          "gesto": "editar-aplicar",
+          "frio": {
+            "mediana": 1769.3,
+            "p95": 1815.7,
+            "n": 7,
+            "amostras": [
+              1811.9,
+              1717.3,
+              1815.7,
+              1734.5,
+              1764.7,
+              1799.5,
+              1769.3
+            ]
+          },
+          "orcamento": null,
+          "passos": {
+            "check": 516.1,
+            "write": 400.8
+          },
+          "visoes": {
+            "mapa": 0,
+            "falhou": 0
+          },
+          "memoriaMb": 540,
+          "passou": null
+        },
+        {
+          "gesto": "editar-gravar",
+          "frio": {
+            "mediana": 929.1,
+            "p95": 945.8,
+            "n": 7,
+            "amostras": [
+              940.2,
+              888.4,
+              942.4,
+              908.7,
+              929.1,
+              945.8,
+              906.2
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 540,
+          "passou": true
+        }
+      ],
+      "memoriaMb": 634,
+      "memoriaGesto": "unidade"
+    },
+    {
+      "faixa": "grande",
+      "conector": "markdown",
+      "nivel": 1,
+      "cli": {
+        "base": "leve",
+        "visao": "contexto-comum"
+      },
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "mediana": 1980.2,
+            "p95": 2342.4,
+            "n": 7,
+            "amostras": [
+              2201.9,
+              2342.4,
+              2147.8,
+              1880.8,
+              1876.1,
+              1847,
+              1980.2
+            ]
+          },
+          "orcamento": 1000,
+          "memoriaMb": 546,
+          "passou": false
+        },
+        {
+          "gesto": "buscar",
+          "frio": {
+            "mediana": 55.4,
+            "p95": 56.6,
+            "n": 7,
+            "amostras": [
+              56.6,
+              56.4,
+              55.3,
+              55.7,
+              55.4,
+              55.3,
+              54.5
+            ]
+          },
+          "orcamento": 300,
+          "memoriaMb": 521,
+          "passou": true
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 40.3,
+            "p95": 63,
+            "n": 7,
+            "amostras": [
+              63,
+              48.2,
+              46.3,
+              40.2,
+              40.3,
+              39.4,
+              39.1
+            ]
+          },
+          "quente": {
+            "mediana": 2.2,
+            "p95": 6.2,
+            "n": 7,
+            "amostras": [
+              2.7,
+              2.3,
+              6.2,
+              2.1,
+              2.1,
+              2.2,
+              2.1
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 680,
+          "passou": true
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 472.4,
+            "p95": 593.1,
+            "n": 7,
+            "amostras": [
+              593.1,
+              497.7,
+              467.3,
+              461.9,
+              466.8,
+              472.4,
+              477.8
+            ]
+          },
+          "quente": {
+            "mediana": 7.2,
+            "p95": 9.5,
+            "n": 7,
+            "amostras": [
+              8.4,
+              9.5,
+              7.2,
+              7.2,
+              8.3,
+              6.6,
+              6.7
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 878,
+          "passou": true
+        },
+        {
+          "gesto": "editar-aplicar",
+          "frio": {
+            "mediana": 2361.6,
+            "p95": 2464.7,
+            "n": 7,
+            "amostras": [
+              2396.8,
+              2464.7,
+              2252.4,
+              2377.9,
+              2247.1,
+              2361.6,
+              2169.4
+            ]
+          },
+          "orcamento": null,
+          "passos": {
+            "check": 654,
+            "write": 642.6
+          },
+          "visoes": {
+            "mapa": 0,
+            "falhou": 0
+          },
+          "memoriaMb": 767,
+          "passou": null
+        },
+        {
+          "gesto": "editar-gravar",
+          "frio": {
+            "mediana": 1296.6,
+            "p95": 1351.5,
+            "n": 7,
+            "amostras": [
+              1351.5,
+              1320.4,
+              1296.6,
+              1300.5,
+              1239.1,
+              1269.3,
+              1258.9
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 767,
+          "passou": true
+        }
+      ],
+      "memoriaMb": 878,
+      "memoriaGesto": "unidade"
+    }
+  ]
+}

@@ -8,7 +8,8 @@
 > várias organizações e o modo dedicado ficam para depois da 1.0.0. Onde o texto abaixo divergir, vale esta nota.
 
 > **Spec do PostgreSQL (2027-01-02, aprovado):** [2027-01-02-postgresql-design.md](../specs/2027-01-02-postgresql-design.md).
-> Plano da entrega 1, em aprovação: [2027-01-02-conferir-no-uso.md](../plans/2027-01-02-conferir-no-uso.md).
+> **Entrega 1, conferir só no uso: concluída em 2027-01-02** ([plano](../plans/2027-01-02-conferir-no-uso.md),
+> [medição 6](../../desempenho/medicao-6.md)). Faltam a 2, conector PostgreSQL e migração entre conectores, e a 3, visões SQL e usuário de leitura.
 
 ## Objetivo
 

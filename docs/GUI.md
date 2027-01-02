@@ -22,10 +22,18 @@ precisa de `id` único e `path`.
 
 O endereço sai na hora, e as bases carregam em segundo plano. Quem abre a página antes vê "Carregando a base…", e ela entra
 sozinha assim que puder; com várias bases, as que já carregaram podem ser usadas enquanto as outras carregam. Uma base única que
-não abre encerra o servidor com o erro (código 1); com `--config`, ele só encerra se nenhuma abrir.
+não abre encerra o servidor com o erro (código 1); com `--config`, ele só encerra se nenhuma abrir. Falta de contato não encerra: o servidor avisa e
+continua tentando.
 
-**Mudanças feitas por fora** (num editor, pela CLI, por outra pessoa) aparecem sem reiniciar: a GUI confere os arquivos a cada
-5 segundos e um gbrain no modo git a cada 30. Recarregue a página, ou navegue, para ver a versão nova.
+**Mudanças feitas por fora** (num editor, pela CLI, por outra pessoa) aparecem sem reiniciar, na primeira ação depois dela: ao usar uma base, a GUI confere se
+ela mudou, se a última conferência tem mais de 2 segundos (30 num gbrain no modo git, e aí quem mostra a mudança é a ação seguinte). Recarregue a
+página, ou navegue, para ver a versão nova. Uma base que ninguém usa não é conferida, e depois de 30 minutos sai da memória; o uso seguinte a lê de
+novo, o que numa base grande leva alguns segundos.
+
+**Sem contato com a base** (a rede, o disco ou o remoto do gbrain caiu): a GUI continua com a última leitura. Uma faixa acima do diagrama diz desde
+quando. Ver, buscar e editar o rascunho funcionam; **Aplicar** espera. Quando o contato volta, a faixa some sozinha. Se o contato já faltava quando a
+base ia ser aberta, não há leitura para mostrar: a tela diz isso, e a base abre sozinha depois. Uma base que responde, mas não serve (um arquivo
+quebrado, a pasta errada), sai do ar com o erro, como sempre.
 
 **Para encerrar,** `Ctrl+C`. Se uma gravação está em curso, o servidor espera ela terminar; um segundo `Ctrl+C` sai na hora.
 
@@ -83,13 +91,13 @@ ter um servidor só.
   | Endereço | Responde |
   |---|---|
   | `/healthz` | 200 enquanto o processo atende; é a que decide reiniciar |
-  | `/readyz` | 200 quando a primeira carga terminou e ao menos uma base está aberta; senão, 503, também ao encerrar |
-  | `/metrics` | pedidos, erros por código, gravações, logins, uso do modelo, bases abertas e hora da última cópia, no formato do Prometheus |
+  | `/readyz` | 200 quando a primeira carga terminou e ao menos uma base está aberta ou só sem contato; senão, 503, também ao encerrar |
+  | `/metrics` | pedidos, erros por código, gravações, logins, uso do modelo, bases abertas, bases sem contato e hora da última cópia, no formato do Prometheus |
 
   Com ela ligada, o servidor não encerra quando nenhuma base abre: fica de pé, diz 503 em `/readyz` e volta sozinho assim que
   uma abrir.
 - **`backup`**: copia cada base para `dir` a cada `everyHours` horas (padrão 24) e guarda as `keep` mais recentes de cada uma (padrão 14). A
-  primeira cópia sai logo após a carga, se a última já passou do prazo. Se uma cópia falha, o servidor avisa no log e tenta de novo em 15 minutos. Uma base fora do ar não é copiada, e o log diz quando ela sai e quando volta. Base num gbrain
+  primeira cópia sai logo após a carga, se a última já passou do prazo. Se uma cópia falha, o servidor avisa no log e tenta de novo em 15 minutos. Uma base fora do ar ou sem contato não é copiada, e o log diz quando ela sai e quando volta. Base num gbrain
   não entra: quem a guarda é o repositório dela.
 
 **Copiar e restaurar à mão**, com o servidor no ar ou parado:
@@ -99,7 +107,7 @@ archlens backup architecture --out copias --keep 14
 archlens restore copias/<nome>-<data> architecture --replace
 ```
 
-`--replace` guarda ao lado a base que estava lá. O servidor percebe a troca em segundos. Uma cópia tem tudo que a base tem: guarde-a com o
+`--replace` guarda ao lado a base que estava lá. O servidor percebe a troca no uso seguinte. Uma cópia tem tudo que a base tem: guarde-a com o
 mesmo cuidado.
 
 ## A tela
@@ -421,8 +429,8 @@ planejamento é recusado com mensagem clara; use a skill `archlens-plan`.
   recarregar a página. `Salvar` grava o rascunho num arquivo e `Abrir` o restaura em outro navegador ou máquina; ao
   abrir, o servidor o valida e **replaneja** contra a base de agora. `Descartar` apaga o rascunho atual e a conversa
   (depois de confirmar), inclusive um rascunho salvo que o servidor não aceita mais.
-- **O plano sai da base que está na tela.** Uma mudança feita por fora entra no plano depois da próxima conferência (5 segundos numa
-  base local, 30 num gbrain). Isso não arrisca a gravação: Aplicar sempre lê a base de novo e, se o plano mudou, não grava e
+- **O plano sai da base que está na tela.** Uma mudança feita por fora entra no plano depois da próxima conferência, feita no uso (2 segundos depois
+  da última numa base local, 30 num gbrain). Isso não arrisca a gravação: Aplicar sempre lê a base de novo e, se o plano mudou, não grava e
   mostra o plano novo para você confirmar.
 - **Aplicar grava só a base.** O servidor replaneja, confere que o plano é o que você confirmou e grava. O que você vê na
   GUI sai da base, então já aparece atualizado. Se o `ARCHITECTURE.md` ou os diagramas salvos existem e ficaram para

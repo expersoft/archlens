@@ -1,0 +1,374 @@
+{
+  "versao": 1,
+  "commit": "daa2ffd",
+  "data": "2027-01-02T02:58:58.640Z",
+  "maquina": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "memoriaGb": 15.7,
+    "so": "Linux 6.18.44-fc-v5796"
+  },
+  "node": "v22.24.0",
+  "raiz": ".",
+  "opcoes": {
+    "repeticoes": 7,
+    "aquecimento": 1,
+    "limiteMs": 600000,
+    "excluir": [
+      "visao-central",
+      "aplicacao-mapa",
+      "aplicacao-unidade",
+      "interseccao",
+      "paisagem-mapa",
+      "paisagem",
+      "matriz-mapa",
+      "matriz-central",
+      "concorrencia",
+      "cli-validate",
+      "cli-resolve",
+      "cli-render",
+      "cli-build",
+      "cli-plan",
+      "cli-apply"
+    ]
+  },
+  "execucoes": [
+    {
+      "faixa": "grande",
+      "conector": "json",
+      "nivel": 1,
+      "cli": {
+        "base": "leve",
+        "visao": "contexto-comum"
+      },
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "mediana": 431.7,
+            "p95": 448,
+            "n": 7,
+            "amostras": [
+              445.7,
+              438.9,
+              431.7,
+              448,
+              409.9,
+              394,
+              398.9
+            ]
+          },
+          "orcamento": 1000,
+          "memoriaMb": 518,
+          "passou": true
+        },
+        {
+          "gesto": "buscar",
+          "frio": {
+            "mediana": 53.8,
+            "p95": 58.4,
+            "n": 7,
+            "amostras": [
+              58.4,
+              57.5,
+              54.1,
+              53.5,
+              53.1,
+              53.8,
+              53.3
+            ]
+          },
+          "orcamento": 300,
+          "memoriaMb": 283,
+          "passou": true
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 47.8,
+            "p95": 59.8,
+            "n": 7,
+            "amostras": [
+              59.8,
+              51.2,
+              47.8,
+              50.3,
+              43.4,
+              41.1,
+              43.4
+            ]
+          },
+          "quente": {
+            "mediana": 2.4,
+            "p95": 4.3,
+            "n": 7,
+            "amostras": [
+              2.9,
+              2.4,
+              2.4,
+              2.3,
+              2.2,
+              2.4,
+              4.3
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 438,
+          "passou": true
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 467.4,
+            "p95": 569.6,
+            "n": 7,
+            "amostras": [
+              569.6,
+              512,
+              479.4,
+              450.8,
+              445.1,
+              442,
+              467.4
+            ]
+          },
+          "quente": {
+            "mediana": 8.2,
+            "p95": 9.1,
+            "n": 7,
+            "amostras": [
+              8.5,
+              8.2,
+              9.1,
+              7.5,
+              7.4,
+              7.6,
+              8.4
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 642,
+          "passou": true
+        },
+        {
+          "gesto": "editar-aplicar",
+          "frio": {
+            "mediana": 1786.2,
+            "p95": 1824.4,
+            "n": 7,
+            "amostras": [
+              1824.4,
+              1707.4,
+              1803.7,
+              1754.2,
+              1786.2,
+              1661,
+              1817.3
+            ]
+          },
+          "orcamento": null,
+          "passos": {
+            "check": 561.5,
+            "write": 396.8
+          },
+          "visoes": {
+            "mapa": 0,
+            "falhou": 0
+          },
+          "memoriaMb": 569,
+          "passou": null
+        },
+        {
+          "gesto": "editar-gravar",
+          "frio": {
+            "mediana": 956.2,
+            "p95": 998.5,
+            "n": 7,
+            "amostras": [
+              976.7,
+              890,
+              940.2,
+              958.3,
+              956.2,
+              871.2,
+              998.5
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 569,
+          "passou": true
+        }
+      ],
+      "memoriaMb": 642,
+      "memoriaGesto": "unidade"
+    },
+    {
+      "faixa": "grande",
+      "conector": "markdown",
+      "nivel": 1,
+      "cli": {
+        "base": "leve",
+        "visao": "contexto-comum"
+      },
+      "gestos": [
+        {
+          "gesto": "abrir",
+          "frio": {
+            "mediana": 2007.3,
+            "p95": 2070.3,
+            "n": 7,
+            "amostras": [
+              1936.6,
+              2033,
+              1913.5,
+              2070.3,
+              2035.5,
+              1908,
+              2007.3
+            ]
+          },
+          "orcamento": 1000,
+          "memoriaMb": 592,
+          "passou": false
+        },
+        {
+          "gesto": "buscar",
+          "frio": {
+            "mediana": 58.9,
+            "p95": 60.6,
+            "n": 7,
+            "amostras": [
+              60.6,
+              60.4,
+              59.7,
+              58.9,
+              57.2,
+              58.6,
+              57
+            ]
+          },
+          "orcamento": 300,
+          "memoriaMb": 531,
+          "passou": true
+        },
+        {
+          "gesto": "visao-comum",
+          "frio": {
+            "mediana": 47,
+            "p95": 64.1,
+            "n": 7,
+            "amostras": [
+              64.1,
+              49.9,
+              49.8,
+              47,
+              45.9,
+              41.5,
+              40.9
+            ]
+          },
+          "quente": {
+            "mediana": 2.4,
+            "p95": 5.2,
+            "n": 7,
+            "amostras": [
+              3,
+              2.5,
+              2.4,
+              2.4,
+              2.3,
+              2.4,
+              5.2
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 697,
+          "passou": true
+        },
+        {
+          "gesto": "unidade",
+          "frio": {
+            "mediana": 469.8,
+            "p95": 543.9,
+            "n": 7,
+            "amostras": [
+              543.9,
+              469.8,
+              517.5,
+              471.6,
+              469.8,
+              447.7,
+              454.7
+            ]
+          },
+          "quente": {
+            "mediana": 7.9,
+            "p95": 8.5,
+            "n": 7,
+            "amostras": [
+              8.5,
+              8,
+              8.5,
+              6.5,
+              6.6,
+              7.9,
+              6.2
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 893,
+          "passou": true
+        },
+        {
+          "gesto": "editar-aplicar",
+          "frio": {
+            "mediana": 2501.1,
+            "p95": 2550.3,
+            "n": 7,
+            "amostras": [
+              2550.3,
+              2387.1,
+              2501.1,
+              2419.5,
+              2460.5,
+              2515.6,
+              2514.7
+            ]
+          },
+          "orcamento": null,
+          "passos": {
+            "check": 629.5,
+            "write": 668
+          },
+          "visoes": {
+            "mapa": 0,
+            "falhou": 0
+          },
+          "memoriaMb": 762,
+          "passou": null
+        },
+        {
+          "gesto": "editar-gravar",
+          "frio": {
+            "mediana": 1286.4,
+            "p95": 1377.9,
+            "n": 7,
+            "amostras": [
+              1377.9,
+              1280.5,
+              1329.3,
+              1286.4,
+              1276.7,
+              1345.4,
+              1284.5
+            ]
+          },
+          "orcamento": 2000,
+          "memoriaMb": 762,
+          "passou": true
+        }
+      ],
+      "memoriaMb": 893,
+      "memoriaGesto": "unidade"
+    }
+  ]
+}
