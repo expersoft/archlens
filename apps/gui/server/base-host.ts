@@ -5,7 +5,7 @@ import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
 import { CORE_WORKER_ARGV } from '../../../scripts/lib/index.ts';
 import { log } from './log.ts';
-import type { BaseCopy, BaseUpdate, HostMessage, JobName, Jobs, WorkerData, WorkerMessage, WriteJob } from './base-jobs.ts';
+import type { BaseCopy, BasePlace, BaseUpdate, HostMessage, JobName, Jobs, WorkerData, WorkerMessage, WriteJob } from './base-jobs.ts';
 import type { JobStep } from './plan/jobs.ts';
 
 export interface JobOptions { onStep?: (step: JobStep) => void }
@@ -94,7 +94,7 @@ function crashError({ message: { job }, writing }: Item, code: number, cause: un
   return Object.assign(new Error(`a gravação parou antes do fim (código ${code})${may}`, { cause }), { code: 'E_GUI_APPLY_WORKER', uncertain: !!writing });
 }
 
-export function createBaseHost({ id, path }: { id: string; path: string }, {
+export function createBaseHost({ id, place }: { id: string; place: BasePlace }, {
   onBase, copy, worker: url = new URL('./base-worker.ts', import.meta.url), idleMs = 600_000, slots = createWorkerSlots(),
 }: BaseHostOptions): BaseHost {
   const queue: Item[] = [];
@@ -127,7 +127,7 @@ export function createBaseHost({ id, path }: { id: string; path: string }, {
 
   function spawn(seat: Seat): Opened {
     const from = copy();
-    const worker = new Worker(url, { workerData: { id, path, copy: from } satisfies WorkerData, execArgv: CORE_WORKER_ARGV });
+    const worker = new Worker(url, { workerData: { id, place, copy: from } satisfies WorkerData, execArgv: CORE_WORKER_ARGV });
     let cause: unknown;
     let ended = () => {};
     const o: Opened = { worker, seat, started: false, loaded: !!from, exit: new Promise<void>(done => { ended = done; }) };

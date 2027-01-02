@@ -8,7 +8,7 @@ export interface TestProxy {
   sent: number;
   /** The connection falls before the n-th message of the client (from 1) gets there. */
   cutBefore(n: number): void;
-  /** The next commit gets to the database (`arrives` false: not even that; `leaves`: the client falls at once, while the database still works on it), its answer does not come back, and nobody gets in again until up(). */
+  /** The commit of the next transaction that writes gets to the database (`arrives` false: not even that; `leaves`: the client falls at once, while the database still works on it), its answer does not come back, and nobody gets in again until up(). */
   loseCommit(opts?: { arrives?: boolean; leaves?: boolean }): void;
   /** Connections stay open and nothing passes. */
   hold(): void;
@@ -29,7 +29,7 @@ export async function testProxy(to: { host: string; port: number }): Promise<Tes
     if (closed) { client.destroy(); return; }
     const back = connect(to.port, to.host);
     for (const s of [client, back]) { open.add(s); s.setNoDelay(true).on('error', () => {}).on('close', () => { open.delete(s); client.destroy(); back.destroy(); }); }
-    let deaf = false, inside = false;
+    let deaf = false, inside = false, reading = false;
     let pending = Buffer.alloc(0);
     client.on('data', chunk => {
       if (held) return;
@@ -42,7 +42,9 @@ export async function testProxy(to: { host: string; port: number }): Promise<Tes
         const message = pending.subarray(0, 1 + pending.readInt32BE(1));
         pending = pending.subarray(message.length);
         if (++proxy.sent >= limit) { limit = Infinity; client.destroy(); back.destroy(); return; }
-        if (losing && message[0] === 0x51 && message.subarray(5, 11).toString() === 'commit') {
+        const said = message[0] === 0x51 ? message.subarray(5, -1).toString() : '';
+        if (said.startsWith('begin')) reading = said.includes('read only');
+        if (losing && said === 'commit' && !reading) {
           losing = false; closed = true;
           if (!arriving) { client.destroy(); back.destroy(); return; }
           deaf = true;

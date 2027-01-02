@@ -21,7 +21,7 @@ function open(t, { orders = {}, ...opts } = {}) {
   control(top, orders);
   const updates = [];
   const copy = () => { const u = updates.at(-1); return u && !u.error ? u : undefined; };
-  const host = createBaseHost({ id: 'loja', path }, { onBase: u => updates.push(u), copy, worker: TEST_WORKER, ...opts });
+  const host = createBaseHost({ id: 'loja', place: { path } }, { onBase: u => updates.push(u), copy, worker: TEST_WORKER, ...opts });
   t.after(() => host.close());
   const edit = change => {
     const file = join(path, 'model.json');

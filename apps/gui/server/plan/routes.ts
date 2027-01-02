@@ -106,8 +106,16 @@ const NO_CHROMIUM = 'sem Chromium no servidor';
 const BUILD_FAILED: Record<string, string> = { E_BUILD_INVALID: 'o modelo gravado tem erros', E_BUILD_EMPTY: 'nenhuma visão com conteúdo', E_BUILD_VIEW: 'nenhuma visão salva pôde ser desenhada', E_VIEW_CANCELLED: 'o servidor foi encerrado', E_GUI_CLOSED: 'o servidor foi encerrado' };
 const isObject = (v: unknown): v is Body => v !== null && typeof v === 'object' && !Array.isArray(v);
 const SCREEN_CONFLICT = 'O chat quer mudar algo que você editou; responda o aviso antes de aplicar';
+/** What a database says of a write: in its own words, which are for people, without the code before them. */
+const DATABASE_SAYS = new Set(['E_STORE_BUSY', 'E_STORE_DATABASE', 'E_STORE_SCHEMA', 'E_STORE_TEXT', 'E_STORE_UNCERTAIN']);
 /** A refusal in REFUSALS as a 409 with its GUI message and code; any other error as it is. */
-const guiRefusal = (e: unknown) => (Object.hasOwn(REFUSALS, (e as CodedError | undefined)?.code as string) ? Object.assign(new Error(REFUSALS[(e as CodedError).code!]), { status: 409, code: (e as CodedError).code }) : e);
+function guiRefusal(e: unknown): unknown {
+  const { code, message } = (e ?? {}) as CodedError;
+  if (Object.hasOwn(REFUSALS, code as string)) return Object.assign(new Error(REFUSALS[code!]), { status: 409, code });
+  if (!DATABASE_SAYS.has(code!)) return e;
+  const said = message.replace(`${code}: `, '');
+  return Object.assign(new Error(said[0]!.toUpperCase() + said.slice(1)), { status: code === 'E_STORE_TEXT' ? 409 : 503, code });
+}
 
 type Located = Pick<StoreView, 'locator'>;
 const NO_VISUAL_CHECK = 'checagem visual indisponível';
